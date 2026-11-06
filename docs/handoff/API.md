@@ -111,7 +111,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`. Recusa pergunta dispensada para o ativo (422 com o motivo). Recalcula as ligações que nascem da resposta (§7.2 das regras). Torna a origem `declarada`. Quebra o selo |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
-| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica) |
+| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo |
 | POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`, até 25 MB) para o Blob |
 | GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |

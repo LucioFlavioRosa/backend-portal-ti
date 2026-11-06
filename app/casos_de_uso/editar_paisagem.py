@@ -99,6 +99,9 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     if mudam:
         nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
+    # Reativar pede o mesmo que desativar (P15).
+    if "situacao" in enviados and a.situacao == "desativado" and dados.situacao != a.situacao:
+        exigir_definir_responsaveis(autor, a.torre_id)
 
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)

@@ -592,3 +592,38 @@ def test_natureza_sem_produto_nao_vira_produto_digital_mesmo_com_tres_sim(client
     )
     assert ficha["classificacao"]["natureza"] == "automacao_to"
     assert ficha["classificacao"]["produto_digital"] is False
+
+
+@pytest.mark.parametrize(
+    "antes",
+    [{"uso": "valor-invalido"}, {"inventada": "x"}],
+)
+def test_funil_confere_tambem_o_antes(cliente, sessao, antes):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"campo": "nao"}, "antes": antes, "ultima": "campo"},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("vazio", [None, ""])
+def test_funil_trata_vazio_como_sem_resposta(cliente, sessao, vazio):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"campo": vazio}, "ultima": vazio},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["falta"]
+
+
+@pytest.mark.parametrize("valor", [None, ""])
+def test_registro_recusa_produto_vazio(cliente, sessao, valor):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(a.id, produto={"po": valor, "backlog": "nao", "metrica": "nao"})
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 422, r.text

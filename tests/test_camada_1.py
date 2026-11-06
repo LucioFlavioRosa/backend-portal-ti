@@ -558,3 +558,44 @@ def test_a_camada_de_arquitetura_e_derivada_e_nao_se_edita(cliente, sessao, fich
     atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
     assert atual["camada_arquitetura"] == ficha["camada_arquitetura"]
     assert atual["versao"] == ficha["versao"]
+
+
+def _descontinuada(cliente, csrf, ficha):
+    r = cliente.post(
+        f"/api/ativos/{ficha['id']}/desativacao", json={"versao": ficha["versao"]}, headers=csrf
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    p = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()
+    parada = _descontinuada(cliente, plataforma, com_dono)
+    csrf = apoio.entra(cliente, u)
+    r = _paisagem(cliente, csrf, parada, situacao="em-uso")
+    assert r.status_code == 403, r.text
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"
+
+
+def test_quem_so_edita_ainda_edita_os_outros_campos_do_descontinuado(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    p = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()
+    parada = _descontinuada(cliente, plataforma, com_dono)
+    csrf = apoio.entra(cliente, u)
+    r = _paisagem(cliente, csrf, parada, cmdb_codigo="CI-7", situacao="desativado")
+    assert r.status_code == 422, r.text
+    r = _paisagem(cliente, csrf, parada, cmdb_codigo="CI-7")
+    assert r.status_code == 200, r.text
+
+
+def test_quem_define_responsaveis_reativa(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    parada = _descontinuada(cliente, csrf, ficha)
+    r = _paisagem(cliente, csrf, parada, situacao="em-uso")
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["situacao"] == "em-uso"
