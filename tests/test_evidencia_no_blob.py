@@ -201,7 +201,138 @@ def test_sem_armazenamento_configurado_e_503_em_portugues(cliente, sessao, ficha
     assert "armazenamento" in r.json()["detalhe"]
 
 
-def test_a_aplicacao_nao_apaga_evidencia(sessao):
-    """Sem rota de apagar e sem o direito: a evidência é prova."""
-    pode = sessao.scalar(select(func.has_table_privilege("painel_app", "evidencia", "DELETE")))
-    assert pode is False
+def test_os_direitos_de_evidencia_sao_os_do_modelo(sessao):
+    """MODELO §9. A API ainda não tem rota de apagar; o direito já vem como o modelo pede."""
+    for direito in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+        pode = sessao.scalar(select(func.has_table_privilege("painel_app", "evidencia", direito)))
+        assert pode is True, direito
+
+
+@precisa_do_azurite
+def test_arquivo_maior_que_o_teto_das_outras_rotas_passa(cliente, sessao, ficha, blob_ligado):
+    """O teto de 1 MiB vale para o resto da API; aqui o limite é o da evidência."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    grande = PDF + b"x" * (3 * 1024 * 1024)
+    r = _enviar(cliente, csrf, ficha["id"], dados=grande)
+    assert r.status_code == 201, r.text
+    assert r.json()["tamanho"] == len(grande)
+    baixado = cliente.get(f"/api/ativos/{ficha['id']}/evidencias/{r.json()['id']}")
+    assert baixado.content == grande
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def test_planilha_acima_de_25_mb_e_recusada(cliente, sessao, ficha, blob_ligado):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    dados = b"PK\x03\x04" + b"x" * (25 * 1024 * 1024)
+    r = _enviar(cliente, csrf, ficha["id"], nome="dados.xlsx", dados=dados, tipo=XLSX)
+    assert r.status_code == 422, r.text
+    assert "25 MB" in r.json()["detalhe"]
+
+
+@precisa_do_azurite
+def test_pdf_acima_de_25_mb_passa(cliente, sessao, ficha, blob_ligado):
+    """Só a planilha fica em 25 MB. Os outros vão até o limite geral, no Blob."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _enviar(cliente, csrf, ficha["id"], dados=PDF + b"x" * (26 * 1024 * 1024))
+    assert r.status_code == 201, r.text
+
+
+def test_acima_do_limite_geral_e_recusado(cliente, sessao, ficha, monkeypatch):
+    monkeypatch.setattr(
+        blob,
+        "obter_configuracao",
+        lambda: Configuracao(_env_file=None, blob_url=AZURITE or "x", blob_tamanho_maximo=1024),
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _enviar(cliente, csrf, ficha["id"], dados=PDF + b"x" * 2048)
+    assert r.status_code == 422, r.text
+
+
+def test_outras_rotas_seguem_com_o_teto_de_um_mega(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/respostas/o4",
+        json={"valor": "x" * (2 * 1024 * 1024), "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 413
+
+
+def test_quem_nao_pode_recebe_403_mesmo_sem_armazenamento(cliente, sessao, ficha, monkeypatch):
+    """A permissão vem primeiro: quem não pode não fica sabendo como o ambiente está."""
+    monkeypatch.setattr(
+        blob, "obter_configuracao", lambda: Configuracao(_env_file=None, blob_url="")
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert _enviar(cliente, csrf, ficha["id"]).status_code == 403
+
+
+def test_o_limite_vem_da_configuracao_e_a_ficha_o_informa(cliente, sessao, ficha, monkeypatch):
+    monkeypatch.setattr(
+        blob,
+        "obter_configuracao",
+        lambda: Configuracao(
+            _env_file=None,
+            blob_url=AZURITE or "x",
+            blob_tamanho_maximo=1000,
+            blob_tamanho_maximo_da_planilha=100,
+        ),
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    atual = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    assert atual["tamanho_maximo_da_evidencia"] == 1000
+    assert atual["tamanho_maximo_da_planilha"] == 100
+
+
+def test_por_padrao_500_mb_e_25_mb_na_planilha():
+    c = Configuracao(_env_file=None)
+    assert c.blob_tamanho_maximo == 500 * 1024 * 1024
+    assert c.blob_tamanho_maximo_da_planilha == 25 * 1024 * 1024
+
+
+def test_arquivo_acima_de_um_limite_menor_e_recusado(cliente, sessao, ficha, monkeypatch):
+    monkeypatch.setattr(
+        blob,
+        "obter_configuracao",
+        lambda: Configuracao(_env_file=None, blob_url=AZURITE or "x", blob_tamanho_maximo=10),
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _enviar(cliente, csrf, ficha["id"]).status_code == 422
+
+
+def test_a_conexao_do_banco_nao_fica_presa_durante_o_envio(cliente, sessao, ficha, monkeypatch):
+    """Um arquivo grande leva minutos até o Blob: com transação aberta, o pool se esgota."""
+    transacoes = []
+
+    def guardar(_caminho, _dados, _tipo):
+        transacoes.append(sessao.in_transaction())
+
+    monkeypatch.setattr(blob, "guardar", guardar)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _enviar(cliente, csrf, ficha["id"]).status_code == 201
+    assert transacoes == [False]
+
+
+def test_o_arquivo_vai_ao_blob_em_partes_e_nao_em_bytes(cliente, sessao, ficha, monkeypatch):
+    recebidos = []
+    monkeypatch.setattr(blob, "guardar", lambda _c, dados, _t: recebidos.append(dados))
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _enviar(cliente, csrf, ficha["id"]).status_code == 201
+    assert not isinstance(recebidos[0], bytes)
+    assert hasattr(recebidos[0], "read")
+
+
+def test_corpo_acima_do_limite_e_barrado_antes_de_ser_lido(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        f"/api/ativos/{ficha['id']}/evidencias",
+        content=b"x",
+        headers={
+            **csrf,
+            "Content-Length": str(1024 * 1024 * 1024),
+            "Content-Type": "multipart/form-data",
+        },
+    )
+    assert r.status_code == 413

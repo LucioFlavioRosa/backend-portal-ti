@@ -33,7 +33,7 @@ que o encontrou.
 | T1 | **Contrato com o front.** O front foi escrito em paralelo e o contrato de `API.md` é sugerido | reconciliar etapa a etapa (aviso no topo de `API.md`) | dev do back + dev do front |
 | T2 | **Integração com a CMDB (ServiceNow).** Hoje é só o código digitado | só o campo; nenhuma chamada externa | Aegea |
 | T3 | **Exportação do inventário.** Não está claro se o front tem o botão | rota `GET /api/exportacoes/inventario.xlsx` com trilha; não implementar sem confirmar | dev do front |
-| T4 | **Evidências: limite e tipos** | 25 MB; PDF, imagens, DOCX, XLSX | Segurança |
+| T4 | **Evidências: limite e tipos.** Decisão do dono do produto (06/11/2026): até 500 MB em casos extremos, com a infra ajustada para isso; planilhas até 25 MB | `BLOB_TAMANHO_MAXIMO` = 500 MB e `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` = 25 MB; PDF, imagens, DOCX, XLSX. O back grava em partes e não segura conexão do banco. A infra precisa acompanhar: `client_max_body_size` do nginx, tempo limite do ingress e disco temporário do contêiner. Se o envio pela API não couber nisso, avaliar envio direto ao Blob | Segurança + dono da infra |
 | T5 | **Divergências por heurística de texto.** A evidência "sustentado por terceiro" lê texto livre do Q2 da carga (lista de nomes de fornecedor) | aplicar só a `respostas_q2` e a `o2` com opção fechada; a lista de termos em dicionário | Peers |
 | T6 | **Proposta de radar no cadastro** (`COMP_MATRIZ`/`COMP_CFG` do protótipo) | portar a regra do protótipo como "Proposta Peers", sempre com confirmação | Arquitetura |
 | T8 | **Ligação com provedor cadastrado depois da resposta** (`provedor_por_resposta`) | a ligação só nasce quando a resposta é salva de novo | Arquitetura |

@@ -292,6 +292,9 @@ class Ficha(BaseModel):
     dependencias: DependenciasSaida = DependenciasSaida()
     reclassificacao_pendente: dict | None = None
     permissoes: PermissoesDaFicha
+    #: Em bytes. A tela confere antes de enviar; os limites são configuração do ambiente.
+    tamanho_maximo_da_evidencia: int
+    tamanho_maximo_da_planilha: int
 
 
 class ItemDoHistorico(BaseModel):

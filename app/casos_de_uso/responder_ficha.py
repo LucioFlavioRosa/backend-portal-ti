@@ -38,6 +38,17 @@ RESPOSTA_DESATUALIZADA = (
 )
 
 
+def _esvaziar(r: Resposta, autor_id: UUID | None) -> None:
+    """A linha fica, com a versão andando: se recomeçasse, uma gravação antiga passaria."""
+    r.valor = ""
+    r.nao_sei = False
+    r.origem = "declarada"
+    r.derivada_de = None
+    r.respondida_por = autor_id
+    r.respondida_em = datetime.now(UTC)
+    r.versao += 1
+
+
 def responder(
     sessao: Session, id: UUID, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> Ficha:
@@ -55,8 +66,8 @@ def responder(
 
     marcar_autor_na_sessao(sessao, autor.id)
     if valor is None:
-        if atual:
-            sessao.delete(atual)
+        if atual and atual.valor:
+            _esvaziar(atual, autor.id)
     elif atual:
         atual.valor = valor
         atual.nao_sei = dados.nao_sei
@@ -98,7 +109,7 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
         contexto_do_ativo(a),
     )
     for pid in plano.apagar:
-        sessao.delete(gravadas[pid])
+        _esvaziar(gravadas[pid], None)
     agora = datetime.now(UTC)
     for pid, derivado in plano.gravar.items():
         r = gravadas.get(pid)

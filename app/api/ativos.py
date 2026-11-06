@@ -17,6 +17,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencias import UsuarioLogado, exigir_bandeira
 from app.armazenamento import blob
@@ -125,6 +126,10 @@ def desativar(
     return edicao.desativar(sessao, id, dados.versao, usuario)
 
 
+def _sem_armazenamento(erro: Exception) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
+
+
 @rotas.put("/ativos/{id}/respostas/{pergunta_id}")
 def responder(
     sessao: SessaoDoPedido,
@@ -144,32 +149,30 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
-    if not blob.ligado():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="O armazenamento de arquivos não está configurado neste ambiente.",
-        )
     recebido = anexar_evidencia.ArquivoRecebido(
         nome=arquivo.filename or "",
         tipo=arquivo.content_type or "",
-        dados=arquivo.file.read(),
+        tamanho=arquivo.size or 0,
+        conteudo=arquivo.file,
     )
-    evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, recebido, usuario)
+    try:
+        evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, recebido, usuario)
+    except blob.ArmazenamentoDesligado as erro:
+        raise _sem_armazenamento(erro) from erro
     return EvidenciaSaida.model_validate(evidencia)
 
 
 @rotas.get("/ativos/{id}/evidencias/{evidencia_id}")
 def baixar(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, evidencia_id: UUID) -> Response:
-    if not blob.ligado():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="O armazenamento de arquivos não está configurado neste ambiente.",
-        )
-    evidencia, dados = anexar_evidencia.baixar(sessao, id, evidencia_id)
-    return Response(
-        content=dados,
+    try:
+        evidencia, partes = anexar_evidencia.baixar(sessao, id, evidencia_id)
+    except blob.ArmazenamentoDesligado as erro:
+        raise _sem_armazenamento(erro) from erro
+    return StreamingResponse(
+        partes,
         media_type=evidencia.tipo_mime,
         headers={
+            "Content-Length": str(evidencia.tamanho),
             # O arquivo veio de uma pessoa: não pode rodar na nossa origem.
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(evidencia.nome)}",
             "X-Content-Type-Options": "nosniff",

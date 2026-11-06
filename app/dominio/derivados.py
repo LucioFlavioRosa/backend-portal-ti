@@ -97,6 +97,10 @@ def aplicar(
     for pergunta, derivado in novos.items():
         p = por_id.get(pergunta)
         if p is None or not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx):
+            # Era derivado de quando a pergunta valia: não sobra numa pergunta que não se aplica.
+            atual = gravadas.get(pergunta)
+            if atual is not None and atual.origem == "derivada":
+                apagar.add(pergunta)
             continue
         atual = gravadas.get(pergunta)
         sem_resposta = atual is None or atual.valor in (None, "")
