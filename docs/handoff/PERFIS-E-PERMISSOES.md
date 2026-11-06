@@ -34,6 +34,7 @@ datas". Fechar essa falha é o principal ganho do back.
 | `classifica_fila` | concluir a classificação de ativo da fila |
 | `decide_reclassificacao` | aprovar ou recusar pedido |
 | `aprova_selo_de_qualquer_ficha` | aprovar o selo sem ser o aprovador (contingência) |
+| `certifica_ficha` | aprovar o selo sendo o aprovador do ativo. Vale para todos, menos `levantamento` |
 | `cadastra_tecnologia` | cadastrar e editar versão e datas no catálogo |
 | `define_radar` | mudar o radar |
 | `aceita_excecao` | aceitar exceção (risco aceito) |

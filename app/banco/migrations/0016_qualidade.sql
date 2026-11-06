@@ -35,3 +35,9 @@ create index selo_quebra_ativo on selo_quebra (ativo_id, ocorrida_em desc);
 
 grant select, insert on divergencia_resolvida, selo_aprovacao, selo_quebra to painel_app;
 grant usage, select on sequence selo_quebra_id_seq to painel_app;
+
+-- Quem levanta não certifica o próprio levantamento: a regra lê bandeira, não o nome do papel.
+alter table papel add column certifica_ficha boolean not null default true;
+update papel set certifica_ficha = false where codigo = 'levantamento';
+comment on column papel.certifica_ficha is
+  'Pode aprovar o selo sendo o aprovador do ativo. Quem levanta não certifica.';

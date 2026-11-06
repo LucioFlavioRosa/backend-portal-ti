@@ -267,6 +267,8 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
     conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     a.situacao = "desativado"
+    quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA["situacao"]], autor.id)
+    quebrar_selo_dos_dependentes(sessao, a, autor.id)
     carimbar(a)
     sessao.add(
         AtivoEvento(

@@ -1,6 +1,6 @@
 """§12: o selo. Regra sem banco e, depois, pela API: F5, F6, E9, I6 e a reabertura."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -796,3 +796,71 @@ def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
                 is False
             )
         assert sessao.scalar(select(func.has_table_privilege("painel_app", tabela, "INSERT")))
+
+
+def test_levantamento_nao_aprova_nem_sendo_o_responsavel(cliente, csrf, area, sessao):
+    u = apoio.usuario_com_papel(sessao, "levantamento")
+    a = _sem_divergencia(cliente, csrf, area)
+    x = sessao.get(Ativo, a["id"])
+    x.modelo_gestao = "ti"
+    x.responsavel_tecnico_id = _responsavel(sessao, u).id
+    sessao.flush()
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
+    assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_ficha_diz_quem_pode_justificar(cliente, csrf, area, sessao):
+    a = _sem_divergencia(cliente, csrf, area)
+    assert _ficha(cliente, a)["permissoes"]["resolver_divergencia"] is True
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert _ficha(cliente, a)["permissoes"]["resolver_divergencia"] is False
+
+
+def test_salvar_dependencias_sem_mudar_nada_nao_derruba(cliente, csrf, area):
+    a = _sem_divergencia(cliente, csrf, area)
+    b = _sem_divergencia(cliente, csrf, area)
+    ligacao = {"tipo": "infra", "origem_id": b["id"], "destino_id": a["id"]}
+
+    def salvar():
+        f = _ficha(cliente, a)
+        r = cliente.put(
+            f"/api/ativos/{a['id']}/dependencias",
+            json={"versao": f["versao"], "ligacoes": [ligacao]},
+            headers=csrf,
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    salvar()
+    _aprovar(cliente, csrf, a)
+    assert salvar()["selo"]["estado"] == "aprovado"
+
+
+def test_descontinuar_o_principal_derruba_o_modulo(cliente, csrf, area):
+    pai = _sem_divergencia(cliente, csrf, area)
+    filho = apoio.registrar(
+        cliente,
+        csrf,
+        area.id,
+        triagem=["nao_sei", "nao_sei", "nao_sei", "nao_sei"],
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+        },
+    )
+    _aprovar(cliente, csrf, filho)
+    f = _ficha(cliente, pai)
+    r = cliente.post(
+        f"/api/ativos/{pai['id']}/desativacao", json={"versao": f["versao"]}, headers=csrf
+    )
+    assert r.status_code == 200, r.text
+    assert _ficha(cliente, filho)["selo"]["estado"] == "verificar"
+
+
+def test_prazo_conta_pela_data_em_utc_qualquer_que_seja_o_fuso_da_conexao():
+    # 00:30 UTC do dia 11 é ainda dia 10 em Brasília: o prazo não pode depender disso.
+    em_brasilia = datetime(2026, 1, 10, 21, 30, tzinfo=timezone(timedelta(hours=-3)))
+    assert avaliar(em_brasilia, 12, HOJE).vence_em == date(2027, 1, 11)

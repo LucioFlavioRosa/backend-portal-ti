@@ -55,6 +55,7 @@ from app.dominio.politica import (
     pode_aceitar_excecao,
     pode_definir_responsaveis,
     pode_editar_ficha,
+    pode_resolver_divergencia,
 )
 from app.esquemas.ativos import (
     AreaDoAtivo,
@@ -431,6 +432,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             editar_ficha=pode_editar_ficha(usuario, alvo),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
             aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
+            resolver_divergencia=pode_resolver_divergencia(usuario, alvo),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),

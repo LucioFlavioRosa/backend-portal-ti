@@ -35,6 +35,7 @@ class Papel(Tabela):
     define_radar: Mapped[bool] = mapped_column(Boolean, default=False)
     aceita_excecao: Mapped[bool] = mapped_column(Boolean, default=False)
     resolve_divergencia: Mapped[bool] = mapped_column(Boolean, default=False)
+    certifica_ficha: Mapped[bool] = mapped_column(Boolean, default=True)
     administra_acessos: Mapped[bool] = mapped_column(Boolean, default=False)
     administra_dicionarios: Mapped[bool] = mapped_column(Boolean, default=False)
 

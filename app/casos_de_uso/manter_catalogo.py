@@ -159,16 +159,23 @@ def _ativos_que_usam(sessao: Session, id: UUID) -> list[UUID]:
 
 def _selos_aprovados_que_usam(sessao: Session, id: UUID, autor: UsuarioAtual) -> tuple[list, int]:
     """Quem tem aprovação recebe a quebra; só quem está aprovado agora muda de estado."""
-    com_aprovacao = list(
+    # A trava vem antes de olhar a aprovação: uma em andamento espera, ou entra na conta.
+    # Em ordem de id, depois da tecnologia, como nas outras escritas.
+    usam = list(
         sessao.scalars(
             select(Ativo)
             .join(AtivoTecnologia, AtivoTecnologia.ativo_id == Ativo.id)
-            .where(
-                AtivoTecnologia.tecnologia_id == id,
-                select(SeloAprovacao.id).where(SeloAprovacao.ativo_id == Ativo.id).exists(),
-            )
+            .where(AtivoTecnologia.tecnologia_id == id)
+            .order_by(Ativo.id)
+            .with_for_update(of=Ativo)
         )
     )
+    ids_aprovados = set(
+        sessao.scalars(
+            select(SeloAprovacao.ativo_id).where(SeloAprovacao.ativo_id.in_([a.id for a in usam]))
+        )
+    )
+    com_aprovacao = [a for a in usam if a.id in ids_aprovados]
     aprovados = sum(
         1 for a in com_aprovacao if montar_ficha(sessao, a, autor).selo.estado == "aprovado"
     )

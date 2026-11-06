@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from app.dominio.relogio import somar_meses
 
@@ -81,7 +81,8 @@ def avaliar(
     """Só conta o que veio depois da aprovação: uma nova aprovação zera as anteriores."""
     if aprovado_em is None:
         return EstadoDoSelo(NUNCA)
-    dia = aprovado_em.date()
+    # Em UTC, como `hoje`: a conexão pode devolver a hora em outro fuso.
+    dia = aprovado_em.astimezone(UTC).date()
     motivos = [q.motivo for q in quebras if q.ocorrida_em > aprovado_em]
     if titulos_das_divergencias:
         motivos.append(
