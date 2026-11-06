@@ -49,6 +49,11 @@ def exigir_definir_responsaveis(u: UsuarioAtual, *torres: str | None) -> None:
         raise NaoAutorizado("Esta torre não está no seu escopo.")
 
 
+def exigir_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> None:
+    if not (u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)):
+        raise NaoAutorizado("Esta torre não está no seu escopo.")
+
+
 def exigir_torre_ao_registrar(u: UsuarioAtual, torre_id: str | None) -> None:
     """Registrar sem torre é permitido: quem define a torre vem depois."""
     if torre_id and not (u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)):

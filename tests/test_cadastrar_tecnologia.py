@@ -617,3 +617,35 @@ def test_gestor_fora_da_torre_nao_liga(cliente, sessao, csrf, area):
 
 def test_sem_sessao_e_401(cliente):
     assert cliente.get("/api/tecnologias").status_code == 401
+
+
+def test_excecao_fora_do_escopo_e_403(cliente, sessao, csrf, area):
+    x = apoio.torre(sessao)
+    t = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSADO)
+    a = apoio.registrar(cliente, csrf, area.id, torre_id=x.id)
+    _ligar(cliente, csrf, a, t)
+    eid = _excecao(cliente, csrf, a, t).json()["tecnologias"][0]["excecao"]["id"]
+    outra = _cadastrar(cliente, csrf)
+    h = apoio.entra_com_papel(cliente, sessao, "arquitetura", irrestrito=False)
+    assert _excecao(cliente, h, a, outra).status_code == 403
+    assert cliente.delete(f"/api/ativos/{a['id']}/excecoes/{eid}", headers=h).status_code == 403
+
+def test_a_definir_tambem_e_decisao_e_a_proposta_nao_volta(cliente, csrf):
+    t = _radar(cliente, csrf, _cadastrar(cliente, csrf), None)
+    assert t["radar"] is None
+    assert t["radar_fonte"] == "Arquitetura, comitê de 10/11"
+    assert t["radar_decidido_em"]
+    r = cliente.patch(
+        f"/api/tecnologias/{t['id']}",
+        json={"versao_registro": t["versao_registro"], "fim_suporte_padrao": PASSADO},
+        headers=csrf,
+    )
+    assert r.json()["radar"] is None
+
+
+def test_ficha_traz_as_datas_da_tecnologia(cliente, csrf, area):
+    t = _cadastrar(cliente, csrf, fim_suporte_estendido=None)
+    a = apoio.registrar(cliente, csrf, area.id)
+    item = _ligar(cliente, csrf, a, t).json()["tecnologias"][0]
+    assert item["fim_suporte_padrao"] == LONGE
+    assert item["fim_suporte_estendido"] is None

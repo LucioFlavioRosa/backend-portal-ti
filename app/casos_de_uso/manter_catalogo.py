@@ -21,7 +21,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_vocabulario import Radar, TipoTecnologia
 from app.casos_de_uso import consultar_catalogo
 from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar
-from app.casos_de_uso.ler_ficha import buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.dominio.catalogo import (
     FONTE_DA_PROPOSTA,
     chave_normalizada,
@@ -36,6 +36,7 @@ from app.dominio.catalogo import (
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import nome_normalizado
+from app.dominio.politica import exigir_aceitar_excecao
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.esquemas.ativos import Ficha
 from app.esquemas.catalogo import (
@@ -200,8 +201,9 @@ def definir_radar(
         raise RegraViolada("Informe quem decidiu.")
     marcar_autor_na_sessao(sessao, autor.id)
     t.radar = dados.radar
-    t.radar_fonte = dados.fonte.strip() if dados.radar else None
-    t.radar_decidido_em = datetime.now(UTC) if dados.radar else None
+    # "A definir" também é decisão: a proposta não volta quando a data mudar.
+    t.radar_fonte = dados.fonte.strip()
+    t.radar_decidido_em = datetime.now(UTC)
     t.versao_registro += 1
     usam = _ativos_que_usam(sessao, id)
     nome = nome_da_tecnologia(t.produto, t.versao, t.fabricante)
@@ -225,6 +227,18 @@ def ligar_ao_ativo(
     autor: UsuarioAtual,
     relogio: Relogio = _SISTEMA,
 ) -> Ficha:
+    # Tecnologia antes do ativo, a mesma ordem de `definir_radar`, que insere evento no ativo.
+    # Sem a trava, uma decisão de proibir em andamento passaria despercebida.
+    desejadas = set(dados.tecnologias)
+    tecnologias = {
+        t.id: t
+        for t in sessao.scalars(
+            select(Tecnologia)
+            .where(Tecnologia.id.in_(desejadas), Tecnologia.ativa)
+            .order_by(Tecnologia.id)
+            .with_for_update(read=True)
+        )
+    }
     a = para_editar(sessao, id, autor, dados.versao)
     hospedagens = tuple(
         sessao.scalars(select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id))
@@ -233,13 +247,6 @@ def ligar_ao_ativo(
     if not regra.aplica:
         raise RegraViolada(f"Este ativo não informa tecnologias. {regra.motivo}")
 
-    desejadas = set(dados.tecnologias)
-    tecnologias = {
-        t.id: t
-        for t in sessao.scalars(
-            select(Tecnologia).where(Tecnologia.id.in_(desejadas), Tecnologia.ativa)
-        )
-    }
     if set(tecnologias) != desejadas:
         raise RegraViolada("Escolha tecnologias do catálogo.")
 
@@ -282,6 +289,7 @@ def aceitar_excecao(
 ) -> Ficha:
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
+    exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
     t = consultar_catalogo.buscar(sessao, dados.tecnologia_id)
     if len(dados.justificativa.strip()) < JUSTIFICATIVA_MINIMA:
         raise RegraViolada("Explique a exceção, com ao menos 10 caracteres.")
@@ -314,6 +322,7 @@ def aceitar_excecao(
 
 def revogar_excecao(sessao: Session, id: UUID, eid: UUID, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
+    exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
     e = sessao.get(ExcecaoDeTecnologia, eid)
     if e is None or e.ativo_id != a.id or e.revogada_em is not None:
         raise NaoEncontrado("Registro não encontrado.")

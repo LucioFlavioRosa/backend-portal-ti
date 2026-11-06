@@ -46,6 +46,7 @@ create table excecao_de_tecnologia (
   revogada_em timestamptz
 );
 create index excecao_ativo on excecao_de_tecnologia (ativo_id, tecnologia_id);
+create index excecao_tecnologia on excecao_de_tecnologia (tecnologia_id);
 
 grant select, insert, update on tecnologia, excecao_de_tecnologia to painel_app;
 grant select, insert, update, delete on ativo_tecnologia to painel_app;

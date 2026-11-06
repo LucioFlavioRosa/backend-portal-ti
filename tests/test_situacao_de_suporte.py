@@ -1,6 +1,8 @@
 """§11.2 e §11.3: situação de suporte, do ativo e proposta de radar. Com relógio fixo, sem banco."""
 
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -16,7 +18,9 @@ from app.dominio.catalogo import (
     situacao_de_suporte,
     situacao_do_ativo,
 )
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import NaoAutorizado, RegraViolada
+from app.dominio.identidade import Escopo, UsuarioAtual
+from app.dominio.politica import exigir_aceitar_excecao
 
 HOJE = date(2026, 11, 6)
 
@@ -193,3 +197,26 @@ def test_regra_de_tecnologia_explica_por_que():
     assert "SaaS" in regra_de_tecnologia("produto_mercado", ("saas",)).motivo
     assert regra_de_tecnologia("extensao", ("azure",)).aplica is True
     assert "confirmado" in regra_de_tecnologia("dados", ("confirmar",)).motivo
+
+
+# -- exceção e escopo ---------------------------------------------------------------
+
+
+def _quem(irrestrito=False, torres=(), **bandeiras):
+    papel = SimpleNamespace(aceita_excecao=True, edita_qualquer_ficha=False, **bandeiras)
+    return UsuarioAtual(
+        id=uuid4(),
+        nome="Pessoa de teste",
+        email="teste@exemplo.invalid",
+        papel=papel,
+        escopo=Escopo(irrestrito=irrestrito, torres=frozenset(torres)),
+    )
+
+
+def test_excecao_alcanca_so_o_escopo():
+    exigir_aceitar_excecao(_quem(torres=["x"]), "x")
+    exigir_aceitar_excecao(_quem(irrestrito=True), None)
+    with pytest.raises(NaoAutorizado):
+        exigir_aceitar_excecao(_quem(torres=["x"]), "y")
+    with pytest.raises(NaoAutorizado):
+        exigir_aceitar_excecao(_quem(torres=["x"]), None)

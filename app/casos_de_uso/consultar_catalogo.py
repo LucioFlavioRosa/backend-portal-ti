@@ -92,7 +92,8 @@ def listar(
 
 
 def buscar(sessao: Session, id: UUID, *, trava: bool = False) -> Tecnologia:
-    t = sessao.get(Tecnologia, id, with_for_update=trava)
+    """`key_share`: inserir exceção ou ligação pede só a chave, e não deve esperar por isto."""
+    t = sessao.get(Tecnologia, id, with_for_update={"key_share": True} if trava else None)
     if t is None:
         raise NaoEncontrado("Registro não encontrado.")
     return t
@@ -188,6 +189,8 @@ def da_ficha(
                 id=t.id,
                 nome=nome_da_tecnologia(t.produto, t.versao, t.fabricante),
                 tipo=t.tipo,
+                fim_suporte_padrao=t.fim_suporte_padrao,
+                fim_suporte_estendido=t.fim_suporte_estendido,
                 situacao=situacao,
                 radar=t.radar,
                 radar_fonte=t.radar_fonte,

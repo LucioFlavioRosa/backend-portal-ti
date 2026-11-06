@@ -101,6 +101,8 @@ class TecnologiaDaFicha(BaseModel):
     id: UUID
     nome: str
     tipo: str
+    fim_suporte_padrao: date | None
+    fim_suporte_estendido: date | None
     situacao: str
     radar: str | None
     radar_fonte: str | None
