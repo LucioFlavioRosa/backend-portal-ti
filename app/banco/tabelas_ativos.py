@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, SmallInteger, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -229,3 +239,55 @@ class ProvedorPorResposta(Tabela):
     valor: Mapped[str] = mapped_column(Text, primary_key=True)
     provedor_codigo: Mapped[str] = mapped_column(Text)
     observacao: Mapped[str] = mapped_column(Text)
+
+
+class Tecnologia(Tabela):
+    __tablename__ = "tecnologia"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_tecnologia.codigo"))
+    fabricante: Mapped[str | None] = mapped_column(Text)
+    produto: Mapped[str] = mapped_column(Text)
+    versao: Mapped[str] = mapped_column(Text)
+    chave_normalizada: Mapped[str] = mapped_column(Text, unique=True)
+    fim_suporte_padrao: Mapped[date | None] = mapped_column(Date)
+    fim_suporte_estendido: Mapped[date | None] = mapped_column(Date)
+    fonte_da_data: Mapped[str] = mapped_column(Text)
+    radar: Mapped[str | None] = mapped_column(Text, ForeignKey("radar.codigo"))
+    radar_fonte: Mapped[str | None] = mapped_column(Text)
+    radar_decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    versao_registro: Mapped[int] = mapped_column(Integer, default=1)
+    cadastrada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    cadastrada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class AtivoTecnologia(Tabela):
+    __tablename__ = "ativo_tecnologia"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    tecnologia_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("tecnologia.id"), primary_key=True
+    )
+    origem: Mapped[str] = mapped_column(Text)
+    ligada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    ligada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ExcecaoDeTecnologia(Tabela):
+    __tablename__ = "excecao_de_tecnologia"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    tecnologia_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("tecnologia.id")
+    )
+    valida_ate: Mapped[date] = mapped_column(Date)
+    justificativa: Mapped[str] = mapped_column(Text)
+    aceita_por: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"))
+    aceita_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    revogada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -154,12 +154,12 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/tecnologias?tipo=&situacao=&radar=&q=` | `le` | com a situação de suporte calculada e o nº de ativos que usam |
-| GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam |
+| GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam, com `excecao_ate` |
 | POST | `/api/tecnologias/pre-checagem` | `cadastra_tecnologia` | avisos: duplicado, nome de ativo |
 | POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar |
-| PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte. A resposta informa quantos selos mudam de estado com a nova data |
-| PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{radar, fonte}` |
-| PUT | `/api/ativos/{id}/tecnologias` | edição | liga e desliga. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |
+| PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte, com `versao_registro`. Radar decidido fica; proposta acompanha as datas. A resposta informa em `selos_que_mudam` quantos selos mudam de estado (0 até a etapa 7) |
+| PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{versao_registro, radar, fonte}`. Radar nulo volta a "a definir" |
+| PUT | `/api/ativos/{id}/tecnologias` | edição | `{versao, tecnologias: [ids]}`, com a versão do ativo. Liga e desliga. Devolve a ficha. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |
 | POST | `/api/ativos/{id}/excecoes` | `aceita_excecao` | `{tecnologia_id, valida_ate, justificativa}` |
 | DELETE | `/api/ativos/{id}/excecoes/{eid}` | `aceita_excecao` | revoga (`revogada_em`) |
 

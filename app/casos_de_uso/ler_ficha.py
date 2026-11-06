@@ -24,6 +24,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
+from app.casos_de_uso import consultar_catalogo
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import classificar, respostas_do_json
 from app.dominio.completude import (
@@ -234,6 +235,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
+    tecnologias, suporte, origens_das_tecnologias = consultar_catalogo.da_ficha(
+        sessao, a, hospedagens
+    )
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
@@ -253,6 +257,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         criticidade=a.criticidade,
         tolerancia=a.tolerancia,
         ferramenta_da_automacao=_valor(ferramenta),
+        origens_das_tecnologias=origens_das_tecnologias,
         tipo=a.tipo,
     )
     ctx = contexto_do_ativo(a)
@@ -413,6 +418,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
         dependencias=grafo.saida,
+        tecnologias=tecnologias,
+        suporte=suporte,
     )
 
 

@@ -55,6 +55,7 @@ def test_so_as_definicoes_tem_linhas(banco_novo):
         "ativo", "ativo_area", "ativo_hospedagem", "ativo_funcao", "triagem",
         "ativo_auditoria", "ativo_evento", "resposta", "evidencia",
     "dependencia", "ativo_impacto_funcao",
+    "tecnologia", "ativo_tecnologia", "excecao_de_tecnologia",
     } <= set(tabelas)
     assert com_linhas == COM_DEFINICOES
 
