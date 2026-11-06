@@ -260,7 +260,8 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         pai_id=UUID(c.pai) if c.pai and c.natureza else None,
         subtipo_extensao=c.subtipo,
         parte_de_id=UUID(c.parte_de) if c.parte_de else None,
-        produto_digital=all(dados.produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
+        produto_digital=pede_produto_digital(c.natureza)
+        and all(dados.produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
         respostas_do_registro={**dados.respostas_do_registro, "produto": dados.produto},
         modelo_gestao=gestao.codigo,
         gestao_confirmada=True,

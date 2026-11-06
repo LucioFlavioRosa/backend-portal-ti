@@ -578,3 +578,17 @@ def test_funil_aceita_nome_do_fornecedor_e_nao_sei(cliente, sessao):
         headers=csrf,
     )
     assert r.status_code == 200, r.text
+
+
+def test_natureza_sem_produto_nao_vira_produto_digital_mesmo_com_tres_sim(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        respostas_do_registro={"campo": "sinais"},
+        produto={"po": "sim", "backlog": "sim", "metrica": "sim"},
+    )
+    assert ficha["classificacao"]["natureza"] == "automacao_to"
+    assert ficha["classificacao"]["produto_digital"] is False
