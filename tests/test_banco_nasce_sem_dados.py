@@ -7,7 +7,14 @@ from sqlalchemy.engine import make_url
 from tests.test_e2e_postgres import SERVIDOR, aplicar_migrations
 
 #: Preenchidas por migration. Toda outra tabela nasce vazia.
-COM_DEFINICOES = {"papel"}
+COM_DEFINICOES = {
+    "papel",
+    "natureza", "modelo_gestao", "camada_arquitetura", "hospedagem", "situacao_ativo",
+    "criticidade", "tolerancia_parada", "profundidade", "tipo_tecnologia", "radar",
+    "termo_de_tecnologia", "palavra_de_ativo", "termo_do_glossario",
+    "bloco_de_capability", "funcao",
+    "pergunta", "pergunta_dispensa", "pergunta_variante",
+}
 BANCO_VAZIO = "painel_tecnologia_vazio"
 
 
@@ -41,7 +48,10 @@ def test_so_as_definicoes_tem_linhas(banco_novo):
         com_linhas = {
             t for t in tabelas if conexao.scalar(text(f'select count(*) from "{t}"')) > 0
         }
-    assert {"papel", "usuario", "usuario_escopo", "acesso_log", "usuario_auditoria"} <= set(tabelas)
+    assert {
+        "papel", "usuario", "usuario_escopo", "acesso_log", "usuario_auditoria",
+        "torre", "n2", "area", "pessoa",
+    } <= set(tabelas)
     assert com_linhas == COM_DEFINICOES
 
 

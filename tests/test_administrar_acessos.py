@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_acesso import Papel, Usuario
+from app.banco.tabelas_organizacao import Torre
 from app.casos_de_uso import administrar_acessos
 from app.configuracao import obter_configuracao
 from app.dominio.erros import NaoAutorizado, RegraViolada
@@ -151,17 +152,51 @@ def test_concede_papel_com_prazo(sessao):
     assert atual.escopo.torres == frozenset()
 
 
-def test_nesta_etapa_toda_torre_e_desconhecida(sessao):
-    """A tabela `torre` nasce na etapa 1, junto dos testes de escopo com torre real."""
+def _torre(sessao, *, ativo: bool = True) -> Torre:
+    sufixo = uuid4().hex[:8]
+    torre = Torre(id=f"torre-{sufixo}", nome=f"Torre {sufixo}", ativo=ativo, versao=1)
+    sessao.add(torre)
+    sessao.flush()
+    return torre
+
+
+def test_concede_escopo_em_torre_real_e_a_pessoa_alcanca_so_ela(sessao):
     admin = como(sessao, cria_usuario(sessao, "plataforma", acesso_irrestrito=True))
     alvo = cria_usuario(sessao)
+    torre, outra = _torre(sessao), _torre(sessao)
+
+    administrar_acessos.conceder(
+        sessao,
+        alvo=alvo.id,
+        concessao=administrar_acessos.Concessao(
+            papel="gestor_torre", torres=(torre.id,), versao_vista=None
+        ),
+        solicitante=admin,
+    )
+    sessao.flush()
+
+    atual = como(sessao, alvo)
+    assert atual.escopo.torres == frozenset({torre.id})
+    assert atual.escopo.alcanca(torre.id)
+    assert not atual.escopo.alcanca(outra.id)
+
+
+@pytest.mark.parametrize("caso", ["inexistente", "inativa", "uma_boa_e_uma_ruim"])
+def test_torre_que_nao_esta_ativa_nao_recebe_concessao(sessao, caso):
+    admin = como(sessao, cria_usuario(sessao, "plataforma", acesso_irrestrito=True))
+    alvo = cria_usuario(sessao)
+    torres = {
+        "inexistente": ("nao-existe",),
+        "inativa": (_torre(sessao, ativo=False).id,),
+        "uma_boa_e_uma_ruim": (_torre(sessao).id, "nao-existe"),
+    }[caso]
 
     with pytest.raises(RegraViolada, match="Torre desconhecida"), sessao.begin_nested():
         administrar_acessos.conceder(
             sessao,
             alvo=alvo.id,
             concessao=administrar_acessos.Concessao(
-                papel="gestor_torre", torres=("qualquer",), versao_vista=None
+                papel="gestor_torre", torres=torres, versao_vista=None
             ),
             solicitante=admin,
         )

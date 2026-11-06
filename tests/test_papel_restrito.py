@@ -189,6 +189,52 @@ def test_funcao_recusa_torre_inexistente(sessao_restrita):
         )
 
 
+def test_funcao_aceita_torre_ativa_lendo_como_painel_concessao(sessao_restrita):
+    """Superusuário esconderia a falta do direito de ler `torre` dentro da função."""
+    concedente, alvo = _dois_usuarios(sessao_restrita)
+    torre = f"torre-{uuid4().hex[:8]}"
+    sessao_restrita.execute(
+        text("insert into torre (id, nome) values (:id, :id)"), {"id": torre}
+    )
+    sessao_restrita.execute(
+        text(
+            "select conceder_acesso(:alvo, :quem, 'gestor_torre', false, false, null, "
+            "array[:torre])"
+        ),
+        {"alvo": alvo, "quem": concedente, "torre": torre},
+    )
+    escopo = sessao_restrita.execute(
+        text("select valor from usuario_escopo where usuario_id = :id"), {"id": alvo}
+    ).scalars()
+    assert list(escopo) == [torre]
+
+
+@pytest.mark.parametrize(
+    "tabela",
+    [
+        "natureza", "modelo_gestao", "camada_arquitetura", "hospedagem", "situacao_ativo",
+        "criticidade", "tolerancia_parada", "profundidade", "tipo_tecnologia", "radar",
+        "termo_de_tecnologia", "palavra_de_ativo", "termo_do_glossario",
+        "bloco_de_capability", "funcao", "pergunta", "pergunta_dispensa", "pergunta_variante",
+    ],
+)
+def test_vocabulario_a_aplicacao_le_e_nao_altera(tabela, sessao_restrita):
+    """Muda por migration: a credencial da aplicação não tem por que escrever aqui."""
+    sessao_restrita.execute(text(f"select count(*) from {tabela}"))  # noqa: S608
+    for comando in (f"update {tabela} set ordem = ordem", f"delete from {tabela}"):  # noqa: S608
+        if tabela.startswith("pergunta_"):
+            comando = comando.replace("ordem = ordem", "codigo = codigo")
+        with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+            sessao_restrita.execute(text(comando))
+
+
+@pytest.mark.parametrize("tabela", ["torre", "n2", "area", "pessoa"])
+def test_organizacao_a_aplicacao_mantem_e_nao_apaga(tabela, sessao_restrita):
+    sessao_restrita.execute(text(f"update {tabela} set versao = versao"))  # noqa: S608
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text(f"delete from {tabela}"))  # noqa: S608
+
+
 def test_funcao_nao_e_executavel_por_public(sessao_restrita):
     """Assinatura por extenso: uma que não existe daria erro, não um falso verde."""
     pode = sessao_restrita.execute(

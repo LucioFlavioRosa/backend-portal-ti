@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_acesso import (
@@ -25,6 +25,7 @@ from app.banco.tabelas_acesso import (
     Usuario,
     UsuarioEscopo,
 )
+from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
 
@@ -90,10 +91,13 @@ def provisionar(
             registro.papel_concedido_em = agora
         sessao.add(registro)
         sessao.flush()
+        _ligar_a_pessoa(sessao, registro)
     else:
         # Só escreve o que mudou — do contrário toda leitura vira UPDATE.
         if registro.email != email:
             registro.email = email
+            sessao.flush()
+            _ligar_a_pessoa(sessao, registro)
         if registro.nome != nome:
             registro.nome = nome
         # CONTA DESATIVADA NÃO CARIMBA ÚLTIMO ACESSO. O login dela vai ser
@@ -110,6 +114,23 @@ def provisionar(
             registro.ultimo_acesso_em = agora
 
     return _montar(sessao, registro)
+
+
+def _ligar_a_pessoa(sessao: Session, usuario: Usuario) -> None:
+    """Quem responde por ativos e agora entrou passa a poder aprovar o que é dele.
+
+    Não troca uma ligação que já existe: se o e-mail do usuário mudou, a pessoa antiga
+    continua sendo ele, e quem administra decide.
+    """
+    ja_ligada = sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id))
+    if ja_ligada is not None:
+        return
+    sessao.execute(
+        update(Pessoa)
+        .where(Pessoa.email == usuario.email, Pessoa.usuario_id.is_(None))
+        .values(usuario_id=usuario.id)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def carregar(sessao: Session, usuario_id) -> UsuarioAtual | None:
