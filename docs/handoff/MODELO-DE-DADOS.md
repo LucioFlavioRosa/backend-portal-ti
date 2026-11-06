@@ -37,10 +37,11 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0010_ativo.sql` | `ativo`, `ativo_area`, `ativo_hospedagem`, `ativo_funcao`, `triagem` | 3 |
 | `0011_historico.sql` | `ativo_auditoria`, `ativo_evento`, a função de gatilho e os gatilhos da 0010 | 3 |
 | `0012_respostas_e_evidencias.sql` | `resposta`, `evidencia`, gatilho de `resposta` | 4 |
-| `0013_dependencias.sql` | `dependencia`, `ativo_impacto_funcao`, `provedor_por_resposta`, gatilho de `dependencia` | 5 |
-| `0014_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
-| `0015_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
-| `0016_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
+| `0013_direitos_de_resposta_e_evidencia.sql` | sem `delete` em `resposta`; `update` e `delete` em `evidencia` | 4 |
+| `0014_dependencias.sql` | `dependencia`, `ativo_impacto_funcao`, `provedor_por_resposta`, gatilho de `dependencia` | 5 |
+| `0015_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
+| `0016_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
+| `0017_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -243,7 +244,7 @@ create table evidencia (
 O seed sai de `referencias/perguntas.json`. As perguntas que o v54 removeu
 (`a1`, `m1`, `i3`) **não** entram.
 
-## 7. Dependências (0013)
+## 7. Dependências (0014)
 
 Sem carga, a tabela `dependencia` começa vazia. Se o ativo provedor de `provedor_por_resposta` não existir, a resposta é gravada e a ligação não é criada.
 
@@ -277,7 +278,7 @@ create table provedor_por_resposta (pergunta_id text, valor text, provedor_codig
                                     primary key (pergunta_id, valor));
 ```
 
-## 8. Catálogo (0014)
+## 8. Catálogo (0015)
 
 ```sql
 create table tecnologia (
@@ -317,7 +318,7 @@ create table excecao_de_tecnologia (
 O nome da coluna de versão otimista do catálogo é `versao_registro`, porque
 `versao` é a versão do software.
 
-## 9. Qualidade (0015), reclassificação (0016) e histórico (0011)
+## 9. Qualidade (0016), reclassificação (0017) e histórico (0011)
 
 ```sql
 create table divergencia_resolvida (

@@ -38,7 +38,12 @@ def criar_app() -> FastAPI:
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
     # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, rotas.
-    app.add_middleware(LimiteDeCorpoMiddleware, maximo=configuracao.tamanho_maximo_do_corpo)
+    app.add_middleware(
+    LimiteDeCorpoMiddleware,
+    maximo=configuracao.tamanho_maximo_do_corpo,
+    # A margem é o envelope do multipart; quem responde com a frase certa é a rota.
+    maximo_de_upload=configuracao.blob_tamanho_maximo + configuracao.tamanho_maximo_do_corpo,
+)
     if configuracao.limite_de_taxa_ligado:
         app.add_middleware(
             LimiteDeTaxaMiddleware,

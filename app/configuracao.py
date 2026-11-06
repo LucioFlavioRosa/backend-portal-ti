@@ -92,7 +92,8 @@ class Configuracao(BaseSettings):
     #: de conexão do Azurite. Vazio desliga o upload.
     blob_url: str = ""
     blob_contenedor: str = "arquivos"
-    blob_tamanho_maximo: int = 25 * 1024 * 1024
+    blob_tamanho_maximo: int = 500 * 1024 * 1024
+    blob_tamanho_maximo_da_planilha: int = 25 * 1024 * 1024
 
     @property
     def blob_ligado(self) -> bool:

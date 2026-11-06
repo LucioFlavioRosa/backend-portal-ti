@@ -202,3 +202,27 @@ def test_derivada_intacta_avisa_de_onde_veio(derivada_de, trecho):
 def test_resposta_de_pessoa_nao_ganha_o_aviso():
     gravadas = {"s1": RespostaGravada("Não", "declarada", None)}
     assert "Preenchida a partir" not in (_reaproveitada("s1", gravadas).dica or "")
+
+
+def test_derivado_em_pergunta_que_passou_a_ser_dispensada_e_apagado():
+    """Depois de uma reclassificação para módulo, `i11` não se aplica mais."""
+    fonte = FonteDosDerivados(hospedagens=("saas",))
+    saas = "Responsabilidade do fornecedor (SaaS)"
+    gravadas = {"i11": RespostaGravada(saas, "derivada", "onde_roda")}
+    ctx = replace(CTX, natureza="modulo")
+    plano = _aplicar(fonte, gravadas, ctx)
+    assert "i11" in plano.apagar
+    assert "i11" not in plano.gravar
+
+
+def test_resposta_de_pessoa_em_pergunta_dispensada_nao_e_apagada():
+    fonte = FonteDosDerivados(hospedagens=("saas",))
+    gravadas = {"i11": RespostaGravada("Até 1 h", "declarada")}
+    ctx = replace(CTX, natureza="modulo")
+    assert _aplicar(fonte, gravadas, ctx).apagar == frozenset()
+
+
+def test_pergunta_esvaziada_recebe_o_derivado_de_novo():
+    fonte = FonteDosDerivados(hospedagens=("saas",))
+    gravadas = {"i11": RespostaGravada("", "declarada")}
+    assert "i11" in _aplicar(fonte, gravadas).gravar

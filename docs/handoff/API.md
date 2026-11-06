@@ -40,8 +40,8 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 **Códigos de `/?erro=`.** A URL leva só o código, e o front mantém a frase de cada um, para
 um link forjado não mostrar texto qualquer como se fosse do portal. Código desconhecido vira
 uma frase genérica. Código novo entra no back, aqui e no front, no mesmo par de PRs. Com o
-SSO desligado não há recusa: `/api/auth/login` e `/api/auth/callback` respondem 503 em JSON
-(T11 de `PENDENCIAS.md`).
+SSO desligado, `/api/auth/login` volta para `/?erro=sso_indisponivel`; `/api/auth/callback`
+responde 503, porque ninguém deveria chegar a ele.
 
 | Código | Quando |
 |---|---|
@@ -114,7 +114,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
 | POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo |
-| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`, até 25 MB) para o Blob. A ficha lista as evidências em cada pergunta. Não há rota de apagar: é prova |
+| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui |
 | GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |
 
 \* **edição** é `edita_qualquer_ficha`, ou `edita_ficha_da_torre` com o ativo

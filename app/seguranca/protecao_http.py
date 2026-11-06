@@ -164,8 +164,9 @@ class CabecalhosDeSegurancaMiddleware:
 #: preenchidas no modelo completo passam de 1 MiB (medido) — acima do teto
 #: generico de 1 MB. O teto dela e o de `blob.exigir_tamanho_aceito`, chamado
 #: em `app/api/importacoes.py::subir` logo apos ler o arquivo.
-#: A rota de evidência entra aqui na etapa 4.
-_CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = ()
+_CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^/api/ativos/[^/]+/evidencias$"),
+)
 
 
 def _fora_do_limite_de_corpo(caminho: str) -> bool:
@@ -188,23 +189,31 @@ class LimiteDeCorpoMiddleware:
     chega inteiro se ninguém contar.
     """
 
-    def __init__(self, app: ASGIApp, *, maximo: int = TAMANHO_MAXIMO_DO_CORPO) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        maximo: int = TAMANHO_MAXIMO_DO_CORPO,
+        maximo_de_upload: int = TAMANHO_MAXIMO_DO_CORPO,
+    ) -> None:
         self.app = app
         self.maximo = maximo
+        self.maximo_de_upload = maximo_de_upload
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        if _fora_do_limite_de_corpo(scope.get("path", "")):
-            await self.app(scope, receive, send)
-            return
+        # A rota de upload tem teto próprio: sem nenhum, o corpo inteiro iria para o disco antes
+        # de a rota conferir a sessão.
+        upload = _fora_do_limite_de_corpo(scope.get("path", ""))
+        maximo = self.maximo_de_upload if upload else self.maximo
 
         declarado = Headers(scope=scope).get("content-length")
         if declarado is not None:
             try:
-                if int(declarado) > self.maximo:
+                if int(declarado) > maximo:
                     await _responder_grande_demais(send)
                     return
             except ValueError:
@@ -219,14 +228,14 @@ class LimiteDeCorpoMiddleware:
             mensagem = await receive()
             if mensagem["type"] == "http.request":
                 recebidos += len(mensagem.get("body", b""))
-                if recebidos > self.maximo:
+                if recebidos > maximo:
                     estourou = True
                     # Interrompe a leitura: sem isto o corpo continuaria
                     # entrando. A exceção NÃO chega a nenhum tratador — o
                     # FastAPI embrulha qualquer falha na leitura do corpo num
                     # `HTTPException(400, "There was an error parsing the
                     # body")`. Por isso o status é corrigido no envio, abaixo.
-                    raise CorpoGrandeDemais(self.maximo)
+                    raise CorpoGrandeDemais(maximo)
             return mensagem
 
         async def enviar(mensagem: Message) -> None:

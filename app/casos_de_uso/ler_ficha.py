@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.armazenamento import blob
 from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
@@ -126,7 +127,8 @@ def _motivo_da_fila(a: Ativo) -> str | None:
 
 
 def _valor(r: Resposta | None) -> str | None:
-    return r.valor if r else None
+    """Resposta limpa guarda valor vazio: para quem lê, é pergunta sem resposta."""
+    return (r.valor or None) if r else None
 
 
 def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
@@ -256,12 +258,13 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
 
     def _pergunta(p: Pergunta) -> PerguntaDaFicha:
         gravada = respostas.get(p.id)
+        tem_valor = bool(_valor(gravada))
         r = reaproveitar(
             resolver(p, ctx),
             fonte,
             resposta=(
                 RespostaGravada(gravada.valor, gravada.origem, gravada.derivada_de)
-                if gravada
+                if tem_valor
                 else None
             ),
             fornecedor=fornecedor,
@@ -280,9 +283,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             opcional=p.id in ids_opcionais,
             motivo_da_dispensa=r.motivo_da_dispensa,
             resposta=_valor(gravada),
-            origem=gravada.origem if gravada else None,
-            derivada_de=gravada.derivada_de if gravada else None,
-            nao_sei=gravada.nao_sei if gravada else False,
+            origem=gravada.origem if tem_valor else None,
+            derivada_de=gravada.derivada_de if tem_valor else None,
+            nao_sei=gravada.nao_sei if tem_valor else False,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
         )
@@ -393,6 +396,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             editar_ficha=pode_editar_ficha(usuario, alvo_da_edicao(sessao, a)),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
         ),
+        tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
+        tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
     )
 
 

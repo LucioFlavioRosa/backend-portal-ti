@@ -46,10 +46,10 @@ def test_arquivo_vazio_e_recusado():
 def test_acima_do_limite_e_recusado_com_o_tamanho_na_mensagem():
     """Saber que passou não basta: a pessoa precisa saber por quanto."""
     with pytest.raises(RegraViolada) as erro:
-        blob.exigir_tamanho_aceito(80 * 1024 * 1024)
+        blob.exigir_tamanho_aceito(501 * 1024 * 1024)
 
     mensagem = str(erro.value)
-    assert "80" in mensagem and "25" in mensagem
+    assert "501" in mensagem and "500" in mensagem
     #: E o que fazer a respeito, que é a parte que a pessoa consegue agir.
     assert "Reduza" in mensagem
 

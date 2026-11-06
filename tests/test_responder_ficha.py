@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
@@ -191,8 +191,24 @@ def test_apagar_tira_a_resposta_e_volta_a_pendencia(cliente, sessao, ficha):
     nova = _responder(cliente, csrf, ficha["id"], "o4", valor="", versao=1).json()
     p = _pergunta(nova, "o4")
     assert p["resposta"] is None
-    assert p["versao"] == 0
+    assert p["origem"] is None
+    assert p["versao"] == 2
     assert "o4" in {x["chave"] for x in nova["pendencias"]}
+
+
+def test_apagar_e_recriar_nao_deixa_a_gravacao_antiga_passar(cliente, sessao, ficha):
+    """A versão nunca volta: senão, quem ficou com a tela velha sobrescreve sem ver."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    _responder(cliente, csrf, ficha["id"], "o4", valor="um")
+    _responder(cliente, csrf, ficha["id"], "o4", valor="", versao=1)
+    assert _responder(cliente, csrf, ficha["id"], "o4", valor="dois", versao=2).status_code == 200
+    r = _responder(cliente, csrf, ficha["id"], "o4", valor="velha", versao=1)
+    assert r.status_code == 409
+
+
+def test_a_aplicacao_nao_apaga_resposta(sessao):
+    pode = sessao.scalar(select(func.has_table_privilege("painel_app", "resposta", "DELETE")))
+    assert pode is False
 
 
 def test_apagar_o_que_nao_existe_nao_quebra(cliente, sessao, ficha):

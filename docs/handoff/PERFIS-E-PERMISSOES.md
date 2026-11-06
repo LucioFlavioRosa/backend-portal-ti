@@ -47,7 +47,7 @@ datas". Fechar essa falha é o principal ganho do back.
 usuário logado`. A exceção é quem tem `aprova_selo_de_qualquer_ficha`. A regra
 mora em `dominio/politica.py`, porque depende de dado do agregado.
 
-## 3. Papéis semeados (0015)
+## 3. Papéis semeados (0005)
 
 | Código | Para quem | Bandeiras |
 |---|---|---|
@@ -81,5 +81,5 @@ cobre três casos:
 
 Igual ao back-reputacional (`docs/SEGURANCA.md` §10 de lá): o primeiro login
 cria o usuário sem papel. O papel `plataforma` é concedido por um `update`
-manual, documentado em `docs/DEPLOY.md`. A 0014 impede revogar o último
+manual, documentado em `docs/DEPLOY.md`. A 0004 impede revogar o último
 administrador.

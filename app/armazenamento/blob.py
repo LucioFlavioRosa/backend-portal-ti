@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from datetime import date
+from typing import BinaryIO
 from uuid import UUID
 
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
@@ -87,12 +89,23 @@ def exigir_tipo_aceito(tipo_conteudo: str) -> None:
         )
 
 
-def exigir_tamanho_aceito(tamanho: int) -> None:
-    configuracao = obter_configuracao()
+TIPO_DE_PLANILHA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def tamanho_maximo() -> int:
+    return obter_configuracao().blob_tamanho_maximo
+
+
+def tamanho_maximo_da_planilha() -> int:
+    return obter_configuracao().blob_tamanho_maximo_da_planilha
+
+
+def exigir_tamanho_aceito(tamanho: int, tipo_conteudo: str = "") -> None:
     if tamanho <= 0:
         raise RegraViolada("O arquivo está vazio.")
-    if tamanho > configuracao.blob_tamanho_maximo:
-        limite = configuracao.blob_tamanho_maximo // (1024 * 1024)
+    maximo = tamanho_maximo_da_planilha() if tipo_conteudo == TIPO_DE_PLANILHA else tamanho_maximo()
+    if tamanho > maximo:
+        limite = maximo // (1024 * 1024)
         atual = tamanho / (1024 * 1024)
         raise RegraViolada(
             f"O arquivo tem {atual:.1f} MB e o limite é {limite} MB. "
@@ -168,7 +181,7 @@ def ligado() -> bool:
     return obter_configuracao().blob_ligado
 
 
-def guardar(caminho: str, dados: bytes, tipo_conteudo: str) -> None:
+def guardar(caminho: str, dados: bytes | BinaryIO, tipo_conteudo: str) -> None:
     _contenedor().upload_blob(
         name=caminho,
         data=dados,
@@ -180,9 +193,10 @@ def guardar(caminho: str, dados: bytes, tipo_conteudo: str) -> None:
     )
 
 
-def ler(caminho: str) -> bytes:
+def abrir(caminho: str) -> Iterator[bytes]:
+    """Em partes: um arquivo de 25 MB não pode ocupar 25 MB de memória a cada download."""
     try:
-        return _contenedor().download_blob(caminho).readall()
+        return _contenedor().download_blob(caminho).chunks()
     except ResourceNotFoundError as erro:
         #: A linha existe e o byte não. Acontece se alguém apagar pelo Storage
         #: Explorer. 404 com esta mensagem diz o que houve; 500 mandaria
