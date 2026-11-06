@@ -36,6 +36,9 @@ que o encontrou.
 | T8 | **Ligação com provedor cadastrado depois da resposta** (`provedor_por_resposta`) | a ligação só nasce quando a resposta é salva de novo | Arquitetura |
 | T9 | **Capacidade da infra para 200 pessoas em paralelo.** Medido na etapa 0, uma réplica em `GET /api/eu`, pela sessão real, com 200 usuários a uma requisição a cada 3 s: 0,25 vCPU deu p95 de 47 s e 32% de erro; 0,5 vCPU, 284 ms e 0%; 1 vCPU, 28 ms e 0%. As telas reais serão mais pesadas | o Terraform segue com 0,25 vCPU, 2 réplicas e escala a zero; medir de novo nas etapas 9 e 11 | dono da infra |
 | T7 | **Notificação de reclassificação pendente para a Arquitetura** | só a caixa `GET /api/reclassificacoes?situacao=pendente` | Aegea |
+| T10 | **Motivo da recusa de login na URL.** O callback manda a frase em `/?erro=`, e o front a mostra: um link forjado exibe qualquer texto como se fosse do portal. Sem risco de script, mas com risco de engano | a frase segue na URL; a alternativa é o back mandar um código e o front mapear para frases fixas | dono do produto |
+| T11 | **Login com o SSO ainda não configurado.** `GET /api/auth/login` responde 503 em JSON, e como é navegação o navegador mostra o JSON cru. Só ocorre antes de o `client id` chegar | mantido; a alternativa é redirecionar para `/?erro=` | dev do back |
+| T12 | **`ajustes/front/nginx-proxy-api.conf.snippet` da infra diz `proxy_request_buffering off`.** O nginx do front usa `on`, porque `off` quebrou upload ao atravessar o ingress no painel reputacional | vale o `nginx.conf` do front; corrigir o snippet | dono da infra |
 
 ## Divergências entre fontes encontradas ao escrever este pacote
 
