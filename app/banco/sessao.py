@@ -30,14 +30,33 @@ def _e_postgres_do_azure(url) -> bool:
     )
 
 
+#: Teto por réplica: `--workers 1`, no máximo 2 réplicas, logo até 20 conexões no B1ms.
+TAMANHO_DO_POOL = 5
+MAXIMO_EXTRA = 5
+
+
+def argumentos_do_engine() -> dict[str, object]:
+    return {
+        "pool_size": TAMANHO_DO_POOL,
+        "max_overflow": MAXIMO_EXTRA,
+        # Falha rápido no pico: melhor um 503 claro do que a tela presa.
+        "pool_timeout": 10,
+        "pool_pre_ping": True,
+        "pool_recycle": 1800,
+        "connect_args": {
+            "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=30000"
+        },
+    }
+
+
 @lru_cache
 def obter_engine() -> Engine:
     configuracao = obter_configuracao()
     engine = create_engine(
         configuracao.banco_url,
         echo=configuracao.banco_echo,
-        pool_pre_ping=True,
         future=True,
+        **argumentos_do_engine(),
     )
 
     # O token vale cerca de uma hora e só é conferido no login, então é buscado a

@@ -22,6 +22,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as TempoEsgotadoNoPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.dominio.erros import (
@@ -212,6 +213,23 @@ def registrar_tratadores(app: FastAPI) -> None:
         )
 
     app.add_exception_handler(RequestValidationError, tratar_validacao)
+
+    async def tratar_pool_esgotado(requisicao: Request, erro: Exception) -> JSONResponse:
+        logger.error(
+            "Pool de conexões esgotado em %s",
+            requisicao.url.path,
+            extra={"evento": "pool_esgotado"},
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detalhe": "Muitos acessos neste momento. Tente de novo em instantes.",
+                "referencia": _referencia(),
+            },
+            headers={"Retry-After": "5"},
+        )
+
+    app.add_exception_handler(TempoEsgotadoNoPool, tratar_pool_esgotado)
 
     # NÃO existe tratador para `CorpoGrandeDemais`, e a ausência é deliberada.
     #
