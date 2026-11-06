@@ -26,7 +26,7 @@ from __future__ import annotations
 import secrets
 from datetime import date, datetime
 from typing import Annotated, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import (
@@ -80,6 +80,35 @@ Config = Annotated[Configuracao, Depends(obter_configuracao)]
 #: login numa e voltaria na outra.
 COOKIE_DO_PEDIDO = "painel_pedido"
 VALIDADE_DO_PEDIDO = 600  # dez minutos: tempo de digitar senha e fazer MFA
+
+#: O `?erro=` leva só um destes códigos, e o front mantém a frase de cada um. Frase na
+#: URL deixaria um link forjado mostrar qualquer texto como se fosse do portal.
+PEDIDO_EXPIRADO = "pedido_expirado"
+PROVEDOR_RECUSOU = "provedor_recusou"
+PEDIDO_INVALIDO = "pedido_invalido"
+LOGIN_NAO_CONCLUIDO = "login_nao_concluido"
+EMAIL_EM_CONFLITO = "email_em_conflito"
+CODIGO_DA_NEGATIVA = {
+    registrar_acesso.NEGADO_INATIVO: "conta_desativada",
+    registrar_acesso.NEGADO_SEM_PAPEL: "acesso_nao_liberado",
+    registrar_acesso.NEGADO_VENCIDO: "acesso_expirado",
+}
+CODIGOS_DE_RECUSA = frozenset(
+    {
+        PEDIDO_EXPIRADO,
+        PROVEDOR_RECUSOU,
+        PEDIDO_INVALIDO,
+        LOGIN_NAO_CONCLUIDO,
+        EMAIL_EM_CONFLITO,
+        *CODIGO_DA_NEGATIVA.values(),
+    }
+)
+
+
+class _RecusaDoLogin(Exception):
+    def __init__(self, codigo: str) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
 
 #: Um cliente por combinação de credenciais, e não um global só.
 #:
@@ -204,27 +233,16 @@ def callback(
             detail="O acesso pelo SSO da Microsoft ainda não está liberado.",
         )
 
-    # TODAS as recusas daqui em diante são `sobre_o_pedido=True`, e a razão é a
-    # mesma para as quatro: no meio da autenticação não há identidade
-    # resolvida, então `_e_externo()` cai no lado seguro e a política troca a
-    # frase por "Você não tem permissão para esta operação".
-    #
-    # Num login isso é enganoso. "Pedido de login expirado. Tente entrar de
-    # novo" diz o que fazer; "você não tem permissão" faz a pessoa concluir que
-    # o problema é o acesso dela e abrir um chamado. É exatamente o beco sem
-    # saída que a doutrina em `dominio/erros.py` descreve — ela nasceu de um
-    # caso igual, com a mensagem do CSRF.
-    #
-    # Nenhuma destas frases conta como o sistema decide nada, e o motivo
-    # técnico da falha continua só no log.
+    # O motivo técnico de cada recusa fica só no log: o código não conta qual
+    # conferência falhou.
     ip = ip_do_cliente(requisicao, proxies_confiaveis=configuracao.proxies_confiaveis)
 
     # O NAVEGADOR CHEGA AQUI POR NAVEGAÇÃO DE TOPO, vindo do Entra ID — não é
     # uma chamada escondida do front. Uma recusa que só levantasse a exceção
     # devolveria o JSON cru como PÁGINA, no lugar do site: foi exatamente o que
     # alguém viu ao tentar entrar sem papel liberado. Por isso todo o corpo
-    # mora num só `try`, e a recusa vira um REDIRECT de volta ao front com a
-    # mensagem — a mesma caixa de aviso que a tela de login já sabe mostrar.
+    # mora num só `try`, e a recusa vira um REDIRECT de volta ao front com o
+    # código, que a tela de acesso traduz.
     try:
         try:
             pedido = sessao_assinada.ler(
@@ -240,10 +258,7 @@ def callback(
             registrar_acesso.registrar_e_confirmar(
                 sessao, resultado=registrar_acesso.NEGADO_NO_PROVEDOR, ip=ip
             )
-            raise NaoAutorizado(
-                "Pedido de login expirado. Tente entrar de novo.",
-                sobre_o_pedido=True,
-            ) from erro
+            raise _RecusaDoLogin(PEDIDO_EXPIRADO) from erro
 
         estado, nonce, verificador, redirect = pedido.csrf.split("|", 3)
 
@@ -251,7 +266,7 @@ def callback(
             registrar_acesso.registrar_e_confirmar(
                 sessao, resultado=registrar_acesso.NEGADO_NO_PROVEDOR, ip=ip
             )
-            raise NaoAutorizado("O Entra ID recusou o login.", sobre_o_pedido=True)
+            raise _RecusaDoLogin(PROVEDOR_RECUSOU)
 
         if not code or not state or not secrets.compare_digest(state, estado):
             # `state` divergente é a assinatura de um CSRF no próprio login:
@@ -259,17 +274,17 @@ def callback(
             registrar_acesso.registrar_e_confirmar(
                 sessao, resultado=registrar_acesso.NEGADO_NO_PROVEDOR, ip=ip
             )
-            raise NaoAutorizado("Pedido de login inválido.", sobre_o_pedido=True)
+            raise _RecusaDoLogin(PEDIDO_INVALIDO)
 
-        cliente = cliente_entra(configuracao)
         try:
+            cliente = cliente_entra(configuracao)
             id_token = cliente.trocar_codigo(
                 codigo=code,
                 redirect_uri=configuracao.entra_redirect_uri,
                 verificador=verificador,
             )
             identidade = cliente.validar(id_token, nonce=nonce)
-        except FalhaNoLogin as erro:
+        except (FalhaNoLogin, NaoAutorizado) as erro:
             # O motivo vai para o log, não para a tela: ele descreve o que
             # falhou na validação, e isso ajuda quem está tentando forjar um
             # token.
@@ -277,16 +292,17 @@ def callback(
             registrar_acesso.registrar_e_confirmar(
                 sessao, resultado=registrar_acesso.NEGADO_NO_PROVEDOR, ip=ip
             )
-            raise NaoAutorizado(
-                "Não foi possível concluir o login.", sobre_o_pedido=True
-            ) from erro
+            raise _RecusaDoLogin(LOGIN_NAO_CONCLUIDO) from erro
 
-        usuario = provisionar(
-            sessao,
-            entra_object_id=identidade.entra_object_id,
-            email=identidade.email,
-            nome=identidade.nome,
-        )
+        try:
+            usuario = provisionar(
+                sessao,
+                entra_object_id=identidade.entra_object_id,
+                email=identidade.email,
+                nome=identidade.nome,
+            )
+        except NaoAutorizado as erro:
+            raise _RecusaDoLogin(EMAIL_EM_CONFLITO) from erro
 
         # Confirma o provisionamento ANTES de decidir. A pessoa existe no
         # diretório e acabou de ser criada aqui; se a recusa desfizesse isso,
@@ -303,23 +319,11 @@ def callback(
                 email_tentado=identidade.email,
                 ip=ip,
             )
-            # A pessoa é quem diz ser; só não tem acesso liberado. A mensagem
-            # pode ser específica: não revela nada que ela já não saiba sobre
-            # si.
-            #
-            # `sobre_o_pedido=True` é o que TORNA isso verdade. Sem ele,
-            # `_e_externo()` não tem identidade resolvida no meio da
-            # autenticação, cai no lado seguro — "de fora" —, e a política
-            # troca a frase por "Você não tem permissão para esta operação".
-            #
-            # A doutrina em `dominio/erros.py` cita esta frase pelo nome como
-            # exemplo do que é `sobre_o_pedido`: descreve o ESTADO de quem
-            # pede, que a pessoa já conhece, e é acionável.
-            raise NaoAutorizado(_texto_da_recusa(usuario), sobre_o_pedido=True)
-    except NaoAutorizado as recusa:
-        destino = (
-            configuracao.url_do_front.rstrip("/") + "/?erro=" + quote(str(recusa))
-        )
+            # A pessoa é quem diz ser; só não tem acesso liberado. O código pode
+            # ser específico: não revela nada que ela já não saiba sobre si.
+            raise _RecusaDoLogin(CODIGO_DA_NEGATIVA[negativa])
+    except _RecusaDoLogin as recusa:
+        destino = configuracao.url_do_front.rstrip("/") + "/?erro=" + recusa.codigo
         recusada = RedirectResponse(destino, status_code=status.HTTP_303_SEE_OTHER)
         # O COOKIE DE PEDIDO MORRE AQUI TAMBÉM, e não só no sucesso.
         #
@@ -483,23 +487,6 @@ def _motivo_da_recusa(usuario: UsuarioAtual) -> str | None:
     if usuario.acesso_vencido():
         return registrar_acesso.NEGADO_VENCIDO
     return None
-
-
-def _texto_da_recusa(usuario: UsuarioAtual) -> str:
-    """O que a pessoa lê.
-
-    Específico de propósito: quem chega aqui já provou quem é, pelo Entra ID, e
-    dizer-lhe algo sobre a PRÓPRIA conta não revela nada que ela não saiba.
-    Vago aqui não protege ninguém e só produz um chamado a mais.
-    """
-    if not usuario.ativo:
-        return "Sua conta foi desativada. Peça a quem administra o portal."
-    if usuario.sem_autorizacao:
-        return "Seu acesso ainda não foi liberado. Peça a quem administra o portal."
-    return (
-        f"Seu acesso expirou em {usuario.acesso_expira_em:%d/%m/%Y}. "
-        "Peça a renovação a quem administra o portal."
-    )
 
 
 def _gravar_cookie(

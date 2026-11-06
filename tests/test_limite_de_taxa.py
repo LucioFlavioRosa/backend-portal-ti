@@ -8,7 +8,10 @@ quer barrar.
 
 from __future__ import annotations
 
+import math
 import time
+from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -26,6 +29,7 @@ from app.seguranca.limite_de_taxa import (
     custo_da_requisicao,
     ip_do_cliente,
 )
+from main import criar_app
 
 # -- o balde ------------------------------------------------------------------
 
@@ -334,9 +338,29 @@ def test_excesso_na_dependencia_tambem_vira_429():
     assert "Muitas requisições" in resposta.json()["detalhe"]
 
 
-def test_o_teto_por_ip_comporta_o_pico():
-    """Todos podem sair pelo mesmo IP; o balde por IP não pode barrar o pico."""
+def test_o_pico_saindo_do_mesmo_ip_passa_pela_pilha_real(monkeypatch):
+    """Todos podem sair pelo mesmo IP: 30 s de pico não barram ninguém, e o teto segue valendo.
+
+    São mais requisições que a capacidade do balde, então só passam se a reposição aguentar.
+    """
+    relogio = {"agora": 1000.0}
+    monkeypatch.setattr(
+        "app.seguranca.limite_de_taxa.time", SimpleNamespace(monotonic=lambda: relogio["agora"])
+    )
     padrao = Configuracao(_env_file=None)
-    pico = PICO_DE_PESSOAS * REQUISICOES_POR_PESSOA_POR_SEGUNDO
-    assert padrao.limite_por_ip_por_segundo >= pico
-    assert padrao.limite_por_ip_capacidade >= pico * 10  # dez segundos de rajada
+    monkeypatch.setattr("main.obter_configuracao", lambda: padrao)
+    cliente = TestClient(criar_app())
+
+    por_segundo = math.ceil(PICO_DE_PESSOAS * REQUISICOES_POR_PESSOA_POR_SEGUNDO)
+    assert por_segundo * 30 > padrao.limite_por_ip_capacidade
+
+    situacoes = Counter()
+    for _ in range(30):
+        relogio["agora"] += 1
+        for _ in range(por_segundo):
+            situacoes[cliente.get("/api/saude").status_code] += 1
+    assert situacoes == {200: por_segundo * 30}
+
+    # Com o relógio parado não há reposição: o balde tem que acabar.
+    rajada = [cliente.get("/api/saude") for _ in range(int(padrao.limite_por_ip_capacidade) + 1)]
+    assert rajada[-1].status_code == 429
