@@ -122,3 +122,8 @@ def test_funcao_declarada_como_para_sobe_a_parcial():
 def test_funcao_declarada_de_quem_caiu_em_cadeia_tambem_conta():
     r = simular("a", [infra("a", "b")], declaradas={"b": (FuncaoDeclarada("f1", "para"),)})
     assert _funcoes(r)["f1"].por == ("b",)
+
+
+def test_infra_sempre_derruba_mesmo_com_grau_informado():
+    r = simular("a", [Aresta(origem="a", destino="b", tipo="infra", grau="degrada")])
+    assert set(r.param) == {"b"}

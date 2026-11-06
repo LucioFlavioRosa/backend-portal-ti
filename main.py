@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import acesso, ativos, organizacao, vocabulario
+from app.api import acesso, ativos, grafo, organizacao, vocabulario
 from app.api.erros import registrar_tratadores
 
 # O SQLAlchemy só resolve chaves entre módulos depois de todas as tabelas importadas.
@@ -73,6 +73,7 @@ def criar_app() -> FastAPI:
     app.include_router(vocabulario.rotas)
     app.include_router(organizacao.rotas)
     app.include_router(ativos.rotas)
+    app.include_router(grafo.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])
     def saude() -> dict[str, str]:
