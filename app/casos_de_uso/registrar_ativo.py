@@ -293,4 +293,4 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         )
     )
     sessao.flush()
-    return montar_ficha(sessao, ativo)
+    return montar_ficha(sessao, ativo, autor)

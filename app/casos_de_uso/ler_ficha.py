@@ -18,7 +18,7 @@ from app.banco.tabelas_ativos import (
     CamadaDaFicha,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, Area
+from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.dominio.classificacao import classificar, respostas_do_json
@@ -31,6 +31,7 @@ from app.dominio.completude import (
 )
 from app.dominio.derivados import FonteDosDerivados, reaproveitar
 from app.dominio.erros import NaoEncontrado
+from app.dominio.identidade import UsuarioAtual
 from app.dominio.perguntas import (
     ContextoDoAtivo,
     Dispensa,
@@ -42,6 +43,11 @@ from app.dominio.perguntas import (
     quem_responde,
     resolver,
 )
+from app.dominio.politica import (
+    AlvoDaEdicao,
+    pode_definir_responsaveis,
+    pode_editar_ficha,
+)
 from app.esquemas.ativos import (
     AreaDoAtivo,
     CamadaDaFichaSaida,
@@ -52,6 +58,7 @@ from app.esquemas.ativos import (
     PaisagemSaida,
     Pendencia,
     PerguntaDaFicha,
+    PermissoesDaFicha,
     TriagemSaida,
 )
 
@@ -114,7 +121,21 @@ def _motivo_da_fila(a: Ativo) -> str | None:
     return f"sem natureza: {confirmar}{sufixo}"
 
 
-def montar_ficha(sessao: Session, a: Ativo) -> Ficha:
+def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
+    return sessao.get(Pessoa, id) if id else None
+
+
+def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
+    tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
+    negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    return AlvoDaEdicao(
+        torre_id=a.torre_id,
+        usuario_tecnico=tecnico.usuario_id if tecnico else None,
+        usuario_de_negocio=negocio.usuario_id if negocio else None,
+    )
+
+
+def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     areas = list(
         sessao.execute(
             select(AtivoArea, Area.nome)
@@ -211,6 +232,10 @@ def montar_ficha(sessao: Session, a: Ativo) -> Ficha:
         for c in sessao.scalars(select(CamadaDaFicha).order_by(CamadaDaFicha.numero))
     ]
 
+    tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
+    negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
+
     situacoes = situacao_dos_campos(paisagem)
     pendencias = [
         Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
@@ -240,6 +265,7 @@ def montar_ficha(sessao: Session, a: Ativo) -> Ficha:
             profundidade=a.profundidade,
             origem=a.classificacao_origem,
             respostas_do_registro=a.respostas_do_registro,
+            pai_nome=pai.nome if pai else None,
         ),
         triagem=(
             TriagemSaida(
@@ -258,6 +284,8 @@ def montar_ficha(sessao: Session, a: Ativo) -> Ficha:
             n2_id=a.n2_id,
             responsavel_tecnico_id=a.responsavel_tecnico_id,
             responsavel_negocio_id=a.responsavel_negocio_id,
+            responsavel_tecnico_nome=tecnico.nome if tecnico else None,
+            responsavel_negocio_nome=negocio.nome if negocio else None,
             cmdb_codigo=a.cmdb_codigo,
             criticidade=a.criticidade,
             criticidade_origem=a.criticidade_origem,
@@ -284,11 +312,15 @@ def montar_ficha(sessao: Session, a: Ativo) -> Ficha:
         camadas=camadas,
         pendencias=pendencias,
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=()),
+        permissoes=PermissoesDaFicha(
+            editar_ficha=pode_editar_ficha(usuario, alvo_da_edicao(sessao, a)),
+            definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
+        ),
     )
 
 
-def ler(sessao: Session, id: UUID) -> Ficha:
-    return montar_ficha(sessao, buscar_ativo(sessao, id))
+def ler(sessao: Session, id: UUID, usuario: UsuarioAtual) -> Ficha:
+    return montar_ficha(sessao, buscar_ativo(sessao, id), usuario)
 
 
 def historico(sessao: Session, id: UUID) -> list[ItemDoHistorico]:

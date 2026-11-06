@@ -442,3 +442,109 @@ def test_evento_de_registro_nao_tem_html(cliente, sessao):
     f = apoio.registrar(cliente, csrf, a.id, nome=f"<b>Negrito {apoio.sufixo()}</b>")
     evento = sessao.scalars(select(AtivoEvento).where(AtivoEvento.ativo_id == f["id"])).one()
     assert evento.dados is not None
+
+
+def test_a_ficha_diz_o_que_quem_le_pode_fazer(cliente, sessao, ficha):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
+        "editar_ficha": False,
+        "definir_responsaveis": False,
+    }
+
+
+def test_a_ficha_diz_que_a_plataforma_pode_tudo(cliente, sessao, ficha):
+    apoio.entra_com_papel(cliente, sessao)
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
+        "editar_ficha": True,
+        "definir_responsaveis": True,
+    }
+
+
+def test_a_ficha_devolvida_pela_escrita_tambem_diz_o_que_se_pode(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _paisagem(cliente, csrf, ficha, cmdb_codigo="CI-1")
+    assert r.status_code == 200, r.text
+    assert r.json()["permissoes"]["editar_ficha"] is True
+
+
+def test_responsavel_edita_a_propria_mas_nao_define_responsaveis(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    p = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id))
+    assert r.status_code == 200, r.text
+    apoio.entra(cliente, u)
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
+        "editar_ficha": True,
+        "definir_responsaveis": False,
+    }
+
+
+def test_gestor_fora_da_torre_nao_recebe_permissao(cliente, sessao, ficha):
+    t = apoio.torre(sessao)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    assert _paisagem(cliente, plataforma, ficha, torre_id=t.id).status_code == 200
+    gestor = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
+    apoio.entra(cliente, gestor)
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
+        "editar_ficha": False,
+        "definir_responsaveis": False,
+    }
+
+
+def test_a_ficha_da_o_nome_dos_responsaveis(cliente, sessao, ficha):
+    tecnico = apoio.pessoa(sessao)
+    negocio = apoio.pessoa(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _paisagem(
+        cliente,
+        csrf,
+        ficha,
+        responsavel_tecnico_id=str(tecnico.id),
+        responsavel_negocio_id=str(negocio.id),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["responsavel_tecnico_nome"] == tecnico.nome
+    assert r.json()["paisagem"]["responsavel_negocio_nome"] == negocio.nome
+
+
+def test_sem_responsavel_o_nome_e_nulo(cliente, sessao, ficha):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
+    assert paisagem["responsavel_tecnico_nome"] is None
+    assert paisagem["responsavel_negocio_nome"] is None
+
+
+def test_o_modulo_da_o_nome_do_sistema_principal(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    pai = apoio.registrar(cliente, csrf, a.id)
+    filho = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+            "quem": "fornecedor",
+        },
+    )
+    assert filho["classificacao"]["pai_nome"] == pai["nome"]
+    assert pai["classificacao"]["pai_nome"] is None
+
+
+def test_lista_de_funcoes_para_escolher(cliente, sessao):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    r = cliente.get("/api/funcoes")
+    assert r.status_code == 200, r.text
+    funcoes = r.json()
+    assert len(funcoes) == 103
+    assert set(funcoes[0]) == {"id", "nome", "bloco", "grupo"}
+    # Na ordem do mapa: o primeiro bloco do mapa vem antes.
+    assert funcoes[0]["bloco"] == "Estratégia e Planejamento"
+
+
+def test_lista_de_funcoes_exige_sessao(cliente):
+    assert cliente.get("/api/funcoes").status_code == 401

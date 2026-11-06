@@ -25,12 +25,11 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
-from app.casos_de_uso.ler_ficha import buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import (
-    AlvoDaEdicao,
     exigir_definir_responsaveis,
     exigir_edicao_da_ficha,
 )
@@ -55,18 +54,6 @@ CAMPOS_DE_CLASSIFICACAO = frozenset(
 TETO_DA_LISTA = 50
 
 
-def _alvo(sessao: Session, a: Ativo) -> AlvoDaEdicao:
-    def usuario(pessoa_id: UUID | None) -> UUID | None:
-        if pessoa_id is None:
-            return None
-        return sessao.scalar(select(Pessoa.usuario_id).where(Pessoa.id == pessoa_id))
-
-    return AlvoDaEdicao(
-        torre_id=a.torre_id,
-        usuario_tecnico=usuario(a.responsavel_tecnico_id),
-        usuario_de_negocio=usuario(a.responsavel_negocio_id),
-    )
-
 
 def _conferir_versao(a: Ativo, versao: int) -> None:
     if a.versao != versao:
@@ -84,7 +71,7 @@ def _carimbar(a: Ativo) -> None:
 def _para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> Ativo:
     """A trava de linha fecha a corrida entre conferir a versão e gravar."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, _alvo(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     _conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     return a
@@ -97,7 +84,7 @@ def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: st
 
 def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, _alvo(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
 
     extras = set(dados.model_extra or ())
     if extras & CAMPOS_DE_CLASSIFICACAO:
@@ -134,7 +121,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
 
     _carimbar(a)
     sessao.flush()
-    return montar_ficha(sessao, a)
+    return montar_ficha(sessao, a, autor)
 
 
 def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
@@ -221,7 +208,7 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     a.funcoes_confirmadas = dados.funcoes_confirmadas
     _carimbar(a)
     sessao.flush()
-    return montar_ficha(sessao, a)
+    return montar_ficha(sessao, a, autor)
 
 
 def editar_hospedagem(
@@ -241,7 +228,7 @@ def editar_hospedagem(
     a.hospedagem_confirmada = dados.hospedagem_confirmada
     _carimbar(a)
     sessao.flush()
-    return montar_ficha(sessao, a)
+    return montar_ficha(sessao, a, autor)
 
 
 def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Ficha:
@@ -263,7 +250,7 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
         )
     )
     sessao.flush()
-    return montar_ficha(sessao, a)
+    return montar_ficha(sessao, a, autor)
 
 
 def listar(sessao: Session, q: str | None) -> list[AtivoResumo]:

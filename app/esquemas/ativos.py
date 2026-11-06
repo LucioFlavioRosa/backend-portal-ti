@@ -147,6 +147,7 @@ class ClassificacaoSaida(BaseModel):
     profundidade: str | None
     origem: str | None
     respostas_do_registro: dict
+    pai_nome: str | None = None
 
 
 class TriagemSaida(BaseModel):
@@ -169,6 +170,8 @@ class PaisagemSaida(BaseModel):
     n2_id: str | None
     responsavel_tecnico_id: UUID | None
     responsavel_negocio_id: UUID | None
+    responsavel_tecnico_nome: str | None = None
+    responsavel_negocio_nome: str | None = None
     cmdb_codigo: str | None
     criticidade: str | None
     criticidade_origem: str | None
@@ -234,6 +237,13 @@ class DependenciasSaida(BaseModel):
     externos: list[dict] = []
 
 
+class PermissoesDaFicha(BaseModel):
+    """A tela esconde o que não pode; quem decide de verdade continua sendo a escrita."""
+
+    editar_ficha: bool
+    definir_responsaveis: bool
+
+
 class Ficha(BaseModel):
     id: UUID
     codigo: str
@@ -255,6 +265,7 @@ class Ficha(BaseModel):
     tecnologias: list[dict] = []
     dependencias: DependenciasSaida = DependenciasSaida()
     reclassificacao_pendente: dict | None = None
+    permissoes: PermissoesDaFicha
 
 
 class ItemDoHistorico(BaseModel):

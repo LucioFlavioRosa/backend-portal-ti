@@ -33,6 +33,12 @@ def exigir_edicao_da_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
         )
 
 
+def pode_definir_responsaveis(u: UsuarioAtual, torre_id: str | None) -> bool:
+    if not u.pode("define_responsaveis"):
+        return False
+    return u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)
+
+
 def exigir_definir_responsaveis(u: UsuarioAtual, *torres: str | None) -> None:
     """Vale para a torre de agora e para a de destino: mover exige alcançar as duas."""
     if not u.pode("define_responsaveis"):

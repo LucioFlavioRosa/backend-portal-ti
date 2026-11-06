@@ -74,8 +74,8 @@ def listar(
 
 
 @rotas.get("/ativos/{id}")
-def ler(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID) -> Ficha:
-    return ler_ficha.ler(sessao, id)
+def ler(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> Ficha:
+    return ler_ficha.ler(sessao, id, usuario)
 
 
 @rotas.get("/ativos/{id}/historico")

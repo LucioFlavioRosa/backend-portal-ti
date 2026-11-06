@@ -9,6 +9,13 @@ class _DoBanco(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class FuncaoParaEscolher(BaseModel):
+    id: str
+    nome: str
+    bloco: str
+    grupo: str | None
+
+
 class ItemDeDicionario(_DoBanco):
     codigo: str
     rotulo: str
