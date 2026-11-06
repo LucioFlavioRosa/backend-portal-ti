@@ -1,0 +1,182 @@
+"""Substituir as dependências declaradas numa ficha. As de outra ficha ou de resposta ficam."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia, Resposta
+from app.banco.tabelas_vocabulario import Funcao
+from app.casos_de_uso.consultar_dependencias import PREFIXO_DA_FICHA
+from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar
+from app.casos_de_uso.ler_ficha import montar_ficha
+from app.casos_de_uso.responder_ficha import esvaziar
+from app.dominio.dependencias import (
+    GRAUS,
+    SEM_DADOS,
+    SEM_IMPACTO,
+    SEM_INFRA,
+    conferir_ligacao,
+)
+from app.dominio.erros import RegraViolada
+from app.dominio.identidade import UsuarioAtual
+from app.esquemas.ativos import DependenciasEdicao, Ficha, LigacaoEntrada
+
+_FONTE_POR_TIPO = {"dados": "ficha:d1", "infra": "ficha:d2", "para": "ficha:d3"}
+
+
+def _chave(d: Dependencia | LigacaoEntrada) -> tuple:
+    externo = (d.destino_externo or "").strip() or None
+    return (d.origem_id, d.destino_id, externo, d.tipo, d.sentido_externo)
+
+
+def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
+    chaves = set()
+    for x in dados.ligacoes:
+        conferir_ligacao(
+            str(a.id),
+            tipo=x.tipo,
+            origem=str(x.origem_id),
+            destino=str(x.destino_id) if x.destino_id else None,
+            destino_externo=x.destino_externo,
+            grau=x.grau,
+            fluxo=x.fluxo,
+            situacao=x.situacao,
+            sentido_externo=x.sentido_externo,
+        )
+        chave = _chave(x)
+        if chave in chaves:
+            raise RegraViolada("A mesma ligação foi informada duas vezes.")
+        chaves.add(chave)
+
+    outros = {i for x in dados.ligacoes for i in (x.origem_id, x.destino_id) if i}
+    conhecidos = set(sessao.scalars(select(Ativo.id).where(Ativo.id.in_(outros))))
+    if conhecidos != outros:
+        raise RegraViolada("Escolha ativos que existam no inventário.")
+
+    pedidas = {f.funcao_id for f in dados.funcoes_afetadas}
+    if len(pedidas) != len(dados.funcoes_afetadas):
+        raise RegraViolada("A mesma função foi informada duas vezes.")
+    if any(f.grau not in GRAUS for f in dados.funcoes_afetadas):
+        raise RegraViolada("O grau é para ou degrada.")
+    if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(pedidas)))) != pedidas:
+        raise RegraViolada("Escolha funções do mapa de processos.")
+
+    tipos = {x.tipo for x in dados.ligacoes}
+    derruba = any(x.tipo == "para" and x.origem_id == a.id for x in dados.ligacoes)
+    if dados.sem_dados and "dados" in tipos:
+        raise RegraViolada("Marque que não troca dados só quando não houver integração.")
+    if dados.sem_infra and "infra" in tipos:
+        raise RegraViolada("Marque que não depende de infraestrutura só quando não houver nenhuma.")
+    if dados.sem_impacto and (derruba or dados.funcoes_afetadas):
+        raise RegraViolada("Marque que nada para junto só quando não houver nada informado.")
+
+
+def _aplicar_ligacoes(
+    sessao: Session, a: Ativo, ligacoes: list[LigacaoEntrada], autor: UsuarioAtual
+) -> None:
+    atuais = {
+        _chave(d): d
+        for d in sessao.scalars(
+            select(Dependencia).where(
+                or_(Dependencia.origem_id == a.id, Dependencia.destino_id == a.id)
+            )
+        )
+    }
+    def e_daqui(d: Dependencia) -> bool:
+        return d.declarada_no_ativo == a.id and d.fonte.startswith(PREFIXO_DA_FICHA)
+
+    desejadas = {_chave(x) for x in ligacoes}
+    for chave, d in atuais.items():
+        if e_daqui(d) and chave not in desejadas:
+            sessao.delete(d)
+    sessao.flush()
+
+    for x in ligacoes:
+        d = atuais.get(_chave(x))
+        if d is not None and not e_daqui(d):
+            # Quem declarou foi a outra ponta, ou nasceu de resposta: fica como está.
+            continue
+        grau = x.grau or ("para" if x.tipo == "para" else None)
+        fluxo = x.fluxo or ("negocio" if x.tipo == "dados" else None)
+        if d is None:
+            d = Dependencia(
+                origem_id=x.origem_id,
+                destino_id=x.destino_id,
+                destino_externo=(x.destino_externo or "").strip() or None,
+                sentido_externo=x.sentido_externo,
+                tipo=x.tipo,
+                fonte=_FONTE_POR_TIPO[x.tipo],
+                declarada_no_ativo=a.id,
+                criado_por=autor.id,
+            )
+            sessao.add(d)
+        d.grau = grau
+        d.fluxo = fluxo
+        d.meio = x.meio
+        d.frequencia = x.frequencia
+        d.mantido_por = x.mantido_por
+        d.situacao = x.situacao
+        d.observacao = x.observacao
+    sessao.flush()
+
+
+def _aplicar_funcoes(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
+    atuais = {
+        f.funcao_id: f
+        for f in sessao.scalars(
+            select(AtivoImpactoFuncao).where(AtivoImpactoFuncao.ativo_id == a.id)
+        )
+    }
+    desejadas = {f.funcao_id: f.grau for f in dados.funcoes_afetadas}
+    for funcao, linha in atuais.items():
+        if funcao not in desejadas:
+            sessao.delete(linha)
+    for funcao, grau in desejadas.items():
+        if funcao in atuais:
+            atuais[funcao].grau = grau
+        else:
+            sessao.add(AtivoImpactoFuncao(ativo_id=a.id, funcao_id=funcao, grau=grau))
+
+
+def _marcar(
+    sessao: Session, a: Ativo, pergunta: str, frase: str, marcado: bool, autor: UsuarioAtual
+) -> None:
+    """"Não troca dados" é uma resposta: sem ela, a pergunta ficaria pendente para sempre."""
+    r = sessao.get(Resposta, (a.id, pergunta))
+    if marcado:
+        if r is None:
+            sessao.add(
+                Resposta(
+                    ativo_id=a.id,
+                    pergunta_id=pergunta,
+                    valor=frase,
+                    origem="declarada",
+                    respondida_por=autor.id,
+                    versao=1,
+                )
+            )
+        elif r.valor != frase:
+            r.valor = frase
+            r.nao_sei = False
+            r.origem = "declarada"
+            r.derivada_de = None
+            r.respondida_por = autor.id
+            r.versao += 1
+    elif r is not None and r.valor == frase:
+        esvaziar(r, autor.id)
+
+
+def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioAtual) -> Ficha:
+    a = para_editar(sessao, id, autor, dados.versao)
+    _conferir(sessao, a, dados)
+    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor)
+    _aplicar_funcoes(sessao, a, dados)
+    _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
+    _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
+    _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
+    carimbar(a)
+    sessao.flush()
+    return montar_ficha(sessao, a, autor)

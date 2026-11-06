@@ -82,6 +82,10 @@ def test_a_ficha_ja_vem_na_forma_final_com_o_que_ainda_nao_existe_vazio(cliente,
         "depende_de": [],
         "derruba": [],
         "externos": [],
+        "funcoes_afetadas": [],
+        "sem_dados": False,
+        "sem_infra": False,
+        "sem_impacto": False,
     }
     assert 0 <= f["completude"] <= 1
 

@@ -16,13 +16,13 @@ def valor_da_resposta(p: PerguntaResolvida, valor: str | None, *, nao_sei: bool)
     """O valor a gravar. `None` é apagar: resposta vazia é pergunta sem resposta."""
     if p.motivo_da_dispensa:
         raise RegraViolada(f"Esta pergunta não se aplica a este ativo: {p.motivo_da_dispensa}.")
-    if p.tipo_resposta == "dependencias":
-        raise RegraViolada("As dependências se editam na lista de dependências do ativo.")
     if nao_sei:
         return NAO_SEI
     texto = (valor or "").strip()
     if not texto:
         return None
+    if p.tipo_resposta == "dependencias":
+        raise RegraViolada("As dependências se editam na lista de dependências do ativo.")
     if len(texto) > TAMANHO_MAXIMO:
         raise RegraViolada(f"Resposta longa demais: o limite é {TAMANHO_MAXIMO} caracteres.")
     if p.tipo_resposta == "opcoes" and texto not in (p.opcoes or ()):

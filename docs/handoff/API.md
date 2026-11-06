@@ -144,10 +144,10 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/dependencias` | `le` | recebe, envia, depende de, derruba; mais os externos |
-| PUT | `/api/ativos/{id}/dependencias` | edição | substitui as ligações **declaradas neste ativo** (`d1`/`d2`/`d3`/`d4`). As de `fonte = resposta:*` não são tocadas |
+| GET | `/api/ativos/{id}/dependencias` | `le` | `{recebe, envia, depende_de, derruba, externos, funcoes_afetadas, sem_dados, sem_infra, sem_impacto}`. Cada ligação traz os nomes, quem declarou e `editavel`. A ficha traz o mesmo em `dependencias` |
+| PUT | `/api/ativos/{id}/dependencias` | edição | `{versao, ligacoes, funcoes_afetadas, sem_dados, sem_infra, sem_impacto}`, com a versão do ativo. Substitui as ligações **declaradas neste ativo** (`d1`/`d2`/`d3`/`d4`). As de `fonte = resposta:*` e as declaradas na outra ponta não são tocadas. Devolve a ficha |
 | GET | `/api/dependencias` | `le` | todas as ligações, para a tela de Impacto |
-| GET | `/api/impacto/{id}` | `le` | a simulação: `{param: [{id, nivel, via}], degradam, possiveis, funcoes: [{id, estado, por, total, declarada}]}` |
+| GET | `/api/impacto/{id}` | `le` | a simulação: `{id, nome, criticidade, tolerancia, param: [{id, nome, nivel, criticidade, tolerancia, via}], degradam, possiveis, funcoes: [{id, nome, bloco, estado, por, total, declarada}], cobertura: {fichas, informam_infra, informam_para}}`. As frases ficam na tela |
 
 ## Catálogo de tecnologias
 

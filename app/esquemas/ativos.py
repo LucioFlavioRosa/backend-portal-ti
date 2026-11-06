@@ -255,12 +255,113 @@ class SeloSaida(BaseModel):
     vence_em: str | None = None
 
 
+class LigacaoSaida(BaseModel):
+    id: UUID
+    tipo: str
+    origem_id: UUID
+    origem_nome: str
+    destino_id: UUID | None
+    destino_nome: str | None
+    destino_externo: str | None
+    sentido_externo: str | None
+    grau: str | None
+    fluxo: str | None
+    meio: str | None
+    frequencia: str | None
+    mantido_por: str | None
+    situacao: str
+    observacao: str | None
+    fonte: str
+    declarada_no_ativo: UUID
+    declarada_nome: str
+    #: Só a ligação declarada nesta ficha se edita aqui; a outra se edita na ficha que a declarou.
+    editavel: bool = False
+
+
+class FuncaoAfetadaSaida(BaseModel):
+    funcao_id: str
+    nome: str
+    grau: str
+
+
 class DependenciasSaida(BaseModel):
-    recebe: list[dict] = []
-    envia: list[dict] = []
-    depende_de: list[dict] = []
-    derruba: list[dict] = []
-    externos: list[dict] = []
+    recebe: list[LigacaoSaida]
+    envia: list[LigacaoSaida]
+    depende_de: list[LigacaoSaida]
+    derruba: list[LigacaoSaida]
+    externos: list[LigacaoSaida]
+    funcoes_afetadas: list[FuncaoAfetadaSaida]
+    sem_dados: bool
+    sem_infra: bool
+    sem_impacto: bool
+
+
+class LigacaoEntrada(BaseModel):
+    tipo: str
+    origem_id: UUID
+    destino_id: UUID | None = None
+    destino_externo: str | None = None
+    sentido_externo: str | None = None
+    grau: str | None = None
+    fluxo: str | None = None
+    meio: str | None = None
+    frequencia: str | None = None
+    mantido_por: str | None = None
+    situacao: str = "ativa"
+    observacao: str | None = None
+
+
+class FuncaoAfetadaEntrada(BaseModel):
+    funcao_id: str
+    grau: str = "para"
+
+
+class DependenciasEdicao(BaseModel):
+    """O conjunto inteiro declarado nesta ficha: o que não vier aqui deixa de existir."""
+
+    versao: int
+    ligacoes: list[LigacaoEntrada] = []
+    funcoes_afetadas: list[FuncaoAfetadaEntrada] = []
+    sem_dados: bool = False
+    sem_infra: bool = False
+    sem_impacto: bool = False
+
+
+class AfetadoSaida(BaseModel):
+    id: UUID
+    nome: str
+    nivel: int
+    criticidade: str | None
+    tolerancia: str | None
+    via: list[LigacaoSaida]
+
+
+class FuncaoNaSimulacao(BaseModel):
+    id: str
+    nome: str
+    bloco: str
+    estado: str
+    por: list[UUID]
+    total: int
+    declarada: bool
+
+
+class CoberturaSaida(BaseModel):
+    fichas: int
+    informam_infra: int
+    informam_para: int
+
+
+class ImpactoSaida(BaseModel):
+    id: UUID
+    nome: str
+    criticidade: str | None
+    tolerancia: str | None
+    param: list[AfetadoSaida]
+    degradam: list[AfetadoSaida]
+    possiveis: list[AfetadoSaida]
+    funcoes: list[FuncaoNaSimulacao]
+    cobertura: CoberturaSaida
 
 
 class PermissoesDaFicha(BaseModel):
@@ -289,7 +390,7 @@ class Ficha(BaseModel):
     divergencias: list[dict] = []
     selo: SeloSaida = SeloSaida()
     tecnologias: list[dict] = []
-    dependencias: DependenciasSaida = DependenciasSaida()
+    dependencias: DependenciasSaida
     reclassificacao_pendente: dict | None = None
     permissoes: PermissoesDaFicha
     #: Em bytes. A tela confere antes de enviar; os limites são configuração do ambiente.

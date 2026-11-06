@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import Text, cast, delete, select
@@ -24,6 +23,7 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
+from app.casos_de_uso.edicao_de_ativo import carimbar, conferir_versao, para_editar
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, RegraViolada
@@ -55,28 +55,6 @@ TETO_DA_LISTA = 50
 
 
 
-def _conferir_versao(a: Ativo, versao: int) -> None:
-    if a.versao != versao:
-        raise Conflito(
-            "Alguém alterou esta ficha enquanto você editava. "
-            "Recarregue a página e confira antes de salvar."
-        )
-
-
-def _carimbar(a: Ativo) -> None:
-    a.versao += 1
-    a.atualizado_em = datetime.now(UTC)
-
-
-def _para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> Ativo:
-    """A trava de linha fecha a corrida entre conferir a versão e gravar."""
-    a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-    _conferir_versao(a, versao)
-    marcar_autor_na_sessao(sessao, autor.id)
-    return a
-
-
 def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: str) -> None:  # noqa: ANN001
     if codigo is not None and sessao.get(tabela, codigo) is None:
         raise RegraViolada(frase)
@@ -91,7 +69,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         raise RegraViolada("A classificação muda por pedido de reclassificação.")
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
-    _conferir_versao(a, dados.versao)
+    conferir_versao(a, dados.versao)
 
     enviados = dados.model_fields_set - {"versao"}
     mudam = {
@@ -122,7 +100,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     if "areas" in enviados:
         _trocar_areas(sessao, a, dados.areas or [])
 
-    _carimbar(a)
+    carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
@@ -201,14 +179,14 @@ def _trocar_filhos(sessao: Session, modelo, coluna, a: Ativo, desejados: set[str
 
 
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
-    a = _para_editar(sessao, id, autor, dados.versao)
+    a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
     conhecidas = set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(desejadas))))
     if conhecidas != desejadas:
         raise RegraViolada("Escolha funções do mapa de processos.")
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
     a.funcoes_confirmadas = dados.funcoes_confirmadas
-    _carimbar(a)
+    carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
@@ -217,7 +195,7 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
 def editar_hospedagem(
     sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
 ) -> Ficha:
-    a = _para_editar(sessao, id, autor, dados.versao)
+    a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.hospedagens)
     # "A confirmar" é a ausência de resposta: não convive com uma resposta.
     if len(desejadas) > 1:
@@ -229,7 +207,7 @@ def editar_hospedagem(
         raise RegraViolada("Escolha onde ele roda entre as opções da lista.")
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
     a.hospedagem_confirmada = dados.hospedagem_confirmada
-    _carimbar(a)
+    carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
@@ -241,10 +219,10 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
     exigir_definir_responsaveis(autor, a.torre_id)
     if a.situacao == "desativado":
         raise Conflito("Este ativo já está descontinuado.")
-    _conferir_versao(a, versao)
+    conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     a.situacao = "desativado"
-    _carimbar(a)
+    carimbar(a)
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
