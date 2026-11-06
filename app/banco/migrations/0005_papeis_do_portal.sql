@@ -1,0 +1,20 @@
+-- Os sete papéis de partida. Quem levanta não certifica o próprio levantamento.
+insert into papel (codigo, nome, le_inventario, registra_ativo, edita_ficha_propria,
+                   edita_ficha_da_torre, edita_qualquer_ficha, define_responsaveis,
+                   classifica_fila, decide_reclassificacao, aprova_selo_de_qualquer_ficha,
+                   cadastra_tecnologia, define_radar, aceita_excecao, resolve_divergencia,
+                   administra_acessos, administra_dicionarios) values
+  ('leitura',      'Leitura',
+   true,  false, false, false, false, false, false, false, false, false, false, false, false, false, false),
+  ('responsavel',  'Responsável',
+   true,  true,  true,  false, false, false, false, false, false, false, false, false, true,  false, false),
+  ('gestor_torre', 'Gestor de torre',
+   true,  true,  true,  true,  false, true,  false, false, false, false, false, false, true,  false, false),
+  ('levantamento', 'Levantamento',
+   true,  true,  true,  false, true,  true,  true,  false, false, false, false, false, true,  false, false),
+  ('arquitetura',  'Arquitetura',
+   true,  false, false, false, false, false, true,  true,  false, false, true,  true,  false, false, false),
+  ('catalogo',     'Catálogo',
+   true,  false, false, false, false, false, false, false, false, true,  false, false, false, false, false),
+  ('plataforma',   'Plataforma',
+   true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true);
