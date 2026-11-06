@@ -536,6 +536,29 @@ def test_revogar_de_outro_ativo_e_404_e_revogar_duas_vezes_tambem(cliente, csrf,
     assert cliente.delete(f"/api/ativos/{a['id']}/excecoes/{eid}", headers=csrf).status_code == 404
 
 
+def test_ativo_desativado_nao_conta_como_uso(cliente, csrf, area):
+    t = _cadastrar(cliente, csrf)
+    a = apoio.registrar(cliente, csrf, area.id)
+    a2 = _ligar(cliente, csrf, a, t).json()
+    r = cliente.post(
+        f"/api/ativos/{a['id']}/desativacao", json={"versao": a2["versao"]}, headers=csrf
+    )
+    assert r.status_code == 200, r.text
+    achada = next(x for x in cliente.get("/api/tecnologias").json() if x["id"] == t["id"])
+    assert achada["n_ativos"] == 0
+    assert cliente.get(f"/api/tecnologias/{t['id']}").json()["n_ativos"] == 0
+
+
+def test_a_aplicacao_so_apaga_a_ligacao(sessao):
+    """A suíte roda como superusuário: sem isto, a falta do direito só apareceria implantado."""
+
+    def pode(tabela):
+        return sessao.scalar(select(func.has_table_privilege("painel_app", tabela, "DELETE")))
+
+    assert pode("ativo_tecnologia") is True
+    assert pode("tecnologia") is False
+    assert pode("excecao_de_tecnologia") is False
+
 # -- permissões -------------------------------------------------------------------------
 
 
