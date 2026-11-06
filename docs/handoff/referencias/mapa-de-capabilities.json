@@ -1,0 +1,686 @@
+[
+ {
+  "id": "estrategia",
+  "nome": "Estratégia e Planejamento",
+  "area": "est",
+  "gcols": null,
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "estrategia-0",
+    "nome": "",
+    "cols": null,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P001",
+      "nome": "Novos Negócios"
+     },
+     {
+      "id": "P002",
+      "nome": "Relac. com Investidores"
+     },
+     {
+      "id": "P003",
+      "nome": "Captação financeira"
+     },
+     {
+      "id": "P004",
+      "nome": "Gestão da marca"
+     },
+     {
+      "id": "P005",
+      "nome": "Performance Corporativa"
+     },
+     {
+      "id": "P006",
+      "nome": "Gest. Portfólio Holding"
+     },
+     {
+      "id": "P007",
+      "nome": "Gestão orçamentária"
+     },
+     {
+      "id": "P008",
+      "nome": "Licença social para operar"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "regulatorios",
+  "nome": "Assuntos Regulatórios",
+  "area": "reg",
+  "gcols": null,
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "regulatorios-0",
+    "nome": "",
+    "cols": null,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P009",
+      "nome": "Gestão documental"
+     },
+     {
+      "id": "P010",
+      "nome": "Reajuste tarifário"
+     },
+     {
+      "id": "P011",
+      "nome": "Indicadores de serviço"
+     },
+     {
+      "id": "P012",
+      "nome": "Gestão de stakeholder"
+     },
+     {
+      "id": "P013",
+      "nome": "Reequilíbrios"
+     },
+     {
+      "id": "P014",
+      "nome": "Metas contratuais"
+     },
+     {
+      "id": "P015",
+      "nome": "Reporte regulatório"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "canais",
+  "nome": "Canais de Interação e Experiência",
+  "area": "can",
+  "gcols": "4fr 4fr 3fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "canais-0",
+    "nome": "Canais Tradicionais",
+    "cols": null,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P016",
+      "nome": "Lojas"
+     },
+     {
+      "id": "P017",
+      "nome": "Call Center"
+     },
+     {
+      "id": "P018",
+      "nome": "Postos Volantes"
+     },
+     {
+      "id": "P019",
+      "nome": "Totem"
+     }
+    ]
+   },
+   {
+    "id": "canais-1",
+    "nome": "Canais Digitais",
+    "cols": 4,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P020",
+      "nome": "Portal Institucional"
+     },
+     {
+      "id": "P021",
+      "nome": "Portal Cliente"
+     },
+     {
+      "id": "P022",
+      "nome": "Redes sociais"
+     },
+     {
+      "id": "P023",
+      "nome": "App Mobile"
+     },
+     {
+      "id": "P024",
+      "nome": "URA"
+     },
+     {
+      "id": "P025",
+      "nome": "Chatbot"
+     },
+     {
+      "id": "P026",
+      "nome": "Email"
+     },
+     {
+      "id": "P027",
+      "nome": "WhatsApp"
+     }
+    ]
+   },
+   {
+    "id": "canais-2",
+    "nome": "Atendimento",
+    "cols": null,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P028",
+      "nome": "Gestão de solicitações"
+     },
+     {
+      "id": "P029",
+      "nome": "Ouvidoria"
+     },
+     {
+      "id": "P030",
+      "nome": "Órgãos externos"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "comercial",
+  "nome": "Gestão Comercial",
+  "area": "com",
+  "gcols": "2fr 1fr 1fr 1fr 2fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "comercial-0",
+    "nome": "Relacionamento",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P031",
+      "nome": "Cadastro Clientes (Comercial)"
+     },
+     {
+      "id": "P032",
+      "nome": "Prospecção"
+     },
+     {
+      "id": "P033",
+      "nome": "Ofertas e campanhas"
+     },
+     {
+      "id": "P034",
+      "nome": "Retenção de fidelização"
+     }
+    ]
+   },
+   {
+    "id": "comercial-1",
+    "nome": "Leitura",
+    "cols": 1,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P035",
+      "nome": "Leitura e Impressão Simultânea (LIS)"
+     },
+     {
+      "id": "P036",
+      "nome": "Rotas de Leitura"
+     }
+    ]
+   },
+   {
+    "id": "comercial-2",
+    "nome": "Faturamento",
+    "cols": 1,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P037",
+      "nome": "Regras de Faturamento e Tarifárias"
+     },
+     {
+      "id": "P038",
+      "nome": "Cálculo e Emissão de Faturas"
+     }
+    ]
+   },
+   {
+    "id": "comercial-3",
+    "nome": "Arrecadação",
+    "cols": 1,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P039",
+      "nome": "Meios de Pagamento"
+     },
+     {
+      "id": "P040",
+      "nome": "Conciliação & Baixa de Pagamentos"
+     }
+    ]
+   },
+   {
+    "id": "comercial-4",
+    "nome": "Cobrança",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P041",
+      "nome": "Régua de Cobrança"
+     },
+     {
+      "id": "P042",
+      "nome": "Negociação & Parcelamento"
+     },
+     {
+      "id": "P043",
+      "nome": "Gestão de Cortes & Perdas Financeiras"
+     },
+     {
+      "id": "P044",
+      "nome": "Fiscalização"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "engenharia",
+  "nome": "Engenharia",
+  "area": "eng",
+  "gcols": "1fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "engenharia-0",
+    "nome": "Engenharia de operação",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P045",
+      "nome": "Simulação hidráulica, validação de projetos"
+     },
+     {
+      "id": "P046",
+      "nome": "Resiliência Hídrica"
+     },
+     {
+      "id": "P047",
+      "nome": "Análises de Viabilidade (DPA/DPE)"
+     },
+     {
+      "id": "P048",
+      "nome": "Automação e telemetria"
+     },
+     {
+      "id": "P049",
+      "nome": "Gestão de perdas"
+     },
+     {
+      "id": "P050",
+      "nome": "Padrões e Cadastro de Ativos (Técnico)"
+     },
+     {
+      "id": "P051",
+      "nome": "Hidrometria (Gestão de hidrômetros)"
+     }
+    ]
+   },
+   {
+    "id": "engenharia-1",
+    "nome": "Engenharia / obras",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P052",
+      "nome": "Gestão de metas contratuais"
+     },
+     {
+      "id": "P053",
+      "nome": "Obtenção e gestão de CAPEX"
+     },
+     {
+      "id": "P054",
+      "nome": "Planej., contratação e acompanhamento de obras"
+     },
+     {
+      "id": "P055",
+      "nome": "Medição e gestão de pagamentos"
+     },
+     {
+      "id": "P056",
+      "nome": "Obras de manutenção de ativos"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "operacao",
+  "nome": "Operação",
+  "area": "ope",
+  "gcols": "1fr 1fr 1fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "operacao-0",
+    "nome": "Água",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P057",
+      "nome": "Planejamento da Operação"
+     },
+     {
+      "id": "P058",
+      "nome": "Reservação e distribuição"
+     },
+     {
+      "id": "P059",
+      "nome": "Captação e tratamento"
+     },
+     {
+      "id": "P060",
+      "nome": "Gestão de mananciais"
+     }
+    ]
+   },
+   {
+    "id": "operacao-1",
+    "nome": "Esgoto",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P061",
+      "nome": "Planejamento da Operação"
+     },
+     {
+      "id": "P062",
+      "nome": "Coleta e gestão de resíduos"
+     },
+     {
+      "id": "P063",
+      "nome": "Tratamento"
+     },
+     {
+      "id": "P064",
+      "nome": "Qualidade e indicadores"
+     }
+    ]
+   },
+   {
+    "id": "operacao-2",
+    "nome": "Gestão de crise",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P065",
+      "nome": "Planos de contingência"
+     },
+     {
+      "id": "P066",
+      "nome": "Atendimentos emergenciais"
+     },
+     {
+      "id": "P067",
+      "nome": "Restauração de serviços"
+     },
+     {
+      "id": "P068",
+      "nome": "Gestão de indenizações"
+     }
+    ]
+   },
+   {
+    "id": "operacao-3",
+    "nome": "Controle de operação",
+    "cols": 3,
+    "full": true,
+    "funcs": [
+     {
+      "id": "P069",
+      "nome": "Monit. & Controle Tempo-Real (CCO)"
+     },
+     {
+      "id": "P070",
+      "nome": "Gestão de manobras e intervenções"
+     },
+     {
+      "id": "P071",
+      "nome": "Análise Performance Operação"
+     }
+    ]
+   },
+   {
+    "id": "operacao-4",
+    "nome": "Manutenção de Ativos",
+    "cols": 4,
+    "full": true,
+    "funcs": [
+     {
+      "id": "P072",
+      "nome": "Planejamento da Manutenção/Inspeção"
+     },
+     {
+      "id": "P073",
+      "nome": "Manutenção preditiva"
+     },
+     {
+      "id": "P074",
+      "nome": "Programação de serviços"
+     },
+     {
+      "id": "P075",
+      "nome": "Controle de Execução"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "campo",
+  "nome": "Serviço de campo",
+  "area": "cam",
+  "gcols": "1fr 1fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "campo-0",
+    "nome": "Planejamento e programação",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P076",
+      "nome": "Priorização, programação e roteirização de OS"
+     },
+     {
+      "id": "P077",
+      "nome": "Plano integrado de equipes e recursos"
+     },
+     {
+      "id": "P078",
+      "nome": "Acompanhamento e replanejamentos"
+     },
+     {
+      "id": "P079",
+      "nome": "Gestão de desempenho"
+     }
+    ]
+   },
+   {
+    "id": "campo-1",
+    "nome": "Execução de serviços",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P080",
+      "nome": "Agendamentos"
+     },
+     {
+      "id": "P081",
+      "nome": "Controle de qualidade"
+     },
+     {
+      "id": "P082",
+      "nome": "Controle de execução"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "suporte",
+  "nome": "Suporte corporativo",
+  "area": "sup",
+  "gcols": "1fr",
+  "rail": false,
+  "span": "",
+  "groups": [
+   {
+    "id": "suporte-0",
+    "nome": "Administrativo / financeiro",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P083",
+      "nome": "Finanças e tesouraria"
+     },
+     {
+      "id": "P084",
+      "nome": "Contábil e fiscal"
+     },
+     {
+      "id": "P085",
+      "nome": "Suprimentos e estoques"
+     },
+     {
+      "id": "P086",
+      "nome": "Frotas e facilities"
+     }
+    ]
+   },
+   {
+    "id": "suporte-1",
+    "nome": "Gestão de pessoas",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P087",
+      "nome": "Onboarding e carreira"
+     },
+     {
+      "id": "P088",
+      "nome": "Folha de pagamento"
+     },
+     {
+      "id": "P089",
+      "nome": "Avaliação de desempenho"
+     },
+     {
+      "id": "P090",
+      "nome": "Treinamento e academia"
+     }
+    ]
+   },
+   {
+    "id": "suporte-2",
+    "nome": "Compliance / Risco / EHS",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P091",
+      "nome": "Compliance"
+     },
+     {
+      "id": "P092",
+      "nome": "Auditoria / Riscos"
+     },
+     {
+      "id": "P093",
+      "nome": "Segurança do trabalho"
+     }
+    ]
+   },
+   {
+    "id": "suporte-3",
+    "nome": "Jurídico",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P094",
+      "nome": "Contencioso"
+     },
+     {
+      "id": "P095",
+      "nome": "Contratos"
+     },
+     {
+      "id": "P096",
+      "nome": "Trabalhista"
+     },
+     {
+      "id": "P097",
+      "nome": "Societário"
+     }
+    ]
+   },
+   {
+    "id": "suporte-4",
+    "nome": "Tecnologia",
+    "cols": 2,
+    "full": false,
+    "funcs": [
+     {
+      "id": "P098",
+      "nome": "Sustentação e melhorias"
+     },
+     {
+      "id": "P099",
+      "nome": "Projetos"
+     },
+     {
+      "id": "P100",
+      "nome": "Infraestrutura"
+     },
+     {
+      "id": "P101",
+      "nome": "Governança"
+     },
+     {
+      "id": "P102",
+      "nome": "Cibersegurança"
+     },
+     {
+      "id": "P103",
+      "nome": "Analíticos e IA"
+     }
+    ]
+   }
+  ]
+ }
+]

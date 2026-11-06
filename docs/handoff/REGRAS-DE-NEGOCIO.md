@@ -1,0 +1,711 @@
+# Regras de negócio
+
+**Este é o documento principal.** Cada seção diz a regra, onde ela mora no
+back e o critério de aceite (`[ ]`). A referência de comportamento é o
+protótipo v55: o nome da função dele vem entre colchetes, por exemplo
+[`regNat`], e o código está em `referencias/regras-do-prototipo.js`.
+
+Todas as regras desta página são **funções puras em `app/dominio/`**.
+
+---
+
+## 0. Princípios
+
+1. **Formulário, não descoberta.** O servidor nunca cria resposta que uma
+   pessoa não deu. As exceções são os derivados da §6, e eles ficam marcados.
+2. **A classificação nasce no registro.** Depois dele, só muda por
+   reclassificação aprovada pela Arquitetura (§10).
+3. **Tecnologia tem um caminho só: o Catálogo** (§11). O inventário guarda
+   ativos.
+4. **Uma base só para todos os números** (§13).
+5. **"Não sei" é resposta.** Ele é guardado como `nao_sei` e nunca vira vazio.
+6. **O servidor devolve dado, não HTML.** Mensagens de divergência, motivo de
+   quebra do selo e explicação do funil saem como campos estruturados mais um
+   texto simples. Quem estiliza (negrito, fonte da evidência) é o front. O
+   protótipo monta HTML nessas frases; o back não.
+
+---
+
+## 1. Identificação do ativo (passo 1 do registro) [`regOk('ident')`, `tecHits`, `normNome`]
+
+| Regra | Resultado |
+|---|---|
+| nome com 2+ caracteres, descrição ("o que faz") com 5+ | senão 422: "Preencha nome, o que ele faz e quem está registrando." |
+| quem registra | vem da sessão (`UsuarioAtual`). O protótipo pede o nome porque não tem login |
+| **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
+| nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
+| nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
+
+**Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
+colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
+impede o duplicado também sob concorrência.
+
+**Parece tecnologia** quando o nome:
+
+- tem 3+ caracteres;
+- não é nome exato de ativo;
+- **não** contém palavra de ativo (robô, robo, bot, chatbot, portal, app,
+  aplicativo, sistema, painel, dashboard, fluxo, automação, integração,
+  serviço, api, site, módulo, relatório);
+- casa com um produto ou nome do catálogo ou com um termo genérico
+  (windows server, sql server, oracle database, postgresql, mysql, red hat,
+  rhel, linux, ubuntu, .net, java, python, php, node, angular, react, hana,
+  tomcat, jboss, iis, apache, nginx, kubernetes, docker).
+
+Para nome curto (até 4 palavras), basta conter o produto. Para termo genérico,
+é preciso igualdade, prefixo, ou nome curto que contenha o termo **e** um
+dígito.
+
+A lista de termos genéricos é um dicionário em tabela, não uma constante.
+
+- [ ] "SQL Server 2019" avisa e bloqueia; com `instancia_propria` registra.
+- [ ] "Robô de cobrança em Python 3", "Portal Java do Cliente", "App Leitura 2024" e "Oracle Field Services" **não** são tomados por tecnologia.
+- [ ] "SAP S/4 HANA" já existente → 409 no registro e aviso na pré-checagem.
+- [ ] Nome com `<img src=x onerror=…>` é gravado como texto e devolvido como texto.
+- [ ] Nome de 160 caracteres é aceito (limite: 200).
+
+---
+
+## 2. Classificação (passo 2 do registro) [`regNat`, `regPossiveis`, `layerDe`]
+
+### 2.1 As perguntas (`referencias/perguntas.json` → `registro.perguntas`)
+
+| Chave | Pergunta | Valores |
+|---|---|---|
+| `campo` | Ele se comunica com equipamentos da operação? | `nao`, `usa`, `sinais`, `supervisorio`, `ns` |
+| `dentro` | Ele roda dentro de outro sistema? | `nao`, `sim`, `ns` |
+| `pai` | (se `dentro = sim`) qual é o sistema principal | id de ativo |
+| `quemDentro` | Quem fabricou esta parte? | `mesmo`, `outro`, `aegea`, `ns` |
+| `uso` | Qual é o papel principal dele? | `e` sistema de trabalho, `f` canal, `d` dados, `a` automação sem operador, `b` serviço usado por outros sistemas, `g` infraestrutura e identidade, `c` segurança, `ns` |
+| `quem` | Quem construiu este ativo? | `fornecedor`, `ti`, `fabrica`, `area`, `livre`, `ns` |
+| `fornecedor` | (texto livre) nome do fornecedor | — |
+
+### 2.2 A regra, na ordem de prioridade (não na ordem da tela)
+
+```
+1. campo ∈ {sinais, supervisorio}              → automacao_to
+   campo = ns                                  → fila ("conexão com campo a confirmar")
+2. dentro = sim:
+     quemDentro = mesmo                        → modulo (pai)
+     quemDentro = outro                        → extensao (pai, subtipo terceiro)
+     quemDentro = aegea e pai é desenvolvida   → desenvolvida (parte_de = pai)
+     quemDentro = aegea                        → extensao (pai, subtipo aegea)
+     quemDentro = ns                           → fila
+   dentro = ns                                 → fila
+3. uso ∈ {b, c, g}                             → componente
+   uso = d                                     → dados
+   uso = ns                                    → fila
+4. quem = ns                                   → fila
+   construído pela Aegea = quem ∈ {ti, area, fabrica}
+   uso = a:  Aegea → automacao;   senão → produto_mercado
+   uso e|f:  Aegea → desenvolvida; senão → produto_mercado
+```
+
+Cada resultado traz um `porque` em texto simples ("roda dentro do sistema
+principal e é do mesmo fabricante"), que a tela de resumo mostra.
+
+**Pergunta faltando** devolve `falta` (o passo não avança). **"Não sei"**
+devolve `confirmar` e o registro conclui: o ativo nasce **sem natureza**, entra
+na fila de classificação (§9) e recebe ficha Básica.
+
+### 2.3 O funil [`regPossiveis`]
+
+A cada resposta, o servidor devolve quantas e quais das 8 naturezas ainda são
+possíveis. A conta: para cada pergunta sem resposta (ou com `ns`), todos os
+valores do domínio; aplica-se a regra 2.2 a todas as combinações; o conjunto
+dos resultados é o que ainda é possível. Para `pai`, tente um ativo
+desenvolvido e um de mercado.
+
+Junto, o funil diz **qual resposta descartou** quais naturezas, comparando com
+o conjunto anterior.
+
+Isso é cálculo puro, sem banco. A rota (§API `POST /api/registro/funil`)
+existe para o front não duplicar a regra.
+
+- [ ] As 2.400 combinações de respostas dão a natureza da tabela 2.2 (teste de propriedade).
+- [ ] 786 combinações com "Não sei" mandam para a fila.
+- [ ] O funil só estreita: o conjunto nunca cresce quando se responde mais uma pergunta.
+- [ ] O funil nunca descarta a natureza que vai ser a final.
+
+### 2.4 Camada de arquitetura [`layerDe`]
+
+| Natureza | Camada |
+|---|---|
+| `automacao_to` | `to` |
+| `dados` | `dados` |
+| `automacao` | `integ` |
+| `modulo`, `extensao`, ou desenvolvida com `parte_de` | a camada do pai |
+| `componente` | uso `b` → `integ`; `g` → `infra`; `c` → `seg` |
+| demais | uso `a` → `integ`; `f` → `front`; `e` → `app` |
+
+- [ ] Toda classificação concluída tem uma camada válida entre `front`, `app`, `integ`, `dados`, `to`, `infra`, `seg`.
+
+---
+
+## 3. Modelo de gestão (passo 3) e alcance (passo 4)
+
+**Gestão:** um dos quatro códigos (`ti`, `compartilhada`, `fornecedor`,
+`isolada`), obrigatório para avançar. Sem gestão, o ativo fica na fila.
+
+**Alcance:**
+
+- áreas usuárias (uma ou mais);
+- **produto digital**, com três perguntas sim/não (`po`, `backlog`, `metrica`).
+  Elas são obrigatórias quando a natureza é `desenvolvida`, `produto_mercado`,
+  `dados` ou `extensao`, ou quando ainda não há natureza.
+
+O ativo é **produto digital** quando as três são "sim". Isso libera as
+perguntas `p1` e `p2`, que no `perguntas.json` aparecem com natureza
+`produto`. O protótipo exige as três; ver `PENDENCIAS.md`.
+
+**Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
+`isolada`), o responsável técnico é o ponto focal da TI, e o **aprovador do
+selo é o responsável de negócio** [`aprovador`]. Nos geridos pela TI ou de
+forma compartilhada, o aprovador é o responsável técnico.
+
+---
+
+## 4. Profundidade (passo 5) [`depthFor`]
+
+Quatro respostas (`sim`, `nao`, `nao_sei`). A profundidade conta os "sim":
+
+| "sim" | Profundidade |
+|---|---|
+| 0 ou 1 | `basica` |
+| 2 | `intermediaria` |
+| 3 ou 4 | `profunda` |
+
+**"Não sei" conta como "não".** O protótipo funciona assim, e isso pode
+subestimar a profundidade. Está em `PENDENCIAS.md`: implemente atrás de uma
+função única (`profundidade.contar_sim`), para a decisão mudar em um lugar só.
+
+Cada resposta guarda a **origem**:
+
+- `declarada`: a pessoa respondeu;
+- `confirmada`: confirmou uma proposta;
+- `padrao`: valor da carga, nunca respondido;
+- `alterada`: corrigida depois.
+
+Toda triagem nova é **versionada**: a anterior vai para o histórico, nunca é
+sobrescrita.
+
+- [ ] As 81 combinações de sim/não/não sei dão a profundidade da tabela.
+- [ ] 1 sim + 3 "não sei" → básica; 4 "não sei" → básica.
+
+---
+
+## 5. A ficha: o que se pergunta [`reqQs`, `naQ`, `naWhy`, `natMatch`, `optQs`]
+
+### 5.1 Camada 1 — Paisagem (campos do ativo)
+
+Os campos, quem responde e quando cada um está `ok`, `proposta`, `falta` ou
+`na` estão em `perguntas.json → camada_1_campos`. São eles:
+
+- o que faz;
+- responsável técnico;
+- código na CMDB (`na` para `isolada`);
+- N2 e owner;
+- área usuária;
+- situação;
+- funções do mapa de processos (`proposta` enquanto não confirmadas);
+- onde roda (`proposta` enquanto não confirmado; `falta` se inclui `confirmar`);
+- responsável de negócio;
+- criticidade;
+- tolerância à parada;
+- tecnologias de base (`na` se só SaaS ou módulo);
+- ferramenta da automação (só `automacao`, resposta `a3`).
+
+Os quatro campos de triagem (natureza, plataforma-pai, gestão, triagem) **não
+contam** na completude: eles são da classificação.
+
+**Responsável técnico proposto** [`pfProposta`]: num ativo gerido fora da TI
+sem responsável técnico, o owner do N2 aparece como proposta (conta meio).
+
+### 5.2 Camadas 2 a 5 — perguntas
+
+São 48 perguntas, com estes campos em `perguntas.json → perguntas`:
+`camada`, `nivel` (`intermediaria` ou `profunda`), `so_para_naturezas`,
+`nao_se_aplica_a_naturezas`, `nao_se_aplica_a_gestoes`, `texto_por_gestao`,
+`dica_por_gestao`, `dica_por_natureza`, `opcoes` e `tipo_resposta`.
+
+**Uma pergunta é obrigatória para o ativo quando:**
+
+1. o nível dela cabe na profundidade (Básica: nenhuma; Intermediária: nível
+   `intermediaria`; Profunda: as duas);
+2. **e** a natureza casa (`so_para_naturezas` vazio, ou contém a natureza; as
+   pseudonaturezas são `ext_aegea` e `ext_terceiro` para extensão por
+   subtipo, e `produto` para produto digital);
+3. **e** ela não é dispensada:
+   - pela gestão (`nao_se_aplica_a_gestoes`);
+   - pela natureza (`nao_se_aplica_a_naturezas`, por exemplo: módulo herda da
+     plataforma-pai contrato, licença e continuidade);
+   - pelos dois casos de automação: `i6` é coberta por `a5`, e `s7` por `a4`.
+
+A dispensa devolve o **motivo**, em texto.
+
+**Na Básica, `d1`, `d2` e `d3` aparecem como opcionais:** podem ser
+respondidas, alimentam o Impacto e **não** viram pendência.
+
+**O texto e a dica dependem da gestão e da natureza** (`texto_por_gestao`,
+`dica_por_gestao`, `dica_por_natureza`). O servidor devolve a pergunta já
+resolvida para aquele ativo: texto, dica, opções filtradas (§6.2) e motivo
+quando dispensada.
+
+**Quem responde cada camada muda com a gestão** [`whoOf`]:
+
+- `ti`: o texto da camada;
+- `compartilhada`: "Responsável técnico" vira "Responsável técnico +
+  administrador funcional (negócio)";
+- `fornecedor` e `isolada`: vira "Responsável de negócio", com o acréscimo
+  ", com apoio do fornecedor" no caso de `fornecedor`.
+
+Contagem esperada no v55 (só perguntas sem natureza):
+
+- [ ] Intermediária = **13** gerais; Profunda = **32** gerais. Em automação, 10 perguntas gerais deixam de valer e entram as próprias de robô.
+- [ ] Básica não exige nada além da Camada 1, e as três de dependência aparecem como opcionais.
+- [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
+- [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
+
+### 5.3 Completude [`completude`]
+
+```
+completude = ( Σ campos Camada 1 aplicáveis [ok = 1, proposta = 0,5, falta = 0]
+             + nº de perguntas obrigatórias respondidas )
+           / ( nº de campos Camada 1 aplicáveis + nº de perguntas obrigatórias )
+```
+
+Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio:
+"Não sei" conta como respondida.
+
+---
+
+## 6. Reaproveitar o que já foi dito [`derivados`, `aplicaDerivados`, `reaproveita`]
+
+Se a mesma informação for pedida em dois lugares, a chance de erro cresce. Por
+isso o servidor reaproveita.
+
+### 6.1 Derivados: respostas preenchidas a partir de outra resposta
+
+| Pergunta | Valor | Quando | Origem |
+|---|---|---|---|
+| `s1` | "Não" | triagem 2 (dados pessoais) = não **e** origem `declarada` | `registro` |
+| `o2` | "Fornecedor do produto" / "Área de negócio + TI" / "A própria área de negócio" | gestão `fornecedor` / `compartilhada` / `isolada` | `registro` |
+| `c2` | "Time interno da Aegea" / "Fábrica de software contratada" | `quem` = `ti` / `fabrica` | `registro` |
+| `i11`, `i4`, `i5` | "Responsabilidade do fornecedor (SaaS)" | onde roda é **só** `saas` **e** não foi recusado | `onde_roda` |
+
+**Regras de gravação:**
+
+- O derivado é gravado como resposta, com `origem = derivada` e
+  `derivada_de` (`registro` ou `onde_roda`).
+- Se a pessoa altera a resposta, a origem vira `declarada` e o derivado
+  **nunca** a sobrescreve de novo.
+- Se a fonte muda (por exemplo, a gestão foi reclassificada), o derivado que
+  ainda está intacto (`valor == valor derivado`) é recalculado; o que a pessoa
+  alterou fica.
+- Triagem com origem `padrao` (carga) **não** gera derivado. É a correção do v54:
+  antes, 154 ativos ganhavam `s1 = Não` sem ninguém ter respondido.
+- Os derivados são reaplicados no registro, na conclusão da fila, na
+  reclassificação aprovada e ao salvar a Camada 1.
+
+### 6.2 Reaproveitamento na pergunta (o que muda na tela, sem gravar)
+
+| Pergunta | O que muda |
+|---|---|
+| `s1` | triagem 2 = sim com origem diferente de `padrao` → tira a opção "Não" e acrescenta a dica "No registro você disse que ele guarda dados pessoais: falta só dizer o tipo." |
+| `o2` | gestão `ti` → tira "A própria área de negócio" |
+| `o4` | com `fornecedor` informado no registro → dica com o nome |
+| `b1` | com áreas no registro → dica com as áreas |
+| `i2` | com dependências de parada registradas → dica com o resumo [`resumoImpacto`] |
+| derivada intacta | dica "Preenchida a partir de …. Corrija se não for o caso." |
+
+- [ ] Nenhum ativo da carga ganha derivado de triagem com origem `padrao`.
+- [ ] Mudar a resposta derivada a torna `declarada`; reaplicar os derivados não a altera.
+- [ ] SaaS → `i11`, `i4`, `i5` preenchidas; mudar onde roda para Azure apaga os derivados intactos.
+
+---
+
+## 7. Dependências e impacto [`simular`, `rebuildDeps`]
+
+### 7.1 A ligação
+
+`dependencia(origem, destino, tipo, grau, fluxo, situacao, observacao, fonte)`:
+
+| Tipo | Sentido | Quem declara |
+|---|---|---|
+| `dados` | origem envia para destino | `d1` |
+| `infra` | **origem é o provedor**; se ela parar, o destino para | `d2` |
+| `para` | se a origem parar, o destino `para` ou `degrada` (`grau`) | `d3` |
+
+Mais:
+
+- `fluxo` ∈ {`negocio`, `identidade`, `logs`, `arquivos`};
+- `situacao` ∈ {`ativa`, `planejada`};
+- os detalhes de `d4` (meio, frequência e quem mantém) ficam na ligação;
+- **destino fora do inventário** é aceito como texto (`externo`), sem virar
+  ativo.
+
+### 7.2 Ligações que nascem de outra resposta
+
+Estas ligações levam `fonte = resposta:<pergunta>` e são recalculadas quando a
+resposta muda:
+
+- `a3` (ferramenta da automação) = "Power Automate" → ligação `infra` de
+  `microsoft-power-platform` para o robô, com observação `ferramenta`. Trocar a
+  ferramenta para UiPath **desfaz** a ligação.
+- `s4` (login) = "SSO pelo Microsoft Entra ID" → `infra` de
+  `microsoft-entraid`; "Active Directory (LDAP / Kerberos)" → `active-directory`.
+  Observação `login (Camada 5)`.
+
+O mapa `resposta → ativo provedor` é tabela, não constante.
+
+### 7.3 Simulação de parada
+
+A entrada é um ativo. O cálculo:
+
+1. Busca em largura pelas ligações `infra` e `para` que saem do ativo; anota o
+   **nível** (1, 2, …) e o **caminho** (`via`).
+2. `infra` sempre derruba (`para`). `para` respeita o `grau`; só o que **para**
+   propaga.
+3. **Possivelmente afetados:** os destinos de ligações `dados` que saem de algo
+   que parou e que ainda não estão no conjunto.
+4. **Funções:** para cada função do mapa, se algum ativo dela caiu, ela
+   **para** quando todos os ativos ativos dela pararam, e fica **parcial**
+   quando só parte parou. Funções declaradas no `d3` do ativo caído entram com o
+   grau declarado.
+
+- [ ] Toda ligação `infra` aparece na simulação.
+- [ ] A simulação roda para todos os ativos sem erro e sem laço infinito (grafo com ciclo).
+- [ ] Na Básica, `d2` = Entra ID entra no Impacto e não vira pendência.
+
+---
+
+## 8. Divergências [`triPre`, `conflitos`, `abertas`]
+
+São calculadas a cada leitura. Cada uma tem:
+
+- `id`;
+- `camada` (−1 triagem, 0 paisagem, 2 responsáveis);
+- `titulo`;
+- `descricao` em texto simples, com as `fontes` em campo próprio;
+- `assinatura` (`sig`);
+- `opcoes_de_correcao`.
+
+### 8.1 Triagem × evidência (`tri0`…`tri3`)
+
+Para cada pergunta da triagem, o servidor procura evidência forte na ficha:
+
+| Pergunta | Evidência de "sim" | Evidência de "não" |
+|---|---|---|
+| 1 processo crítico | criticidade Crítica ou Alta; ou tolerância de até 4 h | criticidade Baixa |
+| 2 dados pessoais | `s1` começa com "Sim" | `s1` = "Não" |
+| 3 internet ou terceiro | `s3` contém "internet"; gestão `fornecedor` confirmada; onde roda = SaaS confirmado; `o2` indica terceiro | — |
+| 4 cinco ou mais sistemas | 5+ ativos trocando dados com ele | — |
+
+Há divergência quando a evidência é forte e diz o contrário da resposta. "Não
+sei" não diverge.
+
+As opções de correção são: responder o outro valor na triagem; e, na pergunta 1
+com base em criticidade, corrigir a criticidade.
+
+### 8.2 Criticidade × tolerância (`crit-tol`)
+
+| Faixa | Criticidade | Tolerância |
+|---|---|---|
+| 0 | Crítica, Alta | até 4 h |
+| 1 | Média | até 24 h |
+| 2 | Baixa | mais de 24 h |
+
+As horas saem da tolerância [`hrs`]. Há divergência quando as faixas
+diferem, **exceto** Média com tolerância acima de 24 h.
+
+### 8.3 Gestão × quem sustenta (`gest-o2`)
+
+Só vale com a gestão confirmada.
+
+| Gestão | Valores de `o2` que divergem |
+|---|---|
+| `ti` | "A própria área de negócio" |
+| `fornecedor` | "Equipe interna da Aegea", "AMS (sustentação terceirizada)" |
+| `isolada` | "AMS", "Fornecedor do produto", "Misto: interna + terceiros" |
+
+As correções são: mudar `o2` para o valor sugerido da gestão, ou **pedir
+reclassificação** para a gestão que `o2` indica. A gestão não muda direto.
+
+### 8.4 Tolerância × Q2 da carga (`tol-q2`)
+
+Quando a resposta "Tempo até virar problema" do questionário Q2 (vindo da
+carga) cai em outra faixa que a tolerância registrada, há divergência. A regra
+da planilha é que o Q2 prevalece, então a correção proposta é usá-lo.
+
+### 8.5 Resolver
+
+Uma divergência sai de "aberta" de três jeitos:
+
+- aplicando uma correção;
+- com justificativa de 10+ caracteres, que grava
+  `divergencia_resolvida(assinatura, justificativa, por, quando)`;
+- por um pedido de reclassificação aceito.
+
+**A resolução vale para aquela assinatura.** Se os dados mudam e a divergência
+volta com outra assinatura, ela reabre. Pedido de reclassificação **recusado**
+reabre a divergência que o motivou.
+
+- [ ] Ficha com divergência aberta não pode ser aprovada.
+- [ ] Justificativa com menos de 10 caracteres é recusada (422).
+
+---
+
+## 9. Fila de classificação [`naFila`]
+
+A fila é dos ativos `tipo = sistema`, com situação diferente de
+`desativado`, e **sem natureza ou sem gestão**.
+
+Concluir a classificação de um ativo da fila:
+
+- é papel de quem tem `classifica_fila`;
+- usa o mesmo assistente do registro, em modo "confirmar";
+- grava a natureza, a gestão e a triagem com origem `declarada`;
+- reaplica os derivados;
+- registra no histórico.
+
+- [ ] Concluir tira o ativo da fila, e o número do Início cai junto (41 → 40 na carga atual).
+- [ ] Ativo na fila não pode receber selo.
+
+---
+
+## 10. Reclassificação [`openReg('reclass')`, `decideReclass`]
+
+**Pedir:** qualquer pessoa que edita a ficha. O pedido refaz o registro com as
+respostas novas e calcula natureza, gestão, profundidade e áreas. Ele exige
+justificativa de 10+ caracteres e fica `pendente`. **Um pendente por ativo.**
+
+**Enquanto pendente:** a ficha mantém a classificação atual e o selo **não pode
+ser aprovado** ("Há um pedido de reclassificação aguardando a Arquitetura:
+aprove depois da decisão.").
+
+**Aprovar** (só `decide_reclassificacao`):
+
+- a natureza, a gestão (confirmada), a profundidade e as áreas viram as do
+  pedido;
+- a triagem anterior vai para o histórico, e a nova é gravada com origem
+  `declarada`;
+- a camada de arquitetura é recalculada (§2.4);
+- os derivados são reaplicados;
+- `classificacao_origem = reclassificada`;
+- **o selo quebra** com "Classificação alterada (reclassificação aprovada pela
+  Arquitetura)";
+- o histórico registra "natureza antes → depois · profundidade antes → depois".
+
+**Recusar:** registra no histórico e reabre a divergência que gerou o pedido.
+
+- [ ] A natureza só muda depois da aprovação.
+- [ ] A ficha não tem rota que mude a natureza diretamente (`PATCH` com `natureza` → 422).
+
+---
+
+## 11. Catálogo de tecnologias [`compStatus`, `sysSuporte`, `setRadar`, `excValida`]
+
+### 11.1 Cadastrar uma versão
+
+| Regra | Mensagem |
+|---|---|
+| produto e versão obrigatórios | "Informe produto e versão." |
+| fonte da data obrigatória | "Informe a fonte da data (página do fabricante ou contrato)." |
+| quem cadastra | vem da sessão. O protótipo pede o nome |
+| suporte estendido não pode terminar antes do padrão | "O suporte estendido não pode terminar antes do padrão." |
+| produto + versão normalizados já existem | 409 "SQL Server 2019 (Microsoft) já está no catálogo." |
+| produto igual ao nome de um ativo | aviso: "Já existe um ativo com esse nome: …. Este catálogo guarda só a versão do software." |
+| tipo | `produto`, `banco`, `so`, `runtime`, `framework`, `ot` |
+
+- [ ] "  sql server " + " 2019 " é reconhecido como duplicado.
+- [ ] Nenhuma tentativa inválida cria linha.
+
+### 11.2 Situação de suporte, calculada pela data de hoje
+
+```
+sem data padrão                     → desconhecida
+padrão a mais de 365 dias           → suportado
+padrão nos próximos 365 dias        → proximo
+padrão vencido, estendido no futuro → estendido
+padrão e estendido vencidos         → sem
+```
+
+**Situação do ativo** [`sysSuporte`]:
+
+- `na` se só SaaS ou módulo;
+- `sem-dado` se não tem tecnologia;
+- senão, a pior situação entre as tecnologias **sem exceção válida**;
+- `excecao` quando há exceção e a pior restante não é `sem` nem `estendido`.
+
+A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
+
+### 11.3 Radar
+
+`adotar`, `manter`, `evitar`, `proibido`. É definido por `define_radar`, com
+`radar_fonte` (texto: "Arquitetura, comitê de 10/11"). O cadastro recebe uma
+**proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
+com fonte "Proposta Peers", que alguém confirma.
+
+`proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
+da decisão) sem exceção.
+
+### 11.4 Ligar tecnologia a ativo
+
+A ligação tem origem: `pessoa`, `proposta` ou `exemplo` (só na carga
+sintética). Ela não se aplica a ativo só em SaaS nem a módulo.
+
+### 11.5 Exceção (risco aceito)
+
+Grava ativo, tecnologia, `valida_ate`, justificativa (10+) e quem aceitou
+(`aceita_excecao`). Enquanto vale, a tecnologia sai da conta do risco do
+ativo; vencida, **quebra o selo**.
+
+- [ ] Mudar a data de fim de suporte de uma versão para o passado faz o selo dos ativos que a usam ir de aprovado para "verificação necessária".
+
+---
+
+## 12. Selo de qualidade [`seloInfo`, `seloBloqueio`, `aprovador`, `seloQuebra`]
+
+### 12.1 Aprovar
+
+Pode aprovar o **aprovador** do ativo (§3), ou quem tem
+`aprova_selo_de_qualquer_ficha`. A aprovação é **recusada** quando:
+
+| Bloqueio | Mensagem |
+|---|---|
+| situação `desativado` | "Sistema descontinuado: não recebe selo." |
+| na fila | "A classificação ainda está na fila da Peers: conclua a classificação antes de aprovar." |
+| reclassificação pendente | "Há um pedido de reclassificação aguardando a Arquitetura: aprove depois da decisão." |
+| divergência aberta | "Resolva as divergências antes de aprovar." |
+
+A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
+apaga as quebras anteriores: só as posteriores a ela contam.
+
+### 12.2 Estado, calculado na leitura
+
+- **Nunca aprovado:** sem aprovação.
+- **Aprovado:** última aprovação sem nenhum motivo abaixo.
+- **Verificação necessária:** há um ou mais motivos:
+  - quebras gravadas depois da aprovação (edição de campo da Camada 1 ou de
+    resposta, reclassificação aprovada);
+  - divergência aberta;
+  - prazo vencido: `aprovado_em + 12 meses` (Básica e Intermediária) ou
+    `+ 6 meses` (Profunda);
+  - exceção de tecnologia que venceu depois da aprovação;
+  - tecnologia ligada que ficou **sem suporte** depois da aprovação, e sem
+    exceção válida.
+
+A leitura devolve `estado`, `motivos[]`, `vence_em`, `dias_para_vencer` e o
+aprovador (nome e papel). O front destaca o selo a 30 dias do vencimento.
+
+**Toda edição** da Camada 1 e das respostas, depois de uma aprovação, grava uma
+quebra com o nome do campo ("Responsável técnico alterado"). A quebra é
+**fato gravado**, não cálculo.
+
+- [ ] Aprovar dá o selo; editar a ficha depois o derruba para "verificação necessária".
+- [ ] Com divergência ou pedido pendente, aprovar devolve 409 com a mensagem da tabela.
+
+---
+
+## 13. A base e as leituras [`visible`, `passFilter`]
+
+**A base** é o conjunto de ativos filtrado por:
+
+- torre (`todas` ou uma);
+- situação: `ativos` (padrão) = `em-uso`, `implementacao`, `substituicao`;
+  `todos`; ou uma situação específica.
+
+### 13.1 Início
+
+Os números, todos sobre a mesma base:
+
+- sistemas em uso;
+- na fila de classificação;
+- sem responsável técnico;
+- com divergência aberta;
+- selo (aprovado, verificar, nunca);
+- reclassificações pendentes;
+- tecnologias sem suporte em ativo crítico;
+- completude média.
+
+- [ ] Início = base filtrada = Tech for Business (152 na carga atual).
+- [ ] Fila do Início = ativos na fila (41); sem responsável técnico = base (21).
+
+### 13.2 Mapa de Capabilities
+
+Para cada função e bloco do mapa: quantos ativos ativos, e quais. Funções com 0,
+1 ou 2+ sistemas. Com uma simulação ativa, colore o que **para** e o que fica
+**parcial**.
+
+### 13.3 Tech for Business
+
+Os ativos agrupados por torre → N2 → owner, ou por área usuária, com o
+responsável e a situação. Não tem filtro próprio além da base: o filtro de
+torre escolhido no Mapa **não** fica escondido aqui.
+
+### 13.4 Tech for Tech
+
+Três visões:
+
+- **Onde roda:** por hospedagem (`saas`, `azure`, `onprem`, `ot`, `confirmar`),
+  com o confirmado separado do proposto.
+- **Risco tecnológico:** tecnologia × situação de suporte × radar, com os
+  ativos de cada célula e a criticidade deles. Mostra as exceções.
+- **Plataformas e módulos** [`plataformasHtml`, `platRiscos`]: para cada
+  ativo que é pai de algo, os grupos:
+  - módulos;
+  - extensões de terceiro;
+  - customizações da Aegea;
+  - partes;
+  - automações que usam a plataforma como ferramenta.
+
+  Cada item traz os riscos: extensão não testada a cada atualização ("Não" ou
+  "Às vezes" em `e2`); ninguém corrige se a atualização quebrar (`e1`);
+  módulo licenciado e sem uso (`m2`); sem responsável técnico.
+
+### 13.5 Avaliação [`cobertura`]
+
+Quatro grupos do IT Score for I&O. Cada linha é um indicador:
+
+- `rotulo`;
+- `nivel`;
+- `base` (quantos entram);
+- `ok` (quantos cumprem);
+- `falta[]`, com os ativos;
+- `nota`.
+
+As linhas e as condições estão em `cobertura()` no protótipo e devem ser
+portadas uma a uma. Exemplos:
+
+- "Responsável técnico e N2 definidos";
+- "Código na CMDB informado" (sem `isolada`);
+- "Dependências registradas" (`d1` e `d2` respondidas);
+- "Sistemas críticos com suporte do fabricante";
+- "Fichas com selo aprovado";
+- "RPO definido".
+
+### 13.6 Busca
+
+Busca por nome, descrição, responsável e tecnologia (`pg_trgm`). Devolve até 8
+sugestões rápidas e uma lista completa. A busca sem resultado devolve lista
+vazia, não erro.
+
+### 13.7 Glossário
+
+Os termos da tela vêm do servidor (`vocabularios.json → GLOSSARIO`), para não
+existirem dois textos.
+
+---
+
+## 14. Histórico da ficha
+
+Toda mudança de ativo, resposta, triagem, ligação de tecnologia e dependência é
+registrada **por gatilho** (`ativo_auditoria`: campo, antes, depois, usuário,
+conta do banco). Os fatos de domínio entram em `ativo_evento`, em frase de
+gente:
+
+- "Selo aprovado por …";
+- "Reclassificação aprovada pela Arquitetura: … → …";
+- "Divergência resolvida com justificativa".
+
+A tela da ficha mostra os dois, do mais novo para o mais antigo.

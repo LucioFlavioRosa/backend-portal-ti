@@ -1,0 +1,163 @@
+# API
+
+Tudo sob `/api`. JSON em `snake_case`. Datas ISO.
+
+> **O front já existe.** Antes de implementar uma etapa, abra o cliente HTTP do
+> front (as chamadas que ele faz, e os campos que ele lê) e **reconcilie** com
+> esta tabela. Onde o front já decidiu um nome ou uma forma razoável, siga o
+> front e atualize este arquivo no mesmo PR. Onde o front espera algo que viola
+> uma regra (por exemplo, `PATCH` de natureza), a regra vence e a diferença vai
+> para `PENDENCIAS.md`.
+
+**Erros:**
+
+| Status | Erro | Quando |
+|---|---|---|
+| 401 | `SessaoAusente` | sem sessão |
+| 403 | `NaoAutorizado` | sem permissão |
+| 404 | `NaoEncontrado` | não existe ou fora do alcance. Sempre "Registro não encontrado.", sem eco do id |
+| 409 | `Conflito` | o estado recusa: duplicado, versão desatualizada, selo bloqueado, pedido pendente |
+| 422 | `RegraViolada` | o pedido está errado |
+
+O corpo de erro é `{"detalhe": "<frase>", "campo": "<opcional>", "referencia": "<código para o suporte>"}`.
+
+**Escrita** exige `X-CSRF-Token`. `PATCH` exige `versao` no corpo.
+
+A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
+`le_inventario`.
+
+## Plataforma (reaproveitado)
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/saude` | público | `{"situacao":"ok","ambiente":…}`. É a sonda da infra |
+| GET | `/api/auth/login` | público | começa o OIDC |
+| GET | `/api/auth/callback` | público | volta do Entra e cria a sessão |
+| POST | `/api/auth/logout` | logado | encerra |
+| GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
+| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
+
+## Vocabulário
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
+| GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes |
+| GET | `/api/organizacao` | `le` | torres → N2 → owner; áreas; líderes |
+| POST/PUT | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | manter |
+| GET | `/api/pessoas?q=` | `le` | busca de pessoa para responsável |
+
+## Registro (o assistente de 6 passos)
+
+O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
+**conclusão** (grava tudo numa transação).
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| POST | `/api/registro/identificacao` | `registra_ativo` | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
+| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?}` |
+| POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4]}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo}` |
+| POST | `/api/ativos` | `registra_ativo` | **conclui o registro.** O corpo e a resposta estão abaixo |
+
+Corpo do `POST /api/ativos`:
+
+```json
+{ "nome": "…", "descricao": "…", "instancia_propria": false,
+  "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
+  "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"po":"nao","backlog":"nao","metrica":"nao"},
+  "triagem": ["sim","nao","nao_sei","nao"] }
+```
+
+O servidor:
+
+1. recalcula a natureza (**não confia** na que o front calculou);
+2. calcula a camada de arquitetura, a profundidade e os derivados;
+3. grava o ativo, a triagem (origem `declarada`) e o evento `registrado`;
+4. devolve `201` com a ficha (como em `GET /api/ativos/{id}`) e `na_fila: true`
+   se a natureza ficou para confirmar.
+
+Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
+
+## Ativos e ficha
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências |
+| GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente |
+| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
+| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`. Recusa pergunta dispensada para o ativo (422 com o motivo). Recalcula as ligações que nascem da resposta (§7.2 das regras). Torna a origem `declarada`. Quebra o selo |
+| PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
+| PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
+| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica) |
+| GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo |
+| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`, até 25 MB) para o Blob |
+| GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |
+
+\* **edição** é `edita_qualquer_ficha`, ou `edita_ficha_da_torre` com o ativo
+no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
+
+## Classificação, fila e reclassificação
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo (`sem natureza: fabricante a confirmar`) |
+| POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
+| POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | pedido: respostas do registro, gestão, áreas, triagem e justificativa (10+). 409 se já houver um pendente |
+| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois |
+| POST | `/api/reclassificacoes/{pid}/decisao` | `decide_reclassificacao` | `{aprovar: bool, motivo?}`. Aprovar aplica §10 das regras. 409 se quem decide é quem pediu |
+
+## Divergências e selo
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica |
+| POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. A opção "mudar a gestão" cria um pedido de reclassificação |
+| GET | `/api/ativos/{id}/selo` | `le` | estado, motivos, vence em, aprovador, bloqueio |
+| POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
+
+## Dependências e impacto
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/ativos/{id}/dependencias` | `le` | recebe, envia, depende de, derruba; mais os externos |
+| PUT | `/api/ativos/{id}/dependencias` | edição | substitui as ligações **declaradas neste ativo** (`d1`/`d2`/`d3`/`d4`). As de `fonte = resposta:*` não são tocadas |
+| GET | `/api/dependencias` | `le` | todas as ligações, para a tela de Impacto |
+| GET | `/api/impacto/{id}` | `le` | a simulação: `{param: [{id, nivel, via}], degradam, possiveis, funcoes: [{id, estado, por, total, declarada}]}` |
+
+## Catálogo de tecnologias
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/tecnologias?tipo=&situacao=&radar=&q=` | `le` | com a situação de suporte calculada e o nº de ativos que usam |
+| GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam |
+| POST | `/api/tecnologias/pre-checagem` | `cadastra_tecnologia` | avisos: duplicado, nome de ativo |
+| POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar |
+| PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte. A resposta informa quantos selos mudam de estado com a nova data |
+| PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{radar, fonte}` |
+| PUT | `/api/ativos/{id}/tecnologias` | edição | liga e desliga. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |
+| POST | `/api/ativos/{id}/excecoes` | `aceita_excecao` | `{tecnologia_id, valida_ate, justificativa}` |
+| DELETE | `/api/ativos/{id}/excecoes/{eid}` | `aceita_excecao` | revoga (`revogada_em`) |
+
+## Leituras
+
+Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência
+`obter_recorte`.
+
+| Método | Rota | O que devolve |
+|---|---|---|
+| GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique) |
+| GET | `/api/capabilities` | blocos → funções, com `ativos[]` e a contagem; `?impacto=<id>` acrescenta `estado` |
+| GET | `/api/tech-for-business?agrupar=org\|area` | a árvore torre → N2 → owner → ativos, ou área → ativos |
+| GET | `/api/tech-for-tech/onde-roda` | por hospedagem, confirmado × proposto |
+| GET | `/api/tech-for-tech/risco` | tecnologia × situação × radar, com os ativos e as exceções |
+| GET | `/api/tech-for-tech/plataformas` | por plataforma-pai: módulos, extensões de terceiro, customizações, partes e automações, cada um com os riscos |
+| GET | `/api/tech-for-tech/padroes` | o radar da Arquitetura e o uso de cada posição |
+| GET | `/api/avaliacao` | os grupos e linhas de §13.5, com `base`, `ok` e `falta[]` |
+| GET | `/api/busca?q=&limite=8` | sugestões; sem `limite`, a lista completa |
+
+Todas são `le`.
+
+## Exportação
+
+Fora de escopo agora: o front não tem o botão (T3).
