@@ -1,0 +1,124 @@
+"""Responder uma pergunta da ficha e reaplicar os derivados."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.banco.autoria import marcar_autor_na_sessao
+from app.banco.tabelas_ativos import Ativo, Resposta
+from app.casos_de_uso.ler_ficha import (
+    alvo_da_edicao,
+    buscar_ativo,
+    catalogo_de_perguntas,
+    contexto_do_ativo,
+    fonte_dos_derivados,
+    montar_ficha,
+    pergunta_que_vale,
+)
+from app.dominio.derivados import (
+    RespostaGravada,
+    aplicar,
+    derivados,
+    reaproveitar,
+)
+from app.dominio.erros import Conflito
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.perguntas import resolver
+from app.dominio.politica import exigir_edicao_da_ficha
+from app.dominio.respostas import valor_da_resposta
+from app.esquemas.ativos import Ficha, RespostaEdicao
+
+RESPOSTA_DESATUALIZADA = (
+    "Alguém respondeu esta pergunta enquanto você editava. "
+    "Recarregue a página e confira antes de salvar."
+)
+
+
+def responder(
+    sessao: Session, id: UUID, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
+) -> Ficha:
+    # A trava do ativo fecha a corrida entre conferir a versão e gravar, inclusive na resposta nova.
+    a = buscar_ativo(sessao, id, trava=True)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    ctx = contexto_do_ativo(a)
+    pergunta = pergunta_que_vale(sessao, pergunta_id, ctx)
+    resolvida = reaproveitar(resolver(pergunta, ctx), fonte_dos_derivados(sessao, a))
+    valor = valor_da_resposta(resolvida, dados.valor, nao_sei=dados.nao_sei)
+
+    atual = sessao.get(Resposta, (a.id, pergunta_id))
+    if (atual.versao if atual else 0) != dados.versao:
+        raise Conflito(RESPOSTA_DESATUALIZADA)
+
+    marcar_autor_na_sessao(sessao, autor.id)
+    if valor is None:
+        if atual:
+            sessao.delete(atual)
+    elif atual:
+        atual.valor = valor
+        atual.nao_sei = dados.nao_sei
+        atual.origem = "declarada"
+        atual.derivada_de = None
+        atual.respondida_por = autor.id
+        atual.respondida_em = datetime.now(UTC)
+        atual.versao += 1
+    else:
+        sessao.add(
+            Resposta(
+                ativo_id=a.id,
+                pergunta_id=pergunta_id,
+                valor=valor,
+                nao_sei=dados.nao_sei,
+                origem="declarada",
+                respondida_por=autor.id,
+                versao=1,
+            )
+        )
+    sessao.flush()
+    return montar_ficha(sessao, a, autor)
+
+
+def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
+    """§6.1. Só mexe em derivado intacto ou em pergunta sem resposta."""
+    if a.tipo != "sistema" or not a.profundidade:
+        return
+    gravadas = {
+        r.pergunta_id: r for r in sessao.scalars(select(Resposta).where(Resposta.ativo_id == a.id))
+    }
+    plano = aplicar(
+        derivados(fonte_dos_derivados(sessao, a)),
+        {
+            pid: RespostaGravada(r.valor, r.origem, r.derivada_de)
+            for pid, r in gravadas.items()
+        },
+        catalogo_de_perguntas(sessao),
+        contexto_do_ativo(a),
+    )
+    for pid in plano.apagar:
+        sessao.delete(gravadas[pid])
+    agora = datetime.now(UTC)
+    for pid, derivado in plano.gravar.items():
+        r = gravadas.get(pid)
+        if r is None:
+            sessao.add(
+                Resposta(
+                    ativo_id=a.id,
+                    pergunta_id=pid,
+                    valor=derivado.valor,
+                    origem="derivada",
+                    derivada_de=derivado.derivada_de,
+                    versao=1,
+                )
+            )
+        else:
+            r.valor = derivado.valor
+            r.nao_sei = False
+            r.origem = "derivada"
+            r.derivada_de = derivado.derivada_de
+            r.respondida_por = None
+            r.respondida_em = agora
+            r.versao += 1
+    sessao.flush()

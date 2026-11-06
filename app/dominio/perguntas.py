@@ -71,6 +71,31 @@ class PerguntaResolvida:
     motivo_da_dispensa: str | None
 
 
+#: Campo da Camada 1 guardado como resposta, sem linha em `pergunta` (MODELO §6).
+FERRAMENTA_DA_AUTOMACAO = Pergunta(
+    id="a3",
+    camada=1,
+    secao="paisagem",
+    texto="Ferramenta da automação",
+    nivel="intermediaria",
+    opcional_na_basica=False,
+    tipo_resposta="opcoes",
+    tipo_dependencia=None,
+    opcoes=(
+        "Power Automate",
+        "UiPath",
+        "Automation Anywhere",
+        "Script agendado (Python, PowerShell…)",
+        "Outra",
+    ),
+    dica=None,
+    exemplo=None,
+    so_para_naturezas=("automacao",),
+    ordem=0,
+    dispensas=(),
+    variantes=(),
+)
+
 def natureza_casa(p: Pergunta, ctx: ContextoDoAtivo) -> bool:
     """`ext_aegea`, `ext_terceiro` e `produto` são pseudonaturezas de `so_para_naturezas`."""
     if not p.so_para_naturezas:

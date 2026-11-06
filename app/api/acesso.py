@@ -90,6 +90,7 @@ PROVEDOR_RECUSOU = "provedor_recusou"
 PEDIDO_INVALIDO = "pedido_invalido"
 LOGIN_NAO_CONCLUIDO = "login_nao_concluido"
 EMAIL_EM_CONFLITO = "email_em_conflito"
+SSO_INDISPONIVEL = "sso_indisponivel"
 CODIGO_DA_NEGATIVA = {
     registrar_acesso.NEGADO_INATIVO: "conta_desativada",
     registrar_acesso.NEGADO_SEM_PAPEL: "acesso_nao_liberado",
@@ -102,6 +103,7 @@ CODIGOS_DE_RECUSA = frozenset(
         PEDIDO_INVALIDO,
         LOGIN_NAO_CONCLUIDO,
         EMAIL_EM_CONFLITO,
+        SSO_INDISPONIVEL,
         *CODIGO_DA_NEGATIVA.values(),
     }
 )
@@ -169,13 +171,8 @@ def login(
 ) -> RedirectResponse:
     """Começa o fluxo. Redireciona para a tela da Microsoft."""
     if not configuracao.sso_ligado:
-        # 503, e não 404: a rota EXISTE e vai voltar. 404 diria "isto nunca
-        # existiu", e quem estivesse depurando procuraria o erro no lugar
-        # errado. `Retry-After` fica de fora porque não há data prometida.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="O acesso pelo SSO da Microsoft ainda não está liberado.",
-        )
+        # É navegação de topo: um erro em JSON apareceria cru no navegador.
+        return RedirectResponse(f"/?erro={SSO_INDISPONIVEL}", status_code=status.HTTP_303_SEE_OTHER)
 
     desafio = novo_desafio()
     estado = secrets.token_urlsafe(32)
@@ -228,8 +225,8 @@ def callback(
 ) -> RedirectResponse:
     """Recebe o `code`, valida tudo e cria a sessão."""
     if not configuracao.sso_ligado:
-        # Mesmo motivo do `/auth/login`: com o SSO desligado ninguém deveria
-        # chegar aqui, e quem chegar recebe a mesma resposta em vez de um 500.
+        # 503, e não 404: a rota existe e vai voltar. Ninguém deveria chegar aqui com o SSO
+        # desligado, então não há tela a mostrar.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="O acesso pelo SSO da Microsoft ainda não está liberado.",

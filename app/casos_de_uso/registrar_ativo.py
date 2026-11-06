@@ -26,6 +26,7 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, montar_ficha
+from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.classificacao import (
     PERGUNTAS_DE_PRODUTO,
     VALORES_DAS_RESPOSTAS,
@@ -305,4 +306,5 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         )
     )
     sessao.flush()
+    reaplicar_derivados(sessao, ativo)
     return montar_ficha(sessao, ativo, autor)

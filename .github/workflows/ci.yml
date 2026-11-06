@@ -80,9 +80,18 @@ jobs:
       # A suíte cria e migra o próprio banco. Sem ele, falha em vez de pular.
       BANCO_URL_TESTE: postgresql+psycopg2://postgres:postgres@localhost:5432/painel_tecnologia
       EXIGIR_BANCO_NOS_TESTES: "1"
+      # A conta pública de desenvolvimento do Azurite, da documentação da Microsoft.
+      BLOB_URL_TESTE: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
 
     steps:
       - uses: actions/checkout@v7
+
+      # Não é `services`: o serviço do Actions não aceita trocar o comando, e o cliente novo
+      # do Storage precisa do `--skipApiVersionCheck`.
+      - name: Azurite
+        run: >-
+          docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite:3.33.0
+          azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
 
       - uses: actions/setup-python@v6
         with:

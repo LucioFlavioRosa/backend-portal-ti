@@ -1,0 +1,32 @@
+"""O que vale como resposta de uma pergunta da ficha. A pergunta já vem resolvida para o ativo."""
+
+from __future__ import annotations
+
+import re
+
+from app.dominio.erros import RegraViolada
+from app.dominio.perguntas import PerguntaResolvida
+
+NAO_SEI = "Não sei"
+TAMANHO_MAXIMO = 4000
+_MES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
+def valor_da_resposta(p: PerguntaResolvida, valor: str | None, *, nao_sei: bool) -> str | None:
+    """O valor a gravar. `None` é apagar: resposta vazia é pergunta sem resposta."""
+    if p.motivo_da_dispensa:
+        raise RegraViolada(f"Esta pergunta não se aplica a este ativo: {p.motivo_da_dispensa}.")
+    if p.tipo_resposta == "dependencias":
+        raise RegraViolada("As dependências se editam na lista de dependências do ativo.")
+    if nao_sei:
+        return NAO_SEI
+    texto = (valor or "").strip()
+    if not texto:
+        return None
+    if len(texto) > TAMANHO_MAXIMO:
+        raise RegraViolada(f"Resposta longa demais: o limite é {TAMANHO_MAXIMO} caracteres.")
+    if p.tipo_resposta == "opcoes" and texto not in (p.opcoes or ()):
+        raise RegraViolada("Escolha uma das opções da pergunta.")
+    if p.tipo_resposta == "mes" and not _MES.fullmatch(texto):
+        raise RegraViolada("Informe o mês no formato aaaa-mm.")
+    return texto

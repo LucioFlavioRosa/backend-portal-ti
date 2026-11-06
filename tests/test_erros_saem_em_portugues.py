@@ -37,6 +37,12 @@ def test_validacao_tem_detalhe_e_campo():
 
 
 def test_sso_desligado_tem_detalhe():
-    resposta = cliente.get("/api/auth/login", follow_redirects=False)
+    resposta = cliente.get("/api/auth/callback", follow_redirects=False)
     assert resposta.status_code == 503
     assert "SSO" in resposta.json()["detalhe"]
+
+
+def test_entrar_com_sso_desligado_volta_para_a_tela_com_um_codigo():
+    resposta = cliente.get("/api/auth/login", follow_redirects=False)
+    assert resposta.status_code == 303
+    assert resposta.headers["location"] == "/?erro=sso_indisponivel"

@@ -172,6 +172,10 @@ class PaisagemSaida(BaseModel):
     responsavel_negocio_id: UUID | None
     responsavel_tecnico_nome: str | None = None
     responsavel_negocio_nome: str | None = None
+    ferramenta_da_automacao: str | None = None
+    #: É uma resposta (`a3`), com a versão dela: grava em `PUT .../respostas/a3`.
+    ferramenta_da_automacao_versao: int = 0
+    opcoes_da_ferramenta: list[str] = []
     cmdb_codigo: str | None
     criticidade: str | None
     criticidade_origem: str | None
@@ -191,6 +195,25 @@ class CampoDaCamada1(BaseModel):
     quem_responde: str
 
 
+class EvidenciaSaida(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    pergunta_id: str
+    nome: str
+    tamanho: int
+    tipo_mime: str
+    enviada_em: datetime
+
+
+class RespostaEdicao(BaseModel):
+    """`versao` é a da resposta; 0 quando ela ainda não existe."""
+
+    valor: str | None = None
+    nao_sei: bool = False
+    versao: int
+
+
 class PerguntaDaFicha(BaseModel):
     id: str
     texto: str
@@ -203,9 +226,12 @@ class PerguntaDaFicha(BaseModel):
     obrigatoria: bool
     opcional: bool
     motivo_da_dispensa: str | None
-    #: Nulos até a etapa de respostas: a forma da ficha já é a final.
-    resposta: object | None = None
+    resposta: str | None = None
     origem: str | None = None
+    derivada_de: str | None = None
+    nao_sei: bool = False
+    versao: int = 0
+    evidencias: list[EvidenciaSaida] = []
 
 
 class CamadaDaFichaSaida(BaseModel):
