@@ -1,0 +1,158 @@
+"""A natureza do ativo sai das respostas do registro (§2 das regras)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+#: Construído pela Aegea: equipe interna, área de negócio ou fábrica contratada.
+CONSTRUIDO_PELA_AEGEA = frozenset({"ti", "area", "fabrica"})
+CAMPO_DE_OPERACAO = frozenset({"sinais", "supervisorio"})
+USO_DE_COMPONENTE = frozenset({"b", "c", "g"})
+
+
+@dataclass(frozen=True)
+class RespostasDoRegistro:
+    campo: str | None = None
+    dentro: str | None = None
+    pai: str | None = None
+    quem_dentro: str | None = None
+    uso: str | None = None
+    quem: str | None = None
+
+
+@dataclass(frozen=True)
+class Classificacao:
+    natureza: str | None = None
+    pai: str | None = None
+    subtipo: str | None = None
+    parte_de: str | None = None
+    porque: str | None = None
+    #: A pergunta que falta: o passo não avança.
+    falta: str | None = None
+    #: O que alguém respondeu "não sei": o registro conclui e o ativo vai para a fila.
+    confirmar: str | None = None
+
+    @property
+    def vai_para_a_fila(self) -> bool:
+        return self.confirmar is not None
+
+
+def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> Classificacao:
+    """§2.2, na ordem de prioridade da regra, que não é a ordem da tela."""
+    if not r.campo:
+        return Classificacao(falta="Responda se ele conversa com equipamentos de campo.")
+    if r.campo == "ns":
+        return Classificacao(confirmar="conexão com campo a confirmar")
+    if r.campo in CAMPO_DE_OPERACAO:
+        return Classificacao(natureza="automacao_to", porque="conversa com equipamentos de campo")
+
+    if not r.dentro:
+        return Classificacao(falta="Responda se ele funciona dentro de outro sistema.")
+    if r.dentro == "ns":
+        return Classificacao(confirmar="se roda dentro de outro sistema")
+    if r.dentro == "sim":
+        return _dentro_de_outro(r, pai_e_desenvolvida)
+
+    if not r.uso:
+        return Classificacao(falta="Escolha o uso principal.")
+    if r.uso == "ns":
+        return Classificacao(confirmar="uso principal")
+    if r.uso in USO_DE_COMPONENTE:
+        return Classificacao(
+            natureza="componente", porque="serve a outros sistemas ou à própria TI"
+        )
+    if r.uso == "d":
+        return Classificacao(
+            natureza="dados",
+            porque="é consultado para acompanhar ou decidir, com dados de outros sistemas",
+        )
+
+    if not r.quem:
+        return Classificacao(falta="Diga quem construiu o item.")
+    if r.quem == "ns":
+        return Classificacao(confirmar="fabricante")
+    return _pelo_construtor(r)
+
+
+def _dentro_de_outro(r: RespostasDoRegistro, pai_e_desenvolvida: bool) -> Classificacao:
+    if not r.pai:
+        return Classificacao(falta="Escolha o sistema principal.")
+    if not r.quem_dentro:
+        return Classificacao(falta="Diga quem fez esta parte.")
+    if r.quem_dentro == "ns":
+        return Classificacao(confirmar="quem fabricou esta parte", pai=r.pai)
+    if r.quem_dentro == "mesmo":
+        return Classificacao(
+            natureza="modulo",
+            pai=r.pai,
+            porque="roda dentro do sistema principal e é do mesmo fabricante",
+        )
+    if r.quem_dentro == "outro":
+        return Classificacao(
+            natureza="extensao",
+            pai=r.pai,
+            subtipo="terceiro",
+            porque="roda dentro do sistema principal e é de outro fornecedor",
+        )
+    if pai_e_desenvolvida:
+        return Classificacao(
+            natureza="desenvolvida",
+            parte_de=r.pai,
+            porque="é parte de uma solução da própria Aegea",
+        )
+    return Classificacao(
+        natureza="extensao",
+        pai=r.pai,
+        subtipo="aegea",
+        porque="é uma customização da Aegea dentro de um produto de mercado",
+    )
+
+
+def _pelo_construtor(r: RespostasDoRegistro) -> Classificacao:
+    nosso = r.quem in CONSTRUIDO_PELA_AEGEA
+    livre = r.quem == "livre"
+    if r.uso == "a":
+        if nosso:
+            return Classificacao(
+                natureza="automacao", porque="roda sozinho e foi construído para a Aegea"
+            )
+        return Classificacao(
+            natureza="produto_mercado",
+            porque=(
+                "é uma automação pronta de software livre"
+                if livre
+                else "é um serviço de automação comprado pronto"
+            ),
+        )
+    if nosso:
+        return Classificacao(
+            natureza="desenvolvida",
+            porque="pessoas trabalham nele e ele foi construído para a Aegea",
+        )
+    return Classificacao(
+        natureza="produto_mercado",
+        porque=(
+            "pessoas trabalham nele e ele é software livre de terceiros"
+            if livre
+            else "pessoas trabalham nele e ele é comprado de um fornecedor"
+        ),
+    )
+
+
+def camada_de(
+    c: Classificacao, uso: str | None, *, camada_do_pai: str | None = None
+) -> str | None:
+    """§2.4. O que roda dentro de outro sistema fica na camada dele."""
+    if not c.natureza:
+        return None
+    if c.natureza == "automacao_to":
+        return "to"
+    if c.natureza == "dados":
+        return "dados"
+    if c.natureza == "automacao":
+        return "integ"
+    if c.natureza in {"modulo", "extensao"} or c.parte_de:
+        return camada_do_pai
+    if c.natureza == "componente":
+        return {"b": "integ", "g": "infra", "c": "seg"}.get(uso or "")
+    return {"a": "integ", "f": "front", "e": "app"}.get(uso or "")

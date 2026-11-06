@@ -7,9 +7,11 @@ A autorização mora no banco: o Entra ID diz quem é a pessoa; `papel` e
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date
 from enum import StrEnum
 from uuid import UUID
+
+from app.dominio.relogio import RelogioDoSistema
 
 
 class Perfil(StrEnum):
@@ -83,7 +85,7 @@ class Escopo:
 
 
 def _hoje_utc() -> date:
-    return datetime.now(UTC).date()
+    return RelogioDoSistema().hoje()
 
 
 @dataclass(frozen=True, slots=True)
