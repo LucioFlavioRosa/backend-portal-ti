@@ -1,0 +1,204 @@
+"""§6: derivados e reaproveitamento. Só o domínio; a gravação vem na etapa 4."""
+
+from dataclasses import replace
+
+import pytest
+
+from app.dominio.derivados import (
+    FonteDosDerivados,
+    RespostaGravada,
+    aplicar,
+    derivados,
+    reaproveitar,
+)
+from app.dominio.perguntas import ContextoDoAtivo, resolver
+from tests.apoio_de_perguntas import CATALOGO, POR_ID
+
+FONTE = FonteDosDerivados(
+    triagem=("nao", "nao", "nao", "nao"),
+    origens=("declarada",) * 4,
+    gestao="ti",
+    quem=None,
+    hospedagens=("azure",),
+    hospedagem_recusada=False,
+)
+
+
+def valores(fonte: FonteDosDerivados) -> dict[str, tuple[str, str]]:
+    return {k: (d.valor, d.derivada_de) for k, d in derivados(fonte).items()}
+
+
+def test_s1_nao_so_com_a_triagem_declarada():
+    assert valores(FONTE)["s1"] == ("Não", "registro")
+
+
+@pytest.mark.parametrize("origem", ["padrao", "confirmada", "alterada"])
+def test_triagem_que_nao_foi_declarada_nao_gera_s1(origem):
+    fonte = replace(FONTE, origens=("declarada", origem, "declarada", "declarada"))
+    assert "s1" not in valores(fonte)
+
+
+def test_triagem_sim_nao_gera_s1():
+    assert "s1" not in valores(replace(FONTE, triagem=("nao", "sim", "nao", "nao")))
+
+
+def test_nao_sei_nao_gera_s1():
+    assert "s1" not in valores(replace(FONTE, triagem=("nao", "nao_sei", "nao", "nao")))
+
+
+@pytest.mark.parametrize(
+    ("gestao", "valor"),
+    [
+        ("fornecedor", "Fornecedor do produto"),
+        ("compartilhada", "Área de negócio + TI"),
+        ("isolada", "A própria área de negócio"),
+    ],
+)
+def test_o2_pela_gestao(gestao, valor):
+    assert valores(replace(FONTE, gestao=gestao))["o2"] == (valor, "registro")
+
+
+def test_gestao_ti_nao_gera_o2():
+    assert "o2" not in valores(FONTE)
+
+
+@pytest.mark.parametrize(
+    ("quem", "valor"),
+    [("ti", "Time interno da Aegea"), ("fabrica", "Fábrica de software contratada")],
+)
+def test_c2_por_quem_construiu(quem, valor):
+    assert valores(replace(FONTE, quem=quem))["c2"] == (valor, "registro")
+
+
+def test_area_nao_gera_c2():
+    assert "c2" not in valores(replace(FONTE, quem="area"))
+
+
+def test_so_saas_gera_i11_i4_i5():
+    v = valores(replace(FONTE, hospedagens=("saas",)))
+    for pergunta in ("i11", "i4", "i5"):
+        assert v[pergunta] == ("Responsabilidade do fornecedor (SaaS)", "onde_roda")
+
+
+def test_saas_com_outra_hospedagem_nao_gera():
+    assert "i4" not in valores(replace(FONTE, hospedagens=("saas", "azure")))
+
+
+def test_saas_recusado_nao_gera():
+    assert "i4" not in valores(replace(FONTE, hospedagens=("saas",), hospedagem_recusada=True))
+
+
+CTX = ContextoDoAtivo(natureza="produto_mercado", profundidade="profunda", gestao="ti")
+
+
+def _aplicar(fonte, gravadas, ctx=CTX):
+    return aplicar(derivados(fonte), gravadas, CATALOGO, ctx)
+
+
+def test_grava_o_derivado_onde_nao_ha_resposta():
+    plano = _aplicar(FONTE, {})
+    assert plano.gravar["s1"].valor == "Não"
+    assert plano.gravar["s1"].derivada_de == "registro"
+    assert plano.apagar == frozenset()
+
+
+def test_resposta_de_pessoa_nunca_e_sobrescrita():
+    gravadas = {"s1": RespostaGravada("Sim, CPF", "declarada", None)}
+    plano = _aplicar(FONTE, gravadas)
+    assert "s1" not in plano.gravar
+    assert plano.apagar == frozenset()
+
+
+def test_nao_sei_e_resposta_e_nao_e_sobrescrita():
+    gravadas = {"s1": RespostaGravada("Não sei", "declarada", None)}
+    assert "s1" not in _aplicar(FONTE, gravadas).gravar
+
+
+def test_derivado_intacto_acompanha_a_fonte():
+    antes = replace(FONTE, gestao="fornecedor")
+    gravadas = {"o2": RespostaGravada("Fornecedor do produto", "derivada", "registro")}
+    plano = _aplicar(replace(antes, gestao="isolada"), gravadas)
+    assert plano.gravar["o2"].valor == "A própria área de negócio"
+
+
+def test_derivado_sem_fonte_e_apagado():
+    gravadas = {
+        k: RespostaGravada("Responsabilidade do fornecedor (SaaS)", "derivada", "onde_roda")
+        for k in ("i11", "i4", "i5")
+    }
+    plano = _aplicar(FONTE, gravadas)
+    assert plano.apagar == {"i11", "i4", "i5"}
+
+
+def test_derivado_igual_ao_gravado_nao_regrava():
+    gravadas = {"s1": RespostaGravada("Não", "derivada", "registro")}
+    plano = _aplicar(FONTE, gravadas)
+    assert "s1" not in plano.gravar
+    assert "s1" not in plano.apagar
+
+
+def test_pergunta_dispensada_nao_recebe_derivado():
+    ctx = replace(CTX, natureza="modulo")
+    plano = _aplicar(replace(FONTE, hospedagens=("saas",)), {}, ctx)
+    assert "i4" not in plano.gravar
+
+
+# -- §6.2: o que muda na pergunta, sem gravar -----------------------------------
+
+
+def _reaproveitada(pid, gravadas=None, **fatos):
+    return reaproveitar(
+        resolver(POR_ID[pid], CTX),
+        FONTE if "fonte" not in fatos else fatos.pop("fonte"),
+        resposta=(gravadas or {}).get(pid),
+        **fatos,
+    )
+
+
+def test_s1_com_triagem_sim_tira_o_nao_e_explica():
+    fonte = replace(FONTE, triagem=("nao", "sim", "nao", "nao"))
+    r = _reaproveitada("s1", fonte=fonte)
+    assert "Não" not in r.opcoes
+    assert "guarda dados pessoais" in r.dica
+
+
+def test_s1_com_triagem_sim_de_padrao_nao_muda():
+    fonte = replace(
+        FONTE,
+        triagem=("nao", "sim", "nao", "nao"),
+        origens=("declarada", "padrao", "declarada", "declarada"),
+    )
+    r = _reaproveitada("s1", fonte=fonte)
+    assert "Não" in r.opcoes
+
+
+def test_o2_na_gestao_ti_tira_a_propria_area():
+    assert "A própria área de negócio" not in _reaproveitada("o2").opcoes
+
+
+def test_o4_com_fornecedor_informado():
+    assert "ACME Software" in _reaproveitada("o4", fornecedor="ACME Software").dica
+
+
+def test_b1_com_areas():
+    assert "Área Um, Área Dois" in _reaproveitada("b1", areas=("Área Um", "Área Dois")).dica
+
+
+def test_i2_com_resumo_de_impacto():
+    assert "para o faturamento" in _reaproveitada("i2", resumo_do_impacto="para o faturamento").dica
+
+
+@pytest.mark.parametrize(
+    ("derivada_de", "trecho"),
+    [("registro", "das respostas do registro"), ("onde_roda", "Onde roda")],
+)
+def test_derivada_intacta_avisa_de_onde_veio(derivada_de, trecho):
+    gravadas = {"s1": RespostaGravada("Não", "derivada", derivada_de)}
+    r = _reaproveitada("s1", gravadas)
+    assert trecho in r.dica
+    assert "Corrija se não for o caso" in r.dica
+
+
+def test_resposta_de_pessoa_nao_ganha_o_aviso():
+    gravadas = {"s1": RespostaGravada("Não", "declarada", None)}
+    assert "Preenchida a partir" not in (_reaproveitada("s1", gravadas).dica or "")

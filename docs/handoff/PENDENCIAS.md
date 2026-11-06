@@ -21,6 +21,7 @@ que o encontrou.
 | P9 | **A tolerância à parada da carga em texto livre** que não converte em horas | fica em falta, com o texto no histórico | Peers |
 | P11 | **Prazo máximo da exceção.** O front antigo fala em 24 meses; as regras não | sem prazo máximo | Arquitetura |
 | P12 | **Quebra do selo quando quem corrige não é o aprovador.** Só o back antigo do front fazia isso | toda edição quebra o selo (§12 das regras) | Aegea |
+| P13 | **Extensão feita pela Aegea informa tecnologias de base?** As regras (§5.1) dispensam só SaaS e módulo; o protótipo (`herdaBase`) dispensa também a extensão com subtipo `aegea` | pede, como nas regras (`completude._tecnologias_nao_se_aplicam`) | Arquitetura |
 | P10 | **Prazo do selo**: 12/12/6 meses contados da aprovação, sem tolerância. Avisar 30 dias antes por e-mail? | sem e-mail (não há serviço de envio na infra); só destaque na tela | Aegea |
 
 ## Decisões técnicas
