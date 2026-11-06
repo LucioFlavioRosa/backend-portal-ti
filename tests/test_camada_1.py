@@ -548,3 +548,13 @@ def test_lista_de_funcoes_para_escolher(cliente, sessao):
 
 def test_lista_de_funcoes_exige_sessao(cliente):
     assert cliente.get("/api/funcoes").status_code == 401
+
+
+def test_a_camada_de_arquitetura_e_derivada_e_nao_se_edita(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _paisagem(cliente, csrf, ficha, camada_arquitetura="infra")
+    assert r.status_code == 422
+    assert "reclassificação" in r.json()["detalhe"]
+    atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
+    assert atual["camada_arquitetura"] == ficha["camada_arquitetura"]
+    assert atual["versao"] == ficha["versao"]

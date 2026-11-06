@@ -75,3 +75,22 @@ def test_semeia_dados_sinteticos_e_rodar_de_novo_nao_duplica(sessao):
     sessao.flush()
     assert sessao.scalar(select(func.count()).select_from(Ativo)) == ativos
     assert sessao.scalar(select(func.count()).select_from(Torre)) == torres
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["prod-db", "postgres", "db", "painel", "[fe80::1]"],
+)
+def test_nome_sem_ponto_nao_basta_para_ser_local(host):
+    url = f"postgresql+psycopg2://conta:x@{host}/painel_tecnologia"
+    with pytest.raises(SystemExit, match="local"):
+        conferir_ambiente(_config(banco_url=url))
+
+
+def test_recusa_banco_sem_host():
+    with pytest.raises(SystemExit, match="local"):
+        conferir_ambiente(_config(banco_url="postgresql+psycopg2://conta:x@/painel_tecnologia"))
+
+
+def test_aceita_o_servico_do_compose():
+    conferir_ambiente(_config(banco_url="postgresql+psycopg2://p:p@banco:5432/painel_tecnologia"))

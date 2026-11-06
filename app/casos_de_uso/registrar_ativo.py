@@ -27,9 +27,14 @@ from app.banco.tabelas_vocabulario import (
 )
 from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, montar_ficha
 from app.dominio.classificacao import (
+    PERGUNTAS_DE_PRODUTO,
+    VALORES_DAS_RESPOSTAS,
     RespostasDoRegistro,
     camada_de,
     classificar,
+    conferir_produto,
+    conferir_respostas,
+    pede_produto_digital,
     respostas_do_json,
 )
 from app.dominio.completude import CAMPOS_DA_CAMADA_1
@@ -64,9 +69,8 @@ PARECE_TECNOLOGIA = (
     "O nome parece uma tecnologia: cadastre no Catálogo de tecnologias "
     "ou confirme que é uma instância própria."
 )
-#: Pedem as três perguntas de produto digital, e também quem ainda não tem natureza.
-NATUREZAS_DE_PRODUTO = frozenset({"desenvolvida", "produto_mercado", "dados", "extensao"})
-PERGUNTAS_DE_PRODUTO = ("po", "backlog", "metrica")
+
+
 TETO_DE_PARECIDOS = 5
 
 
@@ -131,6 +135,11 @@ def avaliar_funil(
     antes_bruto: dict | None,
     ultima: str | None,
 ) -> ResultadoDoFunil:
+    conferir_respostas(respostas_brutas)
+    if antes_bruto is not None:
+        conferir_respostas(antes_bruto)
+    if ultima and ultima != "pai" and ultima not in VALORES_DAS_RESPOSTAS:
+        raise RegraViolada(f"Resposta desconhecida: {ultima}.")
     respostas = respostas_do_json(respostas_brutas)
     pai = _pai(sessao, respostas)
     resultado = avaliar(
@@ -206,6 +215,8 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 
+    conferir_respostas(dados.respostas_do_registro)
+    conferir_produto(dados.produto)
     # A natureza é recalculada aqui: o que o front calculou não vale.
     respostas = respostas_do_json(dados.respostas_do_registro)
     pai = _pai(sessao, respostas)
@@ -224,7 +235,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
     if len(conhecidas) != len(areas):
         raise RegraViolada("Escolha áreas usuárias cadastradas.")
-    if (not c.natureza or c.natureza in NATUREZAS_DE_PRODUTO) and any(
+    if pede_produto_digital(c.natureza) and any(
         k not in dados.produto for k in PERGUNTAS_DE_PRODUTO
     ):
         raise RegraViolada("Responda as três perguntas de produto digital.")

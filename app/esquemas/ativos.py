@@ -58,6 +58,7 @@ class FunilSaida(BaseModel):
     falta: str | None
     confirmar: str | None
     descartadas_pela_ultima: DescartadasSaida | None
+    pede_produto_digital: bool
 
 
 class ProfundidadeEntrada(BaseModel):
@@ -102,7 +103,6 @@ class PaisagemEdicao(BaseModel):
     cmdb_codigo: str | None = None
     criticidade: str | None = None
     tolerancia: str | None = None
-    camada_arquitetura: str | None = None
     torre_id: str | None = None
     n2_id: str | None = None
     responsavel_tecnico_id: UUID | None = None

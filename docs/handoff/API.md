@@ -74,7 +74,7 @@ O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | POST | `/api/registro/identificacao` | `registra_ativo` | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
-| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?}` |
+| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, pede_produto_digital}` |
 | POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4]}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo}` |
 | POST | `/api/ativos` | `registra_ativo` | **conclui o registro.** O corpo e a resposta estão abaixo |
 
@@ -107,7 +107,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 |---|---|---|---|
 | GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências. **Até a etapa 9**, só `q`, até 50 itens, com `id, nome, natureza, torre_id, situacao, camada_arquitetura` |
 | GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente, o nome dos responsáveis e do sistema principal, e `permissoes: {editar_ficha, definir_responsaveis}`, que valem para quem pediu. A tela usa para esconder o que não pode; a escrita confere de novo |
-| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
+| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `camada_arquitetura`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`. Recusa pergunta dispensada para o ativo (422 com o motivo). Recalcula as ligações que nascem da resposta (§7.2 das regras). Torna a origem `declarada`. Quebra o selo |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
