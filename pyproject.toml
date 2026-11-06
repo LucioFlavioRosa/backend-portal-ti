@@ -1,0 +1,58 @@
+[project]
+name = "backend-portal-ti"
+version = "0.1.0"
+description = "API do Portal de TI / Mapa de Tecnologia da Aegea"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0",
+    "psycopg2-binary>=2.9",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "azure-monitor-opentelemetry>=1.6",
+    # A identidade do contêiner substitui senha do banco, chave do Storage e segredo do SSO.
+    "azure-identity>=1.19",
+    # `[crypto]` traz o `cryptography`: sem ele o PyJWT não valida RS256.
+    "pyjwt[crypto]>=2.9",
+    "httpx>=0.27",
+    "azure-storage-blob>=12.20",
+    # `UploadFile` depende disto.
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# `main.py` fica fora do pacote `app`, mas precisa entrar no wheel.
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.banco" = ["migrations/*.sql"]
+
+[tool.fastapi]
+entrypoint = "main:app"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+# Avisos que nascem dentro do `starlette.testclient`, um por um pela mensagem.
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "FAST"]

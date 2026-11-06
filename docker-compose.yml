@@ -1,0 +1,31 @@
+# Postgres e Azurite de desenvolvimento. A API roda fora, com `uvicorn main:app --reload`.
+# As migrations rodam só na primeira subida; para recriar: docker compose down -v
+name: portal-ti
+services:
+  banco:
+    image: postgres:17-alpine
+    container_name: portal-ti-banco
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: painel_tecnologia
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5434:5432"
+    volumes:
+      - dados-postgres:/var/lib/postgresql/data
+      - ./app/banco/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d painel_tecnologia -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.33.0
+    container_name: portal-ti-azurite
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+    ports:
+      - "10000:10000"
+volumes:
+  dados-postgres:
