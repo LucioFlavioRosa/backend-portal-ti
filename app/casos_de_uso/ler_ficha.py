@@ -16,6 +16,8 @@ from app.banco.tabelas_ativos import (
     AtivoFuncao,
     AtivoHospedagem,
     CamadaDaFicha,
+    Evidencia,
+    Resposta,
     Triagem,
 )
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
@@ -29,10 +31,11 @@ from app.dominio.completude import (
     completude,
     situacao_dos_campos,
 )
-from app.dominio.derivados import FonteDosDerivados, reaproveitar
-from app.dominio.erros import NaoEncontrado
+from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
+from app.dominio.erros import NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.perguntas import (
+    FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
     Dispensa,
     Pergunta,
@@ -53,6 +56,7 @@ from app.esquemas.ativos import (
     CamadaDaFichaSaida,
     CampoDaCamada1,
     ClassificacaoSaida,
+    EvidenciaSaida,
     Ficha,
     ItemDoHistorico,
     PaisagemSaida,
@@ -121,6 +125,10 @@ def _motivo_da_fila(a: Ativo) -> str | None:
     return f"sem natureza: {confirmar}{sufixo}"
 
 
+def _valor(r: Resposta | None) -> str | None:
+    return r.valor if r else None
+
+
 def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
     return sessao.get(Pessoa, id) if id else None
 
@@ -135,6 +143,58 @@ def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
     )
 
 
+def contexto_do_ativo(a: Ativo) -> ContextoDoAtivo:
+    return ContextoDoAtivo(
+        natureza=a.natureza,
+        profundidade=a.profundidade,
+        gestao=a.modelo_gestao,
+        subtipo=a.subtipo_extensao,
+        produto_digital=a.produto_digital,
+    )
+
+
+def _fonte(
+    a: Ativo, triagem: Triagem | None, hospedagens: tuple[str, ...]
+) -> FonteDosDerivados:
+    return FonteDosDerivados(
+        triagem=tuple(triagem.respostas) if triagem else (),
+        origens=tuple(triagem.origens) if triagem else (),
+        gestao=a.modelo_gestao,
+        quem=a.respostas_do_registro.get("quem"),
+        hospedagens=hospedagens,
+    )
+
+
+def _hospedagens_de(sessao: Session, a: Ativo) -> tuple[str, ...]:
+    return tuple(
+        sessao.scalars(
+            select(AtivoHospedagem.hospedagem)
+            .where(AtivoHospedagem.ativo_id == a.id)
+            .order_by(AtivoHospedagem.hospedagem)
+        )
+    )
+
+
+def _triagem_de(sessao: Session, a: Ativo) -> Triagem | None:
+    return sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
+
+
+def fonte_dos_derivados(sessao: Session, a: Ativo) -> FonteDosDerivados:
+    return _fonte(a, _triagem_de(sessao, a), _hospedagens_de(sessao, a))
+
+
+def pergunta_que_vale(sessao: Session, pergunta_id: str, ctx: ContextoDoAtivo) -> Pergunta:
+    if pergunta_id == FERRAMENTA_DA_AUTOMACAO.id:
+        pergunta = FERRAMENTA_DA_AUTOMACAO
+    else:
+        pergunta = next((p for p in catalogo_de_perguntas(sessao) if p.id == pergunta_id), None)
+    if pergunta is None:
+        raise NaoEncontrado("Pergunta não encontrada.")
+    if not natureza_casa(pergunta, ctx):
+        raise RegraViolada("Esta pergunta não vale para a natureza deste ativo.")
+    return pergunta
+
+
 def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     areas = list(
         sessao.execute(
@@ -144,13 +204,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             .order_by(AtivoArea.principal.desc(), Area.nome)
         )
     )
-    hospedagens = tuple(
-        sessao.scalars(
-            select(AtivoHospedagem.hospedagem)
-            .where(AtivoHospedagem.ativo_id == a.id)
-            .order_by(AtivoHospedagem.hospedagem)
-        )
-    )
+    hospedagens = _hospedagens_de(sessao, a)
     funcoes = list(
         sessao.scalars(
             select(AtivoFuncao.funcao_id)
@@ -158,9 +212,18 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             .order_by(AtivoFuncao.funcao_id)
         )
     )
-    triagem = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
+    triagem = _triagem_de(sessao, a)
+    respostas = {
+        r.pergunta_id: r for r in sessao.scalars(select(Resposta).where(Resposta.ativo_id == a.id))
+    }
+    evidencias: dict[str, list[EvidenciaSaida]] = {}
+    for e in sessao.scalars(
+        select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
+    ):
+        evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
+    ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
         gestao=a.modelo_gestao,
@@ -178,32 +241,32 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         responsavel_negocio=(str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None),
         criticidade=a.criticidade,
         tolerancia=a.tolerancia,
+        ferramenta_da_automacao=_valor(ferramenta),
         tipo=a.tipo,
     )
-    ctx = ContextoDoAtivo(
-        natureza=a.natureza,
-        profundidade=a.profundidade,
-        gestao=a.modelo_gestao,
-        subtipo=a.subtipo_extensao,
-        produto_digital=a.produto_digital,
-    )
+    ctx = contexto_do_ativo(a)
     catalogo = catalogo_de_perguntas(sessao)
     pedidas = obrigatorias(catalogo, ctx)
     ids_pedidas = {p.id for p in pedidas}
     ids_opcionais = {p.id for p in opcionais(catalogo, ctx)}
 
-    fonte = FonteDosDerivados(
-        triagem=tuple(triagem.respostas) if triagem else (),
-        origens=tuple(triagem.origens) if triagem else (),
-        gestao=a.modelo_gestao,
-        quem=a.respostas_do_registro.get("quem"),
-        hospedagens=hospedagens,
-    )
+    fonte = _fonte(a, triagem, hospedagens)
     nomes_das_areas = tuple(nome for _, nome in areas)
     fornecedor = a.respostas_do_registro.get("fornecedor")
 
     def _pergunta(p: Pergunta) -> PerguntaDaFicha:
-        r = reaproveitar(resolver(p, ctx), fonte, fornecedor=fornecedor, areas=nomes_das_areas)
+        gravada = respostas.get(p.id)
+        r = reaproveitar(
+            resolver(p, ctx),
+            fonte,
+            resposta=(
+                RespostaGravada(gravada.valor, gravada.origem, gravada.derivada_de)
+                if gravada
+                else None
+            ),
+            fornecedor=fornecedor,
+            areas=nomes_das_areas,
+        )
         return PerguntaDaFicha(
             id=r.id,
             texto=r.texto,
@@ -216,6 +279,12 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             obrigatoria=p.id in ids_pedidas,
             opcional=p.id in ids_opcionais,
             motivo_da_dispensa=r.motivo_da_dispensa,
+            resposta=_valor(gravada),
+            origem=gravada.origem if gravada else None,
+            derivada_de=gravada.derivada_de if gravada else None,
+            nao_sei=gravada.nao_sei if gravada else False,
+            versao=gravada.versao if gravada else 0,
+            evidencias=evidencias.get(p.id, []),
         )
 
     camadas = [
@@ -242,7 +311,12 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         for chave, situacao in situacoes.items()
         if situacao == FALTA
     ]
-    pendencias += [Pendencia(tipo="pergunta", chave=p.id, texto=p.texto) for p in pedidas]
+    respondidas = {pid for pid, r in respostas.items() if r.valor}
+    pendencias += [
+        Pendencia(tipo="pergunta", chave=p.id, texto=p.texto)
+        for p in pedidas
+        if p.id not in respondidas
+    ]
 
     return Ficha(
         id=a.id,
@@ -286,6 +360,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             responsavel_negocio_id=a.responsavel_negocio_id,
             responsavel_tecnico_nome=tecnico.nome if tecnico else None,
             responsavel_negocio_nome=negocio.nome if negocio else None,
+            ferramenta_da_automacao=_valor(ferramenta),
+            ferramenta_da_automacao_versao=ferramenta.versao if ferramenta else 0,
+            opcoes_da_ferramenta=list(FERRAMENTA_DA_AUTOMACAO.opcoes or ()),
             cmdb_codigo=a.cmdb_codigo,
             criticidade=a.criticidade,
             criticidade_origem=a.criticidade_origem,
@@ -311,7 +388,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ],
         camadas=camadas,
         pendencias=pendencias,
-        completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=()),
+        completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         permissoes=PermissoesDaFicha(
             editar_ficha=pode_editar_ficha(usuario, alvo_da_edicao(sessao, a)),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
@@ -321,6 +398,31 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
 
 def ler(sessao: Session, id: UUID, usuario: UsuarioAtual) -> Ficha:
     return montar_ficha(sessao, buscar_ativo(sessao, id), usuario)
+
+
+def _item_da_trilha(
+    x: AtivoAuditoria, nome: str | None, textos: dict[str, str]
+) -> ItemDoHistorico | None:
+    tipo = "alteracao"
+    texto = f"{x.tabela}: {x.campo}"
+    campo = x.campo
+    if x.tabela == "resposta":
+        # `nao_sei` e `origem` mudam junto com o valor: uma linha por resposta basta aqui.
+        campo, _, coluna = x.campo.partition(":")
+        if coluna != "valor":
+            return None
+        tipo = "resposta"
+        verbo = "Respondeu" if x.valor_novo else "Apagou a resposta"
+        texto = f"{verbo}: {textos.get(campo, campo)}"
+    return ItemDoHistorico(
+        tipo=tipo,
+        texto=texto,
+        campo=campo,
+        valor_anterior=x.valor_anterior,
+        valor_novo=x.valor_novo,
+        por=nome,
+        ocorrido_em=x.ocorrido_em,
+    )
 
 
 def historico(sessao: Session, id: UUID) -> list[ItemDoHistorico]:
@@ -339,19 +441,16 @@ def historico(sessao: Session, id: UUID) -> list[ItemDoHistorico]:
         .order_by(AtivoAuditoria.ocorrido_em.desc())
         .limit(TETO_DO_HISTORICO)
     )
+    textos = {
+        FERRAMENTA_DA_AUTOMACAO.id: FERRAMENTA_DA_AUTOMACAO.texto,
+        **{i: t for i, t in sessao.execute(select(PerguntaRegistro.id, PerguntaRegistro.texto))},
+    }
     itens = [
         ItemDoHistorico(tipo=e.tipo, texto=e.texto, por=nome, ocorrido_em=e.ocorrido_em)
         for e, nome in eventos
-    ] + [
-        ItemDoHistorico(
-            tipo="alteracao",
-            texto=f"{x.tabela}: {x.campo}",
-            campo=x.campo,
-            valor_anterior=x.valor_anterior,
-            valor_novo=x.valor_novo,
-            por=nome,
-            ocorrido_em=x.ocorrido_em,
-        )
-        for x, nome in alteracoes
     ]
+    for x, nome in alteracoes:
+        item = _item_da_trilha(x, nome, textos)
+        if item:
+            itens.append(item)
     return sorted(itens, key=lambda i: i.ocorrido_em, reverse=True)[:TETO_DO_HISTORICO]

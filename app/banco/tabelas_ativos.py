@@ -152,3 +152,37 @@ class AtivoEvento(Tabela):
     ocorrido_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Resposta(Tabela):
+    __tablename__ = "resposta"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    pergunta_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    valor: Mapped[str] = mapped_column(JSONB)
+    nao_sei: Mapped[bool] = mapped_column(Boolean, default=False)
+    origem: Mapped[str] = mapped_column(Text)
+    derivada_de: Mapped[str | None] = mapped_column(Text)
+    respondida_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    respondida_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class Evidencia(Tabela):
+    __tablename__ = "evidencia"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    pergunta_id: Mapped[str] = mapped_column(Text)
+    nome: Mapped[str] = mapped_column(Text)
+    caminho_blob: Mapped[str] = mapped_column(Text, unique=True)
+    tamanho: Mapped[int] = mapped_column(BigInteger)
+    tipo_mime: Mapped[str] = mapped_column(Text)
+    enviada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    enviada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

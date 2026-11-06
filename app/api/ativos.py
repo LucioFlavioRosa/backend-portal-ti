@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 
 from app.api.dependencias import UsuarioLogado, exigir_bandeira
+from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import anexar_evidencia, ler_ficha, registrar_ativo, responder_ficha
 from app.casos_de_uso import editar_paisagem as edicao
-from app.casos_de_uso import ler_ficha, registrar_ativo
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.ativos import (
     AtivoResumo,
+    EvidenciaSaida,
     Ficha,
     FuncoesEdicao,
     FunilEntrada,
@@ -26,6 +39,7 @@ from app.esquemas.ativos import (
     ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
+    RespostaEdicao,
     VersaoEntrada,
 )
 
@@ -109,3 +123,55 @@ def desativar(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: VersaoEntrada
 ) -> Ficha:
     return edicao.desativar(sessao, id, dados.versao, usuario)
+
+
+@rotas.put("/ativos/{id}/respostas/{pergunta_id}")
+def responder(
+    sessao: SessaoDoPedido,
+    usuario: UsuarioLogado,
+    id: UUID,
+    pergunta_id: str,
+    dados: RespostaEdicao,
+) -> Ficha:
+    return responder_ficha.responder(sessao, id, pergunta_id, dados, usuario)
+
+
+@rotas.post("/ativos/{id}/evidencias", status_code=status.HTTP_201_CREATED)
+def anexar(
+    sessao: SessaoDoPedido,
+    usuario: UsuarioLogado,
+    id: UUID,
+    pergunta_id: Annotated[str, Form()],
+    arquivo: Annotated[UploadFile, File()],
+) -> EvidenciaSaida:
+    if not blob.ligado():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="O armazenamento de arquivos não está configurado neste ambiente.",
+        )
+    recebido = anexar_evidencia.ArquivoRecebido(
+        nome=arquivo.filename or "",
+        tipo=arquivo.content_type or "",
+        dados=arquivo.file.read(),
+    )
+    evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, recebido, usuario)
+    return EvidenciaSaida.model_validate(evidencia)
+
+
+@rotas.get("/ativos/{id}/evidencias/{evidencia_id}")
+def baixar(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, evidencia_id: UUID) -> Response:
+    if not blob.ligado():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="O armazenamento de arquivos não está configurado neste ambiente.",
+        )
+    evidencia, dados = anexar_evidencia.baixar(sessao, id, evidencia_id)
+    return Response(
+        content=dados,
+        media_type=evidencia.tipo_mime,
+        headers={
+            # O arquivo veio de uma pessoa: não pode rodar na nossa origem.
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(evidencia.nome)}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -49,6 +49,7 @@ SSO desligado não há recusa: `/api/auth/login` e `/api/auth/callback` responde
 | `provedor_recusou` | o Entra ID recusou ou a pessoa cancelou |
 | `pedido_invalido` | sem `code` ou com `state` divergente |
 | `login_nao_concluido` | a validação do token falhou; o motivo fica só no log |
+| `sso_indisponivel` | o SSO ainda não foi configurado neste ambiente |
 | `email_em_conflito` | o e-mail já está ligado a outro identificador do provedor |
 | `conta_desativada` | a conta foi desativada |
 | `acesso_nao_liberado` | a conta não tem papel |
@@ -108,12 +109,12 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências. **Até a etapa 9**, só `q`, até 50 itens, com `id, nome, natureza, torre_id, situacao, camada_arquitetura` |
 | GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente, o nome dos responsáveis e do sistema principal, e `permissoes: {editar_ficha, definir_responsaveis}`, que valem para quem pediu. A tela usa para esconder o que não pode; a escrita confere de novo |
 | PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `camada_arquitetura`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
-| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`. Recusa pergunta dispensada para o ativo (422 com o motivo). Recalcula as ligações que nascem da resposta (§7.2 das regras). Torna a origem `declarada`. Quebra o selo |
+| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). **Da etapa 7:** quebra o selo |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
 | POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo |
-| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`, até 25 MB) para o Blob |
+| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`, até 25 MB) para o Blob. A ficha lista as evidências em cada pergunta. Não há rota de apagar: é prova |
 | GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |
 
 \* **edição** é `edita_qualquer_ficha`, ou `edita_ficha_da_torre` com o ativo

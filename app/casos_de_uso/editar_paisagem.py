@@ -25,6 +25,7 @@ from app.banco.tabelas_vocabulario import (
     ToleranciaParada,
 )
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
@@ -123,6 +124,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
 
     _carimbar(a)
     sessao.flush()
+    reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
 
 
@@ -208,6 +210,7 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     a.funcoes_confirmadas = dados.funcoes_confirmadas
     _carimbar(a)
     sessao.flush()
+    reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
 
 
@@ -228,6 +231,7 @@ def editar_hospedagem(
     a.hospedagem_confirmada = dados.hospedagem_confirmada
     _carimbar(a)
     sessao.flush()
+    reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
 
 

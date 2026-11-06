@@ -21,9 +21,9 @@ que o encontrou.
 | P9 | **A tolerância à parada da carga em texto livre** que não converte em horas | fica em falta, com o texto no histórico | Peers |
 | P11 | **Prazo máximo da exceção.** O front antigo fala em 24 meses; as regras não | sem prazo máximo | Arquitetura |
 | P12 | **Quebra do selo quando quem corrige não é o aprovador.** Só o back antigo do front fazia isso | toda edição quebra o selo (§12 das regras) | Aegea |
-| P13 | **Extensão feita pela Aegea informa tecnologias de base?** As regras (§5.1) dispensam só SaaS e módulo; o protótipo (`herdaBase`) dispensa também a extensão com subtipo `aegea` | pede, como nas regras (`completude._tecnologias_nao_se_aplicam`) | Arquitetura |
-| P14 | **Torre no registro.** O protótipo registra sem torre; o front pede a torre a quem não é gestor | `torre_id` opcional, dentro do escopo de quem registra (`politica.exigir_torre_ao_registrar`) | Aegea |
-| P15 | **Quem reativa um ativo descontinuado.** As regras só falam em desativar | pede o mesmo que desativar: `define_responsaveis` e a torre no escopo. Quem só edita recebe 403 | Aegea |
+| P13 | **Decidido (06/11/2026):** extensão feita pela Aegea informa tecnologias de base, como dizem as regras; o protótipo dispensava (`completude._tecnologias_nao_se_aplicam`) | decidido | Lucio |
+| P14 | **Decidido (06/11/2026):** a torre é opcional no registro, dentro do escopo de quem registra (`politica.exigir_torre_ao_registrar`) | decidido | Lucio |
+| P15 | **Decidido (06/11/2026):** reativar um ativo descontinuado pede o mesmo que desativar: `define_responsaveis` e a torre no escopo. Quem só edita recebe 403 | decidido | Lucio |
 | P10 | **Prazo do selo**: 12/12/6 meses contados da aprovação, sem tolerância. Avisar 30 dias antes por e-mail? | sem e-mail (não há serviço de envio na infra); só destaque na tela | Aegea |
 
 ## Decisões técnicas
@@ -37,9 +37,8 @@ que o encontrou.
 | T5 | **Divergências por heurística de texto.** A evidência "sustentado por terceiro" lê texto livre do Q2 da carga (lista de nomes de fornecedor) | aplicar só a `respostas_q2` e a `o2` com opção fechada; a lista de termos em dicionário | Peers |
 | T6 | **Proposta de radar no cadastro** (`COMP_MATRIZ`/`COMP_CFG` do protótipo) | portar a regra do protótipo como "Proposta Peers", sempre com confirmação | Arquitetura |
 | T8 | **Ligação com provedor cadastrado depois da resposta** (`provedor_por_resposta`) | a ligação só nasce quando a resposta é salva de novo | Arquitetura |
-| T9 | **Capacidade da infra para 200 pessoas em paralelo.** Medido na etapa 0, uma réplica em `GET /api/eu`, pela sessão real, com 200 usuários a uma requisição a cada 3 s: 0,25 vCPU deu p95 de 47 s e 32% de erro; 0,5 vCPU, 284 ms e 0%; 1 vCPU, 28 ms e 0%. As telas reais serão mais pesadas | o Terraform segue com 0,25 vCPU, 2 réplicas e escala a zero; medir de novo nas etapas 9 e 11 | dono da infra |
+| T9 | **Capacidade da infra para 200 pessoas em paralelo.** Medido na etapa 0, uma réplica em `GET /api/eu`, pela sessão real, com 200 usuários a uma requisição a cada 3 s: 0,25 vCPU deu p95 de 47 s e 32% de erro; 0,5 vCPU, 284 ms e 0%; 1 vCPU, 28 ms e 0%. As telas reais serão mais pesadas | **1 vCPU**, decisão do dono da infra (06/11/2026), que altera o Terraform; medir de novo nas etapas 9 e 11 | dono da infra |
 | T7 | **Notificação de reclassificação pendente para a Arquitetura** | só a caixa `GET /api/reclassificacoes?situacao=pendente` | Aegea |
-| T11 | **Login com o SSO ainda não configurado.** `GET /api/auth/login` responde 503 em JSON, e como é navegação o navegador mostra o JSON cru. Só ocorre antes de o `client id` chegar | mantido; a alternativa é redirecionar para `/?erro=` com um código | dev do back |
 | T12 | **`ajustes/front/nginx-proxy-api.conf.snippet` da infra diz `proxy_request_buffering off`.** O nginx do front usa `on`, porque `off` quebrou upload ao atravessar o ingress no painel reputacional | vale o `nginx.conf` do front; corrigir o snippet | dono da infra |
 
 ## Divergências entre fontes encontradas ao escrever este pacote
