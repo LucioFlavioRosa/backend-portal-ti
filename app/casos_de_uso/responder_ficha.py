@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, Resposta
+from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -38,7 +39,7 @@ RESPOSTA_DESATUALIZADA = (
 )
 
 
-def _esvaziar(r: Resposta, autor_id: UUID | None) -> None:
+def esvaziar(r: Resposta, autor_id: UUID | None) -> None:
     """A linha fica, com a versão andando: se recomeçasse, uma gravação antiga passaria."""
     r.valor = ""
     r.nao_sei = False
@@ -67,7 +68,7 @@ def responder(
     marcar_autor_na_sessao(sessao, autor.id)
     if valor is None:
         if atual and atual.valor:
-            _esvaziar(atual, autor.id)
+            esvaziar(atual, autor.id)
     elif atual:
         atual.valor = valor
         atual.nao_sei = dados.nao_sei
@@ -89,6 +90,7 @@ def responder(
             )
         )
     sessao.flush()
+    ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
     return montar_ficha(sessao, a, autor)
 
 
@@ -109,7 +111,7 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
         contexto_do_ativo(a),
     )
     for pid in plano.apagar:
-        _esvaziar(gravadas[pid], None)
+        esvaziar(gravadas[pid], None)
     agora = datetime.now(UTC)
     for pid, derivado in plano.gravar.items():
         r = gravadas.get(pid)

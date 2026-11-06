@@ -254,6 +254,7 @@ create table dependencia (
   origem_id   uuid not null references ativo(id),
   destino_id  uuid references ativo(id),
   destino_externo text,                         -- sistema fora do inventário, só nome
+  sentido_externo text check (sentido_externo in ('recebe','envia')),  -- só em externo: o ativo recebe dele ou envia para ele
   tipo        text not null check (tipo in ('dados','infra','para')),
   grau        text check (grau in ('para','degrada')),
   fluxo       text check (fluxo in ('negocio','identidade','logs','arquivos')),
@@ -268,7 +269,7 @@ create table dependencia (
   constraint sem_laco   check (destino_id is null or destino_id <> origem_id),
   constraint grau_so_em_para check (grau is null or tipo = 'para')
 );
-create unique index dependencia_unica on dependencia (origem_id, coalesce(destino_id::text, destino_externo), tipo);
+create unique index dependencia_unica on dependencia (origem_id, coalesce(destino_id::text, destino_externo), tipo, coalesce(sentido_externo, ''));
 
 create table ativo_impacto_funcao (ativo_id uuid references ativo(id), funcao_id text references funcao(id),
                                    grau text not null check (grau in ('para','degrada')), primary key (ativo_id, funcao_id));

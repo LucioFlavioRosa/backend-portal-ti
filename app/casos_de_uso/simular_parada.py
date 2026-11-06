@@ -1,0 +1,147 @@
+"""A simulação de parada: carrega o grafo, chama a regra e devolve com nomes."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoFuncao,
+    AtivoImpactoFuncao,
+    Dependencia,
+    Resposta,
+)
+from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao, SituacaoAtivo
+from app.casos_de_uso.consultar_dependencias import nomes_dos_ativos, saida_da_ligacao
+from app.casos_de_uso.ler_ficha import buscar_ativo
+from app.dominio.impacto import Afetado, Aresta, FuncaoDeclarada, simular
+from app.esquemas.ativos import (
+    AfetadoSaida,
+    CoberturaSaida,
+    FuncaoNaSimulacao,
+    ImpactoSaida,
+    LigacaoSaida,
+)
+
+
+def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
+    """Das fichas da base, quantas dizem do que dependem e o que para junto."""
+    base = set(
+        sessao.scalars(
+            select(Ativo.id)
+            .join(SituacaoAtivo, SituacaoAtivo.codigo == Ativo.situacao)
+            .where(SituacaoAtivo.conta_na_base, Ativo.tipo == "sistema")
+        )
+    )
+    respondidas = sessao.execute(
+        select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor).where(
+            Resposta.pergunta_id.in_(("d2", "d3"))
+        )
+    ).all()
+    infra = {a for a, p, valor in respondidas if p == "d2" and valor}
+    para = {a for a, p, valor in respondidas if p == "d3" and valor}
+    for d in arestas:
+        if d.tipo == "infra":
+            infra.add(d.destino_id)
+        elif d.tipo == "para":
+            para.add(d.origem_id)
+    para |= set(sessao.scalars(select(AtivoImpactoFuncao.ativo_id)))
+    return CoberturaSaida(
+        fichas=len(base), informam_infra=len(base & infra), informam_para=len(base & para)
+    )
+
+
+def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
+    ativo = buscar_ativo(sessao, id)
+    linhas = list(sessao.scalars(select(Dependencia).where(Dependencia.destino_id.is_not(None))))
+    arestas = [
+        Aresta(str(d.origem_id), str(d.destino_id), d.tipo, d.grau, detalhe=d) for d in linhas
+    ]
+
+    funcoes: dict[str, list[str]] = {}
+    for funcao, a in sessao.execute(
+        select(AtivoFuncao.funcao_id, AtivoFuncao.ativo_id)
+        .join(Ativo, Ativo.id == AtivoFuncao.ativo_id)
+        .where(Ativo.situacao != "desativado")
+    ):
+        funcoes.setdefault(funcao, []).append(str(a))
+    declaradas: dict[str, list[FuncaoDeclarada]] = {}
+    for a, funcao, grau in sessao.execute(
+        select(AtivoImpactoFuncao.ativo_id, AtivoImpactoFuncao.funcao_id, AtivoImpactoFuncao.grau)
+    ):
+        declaradas.setdefault(str(a), []).append(FuncaoDeclarada(funcao, grau))
+
+    r = simular(str(id), arestas, funcoes=funcoes, declaradas=declaradas)
+
+    nomes = nomes_dos_ativos(sessao, linhas)
+    afetados = {UUID(i) for i in (*r.param, *r.degradam, *r.possiveis)}
+    dados = {
+        x.id: x
+        for x in sessao.execute(
+            select(Ativo.id, Ativo.nome, Ativo.criticidade, Ativo.tolerancia).where(
+                Ativo.id.in_(afetados)
+            )
+        )
+    }
+
+    def via(lista: tuple[Aresta, ...]) -> list[LigacaoSaida]:
+        return [saida_da_ligacao(a.detalhe, nomes) for a in lista]
+
+    def afetado(i: str, nivel: int, caminho: tuple[Aresta, ...]) -> AfetadoSaida:
+        linha = dados[UUID(i)]
+        return AfetadoSaida(
+            id=linha.id,
+            nome=linha.nome,
+            nivel=nivel,
+            criticidade=linha.criticidade,
+            tolerancia=linha.tolerancia,
+            via=via(caminho),
+        )
+
+    def por_nivel(grupo: dict[str, Afetado]) -> list[AfetadoSaida]:
+        lista = [afetado(i, x.nivel, x.via) for i, x in grupo.items()]
+        return sorted(lista, key=lambda y: (y.nivel, y.nome))
+
+    ids = {f.id for f in r.funcoes}
+    info = {
+        x.id: x
+        for x in sessao.execute(
+            select(Funcao.id, Funcao.nome, BlocoDeCapability.nome.label("bloco"))
+            .join(BlocoDeCapability, BlocoDeCapability.id == Funcao.bloco_id)
+            .where(Funcao.id.in_(ids))
+            .order_by(BlocoDeCapability.ordem, Funcao.ordem)
+        )
+    }
+    return ImpactoSaida(
+        id=ativo.id,
+        nome=ativo.nome,
+        criticidade=ativo.criticidade,
+        tolerancia=ativo.tolerancia,
+        param=por_nivel(dict(r.param)),
+        degradam=por_nivel(dict(r.degradam)),
+        possiveis=sorted(
+            (afetado(i, 0, c) for i, c in r.possiveis.items()), key=lambda y: y.nome
+        ),
+        funcoes=[
+            FuncaoNaSimulacao(
+                id=f.id,
+                nome=info[f.id].nome,
+                bloco=info[f.id].bloco,
+                estado=f.estado,
+                por=[UUID(i) for i in f.por],
+                total=f.total,
+                declarada=f.declarada,
+            )
+            for f in sorted(r.funcoes, key=lambda f: list(info).index(f.id))
+        ],
+        cobertura=_cobertura(sessao, linhas),
+    )
+
+
+def todas_as_ligacoes(sessao: Session) -> list[LigacaoSaida]:
+    linhas = list(sessao.scalars(select(Dependencia).order_by(Dependencia.criado_em)))
+    nomes = nomes_dos_ativos(sessao, linhas)
+    return [saida_da_ligacao(d, nomes) for d in linhas]

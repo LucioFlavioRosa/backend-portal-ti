@@ -186,3 +186,46 @@ class Evidencia(Tabela):
     enviada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class Dependencia(Tabela):
+    __tablename__ = "dependencia"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    origem_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    destino_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    destino_externo: Mapped[str | None] = mapped_column(Text)
+    sentido_externo: Mapped[str | None] = mapped_column(Text)
+    tipo: Mapped[str] = mapped_column(Text)
+    grau: Mapped[str | None] = mapped_column(Text)
+    fluxo: Mapped[str | None] = mapped_column(Text)
+    meio: Mapped[str | None] = mapped_column(Text)
+    frequencia: Mapped[str | None] = mapped_column(Text)
+    mantido_por: Mapped[str | None] = mapped_column(Text)
+    situacao: Mapped[str] = mapped_column(Text, default="ativa")
+    observacao: Mapped[str | None] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(Text)
+    declarada_no_ativo: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id")
+    )
+    criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AtivoImpactoFuncao(Tabela):
+    __tablename__ = "ativo_impacto_funcao"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    funcao_id: Mapped[str] = mapped_column(Text, ForeignKey("funcao.id"), primary_key=True)
+    grau: Mapped[str] = mapped_column(Text)
+
+
+class ProvedorPorResposta(Tabela):
+    __tablename__ = "provedor_por_resposta"
+
+    pergunta_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    valor: Mapped[str] = mapped_column(Text, primary_key=True)
+    provedor_codigo: Mapped[str] = mapped_column(Text)
+    observacao: Mapped[str] = mapped_column(Text)

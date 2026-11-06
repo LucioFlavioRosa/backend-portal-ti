@@ -24,6 +24,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
+from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import classificar, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
@@ -32,6 +33,7 @@ from app.dominio.completude import (
     completude,
     situacao_dos_campos,
 )
+from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
 from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
 from app.dominio.erros import NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -223,6 +225,13 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
+    marcas = Marcas(
+        sem_dados=_valor(respostas.get("d1")) == SEM_DADOS,
+        sem_infra=_valor(respostas.get("d2")) == SEM_INFRA,
+        sem_impacto=_valor(respostas.get("d3")) == SEM_IMPACTO,
+    )
+    grafo = dependencias_do_ativo(sessao, a.id, marcas)
+    calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
@@ -259,6 +268,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     def _pergunta(p: Pergunta) -> PerguntaDaFicha:
         gravada = respostas.get(p.id)
         tem_valor = bool(_valor(gravada))
+        # "Não sei" é da pessoa; fora isso, d1 a d4 dizem o que as ligações dizem.
+        nao_sei = bool(tem_valor and gravada.nao_sei)
+        calculada = calculadas.get(p.id) if not nao_sei else None
         r = reaproveitar(
             resolver(p, ctx),
             fonte,
@@ -282,10 +294,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             obrigatoria=p.id in ids_pedidas,
             opcional=p.id in ids_opcionais,
             motivo_da_dispensa=r.motivo_da_dispensa,
-            resposta=_valor(gravada),
-            origem=gravada.origem if tem_valor else None,
+            resposta=calculada or _valor(gravada),
+            # O texto veio das ligações, não de quem respondeu: não leva a origem dessa pessoa.
+            origem=gravada.origem if tem_valor and calculada in (None, "", gravada.valor) else None,
             derivada_de=gravada.derivada_de if tem_valor else None,
-            nao_sei=gravada.nao_sei if tem_valor else False,
+            nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
         )
@@ -315,6 +328,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         if situacao == FALTA
     ]
     respondidas = {pid for pid, r in respostas.items() if r.valor}
+    respondidas |= {pid for pid, texto in calculadas.items() if texto}
     pendencias += [
         Pendencia(tipo="pergunta", chave=p.id, texto=p.texto)
         for p in pedidas
@@ -398,6 +412,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
+        dependencias=grafo.saida,
     )
 
 
