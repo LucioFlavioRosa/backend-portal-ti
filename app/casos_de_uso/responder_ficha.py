@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, Resposta
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.edicao_de_ativo import quebrar_selo
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -66,6 +67,8 @@ def responder(
         raise Conflito(RESPOSTA_DESATUALIZADA)
 
     marcar_autor_na_sessao(sessao, autor.id)
+    if (valor or "") != (atual.valor if atual else ""):
+        quebrar_selo(sessao, a.id, [f"Resposta alterada: {pergunta.texto}"], autor.id)
     if valor is None:
         if atual and atual.valor:
             esvaziar(atual, autor.id)

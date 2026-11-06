@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo
 from app.dominio.erros import Conflito
 from app.dominio.identidade import UsuarioAtual
@@ -35,3 +37,31 @@ def para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> 
     conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     return a
+
+
+def quebrar_selo(
+    sessao: Session, ativo_id: UUID, motivos: Iterable[str], autor_id: UUID | None
+) -> None:
+    """Fato gravado, não cálculo. Sem aprovação, não há o que quebrar."""
+    motivos = list(motivos)
+    if not motivos:
+        return
+    aprovado = sessao.scalar(
+        select(SeloAprovacao.id).where(SeloAprovacao.ativo_id == ativo_id).limit(1)
+    )
+    if aprovado is None:
+        return
+    # Da aplicação, não do banco: `now()` é o início da transação e empataria com a aprovação.
+    agora = datetime.now(UTC)
+    for motivo in motivos:
+        sessao.add(SeloQuebra(ativo_id=ativo_id, motivo=motivo, ocorrida_em=agora, por=autor_id))
+        sessao.add(
+            AtivoEvento(ativo_id=ativo_id, tipo="selo_quebrado", texto=motivo, por=autor_id)
+        )
+
+
+def quebrar_selo_dos_dependentes(sessao: Session, a: Ativo, autor_id: UUID | None) -> None:
+    """Módulo e extensão herdam do principal: se ele muda, a ficha deles precisa de conferência."""
+    motivo = f"Sistema principal {a.nome} alterado (status, onde roda ou tecnologias de base)"
+    for filho in sessao.scalars(select(Ativo.id).where(Ativo.pai_id == a.id)):
+        quebrar_selo(sessao, filho, [motivo], autor_id)

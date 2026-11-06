@@ -22,3 +22,13 @@ class RelogioFixo:
 
     def hoje(self) -> date:
         return self.data
+
+
+def somar_meses(dia: date, meses: int) -> date:
+    """Dia que não existe no mês de destino vira 28: o prazo nunca passa do combinado."""
+    ano = dia.year + (dia.month - 1 + meses) // 12
+    mes = (dia.month - 1 + meses) % 12 + 1
+    try:
+        return dia.replace(year=ano, month=mes)
+    except ValueError:
+        return dia.replace(year=ano, month=mes, day=28)

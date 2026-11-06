@@ -109,7 +109,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências. **Até a etapa 9**, só `q`, até 50 itens, com `id, nome, natureza, torre_id, situacao, camada_arquitetura` |
 | GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente, o nome dos responsáveis e do sistema principal, e `permissoes: {editar_ficha, definir_responsaveis}`, que valem para quem pediu. A tela usa para esconder o que não pode; a escrita confere de novo |
 | PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `camada_arquitetura`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
-| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). **Da etapa 7:** quebra o selo |
+| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
 | POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
@@ -136,8 +136,8 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 |---|---|---|---|
 | GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. A opção "mudar a gestão" cria um pedido de reclassificação |
-| GET | `/api/ativos/{id}/selo` | `le` | estado, motivos, vence em, aprovador, bloqueio |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação, **da etapa 8**: até lá, 409 |
+| GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
 
 ## Dependências e impacto
@@ -157,7 +157,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam, com `excecao_ate` |
 | POST | `/api/tecnologias/pre-checagem` | `cadastra_tecnologia` | avisos: duplicado, nome de ativo |
 | POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar |
-| PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte, com `versao_registro`. Radar decidido fica; proposta acompanha as datas. A resposta informa em `selos_que_mudam` quantos selos mudam de estado (0 até a etapa 7) |
+| PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte, com `versao_registro`. Radar decidido fica; proposta acompanha as datas. Mudar a data quebra o selo de quem usa a tecnologia; `selos_que_mudam` diz quantos estavam aprovados |
 | PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{versao_registro, radar, fonte}`. Radar nulo é "a definir": também é decisão, e a proposta não volta |
 | PUT | `/api/ativos/{id}/tecnologias` | edição | `{versao, tecnologias: [ids]}`, com a versão do ativo. Liga e desliga. Devolve a ficha. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |
 | POST | `/api/ativos/{id}/excecoes` | `aceita_excecao` | `{tecnologia_id, valida_ate, justificativa}`. Vale antes da ligação: é ela que libera ligar uma tecnologia proibida. 409 se já há uma válida. Devolve a ficha |

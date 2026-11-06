@@ -1,0 +1,224 @@
+"""Divergências abertas e estado do selo de um ativo. A ficha lê daqui."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_acesso import Usuario
+from app.banco.tabelas_ativos import (
+    Ativo,
+    Dependencia,
+    DivergenciaResolvida,
+    ExcecaoDeTecnologia,
+    SeloAprovacao,
+    SeloQuebra,
+    Tecnologia,
+    Triagem,
+)
+from app.banco.tabelas_organizacao import Pessoa
+from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, Profundidade, ToleranciaParada
+from app.dominio.catalogo import nome_da_tecnologia
+from app.dominio.divergencias import Divergencia, FatosDaFicha, abertas, divergencias
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo
+from app.dominio.relogio import Relogio, RelogioDoSistema
+from app.dominio.selo import (
+    FatoDatado,
+    Quebra,
+    avaliar,
+    bloqueio,
+    papel_do_aprovador,
+)
+from app.esquemas.catalogo import TecnologiaDaFicha
+from app.esquemas.qualidade import (
+    AprovadorSaida,
+    DivergenciaSaida,
+    OpcaoDeCorrecaoSaida,
+    SeloSaida,
+)
+
+_SISTEMA = RelogioDoSistema()
+SEM_CONTAR_COMO_LIGADA = "exemplo"
+
+
+def _sistemas_que_trocam_dados(sessao: Session, a: Ativo) -> int:
+    linhas = sessao.execute(
+        select(Dependencia.origem_id, Dependencia.destino_id, Dependencia.destino_externo).where(
+            Dependencia.tipo == "dados",
+            or_(Dependencia.origem_id == a.id, Dependencia.destino_id == a.id),
+        )
+    )
+    outros: set[UUID | str] = set()
+    for origem, destino, externo in linhas:
+        if externo:
+            outros.add(externo)
+        else:
+            outros.add(destino if origem == a.id else origem)
+    return len(outros)
+
+
+def _abertas(
+    sessao: Session,
+    a: Ativo,
+    triagem: Triagem | None,
+    respostas: Mapping[str, str | None],
+    hospedagens: Sequence[str],
+) -> list[Divergencia]:
+    criticidade = sessao.get(Criticidade, a.criticidade) if a.criticidade else None
+    tolerancia = sessao.get(ToleranciaParada, a.tolerancia) if a.tolerancia else None
+    o2 = respostas.get("o2")
+    rotulos = (
+        {g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))}
+        if o2 and a.gestao_confirmada
+        else {}
+    )
+    achadas = divergencias(
+        FatosDaFicha(
+            triagem=tuple(triagem.respostas) if triagem else (),
+            criticidade=a.criticidade,
+            faixa_da_criticidade=criticidade.faixa if criticidade else None,
+            criticidade_origem=a.criticidade_origem,
+            tolerancia=a.tolerancia,
+            horas_da_tolerancia=tolerancia.horas if tolerancia else None,
+            tolerancia_origem=a.tolerancia_origem,
+            gestao=a.modelo_gestao,
+            gestao_confirmada=a.gestao_confirmada,
+            rotulos_de_gestao=rotulos,
+            hospedagens=hospedagens,
+            hospedagem_confirmada=a.hospedagem_confirmada,
+            s1=respostas.get("s1"),
+            s3=respostas.get("s3"),
+            o2=o2,
+            sistemas_que_trocam_dados=_sistemas_que_trocam_dados(sessao, a),
+        )
+    )
+    if not achadas:
+        return []
+    resolvidas = {
+        (d, assinatura)
+        for d, assinatura in sessao.execute(
+            select(DivergenciaResolvida.divergencia_id, DivergenciaResolvida.assinatura).where(
+                DivergenciaResolvida.ativo_id == a.id
+            )
+        )
+    }
+    return abertas(achadas, resolvidas)
+
+
+def divergencias_abertas(
+    sessao: Session,
+    a: Ativo,
+    triagem: Triagem | None,
+    respostas: Mapping[str, str | None],
+    hospedagens: Sequence[str],
+) -> list[DivergenciaSaida]:
+    return [
+        DivergenciaSaida(
+            id=d.id,
+            camada=d.camada,
+            titulo=d.titulo,
+            descricao=d.descricao,
+            fontes=list(d.fontes),
+            assinatura=d.assinatura,
+            opcoes_de_correcao=[
+                OpcaoDeCorrecaoSaida(id=o.id, tipo=o.tipo, rotulo=o.rotulo, patch=dict(o.patch))
+                for o in d.opcoes
+            ],
+        )
+        for d in _abertas(sessao, a, triagem, respostas, hospedagens)
+    ]
+
+
+def _excecoes_mais_recentes(sessao: Session, a: Ativo) -> list[FatoDatado]:
+    """Uma por tecnologia: renovada, a anterior não conta mais. Quem compara a data é o selo."""
+    linhas = sessao.execute(
+        select(ExcecaoDeTecnologia.valida_ate, Tecnologia)
+        .join(Tecnologia, Tecnologia.id == ExcecaoDeTecnologia.tecnologia_id)
+        .where(ExcecaoDeTecnologia.ativo_id == a.id, ExcecaoDeTecnologia.revogada_em.is_(None))
+        .order_by(ExcecaoDeTecnologia.valida_ate)
+    )
+    ultima = {t.id: (ate, t) for ate, t in linhas}
+    return [
+        FatoDatado(nome_da_tecnologia(t.produto, t.versao, t.fabricante), ate)
+        for ate, t in ultima.values()
+    ]
+
+
+def _sem_suporte(tecnologias: Sequence[TecnologiaDaFicha]) -> list[FatoDatado]:
+    return [
+        FatoDatado(t.nome, t.fim_suporte_estendido or t.fim_suporte_padrao)
+        for t in tecnologias
+        if t.situacao == "sem" and not t.excecao and t.origem != SEM_CONTAR_COMO_LIGADA
+    ]
+
+
+def selo_do_ativo(
+    sessao: Session,
+    a: Ativo,
+    usuario: UsuarioAtual,
+    *,
+    alvo: AlvoDaEdicao,
+    tecnico: Pessoa | None,
+    negocio: Pessoa | None,
+    na_fila: bool,
+    abertas_agora: Sequence[DivergenciaSaida],
+    tecnologias: Sequence[TecnologiaDaFicha],
+    tecnologias_se_aplicam: bool,
+    relogio: Relogio = _SISTEMA,
+) -> SeloSaida:
+    papel = papel_do_aprovador(a.modelo_gestao)
+    responsavel = negocio if papel == "responsável de negócio" else tecnico
+    aprovacao = sessao.scalars(
+        select(SeloAprovacao)
+        .where(SeloAprovacao.ativo_id == a.id)
+        .order_by(SeloAprovacao.aprovado_em.desc())
+        .limit(1)
+    ).first()
+    profundidade = aprovacao.profundidade if aprovacao else a.profundidade
+    meses = sessao.get(Profundidade, profundidade).meses_do_selo if profundidade else None
+    estado = avaliar(
+        aprovacao.aprovado_em if aprovacao else None,
+        meses or 0,
+        relogio.hoje(),
+        quebras=(
+            [
+                Quebra(q.motivo, q.ocorrida_em)
+                for q in sessao.scalars(
+                    select(SeloQuebra)
+                    .where(SeloQuebra.ativo_id == a.id)
+                    .order_by(SeloQuebra.ocorrida_em)
+                )
+            ]
+            if aprovacao
+            else ()
+        ),
+        titulos_das_divergencias=[d.titulo for d in abertas_agora],
+        excecoes_vencidas=_excecoes_mais_recentes(sessao, a) if aprovacao else (),
+        sem_suporte=_sem_suporte(tecnologias) if tecnologias_se_aplicam else (),
+    )
+    return SeloSaida(
+        estado=estado.estado,
+        motivos=list(estado.motivos),
+        vence_em=estado.vence_em,
+        dias_para_vencer=estado.dias_para_vencer,
+        aprovado_por=sessao.get(Usuario, aprovacao.aprovado_por).nome if aprovacao else None,
+        aprovado_em=aprovacao.aprovado_em if aprovacao else None,
+        aprovador=AprovadorSaida(
+            nome=responsavel.nome if responsavel else None,
+            papel=papel,
+            sem_acesso=bool(responsavel and not responsavel.usuario_id),
+        ),
+        meses_de_validade=meses,
+        bloqueio=bloqueio(
+            situacao=a.situacao,
+            na_fila=na_fila,
+            # O pedido de reclassificação nasce na etapa 8, que liga este bloqueio.
+            reclassificacao_pendente=False,
+            divergencias_abertas=len(abertas_agora),
+        ),
+        pode_aprovar=pode_aprovar_selo(usuario, alvo, a.modelo_gestao),
+    )

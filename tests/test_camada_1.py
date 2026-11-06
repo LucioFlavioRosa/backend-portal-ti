@@ -74,7 +74,9 @@ def test_a_ficha_ja_vem_na_forma_final_com_o_que_ainda_nao_existe_vazio(cliente,
     for campo in ("pendencias", "divergencias", "tecnologias"):
         assert isinstance(f[campo], list), campo
     assert f["divergencias"] == []
-    assert f["selo"] == {"estado": "nunca", "motivos": [], "vence_em": None}
+    assert f["selo"]["estado"] == "nunca"
+    assert f["selo"]["motivos"] == []
+    assert f["selo"]["vence_em"] is None
     assert f["reclassificacao_pendente"] is None
     assert f["dependencias"] == {
         "recebe": [],

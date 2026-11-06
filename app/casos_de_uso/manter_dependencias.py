@@ -11,7 +11,7 @@ from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia, Resposta
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.consultar_dependencias import PREFIXO_DA_FICHA
-from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar
+from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar, quebrar_selo
 from app.casos_de_uso.ler_ficha import montar_ficha
 from app.casos_de_uso.responder_ficha import esvaziar
 from app.dominio.dependencias import (
@@ -188,6 +188,7 @@ def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioA
     _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
     _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
     _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
+    quebrar_selo(sessao, a.id, ["Dependências alteradas"], autor.id)
     carimbar(a)
     sessao.flush()
     return montar_ficha(sessao, a, autor)
