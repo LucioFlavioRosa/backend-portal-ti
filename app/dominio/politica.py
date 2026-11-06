@@ -49,8 +49,14 @@ def exigir_definir_responsaveis(u: UsuarioAtual, *torres: str | None) -> None:
         raise NaoAutorizado("Esta torre não está no seu escopo.")
 
 
+def pode_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> bool:
+    if not u.pode("aceita_excecao"):
+        return False
+    return u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)
+
+
 def exigir_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> None:
-    if not (u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)):
+    if not pode_aceitar_excecao(u, torre_id):
         raise NaoAutorizado("Esta torre não está no seu escopo.")
 
 

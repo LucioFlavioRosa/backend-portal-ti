@@ -52,6 +52,7 @@ from app.dominio.perguntas import (
 )
 from app.dominio.politica import (
     AlvoDaEdicao,
+    pode_aceitar_excecao,
     pode_definir_responsaveis,
     pode_editar_ficha,
 )
@@ -235,6 +236,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
+    alvo = alvo_da_edicao(sessao, a)
     tecnologias, suporte, origens_das_tecnologias = consultar_catalogo.da_ficha(
         sessao, a, hospedagens
     )
@@ -412,8 +414,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         pendencias=pendencias,
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         permissoes=PermissoesDaFicha(
-            editar_ficha=pode_editar_ficha(usuario, alvo_da_edicao(sessao, a)),
+            editar_ficha=pode_editar_ficha(usuario, alvo),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
+            aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),

@@ -629,6 +629,11 @@ def test_excecao_fora_do_escopo_e_403(cliente, sessao, csrf, area):
     h = apoio.entra_com_papel(cliente, sessao, "arquitetura", irrestrito=False)
     assert _excecao(cliente, h, a, outra).status_code == 403
     assert cliente.delete(f"/api/ativos/{a['id']}/excecoes/{eid}", headers=h).status_code == 403
+    assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is False
+    apoio.entra_com_papel(cliente, sessao, "arquitetura")
+    assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is True
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is False
 
 def test_a_definir_tambem_e_decisao_e_a_proposta_nao_volta(cliente, csrf):
     t = _radar(cliente, csrf, _cadastrar(cliente, csrf), None)

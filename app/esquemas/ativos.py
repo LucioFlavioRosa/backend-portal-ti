@@ -371,6 +371,7 @@ class PermissoesDaFicha(BaseModel):
 
     editar_ficha: bool
     definir_responsaveis: bool
+    aceitar_excecao: bool
 
 
 class Ficha(BaseModel):
