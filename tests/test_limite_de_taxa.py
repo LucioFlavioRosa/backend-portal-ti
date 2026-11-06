@@ -15,7 +15,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from app.configuracao import Configuracao
+from app.configuracao import (
+    PICO_DE_PESSOAS,
+    REQUISICOES_POR_PESSOA_POR_SEGUNDO,
+    Configuracao,
+)
 from app.seguranca.limite_de_taxa import (
     LimiteDeTaxaMiddleware,
     RegistroDeBaldes,
@@ -328,3 +332,11 @@ def test_excesso_na_dependencia_tambem_vira_429():
     # A mensagem não diz qual teto foi atingido nem quanto resta: seria um
     # medidor para calibrar um raspador logo abaixo do limite.
     assert "Muitas requisições" in resposta.json()["detalhe"]
+
+
+def test_o_teto_por_ip_comporta_o_pico():
+    """Todos podem sair pelo mesmo IP; o balde por IP não pode barrar o pico."""
+    padrao = Configuracao(_env_file=None)
+    pico = PICO_DE_PESSOAS * REQUISICOES_POR_PESSOA_POR_SEGUNDO
+    assert padrao.limite_por_ip_por_segundo >= pico
+    assert padrao.limite_por_ip_capacidade >= pico * 10  # dez segundos de rajada

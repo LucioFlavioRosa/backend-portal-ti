@@ -11,6 +11,11 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+#: O requisito de pico. A premissa de uso está no spec, §12.
+PICO_DE_PESSOAS = 200
+REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3
+
+
 class Configuracao(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -53,8 +58,8 @@ class Configuracao(BaseSettings):
 
     #: Por IP é frouxo: todos podem sair pelo mesmo endereço. Quem limita é o balde
     #: por usuário.
-    limite_por_ip_capacidade: float = 600.0
-    limite_por_ip_por_segundo: float = 40.0
+    limite_por_ip_capacidade: float = 1000.0
+    limite_por_ip_por_segundo: float = 100.0
     limite_por_usuario_capacidade: float = 120.0
     limite_por_usuario_por_segundo: float = 8.0
 

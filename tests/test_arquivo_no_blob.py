@@ -52,7 +52,7 @@ def test_acima_do_limite_e_recusado_com_o_tamanho_na_mensagem():
     mensagem = str(erro.value)
     assert "80" in mensagem and "25" in mensagem
     #: E o que fazer a respeito, que é a parte que a pessoa consegue agir.
-    assert "link" in mensagem
+    assert "Reduza" in mensagem
 
 
 def test_no_limite_exato_passa():
