@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from app.dominio.catalogo import regra_de_tecnologia
+
 OK = "ok"
 PROPOSTA = "proposta"
 FALTA = "falta"
@@ -60,8 +62,7 @@ class PaisagemDoAtivo:
 
 
 def _tecnologias_nao_se_aplicam(p: PaisagemDoAtivo) -> bool:
-    """Só em SaaS não há o que pedir; módulo usa as do sistema principal."""
-    return p.natureza == "modulo" or p.hospedagens == ("saas",)
+    return not regra_de_tecnologia(p.natureza, p.hospedagens).aplica
 
 
 def _responsavel_tecnico(p: PaisagemDoAtivo) -> str:

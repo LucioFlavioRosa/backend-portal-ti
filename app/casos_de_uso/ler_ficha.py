@@ -24,6 +24,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
+from app.casos_de_uso import consultar_catalogo
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import classificar, respostas_do_json
 from app.dominio.completude import (
@@ -51,6 +52,7 @@ from app.dominio.perguntas import (
 )
 from app.dominio.politica import (
     AlvoDaEdicao,
+    pode_aceitar_excecao,
     pode_definir_responsaveis,
     pode_editar_ficha,
 )
@@ -234,6 +236,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
+    alvo = alvo_da_edicao(sessao, a)
+    do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
@@ -253,6 +257,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         criticidade=a.criticidade,
         tolerancia=a.tolerancia,
         ferramenta_da_automacao=_valor(ferramenta),
+        origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
     )
     ctx = contexto_do_ativo(a)
@@ -407,12 +412,16 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         pendencias=pendencias,
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         permissoes=PermissoesDaFicha(
-            editar_ficha=pode_editar_ficha(usuario, alvo_da_edicao(sessao, a)),
+            editar_ficha=pode_editar_ficha(usuario, alvo),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
+            aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
         dependencias=grafo.saida,
+        tecnologias=do_catalogo.tecnologias,
+        excecoes_sem_ligacao=do_catalogo.excecoes_sem_ligacao,
+        suporte=do_catalogo.suporte,
     )
 
 

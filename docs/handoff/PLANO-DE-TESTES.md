@@ -75,7 +75,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | J1–J8 | reaproveitamento e derivados | `test_derivados.py` (cada linha da tabela §6.1 e §6.2) |
 | J9 | `a1`, `m1`, `i3` não existem | `test_perguntas_aplicaveis.py` (o seed não as tem) |
 | K1 | plataformas mostram módulos e extensões; módulo novo aparece no pai certo | `test_plataformas.py` |
-| K2 | radar decidido recalcula o risco | `test_risco_tecnologico.py` |
+| K2 | radar decidido recalcula o risco | `test_cadastrar_tecnologia.py` |
 | H1 | telas sem rolagem lateral | **front** |
 | H2, H3 | busca com sugestões; sem resultado → lista vazia | `test_busca.py` |
 | H4 | glossário abre e fecha | **front**; o back serve o glossário em `/api/dicionarios` |
