@@ -1,0 +1,641 @@
+{
+  "NAT": {
+    "produto_mercado": {
+      "l": "Produto de mercado",
+      "c": "Mercado",
+      "d": "Software pronto, comprado ou assinado de um fornecedor, ou software livre."
+    },
+    "modulo": {
+      "l": "Módulo de plataforma",
+      "c": "Módulo",
+      "d": "Parte do mesmo fabricante, ativada dentro de outro sistema. Segue o contrato e a infraestrutura dele."
+    },
+    "extensao": {
+      "l": "Extensão de plataforma",
+      "c": "Extensão",
+      "d": "Complemento de outro fornecedor, ou ajuste feito para a Aegea, instalado dentro de outro sistema. Pode quebrar quando esse sistema é atualizado."
+    },
+    "desenvolvida": {
+      "l": "Solução desenvolvida",
+      "c": "Desenvolvida",
+      "d": "Feita sob medida para a Aegea (por equipe interna, consultoria ou em ferramenta low-code) e usada por pessoas."
+    },
+    "automacao": {
+      "l": "Automação de processo",
+      "c": "Automação",
+      "d": "Feita para a Aegea e roda sozinha, sem ninguém operando: robô (RPA), fluxo ou script."
+    },
+    "automacao_to": {
+      "l": "Automação operacional (TO)",
+      "c": "Automação TO",
+      "d": "Lê ou comanda equipamentos de campo: SCADA, telemetria, historiador."
+    },
+    "dados": {
+      "l": "Dados e analytics",
+      "c": "Dados",
+      "d": "Usado para acompanhar ou decidir, com dados que vêm de outros sistemas: painéis, bases, modelos."
+    },
+    "componente": {
+      "l": "Componente técnico",
+      "c": "Componente",
+      "d": "Serve a outros sistemas ou à própria TI: identidade, rede, segurança, integração."
+    }
+  },
+  "GESTAO": {
+    "ti": {
+      "l": "Gerida pela TI",
+      "c": "TI",
+      "d": "A TI dá suporte (equipe própria ou terceirizada). A área de negócio define as prioridades."
+    },
+    "compartilhada": {
+      "l": "Gerida por negócio e tecnologia",
+      "c": "Negócio + TI",
+      "d": "A área de negócio cuida das configurações e dos usuários; a TI cuida de infraestrutura, integrações e segurança."
+    },
+    "fornecedor": {
+      "l": "Gerida pelo negócio com fornecedor",
+      "c": "Negócio + fornecedor",
+      "d": "A área contratou e o fornecedor dá suporte. A TI não opera, mas indica um ponto focal para cadastro, acessos e segurança."
+    },
+    "isolada": {
+      "l": "Ferramenta isolada do negócio",
+      "c": "Isolada no negócio",
+      "d": "Usada só pela área, no próprio computador (ex.: software de modelagem), sem suporte contratado nem integração."
+    }
+  },
+  "LAYERS": [
+    {
+      "id": "front",
+      "nome": "Canais e front-end",
+      "sub": "portais, apps, URA, chatbot"
+    },
+    {
+      "id": "app",
+      "nome": "Aplicações de negócio",
+      "sub": "ERP, CRM, sistemas das áreas"
+    },
+    {
+      "id": "integ",
+      "nome": "Integração e automação",
+      "sub": "APIs, barramentos, robôs (RPA)"
+    },
+    {
+      "id": "dados",
+      "nome": "Dados e analytics",
+      "sub": "bases, painéis, modelos"
+    },
+    {
+      "id": "to",
+      "nome": "Operação (TO)",
+      "sub": "SCADA, telemetria, historiador"
+    },
+    {
+      "id": "infra",
+      "nome": "Plataforma e infra",
+      "sub": "identidade, rede, endpoints, nuvem"
+    },
+    {
+      "id": "seg",
+      "nome": "Segurança",
+      "sub": "firewall, EDR, cofre de senhas, SIEM"
+    }
+  ],
+  "HOSTS": [
+    {
+      "id": "saas",
+      "nome": "SaaS do fornecedor",
+      "sub": "o fornecedor hospeda"
+    },
+    {
+      "id": "azure",
+      "nome": "Nuvem Aegea (Azure)",
+      "sub": "aparece no Cost Management"
+    },
+    {
+      "id": "onprem",
+      "nome": "On-prem",
+      "sub": "datacenter próprio"
+    },
+    {
+      "id": "ot",
+      "nome": "Unidades operacionais",
+      "sub": "ETAs, ETEs e elevatórias"
+    },
+    {
+      "id": "confirmar",
+      "nome": "A confirmar",
+      "sub": "ninguém informou ainda",
+      "muted": true
+    }
+  ],
+  "STATUS_LABEL": {
+    "implementacao": "Em implantação",
+    "em-uso": "Em produção",
+    "substituicao": "Em substituição",
+    "desativado": "Descontinuado",
+    "confirmar": "A confirmar"
+  },
+  "CRIT_ORDER": [
+    "Crítica",
+    "Alta",
+    "Média",
+    "Baixa"
+  ],
+  "CRIT_DESC": {
+    "Crítica": "Se parar, interrompe na hora um serviço essencial ou uma obrigação regulatória.",
+    "Alta": "Se parar, em até 4 horas afeta atendimento, operação, faturamento ou obrigação regulatória.",
+    "Média": "Atrapalha, mas dá para contornar por até 1 dia útil.",
+    "Baixa": "Pode ficar parado mais de 1 dia útil sem impacto relevante.",
+    "A confirmar": "Não sei. Vale a avaliação do responsável de negócio."
+  },
+  "TOL_OPTS": [
+    "Imediato",
+    "Até 1 h",
+    "Até 4 h úteis",
+    "1 dia útil",
+    "2 dias úteis",
+    "1 semana",
+    "1 mês"
+  ],
+  "CRIT_BUCKET": {
+    "Crítica": 0,
+    "Alta": 0,
+    "Média": 1,
+    "Baixa": 2
+  },
+  "CRIT_FOR": [
+    "Alta",
+    "Média",
+    "Baixa"
+  ],
+  "PROF_LABEL": {
+    "basica": "Básica",
+    "intermediaria": "Intermediária",
+    "profunda": "Profunda"
+  },
+  "PROF_INFO": {
+    "basica": {
+      "tempo": "nada além desta tela",
+      "recert": "Selo de qualidade renovado a cada 12 meses pelo responsável técnico."
+    },
+    "intermediaria": {
+      "tempo": "~15–20 min",
+      "recert": "Selo de qualidade renovado a cada 12 meses pelo responsável técnico."
+    },
+    "profunda": {
+      "tempo": "~45 min",
+      "recert": "Selo de qualidade renovado a cada 6 meses pelo responsável técnico."
+    }
+  },
+  "RECERT_MESES": {
+    "basica": 12,
+    "intermediaria": 12,
+    "profunda": 6
+  },
+  "SELO": {
+    "nunca": {
+      "l": "Nunca aprovado"
+    },
+    "aprovado": {
+      "l": "Aprovado"
+    },
+    "verificar": {
+      "l": "Verificação necessária"
+    }
+  },
+  "RADAR": {
+    "adotar": {
+      "l": "Adotar",
+      "d": "Padrão para sistemas novos",
+      "r": 0
+    },
+    "manter": {
+      "l": "Manter",
+      "d": "Pode continuar; não usar em sistema novo",
+      "r": 1
+    },
+    "evitar": {
+      "l": "Evitar",
+      "d": "Planejar a saída; não usar em sistema novo",
+      "r": 2
+    },
+    "proibido": {
+      "l": "Proibido",
+      "d": "Sair com prioridade; bloqueia sistema novo",
+      "r": 3
+    }
+  },
+  "COMP_TIPOS": {
+    "produto": "Release de produto",
+    "banco": "Banco de dados",
+    "so": "Sistema operacional",
+    "runtime": "Plataforma ou runtime",
+    "framework": "Framework ou linguagem",
+    "ot": "Controlador ou SCADA"
+  },
+  "COMP_ST": {
+    "sem": {
+      "l": "Sem suporte",
+      "r": 4
+    },
+    "estendido": {
+      "l": "Só suporte estendido",
+      "r": 3
+    },
+    "proximo": {
+      "l": "Fim próximo",
+      "r": 2
+    },
+    "desconhecida": {
+      "l": "Data desconhecida",
+      "r": 1
+    },
+    "suportado": {
+      "l": "Suportado",
+      "r": 0
+    }
+  },
+  "COMP_MATRIZ": [
+    [
+      "produto_mercado",
+      "Sim, se instalado na Aegea",
+      "Versão do produto, banco e sistema operacional"
+    ],
+    [
+      "desenvolvida",
+      "Sim",
+      "Linguagem ou framework, banco e sistema operacional"
+    ],
+    [
+      "automacao",
+      "Sim",
+      "Ferramenta ou runtime do robô e servidor"
+    ],
+    [
+      "automacao_to",
+      "Sim",
+      "SCADA, controladores e sistema operacional das estações"
+    ],
+    [
+      "componente",
+      "Sim, se instalado na Aegea",
+      "Versão do produto e o que está por baixo"
+    ],
+    [
+      "dados",
+      "cfg",
+      "Banco ou plataforma de dados e versão"
+    ],
+    [
+      "extensao",
+      "Só add-on de terceiro",
+      "Versão do add-on (banco e SO são do principal)"
+    ],
+    [
+      "modulo",
+      "Não",
+      "Herda do sistema principal"
+    ]
+  ],
+  "FLUXO": {
+    "negocio": "Dados de negócio",
+    "identidade": "Identidade e acesso",
+    "logs": "Logs, alertas e telemetria",
+    "arquivos": "Arquivos e documentos"
+  },
+  "MEC": [
+    "API (REST/SOAP)",
+    "Arquivo (SFTP / pasta)",
+    "Banco a banco",
+    "Fila / mensageria",
+    "Plataforma de integração (BTP, MuleSoft, OIC)",
+    "Manual / planilha"
+  ],
+  "FREQ": [
+    "Tempo real",
+    "A cada hora ou menos",
+    "Diária",
+    "Semanal",
+    "Mensal",
+    "Sob demanda"
+  ],
+  "MANT": [
+    "Equipe interna",
+    "AMS",
+    "Fornecedor",
+    "Não sei"
+  ],
+  "FERR_OPTS": [
+    "Power Automate",
+    "UiPath",
+    "Automation Anywhere",
+    "Script agendado (Python, PowerShell…)",
+    "Outra"
+  ],
+  "FERR_PLAT": {
+    "Power Automate": "microsoft-power-platform"
+  },
+  "IDP": {
+    "SSO pelo Microsoft Entra ID": "microsoft-entraid",
+    "Active Directory (LDAP / Kerberos)": "active-directory"
+  },
+  "SAAS_RESP": "Responsabilidade do fornecedor (SaaS)",
+  "EVID": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001).",
+  "TEC_GENERICAS": [
+    "windows server",
+    "sql server",
+    "oracle database",
+    "postgresql",
+    "mysql",
+    "red hat",
+    "rhel",
+    "linux",
+    "ubuntu",
+    ".net",
+    "java",
+    "python",
+    "php",
+    "node",
+    "angular",
+    "react",
+    "hana",
+    "tomcat",
+    "jboss",
+    "iis",
+    "apache",
+    "nginx",
+    "kubernetes",
+    "docker"
+  ],
+  "GLOSSARIO": [
+    [
+      "Inventário e ficha",
+      [
+        [
+          "Ativo",
+          "Tudo o que a TI ou uma área usa ou opera e que pode parar: sistema, módulo, robô, painel, instância, equipamento. Tem responsável e ficha. Entra pelo Registro de ativo. Ex.: o SAP S/4 HANA da Aegea. A versão de software por baixo dele (S/4HANA 2023) é uma tecnologia."
+        ],
+        [
+          "Ficha",
+          "A página de um ativo, com tudo o que se sabe sobre ele. É preenchida em até 5 camadas."
+        ],
+        [
+          "Camadas 1 a 5 da ficha",
+          "1 · Paisagem (o básico), 2 · Dependências, 3 · Responsáveis e contrato, 4 · Impactos e continuidade, 5 · Dados e segurança."
+        ],
+        [
+          "Profundidade (básica, intermediária, profunda)",
+          "Quanto da ficha é pedido. Depende de 4 perguntas: quanto mais “sim”, mais completa. A básica pede a Camada 1 (dependências são opcionais); a profunda pede tudo e inclui entrevistas."
+        ],
+        [
+          "Natureza do ativo",
+          "O que o ativo é: produto de mercado, módulo, extensão, solução desenvolvida, automação, automação operacional (TO), dados ou componente técnico. Define quais perguntas a ficha terá."
+        ],
+        [
+          "Modelo de gestão",
+          "Quem administra e quem dá suporte: a TI, a área de negócio com a TI, a área com um fornecedor, ou a própria área sozinha."
+        ],
+        [
+          "Classificação e reclassificação",
+          "A natureza, a gestão e a profundidade são definidas uma vez, no registro do ativo. Para mudar, pede-se uma reclassificação, aprovada pela Arquitetura."
+        ],
+        [
+          "Fila de classificação",
+          "Ativos com alguma resposta “Não sei” na classificação. A Peers confirma e conclui."
+        ],
+        [
+          "Selo de qualidade",
+          "Confirmação de que a ficha descreve o ativo como ele está hoje. Vale por 6 ou 12 meses e cai sozinho se algo mudar depois da aprovação."
+        ],
+        [
+          "Divergência",
+          "Duas fontes dizem coisas diferentes sobre o mesmo dado (ex.: criticidade alta e tolerância de 1 semana). Precisa ser corrigida ou justificada."
+        ],
+        [
+          "Proposta Peers",
+          "Valor sugerido pela Peers a partir dos dados disponíveis. Fica marcado até alguém confirmar."
+        ],
+        [
+          "Etiquetas [Inventário], [Q2]…",
+          "Mostram de onde veio cada informação: planilha das torres, questionários, entrevistas ou o próprio portal."
+        ],
+        [
+          "Q2, Q4, Q6, Q7",
+          "Questionários e entrevistas do levantamento: Q2 = aplicações (respondido pelo responsável); Q4 = infraestrutura; Q6 = segurança; Q7 = dados e integração."
+        ]
+      ]
+    ],
+    [
+      "Pessoas e organização",
+      [
+        [
+          "Torre",
+          "Cada uma das quatro grandes áreas da TI, com um líder."
+        ],
+        [
+          "N2 e owner",
+          "Subárea de uma torre (ex.: AMS Corporativo e Operações) e a pessoa que responde por ela."
+        ],
+        [
+          "Responsável técnico",
+          "Quem conhece e cuida do ativo na TI. Completa a ficha e, quando o ativo é da TI, aprova o selo."
+        ],
+        [
+          "Responsável de negócio",
+          "Quem decide prioridades e aprova mudanças do ponto de vista da área usuária."
+        ],
+        [
+          "Ponto focal na TI",
+          "Pessoa da TI que acompanha um ativo gerido fora da TI: cadastro, acessos, contrato e selo."
+        ],
+        [
+          "BP de negócio",
+          "Business Partner: pessoa da TI que faz a ponte com uma área de negócio."
+        ],
+        [
+          "Product Owner (PO)",
+          "Pessoa que decide as prioridades e o que entra em cada versão de um produto digital."
+        ],
+        [
+          "AMS",
+          "Suporte terceirizado de aplicações: uma empresa contratada mantém os sistemas no dia a dia."
+        ]
+      ]
+    ],
+    [
+      "Mapa e tecnologia",
+      [
+        [
+          "Função do mapa de processos (capability)",
+          "Uma atividade do negócio no mapa de processos da Aegea (ex.: Faturamento). O Mapa de Capabilities mostra quais sistemas sustentam cada uma."
+        ],
+        [
+          "Lacuna e sobreposição",
+          "Lacuna: função sem nenhum sistema. Sobreposição: dois ou mais sistemas fazendo o mesmo papel."
+        ],
+        [
+          "Camada de arquitetura",
+          "Em que parte da arquitetura o ativo está: canais, aplicações, integração, dados, operação (TO), infraestrutura ou segurança. Vem da classificação."
+        ],
+        [
+          "Onde roda",
+          "Onde fica o servidor ou o serviço: SaaS do fornecedor, Nuvem Aegea (Azure), datacenter próprio (on-prem) ou unidades operacionais."
+        ],
+        [
+          "SaaS",
+          "Software usado pela internet e hospedado pelo fornecedor (ex.: Salesforce). A Aegea não cuida de servidor."
+        ],
+        [
+          "TO (tecnologia operacional)",
+          "Sistemas que leem ou comandam equipamentos de campo, como bombas, válvulas e sensores."
+        ],
+        [
+          "SCADA",
+          "Sistema que supervisiona e comanda a operação das unidades (ETAs, ETEs, elevatórias) em tempo real."
+        ],
+        [
+          "RPA (robô)",
+          "Automação que repete tarefas de uma pessoa nos sistemas, sem ninguém operando."
+        ],
+        [
+          "Tecnologia (de base)",
+          "Versão do software por baixo de um ativo: sistema operacional, banco de dados, linguagem, release do produto (ex.: S/4HANA 2023, a versão do SAP da Aegea; SQL Server 2022). Não tem responsável nem ficha. Fica no Catálogo de tecnologias; não confundir com ativo."
+        ],
+        [
+          "Fim do suporte (padrão e estendido)",
+          "Data em que o fabricante deixa de corrigir falhas e brechas. O estendido é um prazo extra, em geral pago."
+        ],
+        [
+          "Adotar, Manter, Evitar, Proibido",
+          "Posição da Arquitetura sobre cada tecnologia: usar em sistemas novos, pode continuar, planejar a saída, sair com prioridade."
+        ],
+        [
+          "Exceção (risco aceito)",
+          "Autorização formal para continuar usando uma tecnologia sem suporte por um prazo, com motivo registrado."
+        ]
+      ]
+    ],
+    [
+      "Continuidade, contrato e segurança",
+      [
+        [
+          "Criticidade",
+          "O tamanho do problema se o ativo parar: crítica, alta, média ou baixa."
+        ],
+        [
+          "Tolerância à parada (RTO)",
+          "Por quanto tempo a operação aguenta sem o ativo antes de virar um problema sério."
+        ],
+        [
+          "RPO",
+          "Quanta informação pode ser perdida numa falha, contada a partir da última cópia de segurança."
+        ],
+        [
+          "SLA",
+          "Nível de serviço garantido em contrato, como o percentual de tempo em que o sistema fica no ar."
+        ],
+        [
+          "Contingência",
+          "Jeito alternativo (em geral manual) de continuar o trabalho enquanto o sistema está parado."
+        ],
+        [
+          "CMDB / ServiceNow",
+          "O ServiceNow é a ferramenta de chamados da TI; a CMDB é o cadastro técnico dentro dele. O portal guarda o código de cada ativo lá."
+        ],
+        [
+          "LGPD",
+          "Lei Geral de Proteção de Dados: regras para guardar e usar dados de pessoas."
+        ],
+        [
+          "SSO",
+          "Login único: a pessoa entra com o mesmo usuário da rede da Aegea, sem senha separada."
+        ],
+        [
+          "VPN / ZTNA",
+          "Acesso remoto seguro à rede da Aegea, de fora do escritório."
+        ],
+        [
+          "IT Score (Gartner)",
+          "Modelo de maturidade da TI usado na Avaliação. N2, N3 e N4 indicam o nível de maturidade de cada evidência."
+        ]
+      ]
+    ]
+  ],
+  "L3_VIEWS": [
+    [
+      "onde",
+      "Onde roda",
+      "ph-cloud"
+    ],
+    [
+      "risco",
+      "Risco tecnológico",
+      "ph-warning-octagon"
+    ],
+    [
+      "plataformas",
+      "Plataformas e módulos",
+      "ph-squares-four"
+    ]
+  ],
+  "CAMPOS_LOG": {
+    "desc": "O que faz",
+    "status": "Status",
+    "resp": "Responsável técnico",
+    "ci": "Código na CMDB",
+    "area": "Área usuária",
+    "n2": "N2",
+    "layer": "Camada de arquitetura"
+  },
+  "FUNIL_ORDEM": [
+    "produto_mercado",
+    "modulo",
+    "extensao",
+    "desenvolvida",
+    "automacao",
+    "automacao_to",
+    "dados",
+    "componente"
+  ],
+  "FUNIL_Q": [
+    [
+      "quem",
+      "Quem construiu"
+    ],
+    [
+      "dentro",
+      "Roda dentro de outro sistema"
+    ],
+    [
+      "pai",
+      "Sistema principal"
+    ],
+    [
+      "quemDentro",
+      "Quem fabricou a parte"
+    ],
+    [
+      "campo",
+      "Equipamentos da operação"
+    ],
+    [
+      "uso",
+      "Papel principal"
+    ]
+  ],
+  "ENTREVISTAS": [
+    [
+      "Infraestrutura",
+      "Q4"
+    ],
+    [
+      "Segurança",
+      "Q6"
+    ],
+    [
+      "Dados e integração",
+      "Q7"
+    ]
+  ],
+  "_leia": "Vocabulários fechados do protótipo v55. Classes CSS removidas. Seeds das tabelas de dicionário."
+}

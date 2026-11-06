@@ -1,0 +1,240 @@
+# Portal de TI / Mapa de Tecnologia — vocabulário
+
+O inventário dos ativos de tecnologia da Aegea, com a ficha de cada um, as
+dependências entre eles e as versões de software de que dependem. Back e front
+usam os mesmos nomes de propósito. Onde há um nome a evitar, ele vem em
+_Evite_.
+
+## O que se inventaria
+
+**Ativo**:
+Algo que a Aegea usa, opera ou paga e que tem um responsável: um sistema, um
+módulo, um robô, um painel, um serviço de infraestrutura. É a linha do
+inventário e tem uma ficha. "SAP S/4HANA da Aegea" é um ativo.
+_Evite_: sistema (é só um tipo de ativo), aplicação, item, CI (CI é o código na CMDB)
+
+**Tecnologia**:
+Uma versão de software publicada por um fabricante, que vários ativos podem
+usar: "SQL Server 2019", "S/4HANA 2023", "Windows Server 2016". Mora no
+Catálogo de tecnologias, não no inventário. Não tem responsável, e sim uma
+data de fim de suporte. Para saber se é tecnologia, pergunte: "outra empresa
+poderia ter exatamente isso?". Se sim, é tecnologia; se é a instalação da Aegea,
+com dono e usuários, é ativo.
+_Evite_: componente (nome interno antigo), produto (é só um campo), software
+
+**Instância própria**:
+Um ativo cujo nome coincide com o de uma tecnologia porque é a instalação
+própria dela na Aegea: um cluster SQL Server compartilhado que tem dono. É
+quem registra que marca; sem a marcação, o registro é bloqueado.
+
+**Tecnologia de base**:
+A ligação entre um ativo e as tecnologias em que ele roda (banco, sistema
+operacional, runtime, release do produto). Não se aplica a ativo só em SaaS,
+nem a módulo, que herda as do sistema principal.
+
+## A classificação
+
+**Natureza**:
+O que o ativo é, em oito classificações fechadas: Produto de mercado, Módulo de
+plataforma, Extensão de plataforma, Solução desenvolvida, Automação de
+processo, Automação operacional (TO), Dados e analytics, Componente técnico.
+Ela decide quais perguntas a ficha faz. Sai das respostas do registro e não é
+escolhida numa lista.
+_Evite_: tipo, categoria, classe
+
+**Plataforma-pai**:
+O ativo dentro do qual um módulo ou uma extensão roda. O módulo é do mesmo
+fabricante da plataforma-pai. A extensão pode ser **de terceiro** (outro
+fornecedor) ou **da Aegea** (customização).
+
+**Parte de**:
+Uma customização da Aegea dentro de uma solução que também é da Aegea. Não
+vira extensão: entra como parte da Solução desenvolvida.
+
+**Modelo de gestão**:
+Quem cuida do ativo, em quatro opções: Gerida pela TI; Gerida por negócio e
+tecnologia; Gerida pelo negócio com fornecedor; Ferramenta isolada do negócio.
+Muda o texto das perguntas, quem responde cada camada e quem aprova o selo.
+_Evite_: governança, dono
+
+**Registro**:
+O assistente que cria o ativo, em seis passos: Identificação → Natureza →
+Gestão → Alcance → Profundidade → Sua ficha. É o **único** lugar onde a
+natureza é decidida.
+_Evite_: cadastro (cadastro é do catálogo), onboarding
+
+**Funil**:
+O contador que o registro mostra a cada resposta: "Classificações possíveis: 2
+de 8". Ele só estreita e nunca descarta a classificação que vai ser a final.
+
+**Não sei**:
+Resposta válida em qualquer pergunta. No registro, manda o ativo para a fila de
+classificação; na triagem, conta como "não" (ver `PENDENCIAS.md`); na ficha,
+fica registrado como resposta.
+
+**Fila de classificação**:
+Os ativos ativos sem natureza ou sem modelo de gestão. A Peers investiga e
+conclui a classificação. Ativo na fila não pode receber selo.
+_Evite_: backlog, pendentes
+
+**Reclassificação**:
+O pedido para mudar natureza, gestão ou profundidade de um ativo já
+classificado. Exige justificativa de 10 caracteres ou mais e só vale depois de
+a Arquitetura aprovar. Enquanto o pedido está pendente, a ficha continua com a
+classificação antiga e não pode ser aprovada.
+
+## A profundidade e a ficha
+
+**Triagem**:
+As quatro perguntas de sim ou não do passo Profundidade: processo crítico;
+dados pessoais ou sensíveis; acessível pela internet ou operado por terceiro;
+troca com 5 ou mais sistemas.
+
+**Profundidade**:
+Quanto a ficha precisa ter, pelo número de "sim" na triagem: 0–1 **Básica**,
+2 **Intermediária**, 3–4 **Profunda**. Mede o risco do ativo, não o tamanho.
+_Evite_: nível, tier (só no nome interno)
+
+**Camada**:
+Um bloco da ficha. A Camada 1 é a **Paisagem**: o que é, quem responde, onde
+roda e criticidade. As outras são 2 Dependências, 3 Responsáveis e contrato,
+4 Impactos e continuidade e 5 Dados e segurança. A Básica pede só a Camada 1;
+a Intermediária acrescenta as perguntas de nível intermediário; a Profunda,
+todas.
+_Evite_: aba, seção, etapa
+
+**Pergunta aplicável**:
+Uma pergunta que vale para este ativo: o nível dela cabe na profundidade, a
+natureza dele está entre as naturezas da pergunta e nem a natureza nem a gestão
+a dispensam. Uma pergunta dispensada aparece com o motivo ("módulo: herda da
+plataforma-pai").
+
+**Derivado**:
+Uma resposta que o servidor preenche a partir de outra resposta já dada (ex.:
+"Onde roda: SaaS do fornecedor" → RPO "Responsabilidade do fornecedor"). Fica
+marcado com a origem, e quem responde pode corrigir.
+_Evite_: automático, inferido, sugestão de IA
+
+**Origem**:
+De onde veio um valor: `declarada` (uma pessoa respondeu), `confirmada` (uma
+pessoa confirmou a proposta), `padrao` (valor da carga, nunca respondido),
+`alterada` (corrigida depois), `derivada` (ver Derivado), `proposta` (proposta
+da Peers à espera de confirmação).
+
+**Completude**:
+O percentual da ficha preenchido: campos da Camada 1 (proposta conta meio) mais
+as perguntas obrigatórias respondidas, sobre o total aplicável.
+
+**Pendência**:
+Uma pergunta obrigatória sem resposta, ou um campo da Camada 1 em falta.
+
+## A qualidade
+
+**Divergência**:
+Duas fontes que dizem coisas incompatíveis sobre o mesmo ativo: a triagem
+contra o que a ficha registra, a criticidade contra a tolerância à parada, o
+modelo de gestão contra quem dá suporte. É **calculada** a cada leitura. Fica
+aberta até alguém corrigir um dos lados ou justificar.
+_Evite_: conflito (nome interno), erro, alerta
+
+**Selo de qualidade**:
+A afirmação, assinada pelo aprovador, de que a ficha está correta naquela
+data. Tem três estados: Nunca aprovado, Aprovado e Verificação necessária.
+Vale 12 meses na Básica e na Intermediária e 6 meses na Profunda.
+_Evite_: certificação, validação, aprovação (é o gesto, não o estado)
+
+**Quebra do selo**:
+Um fato que, depois da aprovação, tira a ficha de "Aprovado": edição da ficha,
+reclassificação aprovada, divergência nova, prazo vencido, exceção vencida,
+tecnologia que perdeu o suporte.
+
+**Aprovador**:
+Quem pode dar o selo a uma ficha. É o responsável técnico; nos ativos geridos
+fora da TI (com fornecedor ou ferramenta isolada), é o responsável de negócio.
+
+## O catálogo
+
+**Catálogo de tecnologias**:
+A lista única de versões de software com data de fim de suporte. É o **único**
+caminho de cadastro de tecnologia. Toda linha tem fonte da data (página do
+fabricante ou contrato) e o nome de quem cadastrou.
+
+**Situação de suporte**:
+Calculada pela data: Suportado (mais de 365 dias até o fim do suporte padrão),
+Fim próximo, Só suporte estendido, Sem suporte, Data desconhecida.
+
+**Radar**:
+A decisão da Arquitetura sobre uma tecnologia: Adotar, Manter, Evitar,
+Proibido. "Proibido" bloqueia o uso em ativo novo.
+_Evite_: padrão (só no nome da visão antiga), status
+
+**Exceção (risco aceito)**:
+A permissão, com prazo e justificativa, para um ativo continuar numa tecnologia
+sem suporte ou proibida. Enquanto vale, a tecnologia não conta como risco do
+ativo; quando vence, quebra o selo.
+
+## As leituras
+
+**Dependência**:
+Uma ligação entre dois ativos. Pode ser **dados** (troca informação),
+**infra** (precisa do outro para funcionar) ou **para** (se o outro parar, este
+para ou degrada).
+
+**Simulação de parada (Impacto)**:
+O que para, o que degrada e quais funções do negócio são afetadas se um ativo
+parar. Segue as dependências de infra e de parada, em níveis.
+
+**Função**:
+Uma das 103 funções do mapa de processos da Aegea (out/2026), agrupadas em
+blocos. O ativo diz quais funções sustenta.
+_Evite_: capability (só no nome da tela), processo
+
+**Mapa de Capabilities / Tech for Business / Tech for Tech**:
+As três lentes do inventário: para que serve (funções), quem usa e responde
+(torres, N2, áreas) e tecnologia (onde roda, risco tecnológico, plataformas e
+módulos).
+
+**Avaliação**:
+A cobertura do inventário pelas práticas do IT Score for I&O: que fração dos
+ativos tem cada evidência.
+
+**Base**:
+Os ativos que contam nos números: situação Em produção, Em implantação ou Em
+substituição. Todo número de todas as telas sai da mesma base.
+
+## Quem responde
+
+**Torre**, **N2**, **Owner**:
+A organização da TI: a torre tem um líder; o N2 é a equipe de sustentação
+dentro da torre, e o owner responde por ela.
+
+**Responsável técnico**:
+A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
+ponto focal da TI para cadastro, acessos e segurança.
+
+**Responsável de negócio**:
+Quem responde pelo ativo do lado da área usuária: define criticidade, funções e
+tolerância à parada.
+
+**Área usuária**:
+A área da Aegea que usa o ativo. Pode haver várias.
+
+**Usuário**:
+Quem entra no portal pelo SSO. Nem todo usuário responde por um ativo.
+_Evite_: conta, login
+
+**Pessoa**:
+Quem responde por ativos. Pode nunca entrar no portal; quando entra, fica ligada ao usuário dela.
+_Evite_: colaborador
+
+**Papel**:
+O conjunto de bandeiras de um usuário. Ele diz o que o usuário pode fazer.
+_Evite_: perfil
+
+**Bandeira**:
+Uma permissão do papel, como aprovar reclassificação. As regras leem a bandeira, nunca o nome do papel.
+_Evite_: role, flag
+
+**Escopo**:
+As torres em que um usuário pode escrever. A leitura não depende dele.
+_Evite_: alcance

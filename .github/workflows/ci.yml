@@ -1,0 +1,314 @@
+name: CI
+
+# Em push para `main` e em todo pull request. Não roda em tag nem em push de
+# branch de rascunho: o que interessa é o que vai para `main` e o que pede para
+# entrar nela.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Um push novo cancela a execução anterior do MESMO branch. Sem isto, uma
+# sequência de commits enfileira execuções que já nasceram obsoletas.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Só leitura. Nada aqui publica nem comenta — não há motivo para o token poder.
+permissions:
+  contents: read
+
+env:
+  # A versão que a imagem de produção usa. Ver o `Dockerfile`.
+  PYTHON_PRODUCAO: "3.13"
+
+jobs:
+  # ===========================================================================
+  qualidade:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_PRODUCAO }}
+          cache: pip
+
+      # DO LOCK, como todo o resto: um ruff mais novo traz regra nova, e o
+      # lint passaria a falhar num commit que não mexeu em nada.
+      - run: pip install --require-hashes -r requirements-dev.txt
+
+      # As regras estão em `pyproject.toml`: E, F, I, UP, B e FAST — a última é
+      # o conjunto específico de FastAPI.
+      #
+      # `ruff format` NÃO entra aqui: o código é formatado à mão, com blocos de
+      # comentário que o formatador reorganizaria. E um passo que nunca falha só
+      # ensinaria o time a ignorar a saída do CI.
+      - name: ruff check
+        run: ruff check --no-cache .
+
+  # ===========================================================================
+  testes:
+    name: Testes · Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12 é o piso declarado em `pyproject.toml`; 3.13 é o que a imagem de
+        # produção roda. Rodar os dois é o que impede "passa aqui e quebra lá".
+        python: ["3.12", "3.13"]
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: painel_tecnologia
+        ports:
+          - 5432:5432
+        # Sem o healthcheck, os testes começam antes de o banco aceitar conexão
+        # e falham por corrida, não por defeito.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # A suíte cria e migra o próprio banco. Sem ele, falha em vez de pular.
+      BANCO_URL_TESTE: postgresql+psycopg2://postgres:postgres@localhost:5432/painel_tecnologia
+      EXIGIR_BANCO_NOS_TESTES: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      # DO LOCK. O CI precisa provar a MESMA combinação de versões que a
+      # imagem publica; instalar pelas faixas provaria outra.
+      - run: pip install --require-hashes -r requirements-dev.txt
+      # O projeto em si, sem tocar nas dependências já travadas.
+      - run: pip install --no-deps -e .
+
+      # `-p no:randomly` não é usado: a suíte não depende de ordem, e queremos
+      # saber se algum dia passar a depender.
+      - name: pytest
+        run: python -m pytest -q
+
+  # ===========================================================================
+  migrations:
+    name: Migrations · pg${{ matrix.postgres }} · ${{ matrix.modo }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # O piso é o 15: antes dele, conta comum não fecha o CREATE do schema `public`.
+        postgres: ["15", "16", "17"]
+        modo: [superusuario, conta-comum]
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # No Postgres gerenciado a conta administrativa não é superusuário.
+      # Cada combinação roda num contêiner próprio: roles são de cluster.
+      - name: Prepara o banco e a conta
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.modo }}" = "superusuario" ]; then
+            psql -h localhost -U postgres -c "create database alvo"
+            echo "USUARIO=postgres" >> "$GITHUB_ENV"
+            echo "PGPASSWORD=postgres" >> "$GITHUB_ENV"
+          else
+            psql -h localhost -U postgres \
+              -c "create role aplicador login createrole createdb password 'aplicador'"
+            psql -h localhost -U postgres -c "create database alvo owner aplicador"
+            echo "USUARIO=aplicador" >> "$GITHUB_ENV"
+            echo "PGPASSWORD=aplicador" >> "$GITHUB_ENV"
+          fi
+
+      # `USUARIO` e `PGPASSWORD` vêm do passo anterior, por `$GITHUB_ENV`.
+      - name: Aplica as migrations em ordem
+        run: |
+          set -euo pipefail
+          for arquivo in app/banco/migrations/*.sql; do
+            echo "→ $(basename "$arquivo")"
+            psql -h localhost -U "$USUARIO" -d alvo -q -v ON_ERROR_STOP=1 -f "$arquivo"
+          done
+
+      # Contar tabelas prova que rodou; conferir a posse das funções prova que a
+      # parte que quebra sem superusuário de fato aconteceu.
+      - name: Confere o resultado
+        run: |
+          set -euo pipefail
+          consulta() { psql -h localhost -U "$USUARIO" -d alvo -tAc "$1"; }
+
+          for tabela in papel usuario usuario_escopo acesso_log usuario_auditoria; do
+            existe=$(consulta "select to_regclass('public.$tabela') is not null")
+            echo "$tabela: $existe"
+            test "$existe" = "t"
+          done
+
+          tabelas=$(consulta "select count(*) from information_schema.tables where table_schema='public'")
+          echo "tabelas: $tabelas"
+          test "$tabelas" -ge 5
+
+          donos=$(consulta "select string_agg(distinct proowner::regrole::text, ',' order by proowner::regrole::text)
+                              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                             where n.nspname = 'public' and p.prosecdef")
+          echo "donos das funcoes security definer: $donos"
+          test "$donos" = "painel_auditoria,painel_concessao"
+
+          # O `grant create` da transferência de posse é temporário. Se sobrar,
+          # uma role de sistema fica podendo criar objeto em `public` — e é
+          # justamente disso que o `search_path` das funções depende.
+          sobrou=$(consulta "select count(*) from pg_roles r
+                              where r.rolname like 'painel%'
+                                and has_schema_privilege(r.rolname, 'public', 'CREATE')")
+          echo "roles painel* com CREATE em public: $sobrou"
+          test "$sobrou" -eq 0
+
+  # ===========================================================================
+  imagem:
+    name: Imagem Docker
+    runs-on: ubuntu-latest
+    # Não faz sentido construir a imagem se o código nem passa no linter.
+    needs: [qualidade]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Não publica: só prova que constrói. A publicação é decisão de quem
+      # implanta, e vai exigir credencial de registro.
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: backend-portal-ti:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # O build sozinho não prova nada sobre caminho de import: um `COPY`
+      # errado só aparece quando o processo sobe. Aqui a imagem roda contra um
+      # Postgres de verdade, com as migrations aplicadas.
+      - name: A imagem sobe e responde
+        run: |
+          set -euo pipefail
+          docker network create ci >/dev/null
+
+          docker run -d --name banco --network ci \
+            -e POSTGRES_PASSWORD=x -e POSTGRES_DB=painel \
+            -v "$PWD/app/banco/migrations:/docker-entrypoint-initdb.d:ro" \
+            postgres:17-alpine >/dev/null
+
+          # TCP de fora: o entrypoint só abre TCP depois de rodar as migrations.
+          pronto=0
+          for _ in $(seq 1 60); do
+            if docker run --rm --network ci postgres:17-alpine \
+                 pg_isready -h banco -U postgres -d painel >/dev/null 2>&1; then
+              pronto=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$pronto" -ne 1 ]; then
+            echo "O Postgres nao aceitou conexao TCP em 120s." >&2
+            echo "--- log do banco ---" >&2
+            docker logs banco >&2
+            exit 1
+          fi
+
+          # O entrypoint ignora em silêncio uma pasta de migrations vazia.
+          tabelas=$(docker exec banco psql -U postgres -d painel -tAc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          if [ "${tabelas:-0}" -lt 5 ]; then
+            echo "O banco subiu com $tabelas tabelas; as migrations nao rodaram." >&2
+            echo "--- log do banco ---" >&2
+            docker logs banco >&2
+            exit 1
+          fi
+          echo "  banco pronto, $tabelas tabelas"
+
+          docker run -d --name api --network ci -p 8000:8000 \
+            -e BANCO_URL="postgresql+psycopg2://postgres:x@banco:5432/painel" \
+            -e AUTH_MOCK=true \
+            -e SESSAO_SECRETA=ci-somente-para-teste-com-mais-de-32-caracteres \
+            -e ORIGENS_PERMITIDAS='["http://localhost:5173"]' \
+            backend-portal-ti:ci >/dev/null
+
+          # `/api/saude` não toca o banco: serve para esperar o uvicorn.
+          subiu=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/saude >/dev/null 2>&1; then
+              subiu=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$subiu" -ne 1 ]; then
+            echo "A API nao respondeu /api/saude em 60s." >&2
+            echo "--- log da API ---" >&2
+            docker logs api >&2
+            exit 1
+          fi
+
+          falhou=0
+          for rota in /api/saude /api/eu; do
+            codigo=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$rota")
+            printf '  %-24s %s\n' "$rota" "$codigo"
+            [ "$codigo" = "200" ] || falhou=1
+          done
+
+          if [ "$falhou" -ne 0 ]; then
+            echo "--- log da API ---"
+            docker logs api
+            exit 1
+          fi
+
+      - name: Log da API em caso de falha
+        if: failure()
+        run: docker logs api || true
+
+  # ===========================================================================
+  # Um alvo só para a regra de proteção do branch apontar.
+  # ===========================================================================
+  resumo:
+    name: CI
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [qualidade, testes, migrations, imagem]
+    steps:
+      - name: Alguma etapa falhou?
+        run: |
+          echo "qualidade:  ${{ needs.qualidade.result }}"
+          echo "testes:     ${{ needs.testes.result }}"
+          echo "migrations: ${{ needs.migrations.result }}"
+          echo "imagem:     ${{ needs.imagem.result }}"
+          if ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}; then
+            echo "::error::alguma etapa do CI não passou"
+            exit 1
+          fi

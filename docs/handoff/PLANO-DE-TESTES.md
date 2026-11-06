@@ -1,0 +1,109 @@
+# Plano de testes
+
+Os 76 cenários da bateria de QA do protótipo
+(`referencias/qa-do-prototipo.js`, resultado v55: 75 passam, 1 falha esperada)
+viram **testes do back**. Os que são de tela ficam com o front e estão marcados.
+O código de cada cenário no protótipo é o gabarito do comportamento.
+
+Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
+
+> **Sem carga:** valem as mudanças de `docs/superpowers/specs/2026-11-06-back-portal-ti-design.md` §6. A0, F1, G1–G4, G7 e I5 usam
+> dados sintéticos criados pelo teste, com contagens próprias; D1 e D2 criam o
+> provedor; H5 vem da migration. Saem `test_a_carga_nao_declara` e
+> `test_carga_do_inventario`. Entram `test_banco_nasce_sem_dados`,
+> `test_semeador_so_local` e `test_repositorio_sem_dado_real`.
+
+## 1. Tipos de teste
+
+| Tipo | Onde | Precisa de banco |
+|---|---|---|
+| regra pura | `tests/test_<regra>.py` sobre `app/dominio/*` | não |
+| caso de uso | contra o Postgres de teste (`painel_tecnologia_teste`, criado e migrado pela suíte) | sim |
+| rota | `TestClient` com `AUTH_MOCK` por papel: quem pode, quem não pode, fora do escopo | sim |
+| propriedade | combinações exaustivas (2.400 do registro, 81 da triagem, 24 natureza × profundidade) | não |
+| conferência da carga | carrega os JSONs de `referencias/` e confere os números | sim |
+| plataforma | os testes copiados do back-reputacional (`ARQUITETURA.md` §1.1) | parte |
+
+## 2. Os cenários, um a um
+
+| QA | Cenário | Teste do back |
+|---|---|---|
+| A1 | 2.400 combinações → natureza da regra; 786 com "não sei" → fila | `test_a_natureza_sai_das_respostas.py` (propriedade, contra uma tabela-verdade escrita à parte, não contra a própria função) |
+| A2 | toda classificação tem camada válida | `test_a_camada_de_arquitetura.py` |
+| A3 | o funil nunca descarta a final | `test_o_funil_so_estreita.py` |
+| A4 | o funil nunca cresce | `test_o_funil_so_estreita.py` |
+| A0 | sem erro na carga | `test_carga_do_inventario.py`: o comando termina com a conferência batendo |
+| B1 | 81 combinações → profundidade | `test_a_profundidade_pela_triagem.py` |
+| B2 | Básica = só Camada 1; Intermediária 13 gerais; Profunda 32 | `test_perguntas_aplicaveis.py` (contra o seed de `pergunta`) |
+| B3 | na Básica, d1–d3 opcionais | `test_perguntas_aplicaveis.py` |
+| B4, C5b | "não sei" conta como "não"; 4 "não sei" → Básica | `test_a_profundidade_pela_triagem.py`, isolado num teste com o nome da decisão para mudar junto com ela |
+| C1 | sem nome, descrição e autor não registra | `test_registrar_ativo.py` (422; o autor vem da sessão e sem sessão é 401) |
+| C2 | "SQL Server 2019" avisa e bloqueia; instância própria libera | `test_nome_que_parece_tecnologia.py` |
+| C3 | nome parecido avisa | `test_registro_pre_checagem.py` |
+| C4 | HTML é texto | `test_registrar_ativo.py`: grava e devolve a string intacta; nenhuma resposta da API contém HTML montado pelo servidor |
+| C5 | "não sei" em quem construiu → registra e vai para a fila | `test_registrar_ativo.py` |
+| C6 | fechar no meio não cria ativo | **front**; no back, `test_registrar_ativo.py` garante que só o `POST /api/ativos` cria, numa transação |
+| D1 | Power Automate liga o robô à Power Platform e o Impacto mostra | `test_ligacoes_que_nascem_de_resposta.py` |
+| D2 | trocar para UiPath desfaz | `test_ligacoes_que_nascem_de_resposta.py` |
+| D3 | na Básica, dependência entra no Impacto e não vira pendência | `test_perguntas_aplicaveis.py` + `test_simulacao_de_parada.py` |
+| D9, E0, F0, G0, J0, K0 | sem erro de JavaScript | **front** |
+| E1–E4 | validações do cadastro | `test_cadastrar_tecnologia.py` |
+| E5, I7 | duplicado, inclusive com espaços e caixa | `test_cadastrar_tecnologia.py` + índice único |
+| E6 | tentativa inválida não cria linha | `test_cadastrar_tecnologia.py` (conta antes e depois) |
+| E7 | nome de ativo no catálogo avisa | `test_cadastrar_tecnologia.py` |
+| E8 | cadastro válido sai com situação calculada e proposta de radar | `test_situacao_de_suporte.py`, `test_cadastrar_tecnologia.py` |
+| E9 | mudar a data derruba o selo dos ativos | `test_selo.py`, com relógio injetado |
+| F1 | as 163 fichas abrem | `test_carga_do_inventario.py`: `GET /api/ativos/{id}` 200 para todas |
+| F2 | só SaaS não pede tecnologias | `test_camada_1.py` |
+| F3 | módulo herda as tecnologias | `test_camada_1.py` |
+| F4, I4 | ficha válida para as 24 combinações | `test_ficha_por_natureza_e_profundidade.py` (propriedade) |
+| F5 | divergência aberta bloqueia o selo | `test_selo.py` (409) |
+| F6 | aprovar e depois editar → verificar | `test_selo.py` |
+| F7 | justificativa com 10+ caracteres | `test_reclassificacao.py` |
+| F8 | natureza só muda depois da aprovação | `test_reclassificacao.py` |
+| F9 | sem campo de natureza na ficha | `test_reclassificacao.py`: `PATCH /paisagem` com `natureza` → 422 |
+| G1–G4 | Início = base = Tech for Business; fila; sem responsável | `test_uma_base_so.py` (152 / 41 / 21 na carga) |
+| G5 | toda dependência de infra está na simulação | `test_simulacao_de_parada.py` |
+| G6 | a simulação roda para todos, inclusive com ciclo | `test_simulacao_de_parada.py` |
+| G7 | filtro de torre vale em todas as leituras | `test_uma_base_so.py` |
+| I1 | nome exato duplicado impedido | `test_registrar_ativo.py` (409), inclusive com dois pedidos simultâneos |
+| I2 | 160 caracteres | `test_registrar_ativo.py` (o layout é do **front**) |
+| I3 | nomes que citam linguagem não são tecnologia | `test_nome_que_parece_tecnologia.py` |
+| I5 | concluir da fila tira dela e atualiza o Início | `test_concluir_classificacao.py` |
+| I6 | pedido pendente bloqueia o selo | `test_selo.py` |
+| **I8** | **perfis controlam selo, reclassificação e datas** | `test_permissoes_por_rota.py`: a matriz inteira de `API.md` × papéis. **Era a única falha do protótipo** |
+| J1–J8 | reaproveitamento e derivados | `test_derivados.py` (cada linha da tabela §6.1 e §6.2) |
+| J9 | `a1`, `m1`, `i3` não existem | `test_perguntas_aplicaveis.py` (o seed não as tem) |
+| K1 | plataformas mostram módulos e extensões; módulo novo aparece no pai certo | `test_plataformas.py` |
+| K2 | radar decidido recalcula o risco | `test_risco_tecnologico.py` |
+| H1 | telas sem rolagem lateral | **front** |
+| H2, H3 | busca com sugestões; sem resultado → lista vazia | `test_busca.py` |
+| H4 | glossário abre e fecha | **front**; o back serve o glossário em `/api/dicionarios` |
+| H5 | blocos clicáveis no Mapa | `test_capabilities.py` (8 blocos, 24 grupos e 103 funções após a carga) |
+
+## 3. Testes que o protótipo não tinha e o back precisa
+
+| Teste | O que garante |
+|---|---|
+| `test_versao_otimista.py` | dois editores na mesma ficha: o segundo recebe 409 |
+| `test_derivado_nao_sobrescreve.py` | resposta editada por pessoa nunca é trocada por derivado |
+| `test_a_carga_nao_declara.py` | nenhuma triagem, gestão ou resposta da carga sai com origem `declarada` |
+| `test_divergencia_reabre.py` | resolução vale para a assinatura; dado novo reabre; recusa de pedido reabre |
+| `test_quem_pede_nao_decide.py` | pedido e decisão pela mesma pessoa → 409 |
+| `test_escopo_da_torre.py` | escrita fora da torre → 403; leitura → 200 |
+| `test_trilha_da_ficha.py` | todo `update` em `ativo` e `resposta` deixa linha em `ativo_auditoria`, e `painel_app` não consegue apagá-la |
+| `test_evidencia_no_blob.py` | upload e download pela API, com permissão a cada pedido (Azurite) |
+| `test_sem_segredo.py` | a configuração não tem campo de senha, chave ou client secret; em produção, `ENTRA_CLIENT_SECRET` presente → recusa subir |
+| `test_app_insights_com_identidade.py` | com a string de autenticação Entra, o exportador recebe `credential` |
+| `test_relogio.py` | selo, situação de suporte e exceção usam um relógio injetável (`dominio/relogio.py`), nunca `date.today()` solto |
+
+## 4. Critério de pronto
+
+Uma etapa está pronta quando:
+
+1. todos os cenários da tabela que caem nela têm teste, e passam;
+2. `ruff check .` está limpo;
+3. o CI está verde, com a matriz de migrations em Postgres 15, 16 e 17, com e
+   sem superusuário;
+4. a revisão do Codex (`PROMPT-REVISAO-CODEX.md`) não deixou achado de
+   severidade alta aberto.

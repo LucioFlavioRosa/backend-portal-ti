@@ -1,0 +1,54 @@
+"""As migrations trazem só definições do sistema: nenhum dado de negócio."""
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from tests.test_e2e_postgres import SERVIDOR, aplicar_migrations
+
+#: Preenchidas por migration. Toda outra tabela nasce vazia.
+COM_DEFINICOES = {"papel"}
+BANCO_VAZIO = "painel_tecnologia_vazio"
+
+
+@pytest.fixture(scope="module")
+def banco_novo():
+    """Um banco só deste teste: outros testes podem ter gravado no banco comum."""
+    servidor = make_url(SERVIDOR)
+    administrativo = create_engine(servidor.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with administrativo.connect() as conexao:
+        conexao.execute(text(f'drop database if exists "{BANCO_VAZIO}" with (force)'))
+        conexao.execute(text(f'create database "{BANCO_VAZIO}"'))
+    engine = create_engine(servidor.set(database=BANCO_VAZIO))
+    aplicar_migrations(engine)
+    yield engine
+    engine.dispose()
+    with administrativo.connect() as conexao:
+        conexao.execute(text(f'drop database "{BANCO_VAZIO}" with (force)'))
+    administrativo.dispose()
+
+
+def test_so_as_definicoes_tem_linhas(banco_novo):
+    with banco_novo.connect() as conexao:
+        tabelas = list(
+            conexao.scalars(
+                text(
+                    "select table_name from information_schema.tables "
+                    "where table_schema = 'public' and table_type = 'BASE TABLE'"
+                )
+            )
+        )
+        com_linhas = {
+            t for t in tabelas if conexao.scalar(text(f'select count(*) from "{t}"')) > 0
+        }
+    assert {"papel", "usuario", "usuario_escopo", "acesso_log", "usuario_auditoria"} <= set(tabelas)
+    assert com_linhas == COM_DEFINICOES
+
+
+def test_os_sete_papeis_do_portal(banco_novo):
+    with banco_novo.connect() as conexao:
+        codigos = set(conexao.scalars(text("select codigo from papel")))
+    assert codigos == {
+        "leitura", "responsavel", "gestor_torre", "levantamento",
+        "arquitetura", "catalogo", "plataforma",
+    }

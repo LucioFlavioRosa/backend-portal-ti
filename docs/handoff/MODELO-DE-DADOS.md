@@ -1,0 +1,396 @@
+# Modelo de dados
+
+O banco é o Postgres 17 da infra: `painel_tecnologia`, só com Entra ID. As
+migrations são SQL puro em `app/banco/migrations/`. O ORM (`banco/tabelas_*.py`)
+espelha o DDL, e `test_schema_bate_com_migration.py` confere os dois coluna por
+coluna.
+
+O DDL abaixo é o **desenho**. A migration real acrescenta `comment on` nas
+colunas que carregam decisão, os índices das consultas e os `grant` para
+`painel_app`.
+
+## 0. Convenções
+
+- Chave `uuid default gen_random_uuid()` nas entidades e `text` com código
+  legível nos dicionários (`'produto_mercado'`, `'saas'`). Os códigos são os do
+  protótipo, e o front já os usa.
+- Toda entidade editável tem `versao int not null default 1` (versão otimista),
+  `criado_em`, `criado_por`, `atualizado_em`.
+- Situações fechadas são **tabela de dicionário com FK**, não `check`: o rótulo e
+  a descrição vêm do banco para a tela.
+- Nada se apaga com `delete` se já esteve em uso. Ativo se **desativa**
+  (`situacao = 'desativado'`); tecnologia se **aposenta** (`ativa = false`).
+
+## 1. Ordem das migrations
+
+| Arquivo | Conteúdo | Etapa |
+|---|---|---|
+| `0001_extensoes_e_acesso.sql` | `pgcrypto`, `citext`, `pg_trgm`; `papel`, `usuario`, `usuario_escopo`, `acesso_log` | 0 |
+| `0002_auditoria_de_acesso.sql` | `painel_auditoria`, `usuario_auditoria` e os gatilhos | 0 |
+| `0003_papel_da_aplicacao.sql` | `painel_app` e os direitos de 0001 e 0002 | 0 |
+| `0004_ultimo_administrador.sql` | `conceder_acesso`, com a proteção do último administrador | 0 |
+| `0005_papeis_do_portal.sql` | os papéis de `PERFIS-E-PERMISSOES.md` | 0 |
+| `0006_dicionarios.sql` | as tabelas da §2, com os valores | 1 |
+| `0007_organizacao.sql` | `torre`, `n2`, `area`, `pessoa`, sem linhas | 1 |
+| `0008_capabilities.sql` | `bloco_de_capability`, `funcao`, com as 103 funções | 1 |
+| `0009_perguntas.sql` | `pergunta` (com as 48), `pergunta_dispensa`, `pergunta_variante` | 1 |
+| `0010_ativo.sql` | `ativo`, `ativo_area`, `ativo_hospedagem`, `ativo_funcao`, `triagem` | 3 |
+| `0011_historico.sql` | `ativo_auditoria`, `ativo_evento`, a função de gatilho e os gatilhos da 0010 | 3 |
+| `0012_respostas_e_evidencias.sql` | `resposta`, `evidencia`, gatilho de `resposta` | 4 |
+| `0013_dependencias.sql` | `dependencia`, `ativo_impacto_funcao`, `provedor_por_resposta`, gatilho de `dependencia` | 5 |
+| `0014_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
+| `0015_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
+| `0016_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
+
+**Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
+`caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
+`painel_app` ao principal do `id-back`. **Não crie `migracao_aplicada`**: ela é
+do `scripts/migrar.py` da infra.
+
+## 2. Dicionários (0006)
+
+Todos têm a mesma forma: `codigo text primary key, rotulo text not null,
+descricao text, ordem smallint not null, ativo boolean not null default true`,
+mais as colunas próprias de cada um. Os valores estão em
+`referencias/vocabularios.json`.
+
+| Tabela | Valores | Colunas próprias |
+|---|---|---|
+| `natureza` | as 8 de `NAT` | `rotulo_curto` |
+| `modelo_gestao` | `ti`, `compartilhada`, `fornecedor`, `isolada` | `rotulo_curto`, `fora_da_ti bool` (fornecedor, isolada) |
+| `camada_arquitetura` | `front`, `app`, `integ`, `dados`, `to`, `infra`, `seg` | `subtitulo` |
+| `hospedagem` | `saas`, `azure`, `onprem`, `ot`, `confirmar` | `subtitulo`, `e_pendencia bool` (confirmar) |
+| `situacao_ativo` | `implementacao`, `em-uso`, `substituicao`, `desativado`, `confirmar` | `conta_na_base bool` (as três primeiras) |
+| `criticidade` | Crítica, Alta, Média, Baixa | `faixa smallint` (0, 0, 1, 2) |
+| `tolerancia_parada` | as 7 de `TOL_OPTS` | `horas int` |
+| `profundidade` | `basica`, `intermediaria`, `profunda` | `nivel smallint` (0, 1, 2), `meses_do_selo smallint` (12, 12, 6), `tempo_estimado` |
+| `tipo_tecnologia` | `produto`, `banco`, `so`, `runtime`, `framework`, `ot` | — |
+| `radar` | `adotar`, `manter`, `evitar`, `proibido` | `gravidade smallint` |
+| `termo_de_tecnologia` | os 24 termos genéricos (§1 das regras) | — |
+| `palavra_de_ativo` | as palavras que tiram a suspeita de tecnologia | — |
+| `termo_do_glossario` | `GLOSSARIO` | `termo`, `definicao` |
+
+## 3. Organização (0007)
+
+Torres, N2, áreas e pessoas começam vazios e são cadastrados pela tela de organização.
+
+```sql
+create table torre (id text primary key, nome text not null, lider text, ativo boolean not null default true);
+create table n2    (id text primary key, torre_id text not null references torre(id), nome text not null, owner text);
+create table area  (id uuid primary key default gen_random_uuid(), nome citext not null unique, sinonimos text[] not null default '{}');
+
+-- Quem responde por ativos. NÃO é o usuário: muitos responsáveis nunca vão
+-- entrar no portal, e o inventário precisa deles assim mesmo. Quando a pessoa
+-- entra pelo SSO, `usuario_id` se liga pelo e-mail, e é isso que a deixa aprovar
+-- o selo das fichas dela.
+create table pessoa (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null,
+  email citext unique,
+  usuario_id uuid unique references usuario(id),
+  criado_em timestamptz not null default now()
+);
+```
+
+## 4. Capabilities (0008)
+
+```sql
+create table bloco_de_capability (id text primary key, nome text not null, area text, ordem smallint not null);
+create table funcao (id text primary key,               -- 'P001'
+                     bloco_id text not null references bloco_de_capability(id),
+                     grupo text, nome text not null, ordem smallint not null);
+```
+
+A carga vem de `referencias/mapa-de-capabilities.json`: 8 blocos, 24 grupos
+(sub-áreas, em `funcao.grupo`) e 103 funções. Os "32 botões" que o QA contou
+são os blocos e sub-áreas clicáveis da tela.
+
+## 5. O ativo (0010)
+
+```sql
+create table ativo (
+  id                     uuid primary key default gen_random_uuid(),
+  codigo                 text not null unique,            -- slug estável ('sap-s-4-hana'); a carga usa o id do protótipo
+  nome                   text not null check (length(nome) between 2 and 200),
+  nome_normalizado       text not null,                   -- preenchido pela aplicação com a regra única de normalização
+  instancia_propria      boolean not null default false,
+  descricao              text not null check (length(descricao) >= 5),
+  tipo                   text not null default 'sistema',
+  situacao               text not null references situacao_ativo(codigo),
+  torre_id               text references torre(id),
+  n2_id                  text references n2(id),
+  responsavel_tecnico_id uuid references pessoa(id),
+  responsavel_negocio_id uuid references pessoa(id),
+  cmdb_codigo            text,
+  criticidade            text references criticidade(codigo),
+  criticidade_origem     text,                            -- 'Inventário' | 'Q2' | 'Plataforma'
+  tolerancia             text references tolerancia_parada(codigo),
+  tolerancia_origem      text,
+  camada_arquitetura     text references camada_arquitetura(codigo),
+  hospedagem_confirmada  boolean not null default false,
+  funcoes_confirmadas    boolean not null default false,
+
+  -- classificação: só o registro, a fila e a reclassificação aprovada escrevem aqui
+  natureza               text references natureza(codigo),
+  natureza_confirmada    boolean not null default false,
+  pai_id                 uuid references ativo(id),       -- módulo / extensão
+  subtipo_extensao       text check (subtipo_extensao in ('terceiro','aegea')),
+  parte_de_id            uuid references ativo(id),       -- desenvolvida que é parte de outra desenvolvida
+  produto_digital        boolean not null default false,
+  respostas_do_registro  jsonb not null default '{}',     -- quem, dentro, quemDentro, campo, uso, fornecedor, pai, prod{}
+  modelo_gestao          text references modelo_gestao(codigo),
+  gestao_confirmada      boolean not null default false,
+  profundidade           text references profundidade(codigo),
+  classificacao_origem   text check (classificacao_origem in ('registro','carga','fila','reclassificada')),
+
+  respostas_q2           jsonb not null default '{}',     -- o questionário legado, só leitura, vindo da carga
+  versao                 int not null default 1,
+  criado_por             uuid references usuario(id),
+  criado_em              timestamptz not null default now(),
+  atualizado_em          timestamptz not null default now(),
+
+  constraint pai_so_para_modulo_e_extensao check (pai_id is null or natureza in ('modulo','extensao')),
+  constraint subtipo_so_para_extensao     check (subtipo_extensao is null or natureza = 'extensao')
+);
+create unique index ativo_nome_unico on ativo (nome_normalizado);
+create index ativo_nome_trgm on ativo using gin (nome gin_trgm_ops);
+create index ativo_fila on ativo (situacao) where natureza is null or modelo_gestao is null;
+
+create table ativo_area       (ativo_id uuid references ativo(id) on delete cascade, area_id uuid references area(id), principal boolean not null default false, primary key (ativo_id, area_id));
+create table ativo_hospedagem (ativo_id uuid references ativo(id) on delete cascade, hospedagem text references hospedagem(codigo), primary key (ativo_id, hospedagem));
+create table ativo_funcao     (ativo_id uuid references ativo(id) on delete cascade, funcao_id text references funcao(id), primary key (ativo_id, funcao_id));
+
+create table triagem (
+  id            uuid primary key default gen_random_uuid(),
+  ativo_id      uuid not null references ativo(id),
+  respostas     text[] not null check (array_length(respostas,1) = 4),  -- 'sim' | 'nao' | 'nao_sei'
+  origens       text[] not null check (array_length(origens,1) = 4),    -- 'declarada' | 'confirmada' | 'padrao' | 'alterada'
+  profundidade  text not null references profundidade(codigo),
+  respondida_por uuid references usuario(id),
+  respondida_em timestamptz not null default now(),
+  vigente       boolean not null default true
+);
+create unique index triagem_uma_vigente on triagem (ativo_id) where vigente;
+```
+
+**Por que `nome_normalizado` vem da aplicação e não de coluna gerada:**
+`unaccent` não está na lista de extensões liberadas pela infra, e a regra de
+normalização precisa ser a mesma do domínio (`dominio/nome_do_ativo.py`). O
+índice único garante a recusa do duplicado também sob concorrência.
+
+## 6. Perguntas (0009), respostas e evidências (0012)
+
+```sql
+create table pergunta (
+  id                 text primary key,                -- 'd1', 'o3', 's4'
+  camada             smallint not null check (camada between 2 and 5),
+  secao              text not null,                   -- 'dep', 'donos', 'impacto', 'dados'
+  texto              text not null,
+  nivel              text not null references profundidade(codigo) check (nivel in ('intermediaria','profunda')),
+  opcional_na_basica boolean not null default false,  -- d1, d2, d3
+  tipo_resposta      text not null check (tipo_resposta in ('texto','opcoes','mes','dependencias')),
+  tipo_dependencia   text,                            -- dados | infra | impacto | fluxos
+  opcoes             jsonb,
+  dica               text,
+  exemplo            text,
+  so_para_naturezas  text[],                          -- inclui as pseudonaturezas ext_aegea, ext_terceiro, produto
+  ordem              smallint not null
+);
+create table pergunta_dispensa (
+  pergunta_id text references pergunta(id),
+  por         text not null check (por in ('natureza','gestao')),
+  codigo      text not null,
+  motivo      text not null,
+  primary key (pergunta_id, por, codigo)
+);
+create table pergunta_variante (
+  pergunta_id text references pergunta(id),
+  por         text not null check (por in ('natureza','gestao')),
+  codigo      text not null,
+  texto       text,
+  dica        text,
+  primary key (pergunta_id, por, codigo)
+);
+
+create table resposta (
+  ativo_id      uuid not null references ativo(id),
+  pergunta_id   text not null,                      -- id de `pergunta`, ou um campo de Camada 1 sem coluna própria ('a3')
+  valor         jsonb not null,                     -- texto, opção, 'aaaa-mm', ou lista estruturada (d1..d4)
+  nao_sei       boolean not null default false,
+  origem        text not null check (origem in ('declarada','derivada','carga')),
+  derivada_de   text check (derivada_de in ('registro','onde_roda')),
+  respondida_por uuid references usuario(id),
+  respondida_em timestamptz not null default now(),
+  versao        int not null default 1,
+  primary key (ativo_id, pergunta_id),
+  constraint derivada_tem_fonte check ((origem = 'derivada') = (derivada_de is not null))
+);
+
+create table evidencia (
+  id          uuid primary key default gen_random_uuid(),
+  ativo_id    uuid not null references ativo(id),
+  pergunta_id text not null,
+  nome        text not null,
+  caminho_blob text not null unique,
+  tamanho     bigint not null,
+  tipo_mime   text not null,
+  enviada_por uuid references usuario(id),
+  enviada_em  timestamptz not null default now()
+);
+```
+
+`pergunta` é **estrutura do modelo**: muda por migration, não pela tela.
+O seed sai de `referencias/perguntas.json`. As perguntas que o v54 removeu
+(`a1`, `m1`, `i3`) **não** entram.
+
+## 7. Dependências (0013)
+
+Sem carga, a tabela `dependencia` começa vazia. Se o ativo provedor de `provedor_por_resposta` não existir, a resposta é gravada e a ligação não é criada.
+
+```sql
+create table dependencia (
+  id          uuid primary key default gen_random_uuid(),
+  origem_id   uuid not null references ativo(id),
+  destino_id  uuid references ativo(id),
+  destino_externo text,                         -- sistema fora do inventário, só nome
+  tipo        text not null check (tipo in ('dados','infra','para')),
+  grau        text check (grau in ('para','degrada')),
+  fluxo       text check (fluxo in ('negocio','identidade','logs','arquivos')),
+  meio        text, frequencia text, mantido_por text,   -- d4
+  situacao    text not null default 'ativa' check (situacao in ('ativa','planejada')),
+  observacao  text,
+  fonte       text not null,                    -- 'ficha:d1' | 'resposta:a3' | 'resposta:s4' | 'carga'
+  declarada_no_ativo uuid not null references ativo(id),
+  criado_por  uuid references usuario(id),
+  criado_em   timestamptz not null default now(),
+  constraint um_destino check ((destino_id is null) <> (destino_externo is null)),
+  constraint sem_laco   check (destino_id is null or destino_id <> origem_id),
+  constraint grau_so_em_para check (grau is null or tipo = 'para')
+);
+create unique index dependencia_unica on dependencia (origem_id, coalesce(destino_id::text, destino_externo), tipo);
+
+create table ativo_impacto_funcao (ativo_id uuid references ativo(id), funcao_id text references funcao(id),
+                                   grau text not null check (grau in ('para','degrada')), primary key (ativo_id, funcao_id));
+
+-- 'a3' = 'Power Automate' → microsoft-power-platform; 's4' = SSO Entra → microsoft-entraid
+create table provedor_por_resposta (pergunta_id text, valor text, provedor_codigo text not null, observacao text not null,
+                                    primary key (pergunta_id, valor));
+```
+
+## 8. Catálogo (0014)
+
+```sql
+create table tecnologia (
+  id                    uuid primary key default gen_random_uuid(),
+  tipo                  text not null references tipo_tecnologia(codigo),
+  fabricante            text,
+  produto               text not null,
+  versao                text not null,
+  chave_normalizada     text not null unique,   -- produto + versão normalizados (§11.1 das regras)
+  fim_suporte_padrao    date,
+  fim_suporte_estendido date,
+  fonte_da_data         text not null check (length(trim(fonte_da_data)) > 0),
+  radar                 text references radar(codigo),
+  radar_fonte           text,
+  radar_decidido_em     timestamptz,
+  ativa                 boolean not null default true,
+  versao_registro       int not null default 1,
+  cadastrada_por        uuid references usuario(id),
+  cadastrada_em         timestamptz not null default now(),
+  constraint estendido_depois_do_padrao check (fim_suporte_estendido is null or fim_suporte_padrao is null or fim_suporte_estendido >= fim_suporte_padrao)
+);
+create table ativo_tecnologia (
+  ativo_id uuid references ativo(id), tecnologia_id uuid references tecnologia(id),
+  origem text not null check (origem in ('pessoa','proposta','exemplo','carga')),
+  ligada_por uuid references usuario(id), ligada_em timestamptz not null default now(),
+  primary key (ativo_id, tecnologia_id)
+);
+create table excecao_de_tecnologia (
+  id uuid primary key default gen_random_uuid(),
+  ativo_id uuid not null references ativo(id), tecnologia_id uuid not null references tecnologia(id),
+  valida_ate date not null, justificativa text not null check (length(trim(justificativa)) >= 10),
+  aceita_por uuid not null references usuario(id), aceita_em timestamptz not null default now(),
+  revogada_em timestamptz
+);
+```
+
+O nome da coluna de versão otimista do catálogo é `versao_registro`, porque
+`versao` é a versão do software.
+
+## 9. Qualidade (0015), reclassificação (0016) e histórico (0011)
+
+```sql
+create table divergencia_resolvida (
+  ativo_id uuid references ativo(id), divergencia_id text, assinatura text not null,
+  justificativa text, via text not null check (via in ('justificativa','correcao','reclassificacao')),
+  pedido_id uuid, resolvida_por uuid references usuario(id), resolvida_em timestamptz not null default now(),
+  primary key (ativo_id, divergencia_id, assinatura)
+);
+
+create table selo_aprovacao (
+  id uuid primary key default gen_random_uuid(), ativo_id uuid not null references ativo(id),
+  profundidade text not null references profundidade(codigo),
+  aprovado_por uuid not null references usuario(id), papel_do_aprovador text not null,  -- 'responsável técnico' | 'responsável de negócio' | 'plataforma'
+  aprovado_em timestamptz not null default now()
+);
+create table selo_quebra (
+  id bigserial primary key, ativo_id uuid not null references ativo(id),
+  motivo text not null, ocorrida_em timestamptz not null default now(), por uuid references usuario(id)
+);
+create index selo_quebra_ativo on selo_quebra (ativo_id, ocorrida_em desc);
+
+create table pedido_de_reclassificacao (
+  id uuid primary key default gen_random_uuid(), ativo_id uuid not null references ativo(id),
+  respostas_do_registro jsonb not null, natureza text references natureza(codigo), pai_id uuid references ativo(id),
+  subtipo_extensao text, parte_de_id uuid references ativo(id),
+  modelo_gestao text not null references modelo_gestao(codigo),
+  triagem text[] not null, profundidade text not null references profundidade(codigo), areas uuid[] not null,
+  justificativa text not null check (length(trim(justificativa)) >= 10),
+  situacao text not null default 'pendente' check (situacao in ('pendente','aprovado','recusado')),
+  pedido_por uuid not null references usuario(id), pedido_em timestamptz not null default now(),
+  decidido_por uuid references usuario(id), decidido_em timestamptz, motivo_da_decisao text,
+  constraint decisao_completa check ((situacao = 'pendente') = (decidido_em is null))
+);
+create unique index um_pedido_pendente on pedido_de_reclassificacao (ativo_id) where situacao = 'pendente';
+
+-- Trilha por gatilho, no molde de `interacao_auditoria` do back-reputacional
+-- (0005 de lá): `registrar_alteracao()` security definer, autor por
+-- `current_setting('painel.usuario_id', true)`, `origem = session_user`.
+create table ativo_auditoria (
+  id bigserial primary key, ativo_id uuid not null, tabela text not null, campo text not null,
+  valor_anterior text, valor_novo text, usuario_id uuid, origem text, ocorrido_em timestamptz not null default now()
+);
+-- gatilhos em: ativo, ativo_area, ativo_hospedagem, ativo_funcao, triagem, resposta, dependencia, ativo_tecnologia
+
+create table ativo_evento (
+  id bigserial primary key, ativo_id uuid not null references ativo(id),
+  tipo text not null,          -- 'registrado' | 'selo_aprovado' | 'selo_quebrado' | 'reclassificacao_pedida' | ... 
+  texto text not null,         -- frase de gente, sem HTML
+  dados jsonb not null default '{}', por uuid references usuario(id), ocorrido_em timestamptz not null default now()
+);
+```
+
+**Direitos (cada migration concede os seus):** `painel_app` tem `select, insert, update` em tudo,
+`delete` só em:
+
+- `ativo_area`, `ativo_hospedagem`, `ativo_funcao`;
+- `dependencia` (ligação desfeita);
+- `ativo_tecnologia`;
+- `ativo_impacto_funcao`;
+- `evidencia`.
+
+Nas trilhas (`ativo_auditoria`, `usuario_auditoria`), `painel_app` só tem
+`select`. `ativo_evento` aceita `insert`, mas nunca `update` nem `delete`.
+
+## 10. O que a tela recebe, e de onde vem
+
+| A tela mostra | Fonte |
+|---|---|
+| natureza, gestão, profundidade, pai | colunas de `ativo` |
+| triagem e origem de cada resposta | `triagem` vigente |
+| respostas e "preenchida a partir de…" | `resposta.origem` / `derivada_de` |
+| pendências, completude, perguntas dispensadas | **calculado** (`dominio/perguntas.py`, `completude.py`) |
+| divergências abertas | **calculado** − `divergencia_resolvida` |
+| estado e motivos do selo | **calculado** sobre `selo_aprovacao` + `selo_quebra` + catálogo + exceções |
+| situação de suporte | **calculado** sobre as datas de `tecnologia` |
+| histórico | `ativo_evento` ∪ `ativo_auditoria` |

@@ -1,0 +1,1511 @@
+{
+ "_leia": "Extraído do protótipo v55 (template.html) em 05/11/2026. É a fonte dos seeds de pergunta. Pseudonaturezas em so_para_naturezas: ext_aegea = extensão com subtipo aegea; ext_terceiro = extensão com subtipo terceiro; produto = ativo marcado como produto digital no registro.",
+ "camada_1_campos": [
+  {
+   "nome": "O que faz",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.desc ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Responsável técnico",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.resp ? 'ok' : pfProposta(s) ? 'proposta' : 'falta'"
+  },
+  {
+   "nome": "Código na CMDB",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.gestao === 'isolada' ? 'na' : s.ci ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "N2 da torre e owner",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.n2 ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Área usuária",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.area ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Status",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.status === 'confirmar' ? 'falta' : 'ok'"
+  },
+  {
+   "nome": "Funções do mapa de processos",
+   "quem_responde": "Responsável de negócio",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.f.capConf ? 'ok' : s.caps.length ? 'proposta' : 'falta'"
+  },
+  {
+   "nome": "Onde roda",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.f.hostConf ? 'ok' : s.host.includes('confirmar') ? 'falta' : 'proposta'"
+  },
+  {
+   "nome": "Responsável de negócio",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.f.dono ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Criticidade",
+   "quem_responde": "Responsável de negócio",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.f.crit ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Tolerância à parada",
+   "quem_responde": "Responsável de negócio",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => s.tol ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Tecnologias de base",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => { const l = (s.comps || []).filter(x => x.src !== 'Exemplo'); return compNA(s) ? 'na' : l.length ? (l.every(x => x.src !== 'Plataforma') ? 'proposta' : 'ok') : 'falta'; }"
+  },
+  {
+   "nome": "Ferramenta da automação",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": false,
+   "regra_de_situacao": "s => !s.nat || s.nat.r !== 'automacao' ? 'na' : (s.answers || {}).a3 ? 'ok' : 'falta'"
+  },
+  {
+   "nome": "Natureza do ativo",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": true,
+   "regra_de_situacao": "s => s.nat && s.nat.conf ? 'ok' : s.nat && s.nat.r ? 'proposta' : 'falta'"
+  },
+  {
+   "nome": "Plataforma-pai",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": true,
+   "regra_de_situacao": "s => !s.nat || s.nat.r !== 'modulo' ? 'na' : s.nat.pai ? (s.nat.conf ? 'ok' : 'proposta') : 'falta'"
+  },
+  {
+   "nome": "Modelo de gestão",
+   "quem_responde": "Gestor da torre",
+   "e_da_triagem": true,
+   "regra_de_situacao": "s => s.f.gestaoConf ? 'ok' : s.gestao ? 'proposta' : 'falta'"
+  },
+  {
+   "nome": "Triagem de profundidade",
+   "quem_responde": "Responsável técnico",
+   "e_da_triagem": true,
+   "regra_de_situacao": "s => s.profundidade ? 'ok' : 'falta'"
+  }
+ ],
+ "camadas_2_a_5": [
+  {
+   "id": "dep",
+   "sec": "dependencias",
+   "n": 2,
+   "titulo": "Dependências",
+   "who": "Responsável técnico",
+   "por": "Mostra o que é afetado quando este sistema para. É a base da simulação de parada."
+  },
+  {
+   "id": "donos",
+   "sec": "donos",
+   "n": 3,
+   "titulo": "Responsáveis e contrato",
+   "who": "Responsável técnico + gestor do contrato",
+   "por": "Garante que sempre haja alguém para acionar e que nenhuma renovação de contrato pegue a Aegea de surpresa."
+  },
+  {
+   "id": "impacto",
+   "sec": "impacto",
+   "n": 4,
+   "titulo": "Impactos e continuidade",
+   "who": "Responsável técnico + responsável de negócio",
+   "por": "Define a prioridade de atendimento e o que fazer se ele parar."
+  },
+  {
+   "id": "dados",
+   "sec": "dados",
+   "n": 5,
+   "titulo": "Dados e segurança",
+   "who": "Responsável técnico + Segurança da Informação",
+   "por": "Verifica a proteção de dados pessoais (LGPD) e quem consegue acessar o sistema."
+  }
+ ],
+ "perguntas": [
+  {
+   "id": "d1",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Com quais sistemas ele troca informações (recebe de ou envia para)?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": true,
+   "tipo_resposta": "dependencias",
+   "tipo_dependencia": "dados",
+   "opcoes": null,
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": {
+    "automacao": "Registre os sistemas que o robô lê e aqueles em que ele grava."
+   },
+   "ordem": 1
+  },
+  {
+   "id": "d2",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "De quais serviços de infraestrutura ele depende para funcionar?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": true,
+   "tipo_resposta": "dependencias",
+   "tipo_dependencia": "infra",
+   "opcoes": null,
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": {
+    "modulo": "A infraestrutura da plataforma-pai já está na ficha dela: registre só o que for próprio do módulo.",
+    "automacao": "Feito no Power Automate? A ligação com a Microsoft Power Platform já vem da ferramenta informada na Camada 1."
+   },
+   "ordem": 2
+  },
+  {
+   "id": "d3",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Se ele parar, quais sistemas e funções do negócio param junto?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": true,
+   "tipo_resposta": "dependencias",
+   "tipo_dependencia": "impacto",
+   "opcoes": null,
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": {
+    "automacao": "Se o robô parar, o que deixa de acontecer no processo?"
+   },
+   "ordem": 3
+  },
+  {
+   "id": "d4",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Como as informações chegam e saem em cada integração (meio, frequência e quem cuida)?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "dependencias",
+   "tipo_dependencia": "fluxos",
+   "opcoes": null,
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 4
+  },
+  {
+   "id": "d5",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Ele alimenta algum relatório ou indicador oficial? Qual?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: indicador regulatório de perdas",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 5
+  },
+  {
+   "id": "a2",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "O que faz ele começar a rodar?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Agenda fixa",
+    "Evento (e-mail, arquivo, registro novo)",
+    "Manual, sob demanda"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 6
+  },
+  {
+   "id": "t1",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Que unidades e processos físicos ele controla ou monitora?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: ETA Guariroba e 32 elevatórias de esgoto",
+   "so_para_naturezas": [
+    "automacao_to"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 7
+  },
+  {
+   "id": "t2",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "A rede dos equipamentos de campo é separada da rede do escritório?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Sim, segregada com firewall",
+    "Parcialmente",
+    "Não"
+   ],
+   "dica": "Separar as redes impede que um problema no escritório (como um vírus) chegue aos equipamentos da operação.",
+   "exemplo": null,
+   "so_para_naturezas": [
+    "automacao_to"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 8
+  },
+  {
+   "id": "b1",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Quem usa o resultado?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: diretoria de operações; relatório regulatório mensal",
+   "so_para_naturezas": [
+    "dados"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 9
+  },
+  {
+   "id": "b2",
+   "camada": 2,
+   "secao": "dep",
+   "texto": "Com que frequência é atualizado?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Tempo real",
+    "Diário",
+    "Semanal ou mensal",
+    "Sob demanda"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "dados"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 10
+  },
+  {
+   "id": "o1",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quem substitui o responsável técnico e consegue operar ou corrigir quando ele não está?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Nome ou “ninguém”",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": {
+    "fornecedor": "Quem mais na área sabe administrar o sistema e resolver problemas quando o responsável não está?",
+    "isolada": "Quem mais na área sabe usar, configurar e resolver problemas na ferramenta?"
+   },
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 11
+  },
+  {
+   "id": "o2",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quem dá suporte no dia a dia?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Equipe interna da Aegea",
+    "AMS (sustentação terceirizada)",
+    "Fornecedor do produto",
+    "Misto: interna + terceiros",
+    "Área de negócio + TI",
+    "A própria área de negócio"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "compartilhada": "Modelo compartilhado: normalmente “Área de negócio + TI”.",
+    "fornecedor": "Modelo com fornecedor: normalmente “Fornecedor do produto”.",
+    "isolada": "Ferramenta isolada: normalmente “A própria área de negócio”."
+   },
+   "dica_por_natureza": {
+    "modulo": "Normalmente o mesmo time que sustenta a plataforma-pai."
+   },
+   "ordem": 12
+  },
+  {
+   "id": "o3",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quando vence o contrato ou a licença?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "mes",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 13
+  },
+  {
+   "id": "o4",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Fornecedor, tipo de contrato e contato para abrir chamados",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: SaaS por assinatura; suporte 24×7 pelo portal",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 14
+  },
+  {
+   "id": "o5",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quantas pessoas usam e quantas licenças foram contratadas?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: 1.200 licenças, 1.050 usuários ativos",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo",
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 15
+  },
+  {
+   "id": "o6",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Custo anual aproximado e centro de custo",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: R$ 480 mil/ano · CC 4100-TI",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 16
+  },
+  {
+   "id": "o7",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Em qual fila do ServiceNow os chamados dele são atendidos?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: N2-Aplicações",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 17
+  },
+  {
+   "id": "c1",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Onde fica o código-fonte?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Repositório da Aegea (Azure DevOps / GitHub)",
+    "Repositório do fornecedor ou da fábrica",
+    "Não sabemos"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "desenvolvida",
+    "ext_aegea"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 18
+  },
+  {
+   "id": "c2",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quem faz a manutenção e as melhorias?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Time interno da Aegea",
+    "Fábrica de software contratada",
+    "Quem desenvolveu, sem contrato",
+    "Ninguém hoje"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "desenvolvida",
+    "automacao",
+    "ext_aegea"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 19
+  },
+  {
+   "id": "c3",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Como uma versão nova é publicada?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Esteira automatizada (CI/CD)",
+    "Publicação manual",
+    "Não sabemos"
+   ],
+   "dica": "Esteira automatizada (CI/CD) = a publicação é feita por um processo automático e testado, sem passos manuais.",
+   "exemplo": null,
+   "so_para_naturezas": [
+    "desenvolvida",
+    "ext_aegea"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 20
+  },
+  {
+   "id": "m2",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Está licenciado e em uso hoje?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Licenciado e em uso",
+    "Licenciado, sem uso",
+    "Em implantação"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 21
+  },
+  {
+   "id": "e1",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Se uma atualização do sistema principal quebrar esta extensão, quem corrige?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "O fornecedor do add-on",
+    "O time interno da Aegea",
+    "A fábrica contratada",
+    "Ninguém definido"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "extensao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 22
+  },
+  {
+   "id": "e3",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Com quais versões do sistema principal o fornecedor do complemento garante que ele funciona?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: S/4HANA 2022 e 2023",
+   "so_para_naturezas": [
+    "ext_terceiro"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 23
+  },
+  {
+   "id": "p1",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Quem é o Product Owner (a pessoa que decide as prioridades do produto)?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Nome",
+   "so_para_naturezas": [
+    "produto"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 24
+  },
+  {
+   "id": "p2",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Qual métrica mostra se o produto está dando resultado?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: % das faturas pagas pelo app",
+   "so_para_naturezas": [
+    "produto"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 25
+  },
+  {
+   "id": "o8",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Disponibilidade garantida em contrato pelo fornecedor (SLA)",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "99,9% ou mais",
+    "99,5%",
+    "99% ou menos",
+    "Sem SLA contratado",
+    "Não se aplica (interno)"
+   ],
+   "dica": "Percentual do tempo em que o fornecedor se compromete a manter o sistema no ar. Ex.: 99,5% permite cerca de 3,6 horas fora do ar por mês.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "fornecedor": "Está no contrato assinado pela área. Sem SLA, a Aegea não tem como cobrar a disponibilidade."
+   },
+   "dica_por_natureza": null,
+   "ordem": 26
+  },
+  {
+   "id": "i11",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Se houver uma falha, quanta informação pode ser perdida? (RPO)",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Nenhum (replicação contínua)",
+    "Até 1 h",
+    "Até 24 h",
+    "Mais de 24 h",
+    "Responsabilidade do fornecedor (SaaS)"
+   ],
+   "dica": "Pense na última cópia de segurança: o que foi lançado depois dela se perde.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo",
+    "extensao",
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "fornecedor": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001)."
+   },
+   "dica_por_natureza": null,
+   "ordem": 27
+  },
+  {
+   "id": "i2",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Que efeito a parada dele causa na operação e nos clientes?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: equipes de campo não recebem ordens de serviço",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 28
+  },
+  {
+   "id": "i10",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Onde está a documentação?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Link ou “não existe”",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 29
+  },
+  {
+   "id": "i4",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Se o servidor principal falhar, outro assume? (redundância)",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Sim, automática",
+    "Sim, manual",
+    "Não tem",
+    "Responsabilidade do fornecedor (SaaS)"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo",
+    "extensao",
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "fornecedor": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001)."
+   },
+   "dica_por_natureza": null,
+   "ordem": 30
+  },
+  {
+   "id": "i5",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Existe cópia de segurança (backup)? A restauração já foi testada?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Restauração testada nos últimos 12 meses",
+    "Existe, restauração nunca testada",
+    "Não existe",
+    "Responsabilidade do fornecedor (SaaS)"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo",
+    "extensao",
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "fornecedor": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001).",
+    "isolada": "Ferramenta na estação do usuário: os arquivos de trabalho estão no OneDrive/SharePoint ou só no computador?"
+   },
+   "dica_por_natureza": null,
+   "ordem": 31
+  },
+  {
+   "id": "i6",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Ele é monitorado? Por qual ferramenta, e quem recebe o alerta?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: Zabbix → plantão N2",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 32
+  },
+  {
+   "id": "i7",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Horário combinado para manutenções (janela de manutenção)",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: domingo 00h–04h",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 33
+  },
+  {
+   "id": "i8",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Existe um jeito manual de continuar o trabalho se ele parar? (contingência)",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Sim, testada",
+    "Sim, nunca testada",
+    "Não existe"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 34
+  },
+  {
+   "id": "i12",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Quando foi o último teste de recuperação de desastre?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "mes",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": "Teste em que o sistema é restaurado em outro ambiente para provar que ele volta a funcionar.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo",
+    "extensao"
+   ],
+   "nao_se_aplica_a_gestoes": [
+    "isolada"
+   ],
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 35
+  },
+  {
+   "id": "e2",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Ela é testada a cada atualização do sistema principal?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Sim, em todo ciclo de atualização",
+    "Às vezes",
+    "Não"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "extensao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 36
+  },
+  {
+   "id": "a5",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Se ele falhar, quem percebe e em quanto tempo?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: a tesouraria, no fechamento do dia seguinte",
+   "so_para_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 37
+  },
+  {
+   "id": "i9",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Problemas ou riscos já conhecidos",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: versão sem suporte do fabricante",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 38
+  },
+  {
+   "id": "s1",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Ele guarda ou usa dados pessoais?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Sim, dado pessoal",
+    "Sim, inclusive dado sensível",
+    "Não"
+   ],
+   "dica": "Dado pessoal: nome, CPF, endereço, telefone, histórico de consumo. Dado sensível: saúde, biometria, religião, origem racial.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 39
+  },
+  {
+   "id": "s2",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Em que país os dados ficam guardados?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Brasil",
+    "Exterior",
+    "Brasil e exterior"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao_to"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 40
+  },
+  {
+   "id": "s3",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "De onde ele pode ser acessado?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Pela internet",
+    "Internet e rede interna",
+    "Só pela rede interna",
+    "Rede interna ou VPN/ZTNA"
+   ],
+   "dica": "VPN/ZTNA = acesso remoto seguro à rede da Aegea, de fora do escritório.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": {
+    "automacao_to": "Considere também acesso remoto de fornecedores às unidades."
+   },
+   "ordem": 41
+  },
+  {
+   "id": "s4",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Como as pessoas entram no sistema (login)?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "SSO pelo Microsoft Entra ID",
+    "Active Directory (LDAP / Kerberos)",
+    "SSO + contas locais",
+    "Senha própria do sistema"
+   ],
+   "dica": "SSO = o mesmo login da rede da Aegea (Microsoft). Senha própria = usuário e senha que só valem neste sistema.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": {
+    "fornecedor": "Ponto de atenção: com senha própria, quem sai da Aegea continua com acesso — o desligamento não remove o acesso automaticamente.",
+    "compartilhada": "Se o negócio administra usuários com senha própria, o desligamento não remove o acesso automaticamente."
+   },
+   "dica_por_natureza": {
+    "automacao": "Para robôs, a conta usada é registrada na pergunta própria logo abaixo."
+   },
+   "ordem": 42
+  },
+  {
+   "id": "a4",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Com qual usuário o robô entra nos sistemas?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Conta de serviço guardada no cofre de senhas",
+    "Conta de serviço fora do cofre",
+    "Conta de uma pessoa",
+    "Não sabemos"
+   ],
+   "dica": "É o principal risco de robôs: com a conta de uma pessoa, o robô para quando ela sai — ou mantém o acesso dela.",
+   "exemplo": null,
+   "so_para_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 43
+  },
+  {
+   "id": "s5",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Quais perfis de acesso existem?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: leitura, operador, administrador",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 44
+  },
+  {
+   "id": "s6",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Quem autoriza os acessos e de quanto em quanto tempo eles são revisados?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: gestor da área, revisão semestral",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 45
+  },
+  {
+   "id": "s7",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Existem usuários compartilhados, contas de serviço ou chaves de acesso? Onde ficam guardados e quando são trocados?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: 2 contas de serviço no cofre de senhas, troca anual",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 46
+  },
+  {
+   "id": "s8",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Por quanto tempo os dados são guardados?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Até 1 ano",
+    "1 a 5 anos",
+    "Mais de 5 anos",
+    "Sem política definida"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 47
+  },
+  {
+   "id": "s9",
+   "camada": 5,
+   "secao": "dados",
+   "texto": "Existe informação que só está neste sistema?",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: histórico de leituras desde 2012",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 48
+  }
+ ],
+ "registro": {
+  "passos": {
+   "ident": "Identificação",
+   "natureza": "Natureza",
+   "gestao": "Gestão",
+   "extra": "Alcance",
+   "prof": "Profundidade",
+   "resumo": "Sua ficha"
+  },
+  "perguntas": {
+   "quem": {
+    "t": "Quem construiu este ativo?",
+    "por": "Produto comprado leva perguntas sobre contrato; solução feita sob medida, sobre código e manutenção.",
+    "q": "Responda sobre o ativo, não sobre a ferramenta: um fluxo de Power Automate feito pela Controladoria foi construído pela Aegea.",
+    "opts": [
+     [
+      "fornecedor",
+      "Fornecedor de mercado — produto pronto ou SaaS",
+      "A Aegea paga licença ou assinatura. Ex.: SAP S/4HANA, Salesforce, Netlex"
+     ],
+     [
+      "ti",
+      "Time de TI da Aegea — código próprio",
+      "Ex.: API de faturamento em .NET, app de leitura em Flutter"
+     ],
+     [
+      "fabrica",
+      "Fábrica de software contratada para a Aegea",
+      "A Aegea pagou o desenvolvimento e recebeu o código. Ex.: portal em Java entregue por consultoria"
+     ],
+     [
+      "area",
+      "Área de negócio, em ferramenta low-code",
+      "Ex.: app em Power Apps, fluxo em Power Automate, planilha com macros"
+     ],
+     [
+      "livre",
+      "Software livre ou open source",
+      "Sem contrato com fornecedor. Ex.: EPANET, QGIS, Grafana"
+     ]
+    ],
+    "dica": "Licença ou assinatura = fornecedor. Horas de desenvolvimento com código entregue = fábrica."
+   },
+   "dentro": {
+    "t": "Ele roda dentro de outro sistema?",
+    "por": "Módulos e complementos seguem o contrato e a infraestrutura do sistema principal e podem quebrar quando ele é atualizado.",
+    "q": "Ele está instalado dentro de outro sistema e para junto se esse sistema parar?",
+    "opts": [
+     [
+      "nao",
+      "Não — tem ambiente próprio",
+      "Mesmo que troque dados por API ou integração"
+     ],
+     [
+      "sim",
+      "Sim — roda dentro de outro sistema",
+      "Ex.: SAP PM dentro do S/4HANA; complemento instalado no Salesforce"
+     ]
+    ],
+    "dica": "Não conta como “dentro”: só trocar dados por integração; usar Teams ou WhatsApp para enviar mensagens; apps criados em Power Platform, SharePoint ou Databricks."
+   },
+   "quemDentro": {
+    "t": "Quem fabricou esta parte?",
+    "q": "Compare com o fabricante do sistema principal.",
+    "opts": [
+     [
+      "mesmo",
+      "O próprio fabricante do sistema principal",
+      "Ex.: SAP PM no S/4HANA; Sales Cloud no Salesforce"
+     ],
+     [
+      "outro",
+      "Outro fornecedor — complemento de terceiro",
+      "Ex.: OpenText VIM no SAP; complemento fiscal no S/4HANA"
+     ],
+     [
+      "aegea",
+      "A Aegea ou uma fábrica contratada — customização",
+      "Ex.: programas Z no SAP; Apex no Salesforce; scripts no ServiceNow"
+     ]
+    ]
+   },
+   "campo": {
+    "t": "Ele se comunica com equipamentos da operação?",
+    "por": "Sistemas ligados a equipamentos de campo exigem rede separada e cuidados de segurança próprios.",
+    "q": "Recebe ou envia sinais de CLPs, RTUs, sensores, bombas, válvulas ou medidores eletrônicos?",
+    "opts": [
+     [
+      "nao",
+      "Não — sem relação com a operação de campo",
+      "Leitura digitada pelo leiturista também é “não”"
+     ],
+     [
+      "usa",
+      "Não — só usa dados que outro sistema coletou",
+      "Ex.: detecção de vazamentos sobre a telemetria"
+     ],
+     [
+      "sinais",
+      "Sim — lê ou comanda equipamentos diretamente",
+      "Ex.: SCADA de uma ETA; telemetria por rádio"
+     ],
+     [
+      "supervisorio",
+      "Sim — é o supervisório ou o historiador",
+      "Ex.: historiador que guarda as medições dos SCADAs"
+     ]
+    ]
+   },
+   "uso": {
+    "t": "Qual é o papel principal dele?",
+    "por": "Robô, firewall, painel e ERP exigem cuidados diferentes, mesmo do mesmo fabricante.",
+    "q": "Escolha o uso mais frequente.",
+    "opts": [
+     [
+      "e",
+      "Sistema de trabalho de uma área",
+      "Pessoas cadastram, aprovam, calculam ou atendem nele. Ex.: SAP, Netlex, ServiceNow"
+     ],
+     [
+      "f",
+      "Canal para clientes, fornecedores ou cidadãos",
+      "Ex.: app de clientes, portal de faturas, chatbot de WhatsApp"
+     ],
+     [
+      "d",
+      "Dados e analytics",
+      "Só consulta, com dados de outros sistemas. Ex.: Power BI, Databricks, modelo de ML"
+     ],
+     [
+      "a",
+      "Automação sem operador",
+      "Roda por agenda ou gatilho. Ex.: robô UiPath, fluxo Power Automate, job agendado"
+     ],
+     [
+      "b",
+      "Serviço usado por outros sistemas",
+      "Chamado por outros sistemas, sem pessoas operando. Ex.: MuleSoft, gateway de pagamento, envio automático de SMS"
+     ],
+     [
+      "g",
+      "Infraestrutura e identidade da TI",
+      "Diretório, rede, endpoints, nuvem. Ex.: Entra ID, Intune, Active Directory"
+     ],
+     [
+      "c",
+      "Ferramenta de segurança",
+      "Firewall, EDR, cofre de senhas, SIEM."
+     ]
+    ],
+    "dica": "Tem painéis, mas a área lança ou calcula nele? → Sistema de trabalho. Chatbot com clientes → Canal. Versão de software (Windows Server 2019) não é ativo."
+   }
+  },
+  "ordem_de_precedencia": [
+   "campo",
+   "dentro",
+   "uso",
+   "quem"
+  ],
+  "construido_pela_aegea": [
+   "ti",
+   "area",
+   "fabrica"
+  ],
+  "produto_digital": [
+   [
+    "po",
+    "Há uma pessoa nomeada que decide o que entra na próxima versão (Product Owner)?"
+   ],
+   [
+    "backlog",
+    "Há uma lista priorizada de melhorias em execução (backlog)?"
+   ],
+   [
+    "metrica",
+    "Ele acompanha uma métrica de resultado (ex.: % das faturas pagas pelo app)?"
+   ]
+  ]
+ },
+ "triagem": {
+  "perguntas": [
+   "Ele sustenta um processo crítico do negócio?",
+   "Ele guarda ou usa dados pessoais ou sensíveis?",
+   "Ele fica acessível pela internet ou é operado por uma empresa terceira?",
+   "Ele troca informações com 5 ou mais sistemas?"
+  ],
+  "regra": "0-1 sim = basica; 2 = intermediaria; 3-4 = profunda; nao sei conta como nao (decisao em aberto)"
+ }
+}

@@ -1,0 +1,114 @@
+"""Configuração da aplicação, lida do ambiente.
+
+Variável nova sem padrão seguro exige mudança no Terraform no mesmo ciclo.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: O requisito de pico. A premissa de uso está no spec, §12.
+PICO_DE_PESSOAS = 200
+REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3
+
+
+class Configuracao(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    ambiente: str = "desenvolvimento"
+    banco_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5434/painel_tecnologia"
+    banco_echo: bool = False
+
+    #: Usuário de desenvolvimento, provisionado pelo mesmo caminho do SSO.
+    auth_mock: bool = True
+    auth_mock_nome: str = "Pessoa de Desenvolvimento"
+    auth_mock_perfil: str = "plataforma"
+
+    #: Desligado, login e callback respondem 503 em vez de tentar a descoberta OIDC.
+    sso_ligado: bool = False
+    entra_tenant_id: str | None = None
+    entra_client_id: str | None = None
+    #: A identidade do contêiner: é ela que prova ao tenant quem é o cliente do SSO.
+    azure_client_id: str | None = None
+    #: Precisa bater com o App Registration, ou o login falha com `AADSTS50011`.
+    entra_redirect_uri: str = "http://localhost:8000/api/auth/callback"
+    entra_autoridade: str = "https://login.microsoftonline.com"
+
+    #: Para onde o navegador volta depois do login.
+    url_do_front: str = "http://localhost:5173"
+
+    #: Assina o cookie de sessão. O padrão é público; a conferência de subida o recusa.
+    sessao_secreta: str = "desenvolvimento-nao-use-em-producao"
+
+    origens_permitidas: list[str] = ["http://localhost:5173"]
+
+    #: Sem a connection string a aplicação sobe igual, só sem enviar telemetria.
+    applicationinsights_connection_string: str | None = None
+    #: `Authorization=AAD;ClientId=...`: o recurso só aceita Entra ID.
+    applicationinsights_authentication_string: str | None = None
+
+    #: Por IP é frouxo: todos podem sair pelo mesmo endereço. Quem limita é o balde
+    #: por usuário.
+    limite_por_ip_capacidade: float = 1000.0
+    limite_por_ip_por_segundo: float = 100.0
+    limite_por_usuario_capacidade: float = 120.0
+    limite_por_usuario_por_segundo: float = 8.0
+
+    #: Proxies confiáveis na frente da aplicação. Zero ignora o `X-Forwarded-For`, que
+    #: é forjável.
+    proxies_confiaveis: int = 0
+    limite_de_taxa_ligado: bool = True
+
+    #: Teto da janela de revogação feita fora da aplicação. A revogação pela tela vale
+    #: no ato. `0` relê o banco a cada requisição.
+    autorizacao_cache_segundos: float = 300.0
+
+    #: Explícitos: com credenciais, o curinga liberaria qualquer verbo e cabeçalho. O
+    #: navegador recusa no preflight o que faltar aqui, e toda escrita morre.
+    metodos_permitidos: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    cabecalhos_permitidos: list[str] = ["Content-Type", "Authorization", "X-CSRF-Token"]
+
+    #: Rota de arquivo escapa por `_CAMINHOS_DE_UPLOAD`; este número não sobe por ela.
+    tamanho_maximo_do_corpo: int = 1_048_576
+
+    #: `None` liga em produção e desliga fora.
+    hsts_ligado_bruto: bool | None = Field(default=None, alias="HSTS_LIGADO")
+    #: Separado: num domínio compartilhado, obrigaria HTTPS em sistemas alheios.
+    hsts_incluir_subdominios: bool = False
+    hsts_max_age: int = 31_536_000
+
+    docs_publicos: bool = True
+    nome_do_servico: str = "painel-tecnologia-api"
+
+    #: `https://...` é a conta no Azure, autenticada pela identidade; o resto é cadeia
+    #: de conexão do Azurite. Vazio desliga o upload.
+    blob_url: str = ""
+    blob_contenedor: str = "arquivos"
+    blob_tamanho_maximo: int = 25 * 1024 * 1024
+
+    @property
+    def blob_ligado(self) -> bool:
+        return bool(self.blob_url)
+
+    @property
+    def producao(self) -> bool:
+        return self.ambiente == "producao"
+
+    @property
+    def hsts_ligado(self) -> bool:
+        if self.hsts_ligado_bruto is None:
+            return self.producao
+        return self.hsts_ligado_bruto
+
+
+@lru_cache
+def obter_configuracao() -> Configuracao:
+    return Configuracao()

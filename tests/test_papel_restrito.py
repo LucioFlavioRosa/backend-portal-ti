@@ -1,0 +1,259 @@
+"""A aplicação funciona conectada como `painel_app`?
+
+Único lugar que conecta como a conta restrita de produção. O resto roda como
+superusuário, então um `grant` faltando só quebraria no ambiente implantado.
+"""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import InternalError, ProgrammingError
+from sqlalchemy.orm import Session
+
+from tests.test_e2e_postgres import URL
+
+CONTA = "painel_teste_restrito"
+SENHA = "somente-para-teste-local"
+SUFIXO_DE_TRILHA = "_auditoria"
+
+
+@pytest.fixture(scope="module")
+def engine_restrito():
+    """Uma conta de login com o papel da aplicação, como a identidade em produção."""
+    administrativo = create_engine(URL, isolation_level="AUTOCOMMIT")
+    with administrativo.connect() as conexao:
+        conexao.execute(text(f"drop role if exists {CONTA}"))
+        conexao.execute(text(f"create role {CONTA} login password '{SENHA}'"))
+        conexao.execute(text(f"grant painel_app to {CONTA}"))
+
+    engine = create_engine(make_url(URL).set(username=CONTA, password=SENHA))
+
+    yield engine
+
+    engine.dispose()
+    with administrativo.connect() as conexao:
+        conexao.execute(text(f"drop owned by {CONTA}"))
+        conexao.execute(text(f"drop role if exists {CONTA}"))
+    administrativo.dispose()
+
+
+@pytest.fixture
+def sessao_restrita(engine_restrito):
+    conexao = engine_restrito.connect()
+    transacao = conexao.begin()
+    sessao = Session(bind=conexao, expire_on_commit=False)
+    try:
+        yield sessao
+    finally:
+        sessao.close()
+        transacao.rollback()
+        conexao.close()
+
+
+def _isolado(sessao: Session):
+    """Savepoint: erro de permissão aborta a transação corrente."""
+    return sessao.begin_nested()
+
+
+def _dois_usuarios(sessao, admin=True):
+    concedente = sessao.execute(
+        text(
+            "insert into usuario (entra_object_id, email, nome, acesso_irrestrito, papel_id) "
+            "values (:o, :e, 'Concedente', true, "
+            "        (select id from papel where codigo = :papel)) returning id"
+        ),
+        {
+            "o": f"c-{uuid4().hex[:8]}",
+            "e": f"{uuid4().hex[:8]}@exemplo.invalid",
+            "papel": "plataforma" if admin else "responsavel",
+        },
+    ).scalar()
+    alvo = sessao.execute(
+        text(
+            "insert into usuario (entra_object_id, email, nome) "
+            "values (:o, :e, 'Alvo') returning id"
+        ),
+        {"o": f"a-{uuid4().hex[:8]}", "e": f"{uuid4().hex[:8]}@exemplo.invalid"},
+    ).scalar()
+    return concedente, alvo
+
+
+def _conceder(sessao, alvo, quem, papel="plataforma"):
+    sessao.execute(
+        text("select conceder_acesso(:alvo, :quem, :papel, true, false, null, '{}'::text[])"),
+        {"alvo": alvo, "quem": quem, "papel": papel},
+    )
+
+
+def test_o_primeiro_login_funciona(sessao_restrita):
+    """Criar o usuário e carimbar o acesso é o que a conta restrita precisa fazer."""
+    sessao_restrita.execute(
+        text(
+            "insert into usuario (entra_object_id, email, nome) "
+            "values ('teste-restrito', 'r@exemplo.invalid', 'R')"
+        )
+    )
+    sessao_restrita.execute(
+        text("update usuario set ultimo_acesso_em = now() where entra_object_id = 'teste-restrito'")
+    )
+    sessao_restrita.execute(text("insert into acesso_log (resultado) values ('sucesso')"))
+
+
+def test_nao_escala_o_proprio_privilegio(sessao_restrita):
+    """Autorização só muda por `conceder_acesso`, com validação e trilha."""
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("update usuario set acesso_irrestrito = true"))
+
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("update usuario set papel_id = 2"))
+
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(
+            text(
+                "insert into usuario_escopo (usuario_id, dimensao, valor) "
+                "select id, 'torre', 't' from usuario limit 1"
+            )
+        )
+
+
+def test_nao_cria_nem_derruba_estrutura(sessao_restrita):
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("create table intruso (id int)"))
+
+    with pytest.raises(ProgrammingError), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("drop table usuario"))
+
+
+def test_papel_da_aplicacao_executa_a_funcao_de_concessao(sessao_restrita):
+    concedente, alvo = _dois_usuarios(sessao_restrita)
+    _conceder(sessao_restrita, alvo, concedente, papel="responsavel")
+
+    irrestrito = sessao_restrita.execute(
+        text("select acesso_irrestrito from usuario where id = :id"), {"id": alvo}
+    ).scalar()
+    assert irrestrito is True
+
+
+@pytest.mark.parametrize(
+    "comando",
+    [
+        "update usuario_auditoria set concedido_por = null",
+        "delete from usuario_auditoria",
+        "insert into usuario_auditoria (usuario_id, campo) "
+        "select id, 'inventado' from usuario limit 1",
+    ],
+)
+def test_papel_da_aplicacao_nao_adultera_a_trilha_de_acesso(comando, sessao_restrita):
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text(comando))
+
+
+def test_papel_da_aplicacao_nao_consome_a_sequence_da_trilha(sessao_restrita):
+    """Numeração com buraco é o que se olha para decidir se alguém apagou algo."""
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("select nextval('usuario_auditoria_id_seq')"))
+
+
+def test_o_log_de_acesso_so_cresce(sessao_restrita):
+    for comando in ("update acesso_log set ip = null", "delete from acesso_log"):
+        with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+            sessao_restrita.execute(text(comando))
+
+
+def test_funcao_recusa_autoconcessao(sessao_restrita):
+    _, alvo = _dois_usuarios(sessao_restrita)
+    with pytest.raises(InternalError), _isolado(sessao_restrita):
+        _conceder(sessao_restrita, alvo, alvo)
+
+
+def test_funcao_recusa_concedente_sem_permissao(sessao_restrita):
+    concedente, alvo = _dois_usuarios(sessao_restrita, admin=False)
+    with pytest.raises(InternalError), _isolado(sessao_restrita):
+        _conceder(sessao_restrita, alvo, concedente)
+
+
+def test_funcao_recusa_torre_inexistente(sessao_restrita):
+    """`usuario_escopo` não tem chave estrangeira; sem isto, a tela informaria sucesso."""
+    concedente, alvo = _dois_usuarios(sessao_restrita)
+    with pytest.raises(InternalError, match="Torre desconhecida"), _isolado(sessao_restrita):
+        sessao_restrita.execute(
+            text(
+                "select conceder_acesso(:alvo, :quem, 'leitura', false, true, "
+                "'2026-12-31'::date, array['NAO_EXISTE'])"
+            ),
+            {"alvo": alvo, "quem": concedente},
+        )
+
+
+def test_funcao_nao_e_executavel_por_public(sessao_restrita):
+    """Assinatura por extenso: uma que não existe daria erro, não um falso verde."""
+    pode = sessao_restrita.execute(
+        text(
+            "select has_function_privilege('public', "
+            "'conceder_acesso(uuid,uuid,text,boolean,boolean,date,text[],timestamptz)', 'EXECUTE')"
+        )
+    ).scalar()
+    assert pode is False
+
+
+def test_ninguem_cria_objeto_no_schema_public(sessao_restrita):
+    """`security definer` com `search_path = public` depende disto."""
+    pode = sessao_restrita.execute(
+        text("select has_schema_privilege('public', 'public', 'CREATE')")
+    ).scalar()
+    assert pode is False
+
+
+def test_nenhuma_trilha_e_gravavel_pela_aplicacao(sessao_restrita):
+    """Falha na próxima tabela de trilha criada com direito de escrita."""
+    trilhas = (
+        sessao_restrita.execute(
+            text(
+                "select table_name from information_schema.tables "
+                " where table_schema = 'public' and table_name like :padrao"
+            ),
+            {"padrao": f"%{SUFIXO_DE_TRILHA}"},
+        )
+        .scalars()
+        .all()
+    )
+    assert trilhas
+
+    gravaveis = {
+        nome: [
+            privilegio
+            for privilegio in ("INSERT", "UPDATE", "DELETE")
+            if sessao_restrita.execute(
+                text("select has_table_privilege('painel_app', :t, :p)"),
+                {"t": nome, "p": privilegio},
+            ).scalar()
+        ]
+        for nome in trilhas
+    }
+    gravaveis = {nome: p for nome, p in gravaveis.items() if p}
+    assert not gravaveis, f"trilha gravável pela aplicação: {gravaveis}"
+
+
+def test_toda_tabela_e_legivel_pela_aplicacao(sessao_restrita):
+    """Tabela sem `select` para `painel_app` só quebraria no ambiente implantado."""
+    sem_direito = sessao_restrita.scalars(
+        text(
+            "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace "
+            "where n.nspname = 'public' and c.relkind = 'r' "
+            "and not has_table_privilege('painel_app', c.oid, 'SELECT')"
+        )
+    ).all()
+    assert sem_direito == []
+
+
+def test_painel_app_nao_escreve_em_papel_nem_em_escopo(sessao_restrita):
+    for tabela in ("papel", "usuario_escopo"):
+        for direito in ("INSERT", "UPDATE", "DELETE"):
+            assert not sessao_restrita.scalar(
+                text("select has_table_privilege('painel_app', :t, :d)"),
+                {"t": tabela, "d": direito},
+            )
