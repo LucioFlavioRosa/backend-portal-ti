@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_acesso import (
@@ -25,6 +26,7 @@ from app.banco.tabelas_acesso import (
     Usuario,
     UsuarioEscopo,
 )
+from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
 
@@ -37,6 +39,11 @@ from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtua
 #: o torna impreciso de propósito. Quem responde "quem entrou, quando e de onde"
 #: é `acesso_log`, escrita a cada tentativa por `casos_de_uso/registrar_acesso.py`.
 FOLGA_DE_REGISTRO_DE_ACESSO = timedelta(minutes=5)
+
+_EMAIL_DE_OUTRA_CONTA = (
+    "Este e-mail já está provisionado com outro identificador do provedor. "
+    "Fale com quem administra acessos."
+)
 
 
 def provisionar(
@@ -72,11 +79,7 @@ def provisionar(
         # desenvolvimento, alternando entre `AUTH_MOCK` e o SSO real.
         conflito = sessao.scalar(select(Usuario).where(Usuario.email == email))
         if conflito is not None:
-            raise NaoAutorizado(
-                "Este e-mail já está provisionado com outro identificador do "
-                "provedor. Fale com quem administra acessos.",
-                sobre_o_pedido=True,
-            )
+            raise NaoAutorizado(_EMAIL_DE_OUTRA_CONTA, sobre_o_pedido=True)
 
         registro = Usuario(
             entra_object_id=entra_object_id,
@@ -93,7 +96,7 @@ def provisionar(
     else:
         # Só escreve o que mudou — do contrário toda leitura vira UPDATE.
         if registro.email != email:
-            registro.email = email
+            _trocar_email(sessao, registro, email)
         if registro.nome != nome:
             registro.nome = nome
         # CONTA DESATIVADA NÃO CARIMBA ÚLTIMO ACESSO. O login dela vai ser
@@ -109,7 +112,36 @@ def provisionar(
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
 
+    _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
+
+
+def _trocar_email(sessao: Session, usuario: Usuario, email: str) -> None:
+    """O índice único decide: conferir antes deixaria a corrida virar 500."""
+    try:
+        with sessao.begin_nested():
+            usuario.email = email
+            sessao.flush()
+    except IntegrityError as erro:
+        raise NaoAutorizado(_EMAIL_DE_OUTRA_CONTA, sobre_o_pedido=True) from erro
+
+
+def _ligar_a_pessoa(sessao: Session, usuario: Usuario) -> None:
+    """Quem responde por ativos e entrou passa a poder aprovar o que é dele.
+
+    A cada login, e não só no primeiro: cadastro e login concorrentes não se enxergam, e o
+    login seguinte conserta. Não troca uma ligação que já existe: se o e-mail mudou, a
+    pessoa antiga continua sendo ele, e quem administra decide.
+    """
+    ja_ligada = sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id))
+    if ja_ligada is not None:
+        return
+    sessao.execute(
+        update(Pessoa)
+        .where(Pessoa.email == usuario.email, Pessoa.usuario_id.is_(None))
+        .values(usuario_id=usuario.id)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def carregar(sessao: Session, usuario_id) -> UsuarioAtual | None:

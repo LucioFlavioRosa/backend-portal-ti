@@ -60,9 +60,10 @@ SSO desligado não há recusa: `/api/auth/login` e `/api/auth/callback` responde
 |---|---|---|---|
 | GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
 | GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes |
-| GET | `/api/organizacao` | `le` | torres → N2 → owner; áreas; líderes |
-| POST/PUT | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | manter |
-| GET | `/api/pessoas?q=` | `le` | busca de pessoa para responsável |
+| GET | `/api/organizacao` | `le` | `{torres: [{id, nome, lider, ativo, versao, n2: [{id, torre_id, nome, owner, versao}]}], areas: [{id, nome, sinonimos, versao}]}` |
+| POST | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409 |
+| PUT | `/api/organizacao/{torres,n2,areas,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Nada se apaga: torre se desativa, e torre inativa não recebe concessão nova |
+| GET | `/api/pessoas?q=` | `le` | até 50 pessoas por nome ou e-mail: `[{id, nome, email, tem_acesso, versao}]` |
 
 ## Registro (o assistente de 6 passos)
 

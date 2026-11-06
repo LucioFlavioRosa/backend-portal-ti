@@ -374,6 +374,29 @@ def test_email_com_outro_identificador_tem_o_seu_codigo(cliente, sessao, marca, 
     assert _codigo_da_recusa(resposta) == "email_em_conflito"
 
 
+def test_email_novo_que_ja_e_de_outra_pessoa_nao_vira_500(cliente, sessao, marca, monkeypatch):
+    """O diretório renomeou alguém para um e-mail que outra conta já usa."""
+    oid = f"oid-{uuid4().hex}"
+    meu_email = f"{uuid4().hex[:6]}.{marca}@exemplo.invalid"
+    email_alheio = f"{uuid4().hex[:6]}.{marca}@exemplo.invalid"
+    sessao.add_all(
+        [
+            Usuario(entra_object_id=oid, email=meu_email, nome="Renomeada"),
+            Usuario(entra_object_id=f"oid-{uuid4().hex}", email=email_alheio, nome="Outra"),
+        ]
+    )
+    sessao.commit()
+
+    resposta = _chamar_callback(
+        cliente, monkeypatch, Identidade(entra_object_id=oid, email=email_alheio, nome="Renomeada")
+    )
+
+    assert resposta.status_code == 303
+    assert _codigo_da_recusa(resposta) == "email_em_conflito"
+    registro = sessao.scalars(select(Usuario).where(Usuario.entra_object_id == oid)).first()
+    assert registro.email == meu_email, "a tentativa recusada não pode mudar o cadastro"
+
+
 def _codigo_da_recusa(resposta) -> str:
     """O `?erro=` do redirecionamento: sempre um código, nunca uma frase."""
     from urllib.parse import parse_qs, urlsplit

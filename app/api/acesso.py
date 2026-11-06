@@ -41,9 +41,11 @@ from fastapi import (
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
 from app.api.dependencias import UsuarioLogado
 from app.banco.sessao import SessaoDoPedido
+from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import (
     administrar_acessos,
     registrar_acesso,
@@ -429,6 +431,7 @@ class EuSaida(BaseModel):
 @rotas.get("/eu")
 def eu(
     requisicao: Request,
+    sessao: Sessao,
     configuracao: Config,
     usuario: UsuarioLogado,
 ) -> EuSaida:
@@ -463,10 +466,17 @@ def eu(
             usuario.acesso_expira_em.isoformat() if usuario.acesso_expira_em else None
         ),
         csrf=token,
+        pessoa_id=_pessoa_ligada(sessao, usuario),
     )
 
 
 # -- apoio ---------------------------------------------------------------------
+
+
+def _pessoa_ligada(sessao: Session, usuario: UsuarioAtual) -> str | None:
+    """Fora de `UsuarioAtual`, que fica em cache: quem liga a pessoa não pode esperar a janela."""
+    pessoa_id = sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id))
+    return str(pessoa_id) if pessoa_id else None
 
 
 def _motivo_da_recusa(usuario: UsuarioAtual) -> str | None:

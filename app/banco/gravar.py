@@ -1,34 +1,38 @@
 """Gravar traduzindo colisão de índice único em mensagem de gente.
 
-ESTA FUNÇÃO EXISTE POR UMA ORDEM QUE É FÁCIL DE ERRAR: o `add` precisa ficar
-DENTRO do savepoint. Um `flush` que falha marca a SESSÃO INTEIRA para
-rollback, e o savepoint só a protege se a inserção inteira estiver dentro
-dele. Com o `add` de fora, o comando seguinte estoura `PendingRollbackError`
-— um erro sem relação aparente com o que a pessoa fez.
+A inserção ou a alteração precisa acontecer DENTRO do savepoint. Um `flush` que falha
+marca a sessão inteira para rollback, e o `begin_nested` descarrega o que estiver
+pendente antes de abrir o savepoint: com a mudança feita antes dele, a colisão escapa
+e o comando seguinte estoura `PendingRollbackError`.
 
-Nasceu privada em `app/api/stakeholders.py`, copiada em seis rotas; virou
-módulo quando a administração de dicionários passou a precisar dela também.
-Mora em `banco/` porque é sobre a sessão e o índice, não sobre HTTP.
-
-`ao_colidir` é a mensagem que a pessoa lê. O banco diria "duplicate key
-value violates unique constraint", que não ajuda ninguém a decidir o que
-fazer.
+`ao_colidir` é a frase que a pessoa lê; o banco diria "duplicate key value".
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import Conflito
 
 
-def gravar[T](sessao: Session, registro: T, *, ao_colidir: str, novo: bool = False) -> T:
+def inserir[T](sessao: Session, registro: T, *, ao_colidir: str) -> T:
+    return _no_savepoint(sessao, lambda: sessao.add(registro), registro, ao_colidir)
+
+
+def alterar[T](sessao: Session, registro: T, mudanca: Callable[[], None], *, ao_colidir: str) -> T:
+    return _no_savepoint(sessao, mudanca, registro, ao_colidir)
+
+
+def _no_savepoint[T](
+    sessao: Session, mudanca: Callable[[], None], registro: T, ao_colidir: str
+) -> T:
     try:
         with sessao.begin_nested():
-            if novo:
-                sessao.add(registro)
+            mudanca()
             sessao.flush()
     except IntegrityError as erro:
-        raise RegraViolada(ao_colidir) from erro
+        raise Conflito(ao_colidir) from erro
     return registro

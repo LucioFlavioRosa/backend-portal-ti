@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy.orm import configure_mappers
 
 # Importar todos os contextos registra as tabelas no metadata.
-from app.banco import tabelas_acesso  # noqa: F401
+from app.banco import tabelas_acesso, tabelas_organizacao, tabelas_vocabulario  # noqa: F401
 from app.banco.sessao import Tabela
 
 MIGRATIONS = (
