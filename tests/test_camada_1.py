@@ -453,6 +453,7 @@ def test_a_ficha_diz_o_que_quem_le_pode_fazer(cliente, sessao, ficha):
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": False,
         "definir_responsaveis": False,
+        "aceitar_excecao": False,
     }
 
 
@@ -461,6 +462,7 @@ def test_a_ficha_diz_que_a_plataforma_pode_tudo(cliente, sessao, ficha):
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": True,
         "definir_responsaveis": True,
+        "aceitar_excecao": True,
     }
 
 
@@ -481,6 +483,7 @@ def test_responsavel_edita_a_propria_mas_nao_define_responsaveis(cliente, sessao
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": True,
         "definir_responsaveis": False,
+        "aceitar_excecao": False,
     }
 
 
@@ -493,6 +496,7 @@ def test_gestor_fora_da_torre_nao_recebe_permissao(cliente, sessao, ficha):
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": False,
         "definir_responsaveis": False,
+        "aceitar_excecao": False,
     }
 
 
