@@ -38,10 +38,10 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0011_historico.sql` | `ativo_auditoria`, `ativo_evento`, a função de gatilho e os gatilhos da 0010 | 3 |
 | `0012_respostas_e_evidencias.sql` | `resposta`, `evidencia`, gatilho de `resposta` | 4 |
 | `0013_direitos_de_resposta_e_evidencia.sql` | sem `delete` em `resposta`; `update` e `delete` em `evidencia` | 4 |
-| `0013_dependencias.sql` | `dependencia`, `ativo_impacto_funcao`, `provedor_por_resposta`, gatilho de `dependencia` | 5 |
-| `0014_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
-| `0015_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
-| `0016_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
+| `0014_dependencias.sql` | `dependencia`, `ativo_impacto_funcao`, `provedor_por_resposta`, gatilho de `dependencia` | 5 |
+| `0015_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
+| `0016_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
+| `0017_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
