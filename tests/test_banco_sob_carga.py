@@ -42,6 +42,19 @@ def pool_de_uma_conexao(monkeypatch):
     engine.dispose()
 
 
+def test_pedido_interrompido_devolve_a_conexao(pool_de_uma_conexao):
+    """Sem commit nem rollback (`GeneratorExit` não é `Exception`), só o `close` a devolve."""
+    pedido = modulo_da_sessao.obter_sessao()
+    sessao = next(pedido)
+    sessao.execute(text("select 1"))
+    assert pool_de_uma_conexao.pool.checkedout() == 1
+
+    pedido.close()
+
+    # `sessao` segue referenciada: a coleta de lixo não pode devolver a conexão no lugar dele.
+    assert pool_de_uma_conexao.pool.checkedout() == 0
+
+
 def _cliente_com_rotas_de_teste() -> TestClient:
     app = criar_app()
 
