@@ -290,4 +290,12 @@ insert into termo_do_glossario (codigo, rotulo, grupo, termo, definicao, ordem) 
   ('vpn-ztna', 'VPN / ZTNA', 'Continuidade, contrato e segurança', 'VPN / ZTNA', 'Acesso remoto seguro à rede da Aegea, de fora do escritório.', 41),
   ('it-score-gartner', 'IT Score (Gartner)', 'Continuidade, contrato e segurança', 'IT Score (Gartner)', 'Modelo de maturidade da TI usado na Avaliação. N2, N3 e N4 indicam o nível de maturidade de cada evidência.', 42);
 
+comment on column situacao_ativo.conta_na_base is 'Só o que está em uso, implantação ou substituição entra nas contas das telas.';
+comment on column modelo_gestao.fora_da_ti is 'Muda quem responde cada camada da ficha.';
+comment on column hospedagem.e_pendencia is 'Ninguém informou: não vale como resposta de onde roda.';
+comment on column criticidade.faixa is 'A divergência criticidade × tolerância compara esta faixa (§8.2 das regras).';
+comment on column tolerancia_parada.horas is 'As horas que o protótipo calcula do texto; decidem a faixa da tolerância.';
+comment on column profundidade.meses_do_selo is 'Validade do selo, contada da aprovação.';
+comment on column radar.gravidade is 'Ordena o risco tecnológico: quanto maior, pior.';
+
 grant select on natureza, modelo_gestao, camada_arquitetura, hospedagem, situacao_ativo, criticidade, tolerancia_parada, profundidade, tipo_tecnologia, radar, termo_de_tecnologia, palavra_de_ativo, termo_do_glossario to painel_app;

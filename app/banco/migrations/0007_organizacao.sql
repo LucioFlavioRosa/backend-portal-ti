@@ -51,6 +51,10 @@ create table pessoa (
 create index pessoa_nome_trgm on pessoa using gin (nome gin_trgm_ops);
 create index pessoa_email_trgm on pessoa using gin ((email::text) gin_trgm_ops);
 
+comment on column torre.id is 'Nasce do nome e não muda ao renomear: usuario_escopo aponta para ele.';
+comment on column torre.ativo is 'Torre inativa fica nos registros, mas não recebe concessão nova.';
+comment on column pessoa.usuario_id is 'Ligada pelo e-mail, no cadastro e a cada login. Nula é quem nunca entrou.';
+
 grant select, insert, update on torre, n2, area, pessoa to painel_app;
 
 -- `conceder_acesso` roda como `painel_concessao`, e é ela quem precisa ler as torres.

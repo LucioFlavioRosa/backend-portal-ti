@@ -231,4 +231,8 @@ insert into pergunta_variante (pergunta_id, por, codigo, texto, dica) values
   ('s4', 'gestao', 'fornecedor', null, 'Ponto de atenção: com senha própria, quem sai da Aegea continua com acesso — o desligamento não remove o acesso automaticamente.'),
   ('s4', 'natureza', 'automacao', null, 'Para robôs, a conta usada é registrada na pergunta própria logo abaixo.');
 
+comment on column pergunta.so_para_naturezas is 'Inclui as pseudonaturezas ext_aegea, ext_terceiro e produto.';
+comment on column pergunta.opcional_na_basica is 'Na profundidade básica aparece, alimenta o Impacto e não vira pendência.';
+comment on column pergunta_dispensa.motivo is 'Frase que a ficha mostra quando a pergunta não se aplica.';
+
 grant select on pergunta, pergunta_dispensa, pergunta_variante to painel_app;

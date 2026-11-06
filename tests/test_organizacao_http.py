@@ -343,9 +343,15 @@ def test_busca_por_nome_e_email_sem_curinga_do_usuario(cliente, sessao):
     assert nomes(f"%{marca}") == [], "o % digitado é texto, não curinga"
 
 
-def test_busca_tem_teto(cliente, sessao):
+def test_busca_tem_teto_e_ordem(cliente, sessao):
     _entra(cliente, sessao, "leitura")
-    assert len(cliente.get("/api/pessoas").json()) <= 50
+    marca = _sufixo()
+    sessao.add_all(Pessoa(nome=f"Teto {marca} {n:02}") for n in range(51))
+    sessao.flush()
+
+    nomes = [p["nome"] for p in cliente.get("/api/pessoas", params={"q": marca}).json()]
+
+    assert nomes == [f"Teto {marca} {n:02}" for n in range(50)]
 
 
 def test_pessoa_cadastrada_liga_ao_usuario_que_ja_entrou(cliente, sessao):
@@ -374,6 +380,22 @@ def test_quem_entra_depois_liga_a_pessoa_pelo_email(cliente, sessao):
     registro = sessao.get(Pessoa, pessoa["id"])
     sessao.refresh(registro)
     assert registro.usuario_id == usuario.id
+
+
+def test_login_de_quem_ja_existia_liga_a_pessoa_que_ficou_sem_ligacao(sessao):
+    """Cadastro e primeiro login concorrentes não se enxergam: o login seguinte conserta."""
+    usuario = _pessoa_com_papel(sessao, "leitura")
+    pessoa = Pessoa(nome="Ficou Sem Ligação", email=usuario.email)
+    sessao.add(pessoa)
+    sessao.flush()
+    assert pessoa.usuario_id is None
+
+    provisionar(
+        sessao, entra_object_id=usuario.entra_object_id, email=usuario.email, nome=usuario.nome
+    )
+
+    sessao.refresh(pessoa)
+    assert pessoa.usuario_id == usuario.id
 
 
 def test_eu_devolve_a_pessoa_ligada(cliente, sessao):

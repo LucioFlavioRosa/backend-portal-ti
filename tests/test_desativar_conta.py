@@ -322,6 +322,9 @@ def _em_paralelo(alvos, *, com_cadeado: bool) -> tuple[int, list[str]]:
     engine = create_engine(URL, pool_pre_ping=True)
     recusas: list[str] = []
     ambas_escreveram = None if com_cadeado else threading.Barrier(2, timeout=20)
+    # Sem esta, a primeira pode commitar antes de a segunda conferir: a segunda enxerga
+    # zero administradores, é recusada, e a corrida que se quer provar não acontece.
+    ambas_conferiram = None if com_cadeado else threading.Barrier(2, timeout=20)
 
     def desativar(alvo):
         try:
@@ -344,6 +347,8 @@ def _em_paralelo(alvos, *, com_cadeado: bool) -> tuple[int, list[str]]:
                 if ambas_escreveram is not None:
                     ambas_escreveram.wait()
                 conexao.execute(text("select exigir_administrador_restante()"))
+                if ambas_conferiram is not None:
+                    ambas_conferiram.wait()
         except Exception as erro:  # noqa: BLE001
             recusas.append(str(erro))
 
