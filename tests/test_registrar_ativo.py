@@ -504,3 +504,126 @@ def test_triagem_invalida_na_previsao_e_422(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao, "responsavel")
     resposta = cliente.post("/api/registro/profundidade", json={"triagem": ["sim"]}, headers=csrf)
     assert resposta.status_code == 422
+
+
+RESPOSTAS_VALIDAS = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "fornecedor"}
+
+
+@pytest.mark.parametrize(
+    "chave,valor",
+    [
+        ("campo", "x"),
+        ("dentro", "talvez"),
+        ("quemDentro", "x"),
+        ("uso", "valor-invalido"),
+        ("quem", "ninguem"),
+        ("inventada", "x"),
+    ],
+)
+def test_registro_recusa_resposta_fora_do_dominio(cliente, sessao, chave, valor):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(
+        a.id, respostas_do_registro={**RESPOSTAS_VALIDAS, chave: valor}
+    )
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 422, r.text
+    assert "resposta" in r.json()["detalhe"].lower()
+
+
+@pytest.mark.parametrize(
+    "produto",
+    [
+        {"po": "talvez", "backlog": "nao", "metrica": "nao"},
+        {"po": "nao", "backlog": "nao", "metrica": "nao", "inventada": "sim"},
+    ],
+)
+def test_registro_recusa_produto_fora_do_dominio(cliente, sessao, produto):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(a.id, produto=produto)
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 422, r.text
+
+
+def test_funil_recusa_resposta_fora_do_dominio(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"uso": "valor-invalido"}},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+
+
+def test_funil_recusa_ultima_pergunta_desconhecida_sem_quebrar(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={
+            "respostas_do_registro": {"campo": "sinais"},
+            "antes": {},
+            "ultima": "inventada",
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+
+
+def test_funil_aceita_nome_do_fornecedor_e_nao_sei(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"campo": "ns", "fornecedor": "Qualquer Um"}},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_natureza_sem_produto_nao_vira_produto_digital_mesmo_com_tres_sim(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        respostas_do_registro={"campo": "sinais"},
+        produto={"po": "sim", "backlog": "sim", "metrica": "sim"},
+    )
+    assert ficha["classificacao"]["natureza"] == "automacao_to"
+    assert ficha["classificacao"]["produto_digital"] is False
+
+
+@pytest.mark.parametrize(
+    "antes",
+    [{"uso": "valor-invalido"}, {"inventada": "x"}],
+)
+def test_funil_confere_tambem_o_antes(cliente, sessao, antes):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"campo": "nao"}, "antes": antes, "ultima": "campo"},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("vazio", [None, ""])
+def test_funil_trata_vazio_como_sem_resposta(cliente, sessao, vazio):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/registro/funil",
+        json={"respostas_do_registro": {"campo": vazio}, "ultima": vazio},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["falta"]
+
+
+@pytest.mark.parametrize("valor", [None, ""])
+def test_registro_recusa_produto_vazio(cliente, sessao, valor):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(a.id, produto={"po": valor, "backlog": "nao", "metrica": "nao"})
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 422, r.text

@@ -22,7 +22,8 @@ from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.organizacao import codigo_do_nome
 from app.esquemas.ativos import RegistroDeAtivo
 
-HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1"})
+#: Lista fechada: um nome qualquer sem ponto também pode ser um banco remoto.
+HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1", "banco", "portal-ti-banco"})
 TORRES = ("Torre de Exemplo Um", "Torre de Exemplo Dois")
 AREAS = ("Área de Exemplo Comercial", "Área de Exemplo Operacional")
 NAO_E_PRODUTO = {"po": "nao", "backlog": "nao", "metrica": "nao"}
@@ -33,9 +34,8 @@ def conferir_ambiente(configuracao: Configuracao) -> None:
     if configuracao.producao:
         raise SystemExit("Este comando não roda em produção.")
     host = make_url(configuracao.banco_url).host or ""
-    # Sem ponto é nome de serviço do docker compose.
-    if host not in HOSTS_LOCAIS and ("." in host or ":" in host):
-        raise SystemExit(f"Este comando só roda com banco local; o host é {host}.")
+    if host not in HOSTS_LOCAIS:
+        raise SystemExit(f"Este comando só roda com banco local; o host é {host or 'vazio'}.")
 
 
 def _garantir_torres(sessao: Session, autor_id) -> None:  # noqa: ANN001

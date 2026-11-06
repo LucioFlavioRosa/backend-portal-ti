@@ -9,6 +9,7 @@ from app.dominio.classificacao import (
     CAMPO_DE_OPERACAO,
     RespostasDoRegistro,
     classificar,
+    pede_produto_digital,
 )
 
 #: A ordem em que a tela mostra as naturezas.
@@ -48,6 +49,7 @@ class ResultadoDoFunil:
     falta: str | None = None
     confirmar: str | None = None
     descartadas_pela_ultima: Descartadas | None = None
+    pede_produto_digital: bool = True
 
 
 def _valores(r: RespostasDoRegistro, pergunta: str) -> tuple[str, ...]:
@@ -120,4 +122,5 @@ def avaliar(
         falta=c.falta,
         confirmar=c.confirmar,
         descartadas_pela_ultima=descartadas,
+        pede_produto_digital=pede_produto_digital(c.natureza),
     )

@@ -92,3 +92,19 @@ def test_avaliar_mostra_o_que_falta_confirmar():
 def test_a_ordem_das_possiveis_e_a_do_funil():
     resultado = avaliar(RespostasDoRegistro())
     assert resultado.possiveis == NATUREZAS
+
+
+def test_sem_natureza_ainda_pede_as_perguntas_de_produto():
+    assert avaliar(RespostasDoRegistro()).pede_produto_digital is True
+
+
+def test_natureza_de_produto_pede_as_perguntas_de_produto():
+    r = RespostasDoRegistro(campo="nao", dentro="nao", uso="e", quem="fornecedor")
+    assert avaliar(r).natureza == "produto_mercado"
+    assert avaliar(r).pede_produto_digital is True
+
+
+def test_natureza_que_nao_e_produto_nao_pede():
+    r = RespostasDoRegistro(campo="sinais")
+    assert avaliar(r).natureza == "automacao_to"
+    assert avaliar(r).pede_produto_digital is False

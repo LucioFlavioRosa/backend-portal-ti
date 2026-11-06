@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from app.dominio.erros import RegraViolada
+
 #: Construído pela Aegea: equipe interna, área de negócio ou fábrica contratada.
 CONSTRUIDO_PELA_AEGEA = frozenset({"ti", "area", "fabrica"})
 CAMPO_DE_OPERACAO = frozenset({"sinais", "supervisorio"})
@@ -53,6 +55,43 @@ class Classificacao:
     @property
     def vai_para_a_fila(self) -> bool:
         return self.confirmar is not None
+
+
+#: §2.1. Valor vazio é pergunta ainda sem resposta. `pai` e `fornecedor` não têm lista.
+VALORES_DAS_RESPOSTAS = {
+    "campo": frozenset({"nao", "usa", "sinais", "supervisorio", "ns"}),
+    "dentro": frozenset({"nao", "sim", "ns"}),
+    "quemDentro": frozenset({"mesmo", "outro", "aegea", "ns"}),
+    "uso": frozenset({"e", "f", "d", "a", "b", "g", "c", "ns"}),
+    "quem": frozenset({"fornecedor", "ti", "fabrica", "area", "livre", "ns"}),
+}
+RESPOSTAS_SEM_LISTA = frozenset({"pai", "fornecedor"})
+PERGUNTAS_DE_PRODUTO = ("po", "backlog", "metrica")
+
+
+def conferir_respostas(dados: Mapping[str, object]) -> None:
+    """Sem isto, um valor desconhecido cai no último caso da regra e vira uma natureza."""
+    for chave, valor in dados.items():
+        if chave in RESPOSTAS_SEM_LISTA:
+            continue
+        if chave not in VALORES_DAS_RESPOSTAS:
+            raise RegraViolada(f"Resposta desconhecida: {chave}.")
+        if valor and valor not in VALORES_DAS_RESPOSTAS[chave]:
+            raise RegraViolada(f"Resposta fora da lista em {chave}.")
+
+
+def conferir_produto(produto: Mapping[str, str]) -> None:
+    for chave, valor in produto.items():
+        if chave not in PERGUNTAS_DE_PRODUTO or valor not in {"sim", "nao"}:
+            raise RegraViolada("Responda as perguntas de produto digital com sim ou não.")
+
+
+#: Pedem as três perguntas de produto digital, e também quem ainda não tem natureza (§3).
+NATUREZAS_DE_PRODUTO = frozenset({"desenvolvida", "produto_mercado", "dados", "extensao"})
+
+
+def pede_produto_digital(natureza: str | None) -> bool:
+    return not natureza or natureza in NATUREZAS_DE_PRODUTO
 
 
 def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> Classificacao:

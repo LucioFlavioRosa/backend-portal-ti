@@ -18,7 +18,6 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
-    CamadaArquitetura,
     Criticidade,
     Funcao,
     Hospedagem,
@@ -49,7 +48,7 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "responsavel_negocio_id",
 )
 CAMPOS_DE_CLASSIFICACAO = frozenset(
-    {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem"}
+    {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
 TETO_DA_LISTA = 50
 
@@ -100,13 +99,16 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     if mudam:
         nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
+    # Reativar pede o mesmo que desativar (P15).
+    if "situacao" in enviados and a.situacao == "desativado" and dados.situacao != a.situacao:
+        exigir_definir_responsaveis(autor, a.torre_id)
 
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
 
     if "descricao" in enviados:
         a.descricao = (dados.descricao or "").strip()
-    for campo in ("situacao", "cmdb_codigo", "camada_arquitetura"):
+    for campo in ("situacao", "cmdb_codigo"):
         if campo in enviados:
             setattr(a, campo, getattr(dados, campo))
     if "criticidade" in enviados and dados.criticidade != a.criticidade:
@@ -138,9 +140,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
     _exigir_no_dicionario(
         sessao, ToleranciaParada, dados.tolerancia, "Escolha uma tolerância da lista."
     )
-    _exigir_no_dicionario(
-        sessao, CamadaArquitetura, dados.camada_arquitetura, "Escolha uma camada da lista."
-    )
+
     _exigir_no_dicionario(sessao, Torre, dados.torre_id, "Escolha uma torre cadastrada.")
     for campo in ("responsavel_tecnico_id", "responsavel_negocio_id"):
         pessoa_id = getattr(dados, campo)
