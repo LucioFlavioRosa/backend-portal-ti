@@ -127,7 +127,8 @@ def test_sem_natureza_nao_casa_com_pergunta_de_natureza():
 def test_gestao_isolada_dispensa_e_vem_antes_da_natureza():
     p = next(q for q in CATALOGO if any(d.por == "gestao" for d in q.dispensas))
     assert motivo_da_dispensa(p, contexto(gestao="isolada")) == "ferramenta isolada do negócio"
-    com_as_duas = replace(p, dispensas=(*p.dispensas, Dispensa("natureza", "dados", "pela natureza")))
+    pela_natureza = Dispensa("natureza", "dados", "pela natureza")
+    com_as_duas = replace(p, dispensas=(*p.dispensas, pela_natureza))
     assert (
         motivo_da_dispensa(com_as_duas, contexto("dados", gestao="isolada"))
         == "ferramenta isolada do negócio"
