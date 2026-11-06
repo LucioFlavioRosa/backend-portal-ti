@@ -34,7 +34,7 @@ que o encontrou.
 | T5 | **Divergências por heurística de texto.** A evidência "sustentado por terceiro" lê texto livre do Q2 da carga (lista de nomes de fornecedor) | aplicar só a `respostas_q2` e a `o2` com opção fechada; a lista de termos em dicionário | Peers |
 | T6 | **Proposta de radar no cadastro** (`COMP_MATRIZ`/`COMP_CFG` do protótipo) | portar a regra do protótipo como "Proposta Peers", sempre com confirmação | Arquitetura |
 | T8 | **Ligação com provedor cadastrado depois da resposta** (`provedor_por_resposta`) | a ligação só nasce quando a resposta é salva de novo | Arquitetura |
-| T9 | **Capacidade da infra para 200 pessoas em paralelo** (0,25 vCPU, 2 réplicas, escala a zero, B1ms) | medir nas etapas 0, 9 e 11 | dono da infra |
+| T9 | **Capacidade da infra para 200 pessoas em paralelo.** Medido na etapa 0, uma réplica em `GET /api/eu`, pela sessão real, com 200 usuários a uma requisição a cada 3 s: 0,25 vCPU deu p95 de 47 s e 32% de erro; 0,5 vCPU, 284 ms e 0%; 1 vCPU, 28 ms e 0%. As telas reais serão mais pesadas | o Terraform segue com 0,25 vCPU, 2 réplicas e escala a zero; medir de novo nas etapas 9 e 11 | dono da infra |
 | T7 | **Notificação de reclassificação pendente para a Arquitetura** | só a caixa `GET /api/reclassificacoes?situacao=pendente` | Aegea |
 
 ## Divergências entre fontes encontradas ao escrever este pacote

@@ -10,7 +10,6 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 #: O requisito de pico. A premissa de uso está no spec, §12.
 PICO_DE_PESSOAS = 200
 REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3

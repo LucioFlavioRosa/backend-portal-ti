@@ -19,7 +19,6 @@ import pytest
 from app.armazenamento import blob
 from app.dominio.erros import RegraViolada
 
-
 # -- o que se recusa antes de gastar rede --------------------------------------
 
 
