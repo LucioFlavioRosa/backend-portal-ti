@@ -35,6 +35,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -43,12 +44,13 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.api import acesso
-from app.api.acesso import _motivo_da_recusa, _texto_da_recusa
+from app.api.acesso import _motivo_da_recusa
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.casos_de_uso import registrar_acesso
 from app.casos_de_uso.provisionar_usuario import _papel_de
 from app.configuracao import obter_configuracao
+from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
 from app.seguranca import sessao_assinada
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -195,20 +197,23 @@ def test_quem_esta_em_ordem_entra(sessao):
 
 
 @pytest.mark.parametrize(
-    ("estado", "trecho"),
+    ("negativa", "codigo"),
     [
-        ({"ativo": False}, "desativada"),
-        ({}, "ainda não foi liberado"),
+        (registrar_acesso.NEGADO_INATIVO, "conta_desativada"),
+        (registrar_acesso.NEGADO_SEM_PAPEL, "acesso_nao_liberado"),
+        (registrar_acesso.NEGADO_VENCIDO, "acesso_expirado"),
     ],
 )
-def test_a_mensagem_diz_o_que_fazer(estado, trecho):
-    """Específica de propósito: quem chega aqui já provou quem é.
+def test_cada_motivo_da_conta_tem_o_seu_codigo(negativa, codigo):
+    """Específico de propósito: quem chega aqui já provou quem é, e uma recusa vaga vira chamado."""
+    assert acesso.CODIGO_DA_NEGATIVA[negativa] == codigo
 
-    Uma recusa vaga produz um chamado; esta diz a quem pedir.
-    """
-    texto = _texto_da_recusa(_pessoa(**estado))
-    assert trecho in texto
-    assert "quem administra o portal" in texto
+
+def test_a_api_documenta_todos_os_codigos_de_recusa():
+    """O front mantém as frases de cada código: `API.md` é o contrato entre os dois."""
+    contrato = (Path(__file__).resolve().parents[1] / "docs/handoff/API.md").read_text("utf-8")
+    faltando = [c for c in sorted(acesso.CODIGOS_DE_RECUSA) if f"`{c}`" not in contrato]
+    assert not faltando, f"códigos sem documentação em API.md: {faltando}"
 
 
 # -- a porta do SSO, de ponta a ponta -----------------------------------------
@@ -273,10 +278,9 @@ def test_sso_recusa_quem_nunca_recebeu_papel(cliente, sessao, marca, monkeypatch
 
     # 303, e não 403: o navegador chega aqui por navegação de topo, vinda do
     # Entra ID — um 403 cru apareceria como PÁGINA, no lugar do site. A recusa
-    # vira redirecionamento de volta ao front com a mensagem, para a tela de
-    # login mostrar na caixa de aviso que já tem pronta.
+    # vira redirecionamento de volta ao front com o código, e o front mostra a frase.
     assert resposta.status_code == 303
-    assert "nao foi liberado" in _sem_acento(_mensagem_do_redirecionamento(resposta))
+    assert _codigo_da_recusa(resposta) == "acesso_nao_liberado"
 
     # O OUTRO LADO DA MOEDA, e o que faz o fluxo do produto funcionar: a
     # pessoa recusada PRECISA existir depois, senao quem administra acessos
@@ -327,7 +331,7 @@ def test_sso_recusa_conta_desativada(cliente, sessao, marca, monkeypatch):
     assert sessao_assinada.NOME_DO_COOKIE not in resposta.cookies, (
         "conta desativada recebeu cookie de sessão pelo SSO"
     )
-    assert "desativada" in _mensagem_do_redirecionamento(resposta)
+    assert _codigo_da_recusa(resposta) == "conta_desativada"
 
     registro = sessao.scalars(
         select(Usuario).where(Usuario.entra_object_id == oid)
@@ -338,26 +342,40 @@ def test_sso_recusa_conta_desativada(cliente, sessao, marca, monkeypatch):
     )
 
 
-# -- os dois auxiliares --------------------------------------------------------
-#
-# MORAVAM NO BLOCO DA SENHA, que saiu com a 0096. Não eram dele: os dois são
-# usados pelos testes do SSO, acima e abaixo. Ficaram ali por vizinhança, e
-# tirar o bloco inteiro os levou junto — a suíte apontou com onze NameError.
+def test_sso_incompleto_no_callback_nao_mostra_json_no_lugar_do_site(cliente, monkeypatch):
+    def _sem_configuracao(_configuracao):
+        raise NaoAutorizado("SSO do Entra ID não configurado.")
 
+    monkeypatch.setattr(acesso, "cliente_entra", _sem_configuracao)
+    estado = secrets.token_urlsafe(16)
+    cliente.cookies.set(acesso.COOKIE_DO_PEDIDO, _cookie_de_pedido(estado))
 
-def _sem_acento(texto: str) -> str:
-    import unicodedata
-
-    return "".join(
-        c
-        for c in unicodedata.normalize("NFD", texto)
-        if unicodedata.category(c) != "Mn"
+    resposta = cliente.get(
+        f"/api/auth/callback?code=qualquer&state={estado}", follow_redirects=False
     )
 
+    assert resposta.status_code == 303
+    assert _codigo_da_recusa(resposta) == "login_nao_concluido"
 
-def _mensagem_do_redirecionamento(resposta) -> str:
-    """A mensagem de recusa que o `/auth/callback` devolve no `?erro=` do
-    redirecionamento — e não mais num corpo JSON cru. Ver `app/api/acesso.py`."""
+
+def test_email_com_outro_identificador_tem_o_seu_codigo(cliente, sessao, marca, monkeypatch):
+    """O provisionamento recusa, e a frase manda falar com quem administra."""
+    email = f"{uuid4().hex[:6]}.{marca}@exemplo.invalid"
+    sessao.add(Usuario(entra_object_id=f"oid-{uuid4().hex}", email=email, nome="Primeira"))
+    sessao.commit()
+
+    resposta = _chamar_callback(
+        cliente,
+        monkeypatch,
+        Identidade(entra_object_id=f"oid-{uuid4().hex}", email=email, nome="Segunda"),
+    )
+
+    assert resposta.status_code == 303
+    assert _codigo_da_recusa(resposta) == "email_em_conflito"
+
+
+def _codigo_da_recusa(resposta) -> str:
+    """O `?erro=` do redirecionamento: sempre um código, nunca uma frase."""
     from urllib.parse import parse_qs, urlsplit
 
     query = parse_qs(urlsplit(resposta.headers["location"]).query)
@@ -366,26 +384,16 @@ def _mensagem_do_redirecionamento(resposta) -> str:
 
 # -- a recusa precisa dizer o que fazer ---------------------------------------
 #
-# Sem mensagem própria, as recusas do callback saem todas como "Você não tem
-# permissão para esta operação". Num login isso é beco sem saída — a pessoa
-# conclui que o problema é o acesso dela e abre chamado, quando bastava tentar
-# de novo.
+# É o caso mais comum: a aba ficou aberta tempo demais entre clicar em "entrar" e
+# voltar do Entra ID. O front diz "tente entrar de novo" a partir deste código.
 
 
-def test_pedido_de_login_expirado_diz_o_que_fazer(cliente):
-    """Sem o cookie de pedido, a instrução tem de chegar.
-
-    É o caso mais comum de todos: a aba ficou aberta tempo demais entre clicar
-    em "entrar" e voltar do Entra ID.
-    """
+def test_pedido_de_login_expirado_tem_o_seu_codigo(cliente):
     resposta = cliente.get(
         "/api/auth/callback?code=qualquer&state=qualquer", follow_redirects=False
     )
     assert resposta.status_code == 303
-    detalhe = _mensagem_do_redirecionamento(resposta)
-    assert "Tente entrar de novo" in detalhe, (
-        f"a instrução não chegou; a pessoa leu {detalhe!r}"
-    )
+    assert _codigo_da_recusa(resposta) == "pedido_expirado"
 
 
 def test_a_guarda_de_cada_requisicao_tambem_barra_desativado(sessao, marca):
@@ -513,10 +521,8 @@ def test_o_entra_recusando_nao_devolve_json_no_lugar_do_site(cliente):
     resposta = _chamar_callback_cru(cliente, "error=access_denied&state={estado}")
 
     assert resposta.status_code == 303
-    assert "Entra ID recusou" in _mensagem_do_redirecionamento(resposta)
-    #: E o código do provedor não é repassado: `access_denied` é vocabulário
-    #: dele, não da pessoa, e ela não tem o que fazer com isso.
-    assert "access_denied" not in _mensagem_do_redirecionamento(resposta)
+    #: O código do provedor não é repassado: `access_denied` é vocabulário dele, não da pessoa.
+    assert _codigo_da_recusa(resposta) == "provedor_recusou"
 
 
 def test_state_divergente_e_csrf_no_login_e_a_mensagem_nao_explica(cliente):
@@ -532,12 +538,7 @@ def test_state_divergente_e_csrf_no_login_e_a_mensagem_nao_explica(cliente):
     resposta = _chamar_callback_cru(cliente, "code=qualquer&state=outro-estado")
 
     assert resposta.status_code == 303
-    mensagem = _mensagem_do_redirecionamento(resposta)
-    assert "Pedido de login inválido" in mensagem
-    for termo in ("state", "csrf", "nonce", "verificador", "cookie"):
-        assert termo not in mensagem.lower(), (
-            f"a mensagem contou qual conferência falhou: {mensagem!r}"
-        )
+    assert _codigo_da_recusa(resposta) == "pedido_invalido"
 
 
 def test_sem_code_nenhum_tambem_e_recusado(cliente):
@@ -550,7 +551,7 @@ def test_sem_code_nenhum_tambem_e_recusado(cliente):
     resposta = _chamar_callback_cru(cliente, "state={estado}")
 
     assert resposta.status_code == 303
-    assert "Pedido de login inválido" in _mensagem_do_redirecionamento(resposta)
+    assert _codigo_da_recusa(resposta) == "pedido_invalido"
 
 
 def test_a_validacao_do_token_falhando_nao_conta_o_que_falhou(cliente, monkeypatch):
@@ -589,13 +590,8 @@ def test_a_validacao_do_token_falhando_nao_conta_o_que_falhou(cliente, monkeypat
         registro.removeHandler(capturador)
 
     assert resposta.status_code == 303
-    mensagem = _mensagem_do_redirecionamento(resposta)
-    assert "Não foi possível concluir o login" in mensagem
-    #: nada do motivo técnico na tela
-    for termo in ("kid", "abc123", "JWKS", "assinatura"):
-        assert termo not in mensagem, (
-            f"o motivo técnico chegou à tela: {mensagem!r}"
-        )
+    #: nada do motivo técnico na tela: só o código
+    assert _codigo_da_recusa(resposta) == "login_nao_concluido"
     #: e o motivo no log, senão ninguém diagnostica
     assert any(_EntraQueFalha.MOTIVO in linha for linha in capturadas), (
         f"o motivo não foi registrado; a recusa ficou sem diagnóstico: {capturadas}"
@@ -636,7 +632,8 @@ def test_nenhuma_recusa_leva_segredo_na_mensagem(
         resposta = _chamar_callback_cru(cliente_com_sentinelas, consulta)
 
     assert resposta.status_code == 303
-    mensagem = _mensagem_do_redirecionamento(resposta)
+    assert _codigo_da_recusa(resposta) in acesso.CODIGOS_DE_RECUSA
+    mensagem = resposta.headers["location"]
     proibidos = {
         "segredo da sessão": SEGREDO,
         "tenant": TENANT_SENTINELA,

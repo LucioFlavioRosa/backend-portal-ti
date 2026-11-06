@@ -32,10 +32,25 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 |---|---|---|---|
 | GET | `/api/saude` | público | `{"situacao":"ok","ambiente":…}`. É a sonda da infra |
 | GET | `/api/auth/login` | público | começa o OIDC |
-| GET | `/api/auth/callback` | público | volta do Entra e cria a sessão |
+| GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
 | POST | `/api/auth/logout` | logado | encerra |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
 | GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
+
+**Códigos de `/?erro=`.** A URL leva só o código, e o front mantém a frase de cada um, para
+um link forjado não mostrar texto qualquer como se fosse do portal. Código desconhecido vira
+uma frase genérica. Código novo entra no back, aqui e no front, no mesmo par de PRs.
+
+| Código | Quando |
+|---|---|
+| `pedido_expirado` | o pedido de login venceu ou o cookie dele não veio |
+| `provedor_recusou` | o Entra ID recusou ou a pessoa cancelou |
+| `pedido_invalido` | sem `code` ou com `state` divergente |
+| `login_nao_concluido` | a validação do token falhou; o motivo fica só no log |
+| `email_em_conflito` | o e-mail já está ligado a outro identificador do provedor |
+| `conta_desativada` | a conta foi desativada |
+| `acesso_nao_liberado` | a conta não tem papel |
+| `acesso_expirado` | o prazo do acesso venceu |
 
 ## Vocabulário
 
