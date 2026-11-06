@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 #: Construído pela Aegea: equipe interna, área de negócio ou fábrica contratada.
@@ -18,6 +19,23 @@ class RespostasDoRegistro:
     quem_dentro: str | None = None
     uso: str | None = None
     quem: str | None = None
+
+
+def respostas_do_json(dados: Mapping[str, object]) -> RespostasDoRegistro:
+    """A forma gravada em `ativo.respostas_do_registro`, com as chaves que o front usa."""
+
+    def texto(chave: str) -> str | None:
+        valor = dados.get(chave)
+        return str(valor) if valor else None
+
+    return RespostasDoRegistro(
+        campo=texto("campo"),
+        dentro=texto("dentro"),
+        pai=texto("pai"),
+        quem_dentro=texto("quemDentro"),
+        uso=texto("uso"),
+        quem=texto("quem"),
+    )
 
 
 @dataclass(frozen=True)

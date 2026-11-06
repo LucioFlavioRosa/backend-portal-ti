@@ -7,7 +7,7 @@ ativos), o mapa de capabilities, a organização da TI, o catálogo e as
 dependências já conhecidas. A carga é um **comando**, não uma rota:
 
 ```bash
-python -m app.comandos.carregar_inventario_inicial \
+# comando adiado, ainda não construído: carregar_inventario_inicial \
   --ativos docs/handoff/referencias/carga-normalizada.json \
   --catalogo docs/handoff/referencias/carga-catalogo.json \
   --dependencias docs/handoff/referencias/carga-dependencias.json \

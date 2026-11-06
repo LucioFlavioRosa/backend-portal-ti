@@ -6,8 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_vocabulario import (
+    BlocoDeCapability,
     CamadaArquitetura,
     Criticidade,
+    Funcao,
     Hospedagem,
     ModeloGestao,
     Natureza,
@@ -24,6 +26,7 @@ from app.banco.tabelas_vocabulario import (
 from app.esquemas.vocabulario import (
     DicionariosSaida,
     DispensaSaida,
+    FuncaoParaEscolher,
     PerguntaSaida,
     VarianteSaida,
 )
@@ -31,6 +34,18 @@ from app.esquemas.vocabulario import (
 
 def _ativos(sessao: Session, tabela) -> list:  # noqa: ANN001
     return list(sessao.scalars(select(tabela).where(tabela.ativo).order_by(tabela.ordem)))
+
+
+def funcoes(sessao: Session) -> list[FuncaoParaEscolher]:
+    linhas = sessao.execute(
+        select(Funcao.id, Funcao.nome, BlocoDeCapability.nome, Funcao.grupo)
+        .join(BlocoDeCapability, BlocoDeCapability.id == Funcao.bloco_id)
+        .order_by(BlocoDeCapability.ordem, Funcao.ordem)
+    )
+    return [
+        FuncaoParaEscolher(id=id, nome=nome, bloco=bloco, grupo=grupo)
+        for id, nome, bloco, grupo in linhas
+    ]
 
 
 def dicionarios(sessao: Session) -> DicionariosSaida:

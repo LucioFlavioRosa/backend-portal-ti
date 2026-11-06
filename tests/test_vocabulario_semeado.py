@@ -140,6 +140,14 @@ def test_glossario():
     ] == esperado
 
 
+def test_camadas_da_ficha_batem_com_a_referencia():
+    referencia = json.loads((REFERENCIAS / "perguntas.json").read_text("utf-8"))["camadas_2_a_5"]
+    assert [
+        (linha.numero, linha.secao, linha.titulo, linha.quem_responde, linha.por_que)
+        for linha in linhas("select * from camada_da_ficha order by numero")
+    ] == [(c["n"], c["id"], c["titulo"], c["who"], c["por"]) for c in referencia]
+
+
 # -- capabilities (H5) --------------------------------------------------------
 
 

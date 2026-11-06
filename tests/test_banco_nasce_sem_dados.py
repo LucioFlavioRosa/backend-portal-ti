@@ -13,7 +13,7 @@ COM_DEFINICOES = {
     "criticidade", "tolerancia_parada", "profundidade", "tipo_tecnologia", "radar",
     "termo_de_tecnologia", "palavra_de_ativo", "termo_do_glossario",
     "bloco_de_capability", "funcao",
-    "pergunta", "pergunta_dispensa", "pergunta_variante",
+    "pergunta", "pergunta_dispensa", "pergunta_variante", "camada_da_ficha",
 }
 BANCO_VAZIO = "painel_tecnologia_vazio"
 
@@ -51,6 +51,8 @@ def test_so_as_definicoes_tem_linhas(banco_novo):
     assert {
         "papel", "usuario", "usuario_escopo", "acesso_log", "usuario_auditoria",
         "torre", "n2", "area", "pessoa",
+        "ativo", "ativo_area", "ativo_hospedagem", "ativo_funcao", "triagem",
+        "ativo_auditoria", "ativo_evento",
     } <= set(tabelas)
     assert com_linhas == COM_DEFINICOES
 

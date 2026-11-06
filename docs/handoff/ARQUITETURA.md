@@ -70,7 +70,7 @@ As pastas são **camadas**. Os arquivos dentro delas levam o nome do
 | histórico | — | — | `tabelas_historico.py` | `historico.py` |
 | carga | `carga.py` (mapeamento puro) | `carregar_inventario.py` | — | — (é comando) |
 
-`app/comandos/`: `carregar_inventario_inicial.py`, `semear_desenvolvimento.py`.
+`app/comandos/`: `semear_desenvolvimento.py`. `carregar_inventario_inicial.py` está adiado, com a carga (`CARGA-INICIAL.md`).
 
 ### 2.1 Uma invariante que sustenta as leituras
 
@@ -149,7 +149,7 @@ novo, com teste:
 - `AUTH_MOCK=true`, `AUTH_MOCK_PERFIL=<codigo do papel>`.
 - `python -m app.comandos.semear_desenvolvimento`: as contas de cada papel e um
   inventário pequeno, sintético.
-- `python -m app.comandos.carregar_inventario_inicial --arquivo …`: a carga
+- `carregar_inventario_inicial --arquivo …`, adiado: a carga
   real (`CARGA-INICIAL.md`).
 
 ## 5. Arquivos no Blob
