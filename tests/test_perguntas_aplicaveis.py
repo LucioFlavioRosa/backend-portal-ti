@@ -1,11 +1,13 @@
 """B2, B3 e J9: quais perguntas a ficha pede, sem banco."""
 
+from dataclasses import replace
 from itertools import product
 
 import pytest
 
 from app.dominio.perguntas import (
     ContextoDoAtivo,
+    Dispensa,
     motivo_da_dispensa,
     natureza_casa,
     obrigatorias,
@@ -75,6 +77,12 @@ def test_produto_de_mercado_ti_pede_todas_as_gerais():
     assert len(ids) == 32
 
 
+def test_o_motivo_do_seed_e_o_que_a_ficha_mostra():
+    """O banco semeia o mesmo texto: a tela não pode mostrar o código."""
+    assert "quem percebe a falha" in motivo_da_dispensa(POR_ID["i6"], contexto("automacao"))
+    assert motivo_da_dispensa(POR_ID["i7"], contexto("automacao")) == "automação de processo"
+
+
 def test_em_automacao_dez_gerais_deixam_de_valer_e_entram_as_de_robo():
     ctx = contexto("automacao")
     dispensadas = [
@@ -118,7 +126,12 @@ def test_sem_natureza_nao_casa_com_pergunta_de_natureza():
 
 def test_gestao_isolada_dispensa_e_vem_antes_da_natureza():
     p = next(q for q in CATALOGO if any(d.por == "gestao" for d in q.dispensas))
-    assert motivo_da_dispensa(p, contexto(gestao="isolada")) == "isolada"
+    assert motivo_da_dispensa(p, contexto(gestao="isolada")) == "ferramenta isolada do negócio"
+    com_as_duas = replace(p, dispensas=(*p.dispensas, Dispensa("natureza", "dados", "pela natureza")))
+    assert (
+        motivo_da_dispensa(com_as_duas, contexto("dados", gestao="isolada"))
+        == "ferramenta isolada do negócio"
+    )
     assert motivo_da_dispensa(p, contexto(gestao="ti")) is None
 
 

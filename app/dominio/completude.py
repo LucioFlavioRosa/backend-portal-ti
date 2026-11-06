@@ -61,7 +61,7 @@ def _funcoes(p: PaisagemDoAtivo) -> str:
 def _onde_roda(p: PaisagemDoAtivo) -> str:
     if p.hospedagem_confirmada:
         return OK
-    return FALTA if "confirmar" in p.hospedagens or not p.hospedagens else PROPOSTA
+    return FALTA if "confirmar" in p.hospedagens else PROPOSTA
 
 
 def _tecnologias(p: PaisagemDoAtivo) -> str:
@@ -86,7 +86,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "cmdb": NAO_SE_APLICA if p.gestao == "isolada" else _preenchido(p.cmdb),
         "n2": _preenchido(p.n2),
         "area": _preenchido(p.tem_area),
-        "situacao": FALTA if p.situacao == "confirmar" or not p.situacao else OK,
+        "situacao": FALTA if p.situacao == "confirmar" else OK,
         "funcoes": _funcoes(p),
         "onde_roda": _onde_roda(p),
         "responsavel_negocio": _preenchido(p.responsavel_negocio),

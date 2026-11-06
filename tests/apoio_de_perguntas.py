@@ -7,16 +7,33 @@ from app.dominio.perguntas import Dispensa, Pergunta, Variante
 
 REFERENCIAS = Path(__file__).resolve().parents[1] / "docs/handoff/referencias"
 _BRUTO = json.loads((REFERENCIAS / "perguntas.json").read_text("utf-8"))["perguntas"]
+_VOCABULARIOS = json.loads((REFERENCIAS / "vocabularios.json").read_text("utf-8"))
+_COBERTAS_NA_AUTOMACAO = {
+    "i6": "coberta por “quem percebe a falha” (Camada 4)",
+    "s7": "coberta por “com qual usuário o robô entra” (Camada 5)",
+}
+
+
+def _motivo_da_natureza(pergunta: str, codigo: str) -> str:
+    """A regra de `naWhy` do protótipo, a mesma que gerou o seed."""
+    if codigo == "automacao" and pergunta in _COBERTAS_NA_AUTOMACAO:
+        return _COBERTAS_NA_AUTOMACAO[pergunta]
+    if codigo == "modulo":
+        return "módulo: herda da plataforma-pai"
+    return _VOCABULARIOS["NAT"][codigo]["l"].lower()
 
 
 def _dispensas(p: dict) -> tuple[Dispensa, ...]:
-    motivo = {"modulo": "módulo: herda da plataforma-pai"}
     itens = [
-        Dispensa("natureza", c, motivo.get(c, c)) for c in p["nao_se_aplica_a_naturezas"] or []
+        Dispensa("natureza", c, _motivo_da_natureza(p["id"], c))
+        for c in p["nao_se_aplica_a_naturezas"] or []
     ]
-    itens += [Dispensa("gestao", c, c) for c in p["nao_se_aplica_a_gestoes"] or []]
-    if p["id"] in {"i6", "s7"} and not any(d.codigo == "automacao" for d in itens):
-        itens.append(Dispensa("natureza", "automacao", "coberta"))
+    itens += [
+        Dispensa("gestao", c, _VOCABULARIOS["GESTAO"][c]["l"].lower())
+        for c in p["nao_se_aplica_a_gestoes"] or []
+    ]
+    if p["id"] in _COBERTAS_NA_AUTOMACAO and not any(d.codigo == "automacao" for d in itens):
+        itens.append(Dispensa("natureza", "automacao", _motivo_da_natureza(p["id"], "automacao")))
     return tuple(itens)
 
 

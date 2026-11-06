@@ -52,6 +52,8 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
         ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "falta"),
         ({"hospedagem_confirmada": False}, "onde_roda", "proposta"),
         ({"hospedagem_confirmada": False, "hospedagens": ("confirmar",)}, "onde_roda", "falta"),
+        ({"hospedagem_confirmada": False, "hospedagens": ()}, "onde_roda", "proposta"),
+        ({"situacao": None}, "situacao", "ok"),
         ({"responsavel_negocio": None}, "responsavel_negocio", "falta"),
         ({"criticidade": None}, "criticidade", "falta"),
         ({"tolerancia": None}, "tolerancia", "falta"),
