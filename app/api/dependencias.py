@@ -1,0 +1,200 @@
+"""Quem está pedindo: a dependência de todo endpoint protegido.
+
+`auth_mock` devolve um usuário pelo mesmo caminho do SSO. A conferência de subida
+recusa produção com ele ligado. Autenticar e autorizar são passos distintos: o Entra
+ID responde o primeiro; `papel`, `usuario_escopo` e o prazo, o segundo.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, Request
+from sqlalchemy.orm import Session
+
+from app.banco.autoria import marcar_autor_na_sessao
+from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso.provisionar_usuario import carregar, provisionar
+from app.configuracao import Configuracao, obter_configuracao
+from app.dominio.erros import NaoAutorizado, SessaoAusente
+from app.dominio.identidade import Perfil, UsuarioAtual
+from app.seguranca import sessao_assinada
+from app.seguranca.cache_de_autorizacao import CacheDeAutorizacao, cache_para
+from app.seguranca.limite_de_taxa import (
+    ExcessoDeRequisicoes,
+    RegistroDeBaldes,
+    custo_da_requisicao,
+)
+
+
+def oid_do_mock(perfil: str) -> str:
+    """Um `oid` por papel: `papel_inicial` só age na criação do usuário."""
+    return f"mock-{perfil}"
+
+
+#: Só os outros métodos exigem token anti-CSRF. O navegador dispara `OPTIONS` sozinho.
+METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+CABECALHO_CSRF = "X-CSRF-Token"
+
+
+def _exigir_csrf(requisicao: Request, sessao_atual: sessao_assinada.Sessao) -> None:
+    """Dupla submissão: o token está no cookie `httpOnly` e precisa vir no cabeçalho.
+
+    O front lê o token no corpo de `/api/eu`, o que outra origem não consegue. Protege
+    também contra outro subdomínio, que para o `SameSite` é o mesmo site.
+    """
+    if requisicao.method in METODOS_SEGUROS:
+        return
+
+    enviado = requisicao.headers.get(CABECALHO_CSRF, "")
+    if not enviado or not secrets.compare_digest(enviado, sessao_atual.csrf):
+        raise NaoAutorizado(
+            "Token de verificação ausente ou inválido. Recarregue a página.",
+            sobre_o_pedido=True,
+        )
+
+
+def _usuario_provisionado(
+    requisicao: Request,
+    sessao: SessaoDoPedido,
+    configuracao: Annotated[Configuracao, Depends(obter_configuracao)],
+) -> UsuarioAtual:
+    """Só identidade. A autorização vem depois, e o limite antes dela."""
+    if not configuracao.auth_mock:
+        return _da_sessao(requisicao, sessao, configuracao)
+
+    perfil = configuracao.auth_mock_perfil
+    usuario = provisionar(
+        sessao,
+        entra_object_id=oid_do_mock(perfil),
+        # `usuario.email` é único, e cada papel do mock é uma linha.
+        email=f"{perfil}@exemplo.invalid",
+        nome=configuracao.auth_mock_nome,
+        papel_inicial=Perfil(perfil),
+    )
+    # Aqui nasce a identidade: é o autor que os gatilhos de auditoria leem.
+    marcar_autor_na_sessao(sessao, usuario.id)
+    return usuario
+
+
+def _da_sessao(
+    requisicao: Request, sessao: Session, configuracao: Configuracao
+) -> UsuarioAtual:
+    """Cookie assinado e usuário do cache ou do banco. O cookie nunca carrega papel."""
+    try:
+        atual = sessao_assinada.ler(
+            requisicao.cookies.get(sessao_assinada.NOME_DO_COOKIE),
+            configuracao.sessao_secreta,
+        )
+    except sessao_assinada.SessaoInvalida as erro:
+        # A mesma resposta para ausente, adulterado e vencido.
+        raise SessaoAusente() from erro
+
+    _exigir_csrf(requisicao, atual)
+
+    cache = cache_de_autorizacao(configuracao)
+    usuario = cache.obter(atual.usuario_id)
+
+    if usuario is None:
+        # O marcador vem antes da leitura: se alguém revogar agora, `guardar` recusa.
+        marcador = cache.marcador()
+        usuario = carregar(sessao, atual.usuario_id)
+        if usuario is None:
+            # Cookie válido de quem foi desativado. A ausência não vai para o cache,
+            # para uma reativação valer no ato.
+            raise SessaoAusente()
+        cache.guardar(usuario, marcador)
+
+    marcar_autor_na_sessao(sessao, usuario.id)
+    return usuario
+
+
+def obter_usuario_atual(
+    requisicao: Request,
+    usuario: Annotated[UsuarioAtual, Depends(_usuario_provisionado)],
+    configuracao: Annotated[Configuracao, Depends(obter_configuracao)],
+) -> UsuarioAtual:
+    """Identidade, limite, autorização. Quem ainda não tem papel também gasta ficha."""
+    _consumir_limite(requisicao, usuario, configuracao)
+    autorizado = _exigir_autorizacao_valida(usuario)
+
+    # O tratador de erros decide a mensagem por quem pediu e só tem a requisição.
+    requisicao.state.usuario = autorizado
+    return autorizado
+
+
+def _exigir_autorizacao_valida(usuario: UsuarioAtual) -> UsuarioAtual:
+    """Autenticado não é autorizado. As frases falam do estado de quem pede."""
+    # `ativo` primeiro: quem foi removido não é "quem ainda não recebeu papel".
+    if not usuario.ativo:
+        raise NaoAutorizado(
+            "Sua conta foi desativada. Fale com quem administra o portal.",
+            sobre_o_pedido=True,
+        )
+
+    if usuario.sem_autorizacao:
+        raise NaoAutorizado(
+            "Seu acesso ainda não foi liberado. Peça a quem administra o portal.",
+            sobre_o_pedido=True,
+        )
+
+    if usuario.acesso_vencido():
+        raise NaoAutorizado(
+            f"Seu acesso expirou em {usuario.acesso_expira_em:%d/%m/%Y}. "
+            "Peça a renovação a quem administra o portal.",
+            sobre_o_pedido=True,
+        )
+
+    return usuario
+
+
+UsuarioLogado = Annotated[UsuarioAtual, Depends(obter_usuario_atual)]
+
+
+def exigir_bandeira(bandeira: str) -> Callable[[UsuarioAtual], UsuarioAtual]:
+    """Dependência que barra quem não tem a bandeira do papel."""
+
+    def _exigir(usuario: UsuarioLogado) -> UsuarioAtual:
+        if not usuario.pode(bandeira):
+            raise NaoAutorizado(
+                f"Seu perfil não tem a permissão {bandeira}. Fale com quem administra o portal."
+            )
+        return usuario
+
+    return _exigir
+
+
+#: Os baldes por pessoa, por combinação de teto: vivem no processo, e uma escrita no
+#: banco por requisição seria o próprio problema.
+_registros: dict[tuple[float, float], RegistroDeBaldes] = {}
+
+
+def cache_de_autorizacao(configuracao: Configuracao) -> CacheDeAutorizacao:
+    return cache_para(configuracao.autorizacao_cache_segundos)
+
+
+def _registro_por_usuario(configuracao: Configuracao) -> RegistroDeBaldes:
+    chave = (
+        configuracao.limite_por_usuario_capacidade,
+        configuracao.limite_por_usuario_por_segundo,
+    )
+    if chave not in _registros:
+        _registros[chave] = RegistroDeBaldes(capacidade=chave[0], por_segundo=chave[1])
+    return _registros[chave]
+
+
+def _consumir_limite(
+    requisicao: Request, usuario: UsuarioAtual, configuracao: Configuracao
+) -> None:
+    """O limite por pessoa. Middleware não saberia quem pede; o por IP cobre o que vem antes."""
+    if not configuracao.limite_de_taxa_ligado:
+        return
+
+    espera = _registro_por_usuario(configuracao).consumir(
+        str(usuario.id), custo_da_requisicao(requisicao)
+    )
+    if espera is not None:
+        raise ExcessoDeRequisicoes(espera)
