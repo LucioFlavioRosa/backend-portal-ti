@@ -1,0 +1,154 @@
+"""O inventário e o histórico da ficha. Espelham as migrations `0010` e `0011`."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, SmallInteger, Text, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.banco import tabelas_acesso, tabelas_organizacao, tabelas_vocabulario  # noqa: F401
+from app.banco.sessao import Tabela
+
+
+def _uuid_gerado() -> Mapped[uuid.UUID]:
+    return mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+
+
+def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
+    return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
+
+
+class CamadaDaFicha(Tabela):
+    __tablename__ = "camada_da_ficha"
+
+    numero: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    secao: Mapped[str] = mapped_column(Text, unique=True)
+    titulo: Mapped[str] = mapped_column(Text)
+    quem_responde: Mapped[str] = mapped_column(Text)
+    por_que: Mapped[str] = mapped_column(Text)
+
+
+class Ativo(Tabela):
+    __tablename__ = "ativo"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    codigo: Mapped[str] = mapped_column(Text, unique=True)
+    nome: Mapped[str] = mapped_column(Text)
+    nome_normalizado: Mapped[str] = mapped_column(Text)
+    instancia_propria: Mapped[bool] = mapped_column(Boolean, default=False)
+    descricao: Mapped[str] = mapped_column(Text)
+    tipo: Mapped[str] = mapped_column(Text, default="sistema")
+    situacao: Mapped[str] = mapped_column(Text, ForeignKey("situacao_ativo.codigo"))
+    torre_id: Mapped[str | None] = mapped_column(Text, ForeignKey("torre.id"))
+    n2_id: Mapped[str | None] = mapped_column(Text, ForeignKey("n2.id"))
+    responsavel_tecnico_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
+    responsavel_negocio_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
+    cmdb_codigo: Mapped[str | None] = mapped_column(Text)
+    criticidade: Mapped[str | None] = mapped_column(Text, ForeignKey("criticidade.codigo"))
+    criticidade_origem: Mapped[str | None] = mapped_column(Text)
+    tolerancia: Mapped[str | None] = mapped_column(Text, ForeignKey("tolerancia_parada.codigo"))
+    tolerancia_origem: Mapped[str | None] = mapped_column(Text)
+    camada_arquitetura: Mapped[str | None] = mapped_column(
+        Text, ForeignKey("camada_arquitetura.codigo")
+    )
+    hospedagem_confirmada: Mapped[bool] = mapped_column(Boolean, default=False)
+    funcoes_confirmadas: Mapped[bool] = mapped_column(Boolean, default=False)
+    natureza: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
+    natureza_confirmada: Mapped[bool] = mapped_column(Boolean, default=False)
+    pai_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    subtipo_extensao: Mapped[str | None] = mapped_column(Text)
+    parte_de_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    produto_digital: Mapped[bool] = mapped_column(Boolean, default=False)
+    respostas_do_registro: Mapped[dict] = mapped_column(JSONB, default=dict)
+    modelo_gestao: Mapped[str | None] = mapped_column(Text, ForeignKey("modelo_gestao.codigo"))
+    gestao_confirmada: Mapped[bool] = mapped_column(Boolean, default=False)
+    profundidade: Mapped[str | None] = mapped_column(Text, ForeignKey("profundidade.codigo"))
+    classificacao_origem: Mapped[str | None] = mapped_column(Text)
+    respostas_q2: Mapped[dict] = mapped_column(JSONB, default=dict)
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+    criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class AtivoArea(Tabela):
+    __tablename__ = "ativo_area"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id", ondelete="CASCADE"), primary_key=True
+    )
+    area_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("area.id"), primary_key=True
+    )
+    principal: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AtivoHospedagem(Tabela):
+    __tablename__ = "ativo_hospedagem"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id", ondelete="CASCADE"), primary_key=True
+    )
+    hospedagem: Mapped[str] = mapped_column(Text, ForeignKey("hospedagem.codigo"), primary_key=True)
+
+
+class AtivoFuncao(Tabela):
+    __tablename__ = "ativo_funcao"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id", ondelete="CASCADE"), primary_key=True
+    )
+    funcao_id: Mapped[str] = mapped_column(Text, ForeignKey("funcao.id"), primary_key=True)
+
+
+class Triagem(Tabela):
+    __tablename__ = "triagem"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    respostas: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    origens: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    profundidade: Mapped[str] = mapped_column(Text, ForeignKey("profundidade.codigo"))
+    respondida_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    respondida_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    vigente: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class AtivoAuditoria(Tabela):
+    __tablename__ = "ativo_auditoria"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True))
+    tabela: Mapped[str] = mapped_column(Text)
+    campo: Mapped[str] = mapped_column(Text)
+    valor_anterior: Mapped[str | None] = mapped_column(Text)
+    valor_novo: Mapped[str | None] = mapped_column(Text)
+    usuario_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    origem: Mapped[str | None] = mapped_column(Text)
+    ocorrido_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class AtivoEvento(Tabela):
+    __tablename__ = "ativo_evento"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    tipo: Mapped[str] = mapped_column(Text)
+    texto: Mapped[str] = mapped_column(Text)
+    dados: Mapped[dict] = mapped_column(JSONB, default=dict)
+    por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    ocorrido_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

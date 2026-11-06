@@ -83,8 +83,12 @@ Corpo do `POST /api/ativos`:
 { "nome": "…", "descricao": "…", "instancia_propria": false,
   "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
   "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"po":"nao","backlog":"nao","metrica":"nao"},
-  "triagem": ["sim","nao","nao_sei","nao"] }
+  "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>" }
 ```
+
+`torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
+torre vem depois, por quem tem `define_responsaveis` (P14 de `PENDENCIAS.md`). O funil aceita
+também `antes` e `ultima`, de onde sai `descartadas_pela_ultima`.
 
 O servidor:
 
@@ -100,9 +104,9 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências |
+| GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências. **Até a etapa 9**, só `q`, até 50 itens, com `id, nome, natureza, torre_id, situacao, camada_arquitetura` |
 | GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente |
-| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
+| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`. Recusa pergunta dispensada para o ativo (422 com o motivo). Recalcula as ligações que nascem da resposta (§7.2 das regras). Torna a origem `declarada`. Quebra o selo |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |

@@ -15,6 +15,24 @@ _PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0}
 GESTOES_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
 
 
+#: Nome e quem responde cada campo da Camada 1 (`perguntas.json`, `camada_1_campos`).
+CAMPOS_DA_CAMADA_1 = {
+    "o_que_faz": ("O que faz", "Responsável técnico"),
+    "responsavel_tecnico": ("Responsável técnico", "Gestor da torre"),
+    "cmdb": ("Código na CMDB", "Responsável técnico"),
+    "n2": ("N2 da torre e owner", "Gestor da torre"),
+    "area": ("Área usuária", "Gestor da torre"),
+    "situacao": ("Status", "Responsável técnico"),
+    "funcoes": ("Funções do mapa de processos", "Responsável de negócio"),
+    "onde_roda": ("Onde roda", "Responsável técnico"),
+    "responsavel_negocio": ("Responsável de negócio", "Gestor da torre"),
+    "criticidade": ("Criticidade", "Responsável de negócio"),
+    "tolerancia": ("Tolerância à parada", "Responsável de negócio"),
+    "tecnologias": ("Tecnologias de base", "Responsável técnico"),
+    "ferramenta_da_automacao": ("Ferramenta da automação", "Responsável técnico"),
+}
+
+
 @dataclass(frozen=True)
 class PaisagemDoAtivo:
     natureza: str | None = None

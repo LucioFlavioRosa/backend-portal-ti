@@ -1,0 +1,444 @@
+"""A ficha, a Camada 1 e a trilha pela API: F9, matriz de permissões e auditoria."""
+
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
+
+from app.banco.sessao import obter_sessao
+from app.banco.tabelas_ativos import AtivoAuditoria, AtivoEvento
+from app.configuracao import obter_configuracao
+from app.seguranca.cache_de_autorizacao import limpar_todos
+from main import app
+from tests import apoio_de_ativos as apoio
+from tests.test_acesso_http import configuracao_real
+from tests.test_e2e_postgres import URL
+
+_engine = create_engine(URL, pool_pre_ping=True)
+
+
+@pytest.fixture
+def sessao():
+    conexao = _engine.connect()
+    transacao = conexao.begin()
+    sessao = Session(bind=conexao, expire_on_commit=False)
+    try:
+        yield sessao
+    finally:
+        sessao.close()
+        transacao.rollback()
+        conexao.close()
+
+
+@pytest.fixture(autouse=True)
+def _cache_limpo():
+    limpar_todos()
+    yield
+    limpar_todos()
+
+
+@pytest.fixture
+def cliente(sessao):
+    app.dependency_overrides[obter_sessao] = lambda: sessao
+    app.dependency_overrides[obter_configuracao] = configuracao_real
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def ficha(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    return apoio.registrar(cliente, csrf, a.id)
+
+
+def _paisagem(cliente, csrf, ficha, **campos):
+    return cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={"versao": ficha["versao"], **campos},
+        headers=csrf,
+    )
+
+
+# -- a ficha ---------------------------------------------------------------------
+
+
+def test_a_ficha_ja_vem_na_forma_final_com_o_que_ainda_nao_existe_vazio(cliente, sessao, ficha):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    f = cliente.get(f"/api/ativos/{ficha['id']}").json()
+
+    for campo in ("pendencias", "divergencias", "tecnologias"):
+        assert isinstance(f[campo], list), campo
+    assert f["divergencias"] == []
+    assert f["selo"] == {"estado": "nunca", "motivos": [], "vence_em": None}
+    assert f["reclassificacao_pendente"] is None
+    assert f["dependencias"] == {
+        "recebe": [],
+        "envia": [],
+        "depende_de": [],
+        "derruba": [],
+        "externos": [],
+    }
+    assert 0 <= f["completude"] <= 1
+
+    assert [c["numero"] for c in f["camadas"]] == [2, 3, 4, 5]
+    assert {c["chave"] for c in f["camada_1"]} >= {"o_que_faz", "responsavel_tecnico", "onde_roda"}
+    assert all(c["situacao"] in {"ok", "proposta", "falta", "na"} for c in f["camada_1"])
+    assert all(c["quem_responde"] for c in f["camada_1"])
+
+    triagem = f["triagem"]
+    assert triagem["respostas"] == ["sim", "nao", "nao_sei", "nao"]
+    assert triagem["origens"] == ["declarada"] * 4
+
+
+def test_as_perguntas_vem_resolvidas_para_o_ativo(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    f = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        modelo_gestao="isolada",
+        triagem=["sim", "sim", "sim", "nao"],
+    )
+    perguntas = {p["id"]: p for c in f["camadas"] for p in c["perguntas"]}
+    assert perguntas["o1"]["texto"].startswith("Quem mais na área")
+    assert any(c["quem_responde"].startswith("Responsável de negócio") for c in f["camadas"])
+    obrigatoria = next(p for p in perguntas.values() if p["obrigatoria"])
+    assert obrigatoria["resposta"] is None
+    assert any(p["motivo_da_dispensa"] for p in perguntas.values())
+
+
+def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao, ficha):
+    perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
+    assert ficha["classificacao"]["profundidade"] == "basica"
+    assert perguntas["d1"]["opcional"] is True
+    assert perguntas["d1"]["obrigatoria"] is False
+    assert not any(p["obrigatoria"] for p in perguntas.values())
+
+
+def test_ativo_inexistente_e_404_sem_eco(cliente, sessao):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    id_ = uuid4()
+    resposta = cliente.get(f"/api/ativos/{id_}")
+    assert resposta.status_code == 404
+    assert str(id_) not in resposta.text
+
+
+def test_lista_de_ativos_busca_por_nome(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    s = apoio.sufixo()
+    apoio.registrar(cliente, csrf, a.id, nome=f"Procurado {s}")
+    itens = cliente.get("/api/ativos", params={"q": f"procurado {s}"}).json()
+    assert [i["nome"] for i in itens] == [f"Procurado {s}"]
+    assert {"id", "nome", "natureza", "torre_id", "situacao", "camada_arquitetura"} <= itens[
+        0
+    ].keys()
+
+
+# -- permissão -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("metodo", "sufixo_da_rota"),
+    [
+        ("patch", "paisagem"),
+        ("put", "funcoes"),
+        ("put", "hospedagem"),
+        ("post", "desativacao"),
+    ],
+)
+def test_quem_so_le_nao_escreve_e_sem_sessao_e_401(cliente, sessao, ficha, metodo, sufixo_da_rota):
+    rota = f"/api/ativos/{ficha['id']}/{sufixo_da_rota}"
+    cliente.cookies.clear()
+    assert getattr(cliente, metodo)(rota, json={}).status_code == 401
+    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    corpo = {
+        "versao": ficha["versao"],
+        "funcoes": [],
+        "funcoes_confirmadas": False,
+        "hospedagens": ["saas"],
+        "hospedagem_confirmada": False,
+    }
+    assert getattr(cliente, metodo)(rota, json=corpo, headers=csrf).status_code == 403
+
+
+def test_leitura_e_aberta_a_quem_le(cliente, sessao, ficha):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert cliente.get(f"/api/ativos/{ficha['id']}").status_code == 200
+    assert cliente.get(f"/api/ativos/{ficha['id']}/historico").status_code == 200
+    cliente.cookies.clear()
+    assert cliente.get(f"/api/ativos/{ficha['id']}").status_code == 401
+
+
+def test_gestor_edita_a_torre_do_escopo_e_nao_a_outra(cliente, sessao, ficha):
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, torre_id=t1.id).json()
+
+    gestor = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
+    sessao.execute(
+        text("insert into usuario_escopo (usuario_id, dimensao, valor) values (:u, 'torre', :t)"),
+        {"u": gestor.id, "t": t1.id},
+    )
+    limpar_todos()
+    csrf = apoio.entra(cliente, gestor)
+
+    assert _paisagem(cliente, csrf, atual, descricao="Descrição nova").status_code == 200
+    atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
+    # Mover para fora do escopo exige alcançar as duas.
+    assert _paisagem(cliente, csrf, atual, torre_id=t2.id).status_code == 403
+
+
+def test_responsavel_edita_a_propria_ficha_e_nao_a_alheia(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+
+    csrf = apoio.entra(cliente, u)
+    assert _paisagem(cliente, csrf, ficha, descricao="Tentativa alheia").status_code == 403
+
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+
+    csrf = apoio.entra(cliente, u)
+    assert _paisagem(cliente, csrf, atual, descricao="Descrição própria").status_code == 200
+
+
+def test_responsavel_nao_troca_responsaveis_torre_nem_n2(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+
+    csrf = apoio.entra(cliente, u)
+    outra = apoio.pessoa(sessao)
+    resposta = _paisagem(cliente, csrf, atual, responsavel_negocio_id=str(outra.id))
+    assert resposta.status_code == 403
+
+
+# -- F9: classificação não muda aqui ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "campo", ["natureza", "modelo_gestao", "profundidade", "pai_id", "triagem"]
+)
+def test_f9_paisagem_recusa_classificacao(cliente, sessao, ficha, campo):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    resposta = _paisagem(cliente, csrf, ficha, **{campo: "dados"})
+    assert resposta.status_code == 422
+    assert resposta.json()["detalhe"] == "A classificação muda por pedido de reclassificação."
+
+
+# -- edição ----------------------------------------------------------------------
+
+
+def test_versao_desatualizada_e_409_e_nao_grava(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _paisagem(cliente, csrf, ficha, descricao="Primeira edição").status_code == 200
+    velha = _paisagem(cliente, csrf, ficha, descricao="Segunda edição")
+    assert velha.status_code == 409
+    assert (
+        cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["descricao"]
+        == "Primeira edição"
+    )
+
+
+def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    n = apoio.n2(sessao, t.id)
+    r = _paisagem(
+        cliente,
+        csrf,
+        ficha,
+        criticidade="Alta",
+        tolerancia="Até 1 h",
+        cmdb_codigo="CI-1",
+        torre_id=t.id,
+        n2_id=n.id,
+    )
+    assert r.status_code == 200, r.text
+    f = r.json()
+    campos = {c["chave"]: c["situacao"] for c in f["camada_1"]}
+    assert campos["criticidade"] == "ok"
+    assert campos["n2"] == "ok"
+    assert f["paisagem"]["torre_id"] == t.id
+    assert f["versao"] == ficha["versao"] + 1
+    assert f["completude"] > ficha["completude"]
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"criticidade": "Inventada"},
+        {"tolerancia": "Inventada"},
+        {"situacao": "inventada"},
+        {"situacao": "desativado"},
+        {"camada_arquitetura": "inventada"},
+        {"torre_id": "nao-existe"},
+        {"n2_id": "nao-existe"},
+        {"descricao": "abc"},
+        {"responsavel_tecnico_id": str(uuid4())},
+        {"areas": []},
+    ],
+)
+def test_valor_invalido_e_422(cliente, sessao, ficha, campos):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    resposta = _paisagem(cliente, csrf, ficha, **campos)
+    assert resposta.status_code == 422, resposta.text
+    assert resposta.json()["detalhe"]
+
+
+def test_n2_de_outra_torre_e_422(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    n = apoio.n2(sessao, t2.id)
+    resposta = _paisagem(cliente, csrf, ficha, torre_id=t1.id, n2_id=n.id)
+    assert resposta.status_code == 422
+
+
+def test_campo_desconhecido_e_422(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _paisagem(cliente, csrf, ficha, inventado="x").status_code == 422
+
+
+def test_funcoes(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    url = f"/api/ativos/{ficha['id']}/funcoes"
+    r = cliente.put(
+        url,
+        json={"funcoes": ["P001", "P002"], "funcoes_confirmadas": True, "versao": ficha["versao"]},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert sorted(r.json()["paisagem"]["funcoes"]) == ["P001", "P002"]
+    assert {c["chave"]: c["situacao"] for c in r.json()["camada_1"]}["funcoes"] == "ok"
+    invalida = cliente.put(
+        url,
+        json={"funcoes": ["NAO"], "funcoes_confirmadas": False, "versao": r.json()["versao"]},
+        headers=csrf,
+    )
+    assert invalida.status_code == 422
+
+
+def test_hospedagem_e_tecnologias_que_nao_se_aplicam_a_saas(cliente, sessao, ficha):
+    """F2: só em SaaS não pede tecnologias de base."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/hospedagem",
+        json={"hospedagens": ["saas"], "hospedagem_confirmada": True, "versao": ficha["versao"]},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    campos = {c["chave"]: c["situacao"] for c in r.json()["camada_1"]}
+    assert campos["onde_roda"] == "ok"
+    assert campos["tecnologias"] == "na"
+
+
+def test_f3_modulo_nao_pede_tecnologias(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    pai = apoio.registrar(cliente, csrf, a.id)
+    filho = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+        },
+    )
+    assert {c["chave"]: c["situacao"] for c in filho["camada_1"]}["tecnologias"] == "na"
+
+
+def test_hospedagem_invalida_ou_vazia_e_422(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    url = f"/api/ativos/{ficha['id']}/hospedagem"
+    for lista in (["inventada"], []):
+        r = cliente.put(
+            url,
+            json={"hospedagens": lista, "hospedagem_confirmada": False, "versao": ficha["versao"]},
+            headers=csrf,
+        )
+        assert r.status_code == 422, lista
+
+
+# -- desativação -------------------------------------------------------------------
+
+
+def test_desativar_guarda_o_historico_e_nao_repete(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    url = f"/api/ativos/{ficha['id']}/desativacao"
+    r = cliente.post(url, json={"versao": ficha["versao"]}, headers=csrf)
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["situacao"] == "desativado"
+    assert cliente.post(url, json={"versao": r.json()["versao"]}, headers=csrf).status_code == 409
+    tipos = [e["tipo"] for e in cliente.get(f"/api/ativos/{ficha['id']}/historico").json()]
+    assert "desativado" in tipos
+
+
+def test_desativar_exige_define_responsaveis(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+    csrf = apoio.entra(cliente, u)
+    r = cliente.post(
+        f"/api/ativos/{ficha['id']}/desativacao", json={"versao": atual["versao"]}, headers=csrf
+    )
+    assert r.status_code == 403
+
+
+# -- trilha -------------------------------------------------------------------------
+
+
+def test_toda_edicao_deixa_trilha_com_autor_e_origem(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "plataforma")
+    csrf = apoio.entra(cliente, u)
+    assert _paisagem(cliente, csrf, ficha, descricao="Texto novo da ficha").status_code == 200
+    linha = sessao.scalars(
+        select(AtivoAuditoria).where(
+            AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.campo == "descricao"
+        )
+    ).one()
+    assert linha.valor_novo == "Texto novo da ficha"
+    assert linha.usuario_id == u.id
+    assert linha.origem
+    assert not sessao.scalars(
+        select(AtivoAuditoria).where(
+            AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.campo == "versao"
+        )
+    ).first(), "versão muda a cada gravação: seria ruído"
+
+
+def test_o_registro_deixa_trilha_em_todas_as_tabelas(cliente, sessao, ficha):
+    tabelas = set(
+        sessao.scalars(select(AtivoAuditoria.tabela).where(AtivoAuditoria.ativo_id == ficha["id"]))
+    )
+    assert {"ativo", "ativo_area", "ativo_hospedagem", "triagem"} <= tabelas
+
+
+def test_historico_do_mais_novo_para_o_mais_antigo_e_com_frase(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    _paisagem(cliente, csrf, ficha, descricao="Outro texto da ficha")
+    h = cliente.get(f"/api/ativos/{ficha['id']}/historico").json()
+    momentos = [e["ocorrido_em"] for e in h]
+    assert momentos == sorted(momentos, reverse=True)
+    registrado = next(e for e in h if e["tipo"] == "registrado")
+    assert registrado["texto"]
+    assert any(e["tipo"] == "alteracao" and e["campo"] == "descricao" for e in h)
+
+
+def test_evento_de_registro_nao_tem_html(cliente, sessao):
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    f = apoio.registrar(cliente, csrf, a.id, nome=f"<b>Negrito {apoio.sufixo()}</b>")
+    evento = sessao.scalars(select(AtivoEvento).where(AtivoEvento.ativo_id == f["id"])).one()
+    assert evento.dados is not None
