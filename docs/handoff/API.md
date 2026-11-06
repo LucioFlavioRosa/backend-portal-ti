@@ -39,7 +39,9 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 
 **Códigos de `/?erro=`.** A URL leva só o código, e o front mantém a frase de cada um, para
 um link forjado não mostrar texto qualquer como se fosse do portal. Código desconhecido vira
-uma frase genérica. Código novo entra no back, aqui e no front, no mesmo par de PRs.
+uma frase genérica. Código novo entra no back, aqui e no front, no mesmo par de PRs. Com o
+SSO desligado não há recusa: `/api/auth/login` e `/api/auth/callback` respondem 503 em JSON
+(T11 de `PENDENCIAS.md`).
 
 | Código | Quando |
 |---|---|
