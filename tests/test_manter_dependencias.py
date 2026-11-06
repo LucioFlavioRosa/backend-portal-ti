@@ -523,3 +523,64 @@ def test_mapa_de_provedores_e_tabela(sessao):
         ("s4", "microsoft-entraid"),
         ("s4", "active-directory"),
     }
+
+
+def test_quem_e_provedor_de_outro_pode_marcar_que_nao_depende_de_ninguem(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    r = _salvar(cliente, csrf, a, sem_infra=True, ligacoes=[_infra(a["id"], b["id"])])
+    assert r.status_code == 200, r.text
+    assert r.json()["dependencias"]["sem_infra"] is True
+
+
+def test_quem_depende_nao_pode_marcar_que_nao_depende(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    r = _salvar(cliente, csrf, a, sem_infra=True, ligacoes=[_infra(b["id"], a["id"])])
+    assert r.status_code == 422
+
+
+def test_quem_depende_de_externo_nao_pode_marcar_que_nao_depende(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    externo = {"tipo": "infra", "origem_id": a["id"], "destino_externo": "Nuvem"}
+    assert _salvar(cliente, csrf, a, sem_infra=True, ligacoes=[externo]).status_code == 422
+
+
+def test_corrida_entre_as_duas_pontas_e_409_e_nao_500(cliente, csrf, area, sessao, monkeypatch):
+    """Cada ponta trava a sua ficha: as duas passam pela conferência e o índice decide."""
+    from app.banco import gravar
+    from app.casos_de_uso import manter_dependencias as caso
+
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+
+    def outra_ponta_chegou_antes(s, registro, *, ao_colidir):
+        s.add(
+            Dependencia(
+                origem_id=a["id"],
+                destino_id=b["id"],
+                tipo="dados",
+                fonte="ficha:d1",
+                declarada_no_ativo=b["id"],
+                situacao="ativa",
+            )
+        )
+        s.flush()
+        return gravar.inserir(s, registro, ao_colidir=ao_colidir)
+
+    monkeypatch.setattr(caso, "inserir", outra_ponta_chegou_antes)
+    r = _salvar(cliente, csrf, a, ligacoes=[_dados(a["id"], b["id"])])
+    assert r.status_code == 409, r.text
+    assert "Recarregue" in r.json()["detalhe"]
+
+
+def test_resposta_calculada_nao_finge_ser_declarada(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    b2 = _salvar(cliente, csrf, b, sem_infra=True).json()
+    assert _pergunta(b2, "d2")["origem"] == "declarada"
+    _salvar(cliente, csrf, a, ligacoes=[_infra(a["id"], b["id"])])
+    agora = cliente.get(f"/api/ativos/{b['id']}").json()
+    assert _pergunta(agora, "d2")["resposta"] == a["nome"]
+    assert _pergunta(agora, "d2")["origem"] is None
+    assert agora["dependencias"]["sem_infra"] is False

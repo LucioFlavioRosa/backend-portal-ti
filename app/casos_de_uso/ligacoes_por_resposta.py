@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, Dependencia, ProvedorPorResposta
 from app.dominio.identidade import UsuarioAtual
 
@@ -33,7 +34,8 @@ def recalcular(
     )
     if ja_existe:
         return
-    sessao.add(
+    inserir(
+        sessao,
         Dependencia(
             origem_id=provedor.id,
             destino_id=a.id,
@@ -43,6 +45,9 @@ def recalcular(
             fonte=fonte,
             declarada_no_ativo=a.id,
             criado_por=autor.id,
-        )
+        ),
+        ao_colidir=(
+            "Alguém declarou esta mesma dependência enquanto você respondia. "
+            "Recarregue a página e confira antes de salvar."
+        ),
     )
-    sessao.flush()

@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia, Resposta
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.consultar_dependencias import PREFIXO_DA_FICHA
@@ -25,6 +26,10 @@ from app.dominio.identidade import UsuarioAtual
 from app.esquemas.ativos import DependenciasEdicao, Ficha, LigacaoEntrada
 
 _FONTE_POR_TIPO = {"dados": "ficha:d1", "infra": "ficha:d2", "para": "ficha:d3"}
+LIGACAO_DECLARADA_AGORA = (
+    "Alguém declarou esta mesma ligação enquanto você editava. "
+    "Recarregue a página e confira antes de salvar."
+)
 
 
 def _chave(d: Dependencia | LigacaoEntrada) -> tuple:
@@ -66,9 +71,14 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
 
     tipos = {x.tipo for x in dados.ligacoes}
     derruba = any(x.tipo == "para" and x.origem_id == a.id for x in dados.ligacoes)
+    # Em `infra`, a origem é o provedor: ser provedor de alguém não é depender de alguém.
+    depende = any(
+        x.tipo == "infra" and (x.destino_id == a.id or x.destino_externo)
+        for x in dados.ligacoes
+    )
     if dados.sem_dados and "dados" in tipos:
         raise RegraViolada("Marque que não troca dados só quando não houver integração.")
-    if dados.sem_infra and "infra" in tipos:
+    if dados.sem_infra and depende:
         raise RegraViolada("Marque que não depende de infraestrutura só quando não houver nenhuma.")
     if dados.sem_impacto and (derruba or dados.funcoes_afetadas):
         raise RegraViolada("Marque que nada para junto só quando não houver nada informado.")
@@ -99,9 +109,8 @@ def _aplicar_ligacoes(
         if d is not None and not e_daqui(d):
             # Quem declarou foi a outra ponta, ou nasceu de resposta: fica como está.
             continue
-        grau = x.grau or ("para" if x.tipo == "para" else None)
-        fluxo = x.fluxo or ("negocio" if x.tipo == "dados" else None)
-        if d is None:
+        nova = d is None
+        if nova:
             d = Dependencia(
                 origem_id=x.origem_id,
                 destino_id=x.destino_id,
@@ -112,14 +121,16 @@ def _aplicar_ligacoes(
                 declarada_no_ativo=a.id,
                 criado_por=autor.id,
             )
-            sessao.add(d)
-        d.grau = grau
-        d.fluxo = fluxo
+        d.grau = x.grau or ("para" if x.tipo == "para" else None)
+        d.fluxo = x.fluxo or ("negocio" if x.tipo == "dados" else None)
         d.meio = x.meio
         d.frequencia = x.frequencia
         d.mantido_por = x.mantido_por
         d.situacao = x.situacao
         d.observacao = x.observacao
+        if nova:
+            # Cada ponta trava a própria ficha: a outra pode ter declarado a mesma ligação agora.
+            inserir(sessao, d, ao_colidir=LIGACAO_DECLARADA_AGORA)
     sessao.flush()
 
 

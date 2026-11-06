@@ -295,7 +295,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             opcional=p.id in ids_opcionais,
             motivo_da_dispensa=r.motivo_da_dispensa,
             resposta=calculada or _valor(gravada),
-            origem=gravada.origem if tem_valor else None,
+            # O texto veio das ligações, não de quem respondeu: não leva a origem dessa pessoa.
+            origem=gravada.origem if tem_valor and calculada in (None, "", gravada.valor) else None,
             derivada_de=gravada.derivada_de if tem_valor else None,
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
