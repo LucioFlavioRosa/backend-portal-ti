@@ -654,3 +654,25 @@ def test_ficha_traz_as_datas_da_tecnologia(cliente, csrf, area):
     item = _ligar(cliente, csrf, a, t).json()["tecnologias"][0]
     assert item["fim_suporte_padrao"] == LONGE
     assert item["fim_suporte_estendido"] is None
+
+
+def test_excecao_antes_da_ligacao_aparece_na_ficha_e_pode_ser_encerrada(cliente, csrf, area):
+    t = _radar(cliente, csrf, _cadastrar(cliente, csrf), "proibido")
+    a = apoio.registrar(cliente, csrf, area.id)
+    f = _excecao(cliente, csrf, a, t).json()
+    assert f["tecnologias"] == []
+    [e] = f["excecoes_sem_ligacao"]
+    assert e["tecnologia_id"] == t["id"]
+    assert e["tecnologia_nome"] == t["nome"]
+    r = cliente.delete(f"/api/ativos/{a['id']}/excecoes/{e['id']}", headers=csrf)
+    assert r.json()["excecoes_sem_ligacao"] == []
+
+
+def test_ao_ligar_a_excecao_passa_para_a_linha_da_tecnologia(cliente, csrf, area):
+    t = _cadastrar(cliente, csrf)
+    a = apoio.registrar(cliente, csrf, area.id)
+    f = _excecao(cliente, csrf, a, t).json()
+    assert len(f["excecoes_sem_ligacao"]) == 1
+    ligada = _ligar(cliente, csrf, f, t).json()
+    assert ligada["excecoes_sem_ligacao"] == []
+    assert ligada["tecnologias"][0]["excecao"]

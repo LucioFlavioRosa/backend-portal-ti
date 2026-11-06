@@ -97,6 +97,13 @@ class ExcecaoSaida(BaseModel):
     aceita_em: datetime
 
 
+class ExcecaoSemLigacao(ExcecaoSaida):
+    """Aceita antes de ligar a tecnologia: é o que libera uma proibida em ativo novo."""
+
+    tecnologia_id: UUID
+    tecnologia_nome: str
+
+
 class TecnologiaDaFicha(BaseModel):
     id: UUID
     nome: str

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.esquemas.catalogo import SuporteDoAtivo, TecnologiaDaFicha
+from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
 
@@ -393,6 +393,7 @@ class Ficha(BaseModel):
     divergencias: list[dict] = []
     selo: SeloSaida = SeloSaida()
     tecnologias: list[TecnologiaDaFicha]
+    excecoes_sem_ligacao: list[ExcecaoSemLigacao]
     suporte: SuporteDoAtivo
     dependencias: DependenciasSaida
     reclassificacao_pendente: dict | None = None

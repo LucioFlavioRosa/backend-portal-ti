@@ -237,9 +237,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
     alvo = alvo_da_edicao(sessao, a)
-    tecnologias, suporte, origens_das_tecnologias = consultar_catalogo.da_ficha(
-        sessao, a, hospedagens
-    )
+    do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
@@ -259,7 +257,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         criticidade=a.criticidade,
         tolerancia=a.tolerancia,
         ferramenta_da_automacao=_valor(ferramenta),
-        origens_das_tecnologias=origens_das_tecnologias,
+        origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
     )
     ctx = contexto_do_ativo(a)
@@ -421,8 +419,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
         dependencias=grafo.saida,
-        tecnologias=tecnologias,
-        suporte=suporte,
+        tecnologias=do_catalogo.tecnologias,
+        excecoes_sem_ligacao=do_catalogo.excecoes_sem_ligacao,
+        suporte=do_catalogo.suporte,
     )
 
 

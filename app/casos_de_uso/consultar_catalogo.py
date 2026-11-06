@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -28,6 +29,7 @@ from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.esquemas.catalogo import (
     AtivoQueUsa,
     ExcecaoSaida,
+    ExcecaoSemLigacao,
     SuporteDoAtivo,
     TecnologiaDaFicha,
     TecnologiaDetalhe,
@@ -150,13 +152,30 @@ def detalhe(sessao: Session, id: UUID, relogio: Relogio = _SISTEMA) -> Tecnologi
     )
 
 
+def _campos_da_excecao(e: ExcecaoDeTecnologia, aceitas_por: dict[UUID, str]) -> dict:
+    return {
+        "id": e.id,
+        "valida_ate": e.valida_ate,
+        "justificativa": e.justificativa,
+        "aceita_por": aceitas_por.get(e.aceita_por),
+        "aceita_em": e.aceita_em,
+    }
+
+
+class CatalogoDaFicha(NamedTuple):
+    tecnologias: list[TecnologiaDaFicha]
+    excecoes_sem_ligacao: list[ExcecaoSemLigacao]
+    suporte: SuporteDoAtivo
+    #: Para a completude.
+    origens: tuple[str, ...]
+
+
 def da_ficha(
     sessao: Session,
     a: Ativo,
     hospedagens: Sequence[str],
     relogio: Relogio = _SISTEMA,
-) -> tuple[list[TecnologiaDaFicha], SuporteDoAtivo, tuple[str, ...]]:
-    """As tecnologias do ativo, a situação dele e as origens, para a completude."""
+) -> CatalogoDaFicha:
     linhas = list(
         sessao.execute(
             select(Tecnologia, AtivoTecnologia.origem)
@@ -195,17 +214,7 @@ def da_ficha(
                 radar=t.radar,
                 radar_fonte=t.radar_fonte,
                 origem=origem,
-                excecao=(
-                    ExcecaoSaida(
-                        id=e.id,
-                        valida_ate=e.valida_ate,
-                        justificativa=e.justificativa,
-                        aceita_por=aceitas_por.get(e.aceita_por),
-                        aceita_em=e.aceita_em,
-                    )
-                    if e
-                    else None
-                ),
+                excecao=ExcecaoSaida(**_campos_da_excecao(e, aceitas_por)) if e else None,
             )
         )
     suporte = SuporteDoAtivo(
@@ -213,4 +222,28 @@ def da_ficha(
         motivo=regra_de_tecnologia(a.natureza, hospedagens).motivo,
         radar=pior_radar(a.natureza, hospedagens, para_regra),
     )
-    return fichas, suporte, tuple(origem for _, origem in linhas)
+    ligadas = {t.id for t, _ in linhas}
+    soltas = [e for e in excecoes.values() if e.tecnologia_id not in ligadas]
+    nomes = {
+        t.id: nome_da_tecnologia(t.produto, t.versao, t.fabricante)
+        for t in (
+            sessao.scalars(
+                select(Tecnologia).where(Tecnologia.id.in_({e.tecnologia_id for e in soltas}))
+            )
+            if soltas
+            else ()
+        )
+    }
+    return CatalogoDaFicha(
+        fichas,
+        [
+            ExcecaoSemLigacao(
+                **_campos_da_excecao(e, aceitas_por),
+                tecnologia_id=e.tecnologia_id,
+                tecnologia_nome=nomes[e.tecnologia_id],
+            )
+            for e in soltas
+        ],
+        suporte,
+        tuple(origem for _, origem in linhas),
+    )
