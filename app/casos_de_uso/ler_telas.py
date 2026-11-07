@@ -29,6 +29,7 @@ from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao
 from app.dominio.inventario import (
     FORA_DO_PADRAO,
     SEM_SUPORTE_PADRAO,
+    TODAS_AS_TORRES,
     AtivoNaBase,
     Recorte,
     porcentagem,
@@ -520,22 +521,26 @@ def tech_for_business(
 
 
 def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) -> Arvore:
+    """Todo ativo da base aparece: o N2 pode ter mudado de torre, e a torre pode estar inativa."""
     por_n2: dict[str | None, dict[str | None, list[AtivoNaBase]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for a in visiveis:
         por_n2[a.torre_id][a.n2_id].append(a)
+    todos_os_n2 = {x.id: x for x in sessao.scalars(select(N2).order_by(N2.nome))}
     n2s: dict[str, list[N2]] = defaultdict(list)
-    for x in sessao.scalars(select(N2).order_by(N2.nome)):
+    for x in todos_os_n2.values():
         n2s[x.torre_id].append(x)
 
     def montar(id: str | None, nome: str, lider: str) -> TorreNaArvore:
         grupos = por_n2.get(id, {})
         todos = [a for lista in grupos.values() for a in lista]
+        da_torre = n2s.get(id, [])
+        de_outra_torre = [todos_os_n2[k] for k in grupos if k and todos_os_n2[k].torre_id != id]
         return TorreNaArvore(
             torre=nome,
             lider=lider,
-            titulo=nome,
+            titulo="",
             nota="",
             bp=False,
             n_ativos=len(todos),
@@ -547,17 +552,21 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
                     n_ativos=len(grupos.get(x.id, ())),
                     ativos=[_mini(a) for a in grupos.get(x.id, ())],
                 )
-                for x in n2s.get(id, ())
+                for x in [*da_torre, *de_outra_torre]
             ],
             sem_n2=[_mini(a) for a in grupos.get(None, ())],
         )
 
-    consulta = select(Torre).where(Torre.ativo).order_by(Torre.nome)
-    if recorte.torre != "todas":
+    consulta = select(Torre).order_by(Torre.nome)
+    if recorte.torre != TODAS_AS_TORRES:
         consulta = select(Torre).where(Torre.id == recorte.torre)
-    torres = [montar(t.id, t.nome, t.lider or A_DEFINIR) for t in sessao.scalars(consulta)]
+    torres = [
+        montar(t.id, t.nome, t.lider or "")
+        for t in sessao.scalars(consulta)
+        if t.ativo or t.id in por_n2 or recorte.torre == t.id
+    ]
     if None in por_n2:
-        torres.append(montar(None, "Sem torre", A_DEFINIR))
+        torres.append(montar(None, "Sem torre", ""))
     return Arvore(torres=torres)
 
 

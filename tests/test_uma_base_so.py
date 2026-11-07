@@ -526,6 +526,59 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     assert [i["id"] for i in torre["sem_n2"]] == [b["id"]]
 
 
+def _ids_na_arvore(cliente):
+    arvore = cliente.get("/api/tech-for-business").json()["arvore"]
+    return {
+        i["id"]
+        for t in arvore["torres"]
+        for lista in [t["sem_n2"], *(x["ativos"] for x in t["n2"])]
+        for i in lista
+    }
+
+
+def test_g1_ativo_com_n2_movido_para_outra_torre_nao_some_da_arvore(cliente, csrf, area, sessao):
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    n = N2(id=f"n2-{apoio.sufixo()}", torre_id=t2.id, nome="N2 Movido", owner="Owner", versao=1)
+    sessao.add(n)
+    sessao.flush()
+    a = _ativo(cliente, csrf, area, torre_id=t1.id)
+    sessao.get(Ativo, a["id"]).n2_id = n.id
+    sessao.flush()
+    assert a["id"] in _ids_na_arvore(cliente)
+    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
+    arvore = cliente.get("/api/tech-for-business", params={"torre": t1.id}).json()["arvore"]
+    [torre] = arvore["torres"]
+    assert [x["n2"] for x in torre["n2"] if x["n_ativos"]] == ["N2 Movido"]
+
+
+def test_g1_ativo_de_torre_inativa_nao_some_da_arvore(cliente, csrf, area, sessao):
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
+    t.ativo = False
+    sessao.flush()
+    assert a["id"] in _ids_na_arvore(cliente)
+    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
+    nomes = [x["torre"] for x in cliente.get("/api/tech-for-business").json()["arvore"]["torres"]]
+    assert t.nome in nomes
+
+
+def test_torre_inativa_e_vazia_nao_aparece(cliente, csrf, sessao):
+    t = apoio.torre(sessao)
+    t.ativo = False
+    sessao.flush()
+    nomes = [x["torre"] for x in cliente.get("/api/tech-for-business").json()["arvore"]["torres"]]
+    assert t.nome not in nomes
+
+
+def test_titulo_da_torre_e_o_lider_e_nao_repete_o_nome(cliente, csrf, sessao):
+    t = apoio.torre(sessao)
+    t.lider = "Liderança Um"
+    sessao.flush()
+    arvore = cliente.get("/api/tech-for-business", params={"torre": t.id}).json()["arvore"]
+    [torre] = arvore["torres"]
+    assert (torre["titulo"], torre["lider"], torre["torre"]) == ("", "Liderança Um", t.nome)
+
+
 def test_negocio_mostra_quem_nao_tem_torre(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
     arvore = cliente.get("/api/tech-for-business").json()["arvore"]

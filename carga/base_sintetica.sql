@@ -2,8 +2,8 @@
 -- Aplicado por scripts/medir_telas.ps1 num banco recém-criado.
 begin;
 
-insert into torre (id, nome, ativo, versao)
-select 'torre-' || i, 'Torre ' || i, true, 1 from generate_series(1, 8) i;
+insert into torre (id, nome, lider, ativo, versao)
+select 'torre-' || i, 'Torre ' || i, 'Liderança ' || i, true, 1 from generate_series(1, 8) i;
 
 insert into n2 (id, torre_id, nome, owner, versao)
 select 'n2-' || i, 'torre-' || (i % 8 + 1), 'N2 ' || i, 'Owner ' || i, 1
@@ -26,7 +26,7 @@ select ('00000000-0000-4000-c000-' || lpad(i::text, 12, '0'))::uuid,
        case when i % 3 = 0 then current_date + (i * 40 - 200) end,
        'sintética',
        (array['adotar', 'manter', 'evitar', 'proibido'])[i % 4 + 1],
-       'proposta_peers'
+       'Proposta Peers'
 from generate_series(1, 40) i;
 
 insert into ativo (id, codigo, nome, nome_normalizado, descricao, situacao, torre_id, n2_id,
@@ -42,8 +42,8 @@ select ('00000000-0000-4000-d000-' || lpad(i::text, 12, '0'))::uuid,
             when i % 7 = 0 then 'implementacao'
             when i % 11 = 0 then 'substituicao'
             else 'em-uso' end,
-       case when i % 20 = 0 then null else 'torre-' || (i % 8 + 1) end,
-       case when i % 9 = 0 then null else 'n2-' || (i % 30 + 1) end,
+       case when i % 20 = 0 then null else 'torre-' || ((i % 30 + 1) % 8 + 1) end,
+       case when i % 9 = 0 or i % 20 = 0 then null else 'n2-' || (i % 30 + 1) end,
        case when i % 7 = 3 then null
             else ('00000000-0000-4000-a000-' || lpad((i % 80 + 1)::text, 12, '0'))::uuid end,
        case when i % 4 = 0 then null
