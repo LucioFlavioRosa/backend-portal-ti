@@ -282,6 +282,7 @@ def test_aprovar_aplica_tudo(cliente, csrf, area, sessao):
     assert _ficha(cliente, a)["reclassificacao_pendente"]["pode_decidir"] is True
     x = sessao.get(PedidoDeReclassificacao, p["id"])
     x.areas = [outra.id]
+    sessao.get(Ativo, a["id"]).gestao_confirmada = False
     sessao.flush()
     r = _decidir(cliente, h, p["id"])
     assert r.status_code == 200, r.text

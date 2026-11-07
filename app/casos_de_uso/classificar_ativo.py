@@ -13,7 +13,7 @@ from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, PedidoDeReclassificacao, Triagem
 from app.banco.tabelas_organizacao import Area
 from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
-from app.casos_de_uso.consultar_qualidade import pedido_pendente, saida_do_pedido
+from app.casos_de_uso.consultar_qualidade import saida_do_pedido
 from app.casos_de_uso.edicao_de_ativo import carimbar, quebrar_selo
 from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas
 from app.casos_de_uso.ler_ficha import (
@@ -203,8 +203,6 @@ def _gravar_pedido(
 ) -> None:
     if esta_na_fila(a):
         raise Conflito(PRIMEIRO_CONCLUA)
-    if pedido_pendente(sessao, a.id) is not None:
-        raise Conflito(JA_HA_PEDIDO)
     _conferir_sem_ciclo(sessao, a, calc.pai_id)
     marcar_autor_na_sessao(sessao, autor.id)
     inserir(
