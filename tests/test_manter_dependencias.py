@@ -281,9 +281,7 @@ def test_nao_sei_em_dependencia_grava_e_conta(cliente, csrf, area):
 def test_funcoes_declaradas_entram_na_simulacao(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
     funcao = cliente.get("/api/funcoes").json()[0]
-    r = _salvar(
-        cliente, csrf, a, funcoes_afetadas=[{"funcao_id": funcao["id"], "grau": "degrada"}]
-    )
+    r = _salvar(cliente, csrf, a, funcoes_afetadas=[{"funcao_id": funcao["id"], "grau": "degrada"}])
     assert r.status_code == 200, r.text
     assert r.json()["dependencias"]["funcoes_afetadas"][0]["funcao_id"] == funcao["id"]
     f = _impacto(cliente, a["id"])["funcoes"][0]
@@ -493,6 +491,43 @@ def test_sem_o_provedor_cadastrado_a_resposta_grava_e_nao_liga(cliente, csrf, ar
     ficha = _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
     assert _pergunta(ficha, "s4")["resposta"] == "SSO pelo Microsoft Entra ID"
     assert ficha["dependencias"]["depende_de"] == []
+
+
+def test_o_codigo_do_provedor_casa_sem_hifen_nem_pontuacao():
+    from app.dominio.dependencias import codigo_compacto
+
+    assert codigo_compacto("microsoft-entra-id") == codigo_compacto("microsoft-entraid")
+    assert codigo_compacto("Active-Directory") == "activedirectory"
+    assert codigo_compacto("microsoft-entra-id-2") != codigo_compacto("microsoft-entraid")
+
+
+def test_o_provedor_com_o_nome_oficial_tambem_liga(cliente, csrf, area):
+    """P16: "Microsoft Entra ID" vira `microsoft-entra-id`, e o mapa diz `microsoft-entraid`."""
+    entra = _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    a = _ativo(cliente, csrf, area)
+    ficha = _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
+    assert [x["origem_id"] for x in ficha["dependencias"]["depende_de"]] == [entra["id"]]
+
+
+def test_provedor_cadastrado_depois_liga_quem_ja_tinha_respondido(cliente, csrf, area):
+    """T8: a resposta veio antes do provedor; a ligação nasce quando ele é registrado."""
+    a = _ativo(cliente, csrf, area)
+    robo = _ativo(cliente, csrf, area, respostas_do_registro=AUTOMACAO)
+    _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
+    _responder(cliente, csrf, robo["id"], "a3", "Power Automate")
+
+    entra = _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    pp = _provedor(cliente, csrf, area, "Microsoft Power Platform")
+
+    def provedores(id_):
+        ficha = cliente.get(f"/api/ativos/{id_}").json()
+        return [(x["origem_id"], x["fonte"]) for x in ficha["dependencias"]["depende_de"]]
+
+    assert provedores(a["id"]) == [(entra["id"], "resposta:s4")]
+    assert provedores(robo["id"]) == [(pp["id"], "resposta:a3")]
+    # Nasceu da resposta: some quando ela muda, como a que nasce ao responder.
+    _responder(cliente, csrf, a["id"], "s4", "Active Directory (LDAP / Kerberos)", versao=1)
+    assert provedores(a["id"]) == []
 
 
 def test_salvar_as_dependencias_nao_toca_na_que_nasceu_de_resposta(cliente, csrf, area):
