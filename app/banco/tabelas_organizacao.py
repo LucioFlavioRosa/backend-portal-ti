@@ -34,6 +34,8 @@ class Torre(_Editavel, Tabela):
     nome: Mapped[str] = mapped_column(Text)
     lider: Mapped[str | None] = mapped_column(Text)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    business_partners: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class N2(_Editavel, Tabela):
@@ -43,6 +45,17 @@ class N2(_Editavel, Tabela):
     torre_id: Mapped[str] = mapped_column(Text, ForeignKey("torre.id"))
     nome: Mapped[str] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Text)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LiderDaTi(_Editavel, Tabela):
+    """A caixa fixa do topo do organograma. Uma linha só, e nenhuma até alguém cadastrar."""
+
+    __tablename__ = "lider_da_ti"
+
+    id: Mapped[bool] = mapped_column(Boolean, primary_key=True, default=True)
+    nome: Mapped[str] = mapped_column(Text)
+    cargo: Mapped[str | None] = mapped_column(Text)
 
 
 class Area(_Editavel, Tabela):

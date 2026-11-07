@@ -160,6 +160,8 @@ class N2NaArvore(BaseModel):
 
 
 class TorreNaArvore(BaseModel):
+    #: Nulo só em "Sem torre".
+    id: str | None
     torre: str
     lider: str
     titulo: str
@@ -171,7 +173,15 @@ class TorreNaArvore(BaseModel):
     sem_n2: list[AtivoMini]
 
 
+class LiderNaArvore(BaseModel):
+    nome: str
+    cargo: str | None
+
+
 class Arvore(BaseModel):
+    #: A caixa fixa do topo; nula até alguém cadastrar.
+    lider: LiderNaArvore | None
+    #: Na ordem do cadastro; o grupo dos BPs e "Sem torre" por último.
     torres: list[TorreNaArvore]
 
 
