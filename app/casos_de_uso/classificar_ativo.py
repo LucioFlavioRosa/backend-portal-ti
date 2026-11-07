@@ -1,0 +1,422 @@
+"""Concluir a classificação da fila, pedir e decidir a reclassificação (§9 e §10)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.banco.autoria import marcar_autor_na_sessao
+from app.banco.gravar import inserir
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, PedidoDeReclassificacao, Triagem
+from app.banco.tabelas_organizacao import Area
+from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
+from app.casos_de_uso.consultar_qualidade import saida_do_pedido
+from app.casos_de_uso.edicao_de_ativo import carimbar, quebrar_selo
+from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas
+from app.casos_de_uso.ler_ficha import (
+    alvo_da_edicao,
+    buscar_ativo,
+    esta_na_fila,
+    montar_ficha,
+    motivo_da_fila,
+)
+from app.casos_de_uso.registrar_ativo import ClassificacaoCalculada, calcular_classificacao
+from app.casos_de_uso.responder_ficha import reaplicar_derivados
+from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, pede_produto_digital
+from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
+from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.politica import (
+    exigir_edicao_da_ficha,
+    exigir_no_escopo,
+    exigir_pedir_reclassificacao,
+)
+from app.dominio.profundidade import profundidade_da_triagem
+from app.esquemas.ativos import ClassificacaoEntrada, Ficha, PedidoEntrada
+from app.esquemas.classificacao import (
+    DecisaoEntrada,
+    ItemDaFila,
+    PedidoDeReclassificacaoSaida,
+)
+
+JA_HA_PEDIDO = "Já existe um pedido de reclassificação aguardando a Arquitetura para este ativo."
+QUEM_PEDE_NAO_DECIDE = "Quem pediu a reclassificação não decide sobre ela. Peça a outra pessoa."
+JA_DECIDIDO = "Este pedido já foi decidido. Recarregue a página."
+PRIMEIRO_CONCLUA = "Este ativo ainda está na fila: conclua a classificação em vez de pedir."
+FORA_DA_FILA = "Este ativo não está na fila de classificação."
+REABRE_A_DIVERGENCIA = ": a divergência que gerou o pedido volta a ficar aberta"
+PEDIDO_ENVELHECEU = (
+    "A classificação mudou desde o pedido, porque o sistema principal foi alterado. "
+    "Recuse e peça de novo."
+)
+
+
+def _conferir_sem_ciclo(sessao: Session, a: Ativo, pai_id: UUID | None) -> None:
+    """Módulo do próprio módulo travaria a simulação de parada."""
+    atual = pai_id
+    vistos: set[UUID] = set()
+    while atual is not None and atual not in vistos:
+        if atual == a.id:
+            raise RegraViolada("Um ativo não pode estar dentro dele mesmo.")
+        vistos.add(atual)
+        atual = sessao.scalar(select(Ativo.pai_id).where(Ativo.id == atual))
+
+
+def _aplicar(
+    sessao: Session,
+    a: Ativo,
+    *,
+    natureza: str | None,
+    pai_id: UUID | None,
+    subtipo: str | None,
+    parte_de_id: UUID | None,
+    respostas: dict,
+    gestao: str,
+    produto_digital: bool,
+    profundidade: str,
+    camada: str,
+    areas: list[UUID],
+    triagem: list[str],
+    origem: str,
+    respondida_por: UUID,
+) -> None:
+    a.natureza = natureza
+    a.natureza_confirmada = bool(natureza)
+    a.pai_id = pai_id
+    a.subtipo_extensao = subtipo
+    a.parte_de_id = parte_de_id
+    a.produto_digital = produto_digital
+    a.respostas_do_registro = respostas
+    a.modelo_gestao = gestao
+    a.gestao_confirmada = True
+    a.profundidade = profundidade
+    a.camada_arquitetura = camada
+    a.classificacao_origem = origem
+    trocar_areas(sessao, a, areas)
+    # A anterior fica no histórico; o índice só aceita uma vigente, então ela sai antes.
+    anterior = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
+    if anterior is not None:
+        anterior.vigente = False
+        sessao.flush()
+    sessao.add(
+        Triagem(
+            ativo_id=a.id,
+            respostas=list(triagem),
+            origens=["declarada"] * len(triagem),
+            profundidade=profundidade,
+            respondida_por=respondida_por,
+            vigente=True,
+        )
+    )
+    carimbar(a)
+    sessao.flush()
+    reaplicar_derivados(sessao, a)
+
+
+def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "a confirmar") -> str:  # noqa: ANN001
+    return sessao.get(modelo, codigo).rotulo if codigo else sem
+
+
+def listar_fila(sessao: Session) -> list[ItemDaFila]:
+    return [
+        ItemDaFila(
+            id=a.id,
+            nome=a.nome,
+            torre_id=a.torre_id,
+            situacao=a.situacao,
+            motivo=motivo_da_fila(a),
+        )
+        for a in sessao.scalars(
+            select(Ativo)
+            .where(
+                Ativo.tipo == "sistema",
+                Ativo.situacao != "desativado",
+                or_(Ativo.natureza.is_(None), Ativo.modelo_gestao.is_(None)),
+            )
+            .order_by(Ativo.nome)
+        )
+    ]
+
+
+def concluir(
+    sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual
+) -> Ficha:
+    a = buscar_ativo(sessao, id, trava=True)
+    exigir_no_escopo(autor, a.torre_id)
+    if not esta_na_fila(a):
+        raise Conflito(FORA_DA_FILA)
+    calc = calcular_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        dados.areas,
+        dados.triagem,
+    )
+    _conferir_sem_ciclo(sessao, a, calc.pai_id)
+    if not calc.natureza:
+        raise RegraViolada(
+            f"Para concluir, falta saber {calc.confirmar or 'a natureza'}. "
+            "Responda sem “Não sei”."
+        )
+    marcar_autor_na_sessao(sessao, autor.id)
+    _aplicar(
+        sessao,
+        a,
+        natureza=calc.natureza,
+        pai_id=calc.pai_id,
+        subtipo=calc.subtipo,
+        parte_de_id=calc.parte_de_id,
+        respostas=calc.respostas,
+        gestao=calc.gestao,
+        produto_digital=calc.produto_digital,
+        profundidade=calc.profundidade,
+        camada=calc.camada,
+        areas=calc.areas,
+        triagem=dados.triagem,
+        origem="fila",
+        respondida_por=autor.id,
+    )
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="classificacao_concluida",
+            texto=(
+                f"Classificação concluída por {autor.nome}: "
+                f"{_rotulo(sessao, Natureza, a.natureza)} "
+                f"· {_rotulo(sessao, ModeloGestao, a.modelo_gestao)} "
+                f"· {_rotulo(sessao, Profundidade, a.profundidade)}"
+            ),
+            por=autor.id,
+        )
+    )
+    sessao.flush()
+    return montar_ficha(sessao, a, autor)
+
+
+def _gravar_pedido(
+    sessao: Session,
+    a: Ativo,
+    calc: ClassificacaoCalculada,
+    triagem: list[str],
+    justificativa: str,
+    autor: UsuarioAtual,
+    *,
+    divergencia_id: str | None = None,
+    divergencia_assinatura: str | None = None,
+) -> None:
+    if esta_na_fila(a):
+        raise Conflito(PRIMEIRO_CONCLUA)
+    _conferir_sem_ciclo(sessao, a, calc.pai_id)
+    marcar_autor_na_sessao(sessao, autor.id)
+    inserir(
+        sessao,
+        PedidoDeReclassificacao(
+            ativo_id=a.id,
+            respostas_do_registro=calc.respostas,
+            natureza=calc.natureza,
+            pai_id=calc.pai_id,
+            subtipo_extensao=calc.subtipo,
+            parte_de_id=calc.parte_de_id,
+            modelo_gestao=calc.gestao,
+            triagem=list(triagem),
+            profundidade=calc.profundidade,
+            areas=calc.areas,
+            justificativa=justificativa,
+            divergencia_id=divergencia_id,
+            divergencia_assinatura=divergencia_assinatura,
+            situacao="pendente",
+            pedido_por=autor.id,
+        ),
+        ao_colidir=JA_HA_PEDIDO,
+    )
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="reclassificacao_pedida",
+            texto=(
+                f"Reclassificação pedida por {autor.nome}: "
+                f"{_rotulo(sessao, Natureza, calc.natureza)} "
+                f"· {_rotulo(sessao, ModeloGestao, calc.gestao)} "
+                f"· {_rotulo(sessao, Profundidade, calc.profundidade)}. Aguarda a Arquitetura"
+            ),
+            dados={"justificativa": justificativa},
+            por=autor.id,
+        )
+    )
+    sessao.flush()
+
+
+def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) -> Ficha:
+    a = buscar_ativo(sessao, id, trava=True)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    justificativa = dados.justificativa.strip()
+    if len(justificativa) < MINIMO_DA_JUSTIFICATIVA:
+        raise RegraViolada("Explique o pedido, com ao menos 10 caracteres.")
+    calc = calcular_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        dados.areas,
+        dados.triagem,
+    )
+    _gravar_pedido(sessao, a, calc, dados.triagem, justificativa, autor)
+    return montar_ficha(sessao, a, autor)
+
+
+def pedir_pela_divergencia(
+    sessao: Session,
+    a: Ativo,
+    *,
+    titulo: str,
+    divergencia_id: str,
+    assinatura: str,
+    patch: dict,
+    autor: UsuarioAtual,
+) -> Ficha:
+    """A correção muda a classificação: o resto do pedido é o que o ativo já tem."""
+    exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
+    guardadas = dict(a.respostas_do_registro or {})
+    produto = guardadas.pop("produto", None) or {}
+    vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
+    # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
+    if vigente is None:
+        raise RegraViolada(
+            "Este ativo não tem triagem: peça a reclassificação respondendo as quatro perguntas."
+        )
+    triagem = list(vigente.respostas)
+    if "pergunta" in patch:
+        triagem[int(patch["pergunta"])] = str(patch["valor"])
+    gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
+    calc = calcular_classificacao(
+        sessao, guardadas, produto, gestao, areas_de(sessao, a), triagem
+    )
+    _gravar_pedido(
+        sessao,
+        a,
+        calc,
+        triagem,
+        f"Gerado ao resolver divergência: {titulo}.",
+        autor,
+        divergencia_id=divergencia_id,
+        divergencia_assinatura=assinatura,
+    )
+    return montar_ficha(sessao, a, autor)
+
+
+def listar_pedidos(
+    sessao: Session, situacao: str | None, usuario: UsuarioAtual
+) -> list[PedidoDeReclassificacaoSaida]:
+    consulta = (
+        select(PedidoDeReclassificacao, Ativo)
+        .join(Ativo, Ativo.id == PedidoDeReclassificacao.ativo_id)
+        .order_by(PedidoDeReclassificacao.pedido_em)
+    )
+    if situacao:
+        consulta = consulta.where(PedidoDeReclassificacao.situacao == situacao)
+    return [saida_do_pedido(sessao, p, a, usuario) for p, a in sessao.execute(consulta)]
+
+
+def decidir(sessao: Session, pid: UUID, dados: DecisaoEntrada, autor: UsuarioAtual) -> Ficha:
+    ativo_id = sessao.scalar(
+        select(PedidoDeReclassificacao.ativo_id).where(PedidoDeReclassificacao.id == pid)
+    )
+    if ativo_id is None:
+        raise NaoEncontrado("Registro não encontrado.")
+    # A trava do ativo fecha a corrida entre duas decisões e com a edição da ficha.
+    a = buscar_ativo(sessao, ativo_id, trava=True)
+    exigir_no_escopo(autor, a.torre_id)
+    p = sessao.get(PedidoDeReclassificacao, pid, populate_existing=True)
+    if p.situacao != "pendente":
+        raise Conflito(JA_DECIDIDO)
+    if p.pedido_por == autor.id:
+        raise Conflito(QUEM_PEDE_NAO_DECIDE)
+    marcar_autor_na_sessao(sessao, autor.id)
+    agora = datetime.now(UTC)
+    p.situacao = "aprovado" if dados.aprovar else "recusado"
+    p.decidido_por = autor.id
+    p.decidido_em = agora
+    p.motivo_da_decisao = (dados.motivo or "").strip() or None
+    sessao.flush()
+    if dados.aprovar:
+        _aprovar(sessao, a, p, autor)
+    else:
+        sessao.add(
+            AtivoEvento(
+                ativo_id=a.id,
+                tipo="reclassificacao_recusada",
+                texto=(
+                    f"Reclassificação recusada por {autor.nome}"
+                    + (REABRE_A_DIVERGENCIA if p.divergencia_id else "")
+                ),
+                dados={"motivo": p.motivo_da_decisao},
+                por=autor.id,
+            )
+        )
+        sessao.flush()
+    return montar_ficha(sessao, a, autor)
+
+
+def _aprovar(
+    sessao: Session, a: Ativo, p: PedidoDeReclassificacao, autor: UsuarioAtual
+) -> None:
+    natureza_antes = _rotulo(sessao, Natureza, a.natureza)
+    profundidade_antes = _rotulo(sessao, Profundidade, a.profundidade)
+    conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(p.areas))))
+    if conhecidas != set(p.areas):
+        raise Conflito("Uma das áreas do pedido não existe mais. Peça a reclassificação de novo.")
+    respostas = dict(p.respostas_do_registro)
+    produto = respostas.pop("produto", None) or {}
+    calc = calcular_classificacao(
+        sessao, respostas, produto, p.modelo_gestao, list(p.areas), list(p.triagem)
+    )
+    # A Arquitetura decide sobre o que viu: se o cálculo de hoje diverge, não aplica às cegas.
+    if (calc.natureza, calc.pai_id, calc.parte_de_id, calc.subtipo) != (
+        p.natureza,
+        p.pai_id,
+        p.parte_de_id,
+        p.subtipo_extensao,
+    ):
+        raise Conflito(PEDIDO_ENVELHECEU)
+    _aplicar(
+        sessao,
+        a,
+        natureza=p.natureza,
+        pai_id=p.pai_id,
+        subtipo=p.subtipo_extensao,
+        parte_de_id=p.parte_de_id,
+        respostas=p.respostas_do_registro,
+        gestao=p.modelo_gestao,
+        produto_digital=pede_produto_digital(p.natureza)
+        and all(produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
+        profundidade=profundidade_da_triagem(p.triagem),
+        camada=calc.camada,
+        areas=list(p.areas),
+        triagem=list(p.triagem),
+        origem="reclassificada",
+        respondida_por=p.pedido_por,
+    )
+    quebrar_selo(
+        sessao,
+        a.id,
+        ["Classificação alterada (reclassificação aprovada pela Arquitetura)"],
+        autor.id,
+        veio_de_fora=True,
+    )
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="reclassificacao_aprovada",
+            texto=(
+                f"Reclassificação aprovada por {autor.nome}: "
+                f"{natureza_antes} → {_rotulo(sessao, Natureza, a.natureza)} · "
+                f"{profundidade_antes} → {_rotulo(sessao, Profundidade, a.profundidade)}"
+            ),
+            por=autor.id,
+        )
+    )
+    sessao.flush()

@@ -95,7 +95,6 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
     [
         ({"situacao": "desativado"}, "Sistema descontinuado: não recebe selo."),
         ({"na_fila": True}, "A classificação ainda está na fila da Peers"),
-        # I6: o pedido só nasce na etapa 8; a regra já fica aqui.
         ({"reclassificacao_pendente": True}, "Há um pedido de reclassificação aguardando"),
         ({"divergencias_abertas": 1}, "Resolva as divergências antes de aprovar."),
     ],
@@ -679,11 +678,10 @@ def test_correcao_que_muda_a_classificacao_nao_muda_direto(cliente, csrf, area, 
         json={"opcao": "triagem"},
         headers=csrf,
     )
-    assert r.status_code == 409
-    assert "reclassificação" in r.json()["detalhe"]
+    assert r.status_code == 200, r.text
+    assert r.json()["reclassificacao_pendente"]["divergencia_id"] == "tri0"
     t = sessao.scalars(select(Triagem).where(Triagem.ativo_id == a["id"], Triagem.vigente)).one()
     assert t.respostas[0] == "nao"
-
 
 def test_opcao_inexistente_e_422(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)

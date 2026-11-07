@@ -333,3 +333,28 @@ class SeloQuebra(Tabela):
         DateTime(timezone=True), server_default=func.now()
     )
     por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+
+
+class PedidoDeReclassificacao(Tabela):
+    __tablename__ = "pedido_de_reclassificacao"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    respostas_do_registro: Mapped[dict] = mapped_column(JSONB)
+    natureza: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
+    pai_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    subtipo_extensao: Mapped[str | None] = mapped_column(Text)
+    parte_de_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    modelo_gestao: Mapped[str] = mapped_column(Text, ForeignKey("modelo_gestao.codigo"))
+    triagem: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    profundidade: Mapped[str] = mapped_column(Text, ForeignKey("profundidade.codigo"))
+    areas: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(PG_UUID(as_uuid=True)))
+    justificativa: Mapped[str] = mapped_column(Text)
+    divergencia_id: Mapped[str | None] = mapped_column(Text)
+    divergencia_assinatura: Mapped[str | None] = mapped_column(Text)
+    situacao: Mapped[str] = mapped_column(Text, default="pendente")
+    pedido_por: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"))
+    pedido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decidido_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_da_decisao: Mapped[str | None] = mapped_column(Text)

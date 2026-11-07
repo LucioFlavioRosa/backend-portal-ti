@@ -38,6 +38,23 @@ def pode_resolver_divergencia(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
     return u.pode("resolve_divergencia") and pode_editar_ficha(u, alvo)
 
 
+def pode_pedir_reclassificacao(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
+    return u.pode("registra_ativo") and pode_editar_ficha(u, alvo)
+
+
+def exigir_pedir_reclassificacao(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
+    if not pode_pedir_reclassificacao(u, alvo):
+        raise NaoAutorizado("Você não pode pedir a reclassificação deste ativo.")
+
+
+def pode_concluir_classificacao(u: UsuarioAtual, torre_id: str | None) -> bool:
+    return u.pode("classifica_fila") and alcanca_o_ativo(u, torre_id)
+
+
+def pode_decidir_reclassificacao(u: UsuarioAtual, torre_id: str | None) -> bool:
+    return u.pode("decide_reclassificacao") and alcanca_o_ativo(u, torre_id)
+
+
 def pode_definir_responsaveis(u: UsuarioAtual, torre_id: str | None) -> bool:
     if not u.pode("define_responsaveis"):
         return False
@@ -54,10 +71,17 @@ def exigir_definir_responsaveis(u: UsuarioAtual, *torres: str | None) -> None:
         raise NaoAutorizado("Esta torre não está no seu escopo.")
 
 
-def pode_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> bool:
-    if not u.pode("aceita_excecao"):
-        return False
+def alcanca_o_ativo(u: UsuarioAtual, torre_id: str | None) -> bool:
     return u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)
+
+
+def exigir_no_escopo(u: UsuarioAtual, torre_id: str | None) -> None:
+    if not alcanca_o_ativo(u, torre_id):
+        raise NaoAutorizado("Esta torre não está no seu escopo.")
+
+
+def pode_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> bool:
+    return u.pode("aceita_excecao") and alcanca_o_ativo(u, torre_id)
 
 
 def exigir_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> None:

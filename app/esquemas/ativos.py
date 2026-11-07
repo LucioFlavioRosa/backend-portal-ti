@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
+from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
@@ -93,6 +94,20 @@ class RegistroDeAtivo(BaseModel):
     produto: dict[str, str] = {}
     triagem: list[str]
     torre_id: str | None = None
+
+
+class ClassificacaoEntrada(BaseModel):
+    """O registro sem nome e descrição: quem classifica é o servidor."""
+
+    respostas_do_registro: dict[str, str | None]
+    modelo_gestao: str
+    areas: ListaDeAreas
+    produto: dict[str, str] = {}
+    triagem: list[str]
+
+
+class PedidoEntrada(ClassificacaoEntrada):
+    justificativa: str
 
 
 class PaisagemEdicao(BaseModel):
@@ -368,6 +383,8 @@ class PermissoesDaFicha(BaseModel):
     definir_responsaveis: bool
     aceitar_excecao: bool
     resolver_divergencia: bool
+    pedir_reclassificacao: bool
+    concluir_classificacao: bool
 
 
 class Ficha(BaseModel):
@@ -392,7 +409,7 @@ class Ficha(BaseModel):
     excecoes_sem_ligacao: list[ExcecaoSemLigacao]
     suporte: SuporteDoAtivo
     dependencias: DependenciasSaida
-    reclassificacao_pendente: dict | None = None
+    reclassificacao_pendente: PedidoDeReclassificacaoSaida | None
     permissoes: PermissoesDaFicha
     #: Em bytes. A tela confere antes de enviar; os limites são configuração do ambiente.
     tamanho_maximo_da_evidencia: int

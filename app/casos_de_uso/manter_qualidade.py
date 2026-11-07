@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, DivergenciaResolvida, Resposta, SeloAprovacao
+from app.casos_de_uso import classificar_ativo
 from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import responder
@@ -22,10 +23,6 @@ from app.esquemas.ativos import Ficha, PaisagemEdicao, RespostaEdicao
 from app.esquemas.qualidade import CorrecaoEntrada, DivergenciaSaida, ResolucaoEntrada
 
 DIVERGENCIA_MUDOU = "Esta divergência mudou enquanto você editava. Recarregue a página e confira."
-CORRECAO_VIRA_PEDIDO = (
-    "Esta correção muda a classificação, então depende de um pedido de reclassificação. "
-    "Por enquanto, corrija o campo ou justifique."
-)
 
 
 def _aberta(ficha: Ficha, did: str) -> DivergenciaSaida:
@@ -101,7 +98,16 @@ def corrigir(
             autor,
         )
     else:
-        raise Conflito(CORRECAO_VIRA_PEDIDO)
+        # Muda a classificação: a ficha fica como está até a Arquitetura decidir.
+        return classificar_ativo.pedir_pela_divergencia(
+            sessao,
+            a,
+            titulo=d.titulo,
+            divergencia_id=d.id,
+            assinatura=d.assinatura,
+            patch=opcao.patch,
+            autor=autor,
+        )
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
