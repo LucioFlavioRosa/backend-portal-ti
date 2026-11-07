@@ -2,10 +2,15 @@
 
 # ruff: noqa: F401, F811
 
+from dataclasses import replace
+from uuid import UUID
+
+from app.dominio.plataformas import plataformas
 from tests import apoio_de_ativos as apoio
 from tests.test_manter_dependencias import AUTOMACAO, _provedor, _responder
 from tests.test_uma_base_so import (
     TRIAGEM,
+    _a,
     _ativo,
     _cache_limpo,
     area,
@@ -93,3 +98,11 @@ def test_k1_modulo_na_torre_filtrada_aparece_mesmo_com_o_pai_fora(cliente, csrf,
     ]
     d = cliente.get("/api/tech-for-tech/plataformas", params={"torre": t1.id}).json()
     assert d["plataformas"] == []
+
+
+def test_item_com_a_plataforma_como_pai_e_como_ferramenta_conta_uma_vez():
+    pai = replace(_a(), id=UUID(int=10), nome="Plataforma")
+    robo = replace(_a(), id=UUID(int=11), nome="Robo", natureza="extensao", pai_id=pai.id)
+    pai = replace(pai, usam_como_ferramenta=(robo.id,))
+    [p] = plataformas([pai, robo], {pai.id: pai, robo.id: robo})
+    assert p.n_itens == 1
