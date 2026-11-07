@@ -227,7 +227,7 @@ def editar(
             f"({antes} → {_data_br(padrao)} / {_data_br(estendido)})"
         )
         for a in com_aprovacao:
-            quebrar_selo(sessao, a.id, [motivo], autor.id)
+            quebrar_selo(sessao, a.id, [motivo], autor.id, veio_de_fora=True)
     sessao.flush()
     n = len(_ativos_que_usam(sessao, id))
     return EdicaoDeTecnologiaSaida(

@@ -40,9 +40,18 @@ def para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> 
 
 
 def quebrar_selo(
-    sessao: Session, ativo_id: UUID, motivos: Iterable[str], autor_id: UUID | None
+    sessao: Session,
+    ativo_id: UUID,
+    motivos: Iterable[str],
+    autor_id: UUID | None,
+    *,
+    veio_de_fora: bool = False,
 ) -> None:
-    """Fato gravado, não cálculo. Sem aprovação, não há o que quebrar."""
+    """Fato gravado, não cálculo. Sem aprovação, não há o que quebrar.
+
+    A edição da própria ficha já está na trilha. O evento é para o que veio de fora dela,
+    que o histórico não teria como contar.
+    """
     motivos = list(motivos)
     if not motivos:
         return
@@ -55,13 +64,14 @@ def quebrar_selo(
     agora = datetime.now(UTC)
     for motivo in motivos:
         sessao.add(SeloQuebra(ativo_id=ativo_id, motivo=motivo, ocorrida_em=agora, por=autor_id))
-        sessao.add(
-            AtivoEvento(ativo_id=ativo_id, tipo="selo_quebrado", texto=motivo, por=autor_id)
-        )
+        if veio_de_fora:
+            sessao.add(
+                AtivoEvento(ativo_id=ativo_id, tipo="selo_quebrado", texto=motivo, por=autor_id)
+            )
 
 
 def quebrar_selo_dos_dependentes(sessao: Session, a: Ativo, autor_id: UUID | None) -> None:
     """Módulo e extensão herdam do principal: se ele muda, a ficha deles precisa de conferência."""
     motivo = f"Sistema principal {a.nome} alterado (status, onde roda ou tecnologias de base)"
     for filho in sessao.scalars(select(Ativo.id).where(Ativo.pai_id == a.id)):
-        quebrar_selo(sessao, filho, [motivo], autor_id)
+        quebrar_selo(sessao, filho, [motivo], autor_id, veio_de_fora=True)

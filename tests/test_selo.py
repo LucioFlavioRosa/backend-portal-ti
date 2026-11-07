@@ -864,3 +864,25 @@ def test_prazo_conta_pela_data_em_utc_qualquer_que_seja_o_fuso_da_conexao():
     # 00:30 UTC do dia 11 é ainda dia 10 em Brasília: o prazo não pode depender disso.
     em_brasilia = datetime(2026, 1, 10, 21, 30, tzinfo=timezone(timedelta(hours=-3)))
     assert avaliar(em_brasilia, 12, HOJE).vence_em == date(2027, 1, 11)
+
+
+def test_editar_nao_repete_a_mudanca_no_historico(cliente, csrf, area):
+    a = _sem_divergencia(cliente, csrf, area)
+    _aprovar(cliente, csrf, a)
+    _paisagem(cliente, csrf, a, cmdb_codigo="CI-1")
+    textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
+    assert "Código na CMDB alterado" not in textos
+
+
+def test_mudanca_que_veio_de_fora_da_ficha_entra_no_historico(cliente, csrf, area):
+    t = _tecnologia(cliente, csrf)
+    a = _sem_divergencia(cliente, csrf, area)
+    _ligar(cliente, csrf, a, t)
+    _aprovar(cliente, csrf, a)
+    cliente.patch(
+        f"/api/tecnologias/{t['id']}",
+        json={"versao_registro": t["versao_registro"], "fim_suporte_padrao": PASSADO},
+        headers=csrf,
+    )
+    textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
+    assert any("Data de fim de suporte de" in x for x in textos)
