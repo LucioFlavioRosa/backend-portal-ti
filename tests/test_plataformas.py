@@ -1,0 +1,95 @@
+"""K1: o que roda dentro de cada plataforma, e os riscos de cada item."""
+
+# ruff: noqa: F401, F811
+
+from tests import apoio_de_ativos as apoio
+from tests.test_manter_dependencias import AUTOMACAO, _provedor, _responder
+from tests.test_uma_base_so import (
+    TRIAGEM,
+    _ativo,
+    _cache_limpo,
+    area,
+    cliente,
+    csrf,
+    sessao,
+)
+
+
+def _modulo_de(cliente, csrf, area, pai, quem="mesmo"):
+    return apoio.registrar(
+        cliente,
+        csrf,
+        area.id,
+        triagem=TRIAGEM,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": quem,
+        },
+    )
+
+
+def test_k1_plataforma_mostra_modulos_e_extensoes_no_pai_certo(cliente, csrf, area):
+    pai = _ativo(cliente, csrf, area)
+    outro = _ativo(cliente, csrf, area)
+    m = _modulo_de(cliente, csrf, area, pai)
+    e = _modulo_de(cliente, csrf, area, pai, "outro")
+    c = _modulo_de(cliente, csrf, area, pai, "aegea")
+    d = cliente.get("/api/tech-for-tech/plataformas").json()
+    [p] = [x for x in d["plataformas"] if x["id"] == pai["id"]]
+    grupos = {g["chave"]: [i["id"] for i in g["itens"]] for g in p["grupos"]}
+    assert grupos == {"modulo": [m["id"]], "terceiro": [e["id"]], "custom": [c["id"]]}
+    assert p["n_itens"] == 3
+    assert outro["id"] not in [x["id"] for x in d["plataformas"]]
+    assert d["n_com_risco"] == 3
+
+
+def test_plataforma_mostra_os_riscos_do_item(cliente, csrf, area, sessao):
+    pai = _ativo(cliente, csrf, area)
+    e = _modulo_de(cliente, csrf, area, pai, "outro")
+    r = cliente.put(
+        f"/api/ativos/{e['id']}/respostas/e2",
+        json={"valor": "Não", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    d = cliente.get("/api/tech-for-tech/plataformas").json()
+    item = d["plataformas"][0]["grupos"][0]["itens"][0]
+    assert "não é testada a cada atualização" in item["riscos"]
+    assert "sem responsável técnico" in item["riscos"]
+
+
+def test_k1_automacao_aparece_na_plataforma_da_ferramenta(cliente, csrf, area):
+    plataforma = _provedor(cliente, csrf, area, "Microsoft Power Platform")
+    robo = _ativo(cliente, csrf, area, respostas_do_registro=AUTOMACAO)
+    _responder(cliente, csrf, robo["id"], "a3", "Power Automate")
+    d = cliente.get("/api/tech-for-tech/plataformas").json()
+    [p] = [x for x in d["plataformas"] if x["id"] == plataforma["id"]]
+    assert {g["chave"]: [i["id"] for i in g["itens"]] for g in p["grupos"]} == {
+        "ferramenta": [robo["id"]]
+    }
+
+
+def test_k1_modulo_na_torre_filtrada_aparece_mesmo_com_o_pai_fora(cliente, csrf, area, sessao):
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    pai = _ativo(cliente, csrf, area, torre_id=t1.id)
+    m = apoio.registrar(
+        cliente,
+        csrf,
+        area.id,
+        torre_id=t2.id,
+        triagem=["nao_sei"] * 4,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+        },
+    )
+    d = cliente.get("/api/tech-for-tech/plataformas", params={"torre": t2.id}).json()
+    assert [(p["id"], p["grupos"][0]["itens"][0]["id"]) for p in d["plataformas"]] == [
+        (pai["id"], m["id"])
+    ]
+    d = cliente.get("/api/tech-for-tech/plataformas", params={"torre": t1.id}).json()
+    assert d["plataformas"] == []

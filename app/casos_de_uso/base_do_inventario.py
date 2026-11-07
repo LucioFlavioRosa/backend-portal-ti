@@ -1,0 +1,382 @@
+"""Monta a base em bloco: o número de consultas não cresce com o de ativos.
+
+A regra é a mesma da ficha (`dominio/`); o que muda é ler tudo de uma vez em vez de por ativo.
+`test_base_bate_com_a_ficha` garante que as duas contas não se separam.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable
+from uuid import UUID
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoArea,
+    AtivoFuncao,
+    AtivoHospedagem,
+    AtivoImpactoFuncao,
+    AtivoTecnologia,
+    Dependencia,
+    DivergenciaResolvida,
+    ExcecaoDeTecnologia,
+    PedidoDeReclassificacao,
+    Resposta,
+    SeloAprovacao,
+    SeloQuebra,
+    Tecnologia,
+    Triagem,
+)
+from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
+from app.banco.tabelas_vocabulario import (
+    Criticidade,
+    Funcao,
+    ModeloGestao,
+    Profundidade,
+    ToleranciaParada,
+)
+from app.casos_de_uso.consultar_dependencias import lado_da_ligacao, outro_da_ligacao
+from app.casos_de_uso.ler_ficha import (
+    catalogo_de_perguntas,
+    contexto_do_ativo,
+    esta_na_fila,
+    motivo_da_fila,
+)
+from app.dominio.catalogo import (
+    TecnologiaDoAtivo,
+    nome_da_tecnologia,
+    pior_radar,
+    situacao_de_suporte,
+    situacao_do_ativo,
+)
+from app.dominio.completude import FALTA, PaisagemDoAtivo, completude, situacao_dos_campos
+from app.dominio.dependencias import (
+    SEM_DADOS,
+    SEM_IMPACTO,
+    SEM_INFRA,
+    Ligacao,
+    Marcas,
+    resumos,
+)
+from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
+from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
+from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, obrigatorias, opcionais
+from app.dominio.relogio import Relogio, RelogioDoSistema
+from app.dominio.selo import FatoDatado, Quebra, avaliar
+
+_SISTEMA = RelogioDoSistema()
+FONTE_DA_FERRAMENTA = f"resposta:{FERRAMENTA_DA_AUTOMACAO.id}"
+
+
+def _agrupar(linhas: Iterable[tuple]) -> dict:
+    """A primeira coluna vira a chave; o resto, a lista."""
+    grupos: dict = defaultdict(list)
+    for chave, *resto in linhas:
+        grupos[chave].append(resto[0] if len(resto) == 1 else tuple(resto))
+    return grupos
+
+
+def carregar_consistente(sessao: Session) -> list[AtivoNaBase]:
+    """As consultas enxergam o mesmo instante: uma ligação nunca aponta para o que não foi lido."""
+    conexao = sessao.get_bind()
+    if not isinstance(conexao, Engine):
+        # Já dentro de uma transação aberta por quem chamou (os testes).
+        return carregar(sessao)
+    with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
+        return carregar(s)
+
+
+def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
+    ativos = list(sessao.scalars(select(Ativo).order_by(Ativo.nome)))
+    nomes = {a.id: a.nome for a in ativos}
+    hoje = relogio.hoje()
+
+    torres = {t.id: t.nome for t in sessao.scalars(select(Torre))}
+    n2s = {n.id: n for n in sessao.scalars(select(N2))}
+    pessoas = {i: n for i, n in sessao.execute(select(Pessoa.id, Pessoa.nome))}
+    areas = _agrupar(
+        sessao.execute(
+            select(AtivoArea.ativo_id, Area.nome)
+            .join(Area, Area.id == AtivoArea.area_id)
+            .order_by(AtivoArea.principal.desc(), Area.nome)
+        )
+    )
+    hospedagens = _agrupar(
+        sessao.execute(
+            select(AtivoHospedagem.ativo_id, AtivoHospedagem.hospedagem).order_by(
+                AtivoHospedagem.hospedagem
+            )
+        )
+    )
+    funcoes = _agrupar(
+        sessao.execute(
+            select(AtivoFuncao.ativo_id, AtivoFuncao.funcao_id).order_by(AtivoFuncao.funcao_id)
+        )
+    )
+    triagens = {t.ativo_id: t for t in sessao.scalars(select(Triagem).where(Triagem.vigente))}
+    respostas: dict[UUID, dict[str, object]] = defaultdict(dict)
+    for ativo_id, pergunta, valor in sessao.execute(
+        select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor)
+    ):
+        if valor:
+            respostas[ativo_id][pergunta] = valor
+
+    excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))
+    for ativo_id, tecnologia_id, ate in sessao.execute(
+        select(
+            ExcecaoDeTecnologia.ativo_id,
+            ExcecaoDeTecnologia.tecnologia_id,
+            ExcecaoDeTecnologia.valida_ate,
+        ).where(ExcecaoDeTecnologia.revogada_em.is_(None))
+    ):
+        excecoes[ativo_id][tecnologia_id].append(ate)
+    catalogo_por_id = {t.id: t for t in sessao.scalars(select(Tecnologia))}
+    ligadas = _agrupar(
+        sessao.execute(
+            select(
+                AtivoTecnologia.ativo_id, AtivoTecnologia.tecnologia_id, AtivoTecnologia.origem
+            ).join(Tecnologia, Tecnologia.id == AtivoTecnologia.tecnologia_id)
+            .order_by(Tecnologia.produto, Tecnologia.versao)
+        )
+    )
+
+    aprovacoes: dict[UUID, SeloAprovacao] = {}
+    for z in sessao.scalars(select(SeloAprovacao).order_by(SeloAprovacao.aprovado_em)):
+        aprovacoes[z.ativo_id] = z
+    quebras = _agrupar(
+        sessao.execute(
+            select(SeloQuebra.ativo_id, SeloQuebra.motivo, SeloQuebra.ocorrida_em).order_by(
+                SeloQuebra.ocorrida_em
+            )
+        )
+    )
+    resolvidas: dict[UUID, set[tuple[str, str]]] = defaultdict(set)
+    for ativo_id, d, assinatura in sessao.execute(
+        select(
+            DivergenciaResolvida.ativo_id,
+            DivergenciaResolvida.divergencia_id,
+            DivergenciaResolvida.assinatura,
+        )
+    ):
+        resolvidas[ativo_id].add((d, assinatura))
+    pendentes: set[UUID] = set()
+    for ativo_id, situacao, d, assinatura in sessao.execute(
+        select(
+            PedidoDeReclassificacao.ativo_id,
+            PedidoDeReclassificacao.situacao,
+            PedidoDeReclassificacao.divergencia_id,
+            PedidoDeReclassificacao.divergencia_assinatura,
+        )
+    ):
+        if situacao == "pendente":
+            pendentes.add(ativo_id)
+        if situacao != "recusado" and d:
+            resolvidas[ativo_id].add((d, assinatura))
+
+    ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)
+    trocam: dict[UUID, set] = defaultdict(set)
+    ferramenta_de: dict[UUID, list[UUID]] = defaultdict(list)
+    for d in sessao.scalars(select(Dependencia).order_by(Dependencia.criado_em, Dependencia.id)):
+        for ponta in {d.origem_id, d.destino_id} - {None}:
+            ligacoes[ponta].append(
+                Ligacao(
+                    tipo=d.tipo,
+                    outro=outro_da_ligacao(d, ponta, nomes),
+                    lado=lado_da_ligacao(d, ponta),
+                    grau=d.grau,
+                    detalhada=bool(d.meio and d.frequencia and d.mantido_por),
+                )
+            )
+        if d.tipo == "dados":
+            if d.destino_externo:
+                trocam[d.origem_id].add(d.destino_externo)
+            else:
+                trocam[d.origem_id].add(d.destino_id)
+                trocam[d.destino_id].add(d.origem_id)
+        if d.fonte == FONTE_DA_FERRAMENTA and d.destino_id:
+            ferramenta_de[d.origem_id].append(d.destino_id)
+    funcoes_declaradas = _agrupar(
+        sessao.execute(
+            select(AtivoImpactoFuncao.ativo_id, Funcao.nome, AtivoImpactoFuncao.grau)
+            .join(Funcao, Funcao.id == AtivoImpactoFuncao.funcao_id)
+            .order_by(Funcao.ordem)
+        )
+    )
+
+    faixas = {c.codigo: c.faixa for c in sessao.scalars(select(Criticidade))}
+    horas = {t.codigo: t.horas for t in sessao.scalars(select(ToleranciaParada))}
+    meses = {p.codigo: p.meses_do_selo for p in sessao.scalars(select(Profundidade))}
+    gestoes = {g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))}
+    perguntas = catalogo_de_perguntas(sessao)
+    por_contexto: dict = {}
+
+    def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
+        ctx = contexto_do_ativo(a)
+        if ctx not in por_contexto:
+            pedidas = frozenset(p.id for p in obrigatorias(perguntas, ctx))
+            por_contexto[ctx] = (pedidas, pedidas | {p.id for p in opcionais(perguntas, ctx)})
+        return por_contexto[ctx]
+
+    base = []
+    for a in ativos:
+        hosp = tuple(hospedagens.get(a.id, ()))
+        n2 = n2s.get(a.n2_id) if a.n2_id else None
+        resp = respostas.get(a.id, {})
+        tecnico = pessoas.get(a.responsavel_tecnico_id)
+        negocio = pessoas.get(a.responsavel_negocio_id)
+        das_excecoes = excecoes.get(a.id, {})
+
+        tecnologias = []
+        para_regra = []
+        origens = []
+        sem_suporte = []
+        for tid, origem in ligadas.get(a.id, ()):
+            t = catalogo_por_id[tid]
+            situacao = situacao_de_suporte(t.fim_suporte_padrao, t.fim_suporte_estendido, hoje)
+            com_excecao = any(ate >= hoje for ate in das_excecoes.get(tid, ()))
+            nome = nome_da_tecnologia(t.produto, t.versao, t.fabricante)
+            para_regra.append(TecnologiaDoAtivo(situacao, com_excecao, t.radar))
+            origens.append(origem)
+            tecnologias.append(
+                TecnologiaNaBase(
+                    id=t.id,
+                    nome=nome,
+                    tipo=t.tipo,
+                    situacao=situacao,
+                    radar=t.radar,
+                    radar_fonte=t.radar_fonte,
+                    com_excecao=com_excecao,
+                    origem=origem,
+                    fim_padrao=t.fim_suporte_padrao,
+                    fim_estendido=t.fim_suporte_estendido,
+                )
+            )
+            if situacao == "sem" and not com_excecao and origem != "exemplo":
+                sem_suporte.append(
+                    FatoDatado(nome, t.fim_suporte_estendido or t.fim_suporte_padrao)
+                )
+        suporte = situacao_do_ativo(a.natureza, hosp, para_regra)
+
+        triagem = triagens.get(a.id)
+        achadas = divergencias(
+            FatosDaFicha(
+                triagem=tuple(triagem.respostas) if triagem else (),
+                criticidade=a.criticidade,
+                faixa_da_criticidade=faixas.get(a.criticidade),
+                criticidade_origem=a.criticidade_origem,
+                tolerancia=a.tolerancia,
+                horas_da_tolerancia=horas.get(a.tolerancia),
+                tolerancia_origem=a.tolerancia_origem,
+                gestao=a.modelo_gestao,
+                gestao_confirmada=a.gestao_confirmada,
+                rotulos_de_gestao=gestoes,
+                hospedagens=hosp,
+                hospedagem_confirmada=a.hospedagem_confirmada,
+                s1=resp.get("s1"),
+                s3=resp.get("s3"),
+                o2=resp.get("o2"),
+                sistemas_que_trocam_dados=len(trocam.get(a.id, ())),
+            )
+        )
+        titulos = tuple(d.titulo for d in abertas(achadas, resolvidas.get(a.id, ())))
+
+        aprovacao = aprovacoes.get(a.id)
+        vencidas = [
+            FatoDatado(nome_da_tecnologia(t.produto, t.versao, t.fabricante), max(datas))
+            for tid, datas in das_excecoes.items()
+            for t in (catalogo_por_id[tid],)
+        ]
+        estado = avaliar(
+            aprovacao.aprovado_em if aprovacao else None,
+            meses.get(aprovacao.profundidade, 0) if aprovacao else 0,
+            hoje,
+            quebras=[Quebra(m, q) for m, q in quebras.get(a.id, ())],
+            titulos_das_divergencias=titulos,
+            excecoes_vencidas=vencidas,
+            sem_suporte=sem_suporte if suporte != "na" else (),
+        )
+
+        paisagem = PaisagemDoAtivo(
+            natureza=a.natureza,
+            gestao=a.modelo_gestao,
+            descricao=a.descricao,
+            responsavel_tecnico=str(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
+            owner=n2.owner if n2 else None,
+            cmdb=a.cmdb_codigo,
+            n2=a.n2_id,
+            tem_area=bool(areas.get(a.id)),
+            situacao=a.situacao,
+            funcoes_confirmadas=a.funcoes_confirmadas,
+            tem_funcoes=bool(funcoes.get(a.id)),
+            hospedagem_confirmada=a.hospedagem_confirmada,
+            hospedagens=hosp,
+            responsavel_negocio=(
+                str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None
+            ),
+            criticidade=a.criticidade,
+            tolerancia=a.tolerancia,
+            ferramenta_da_automacao=resp.get(FERRAMENTA_DA_AUTOMACAO.id),
+            origens_das_tecnologias=tuple(origens),
+            tipo=a.tipo,
+        )
+        marcas = Marcas(
+            sem_dados=resp.get("d1") == SEM_DADOS,
+            sem_infra=resp.get("d2") == SEM_INFRA,
+            sem_impacto=resp.get("d3") == SEM_IMPACTO,
+        )
+        calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
+        respondidas = set(resp) | {p for p, texto in calculadas.items() if texto}
+        pedidas, aplicaveis = perguntas_de(a)
+        faltam = sum(1 for s in situacao_dos_campos(paisagem).values() if s == FALTA)
+
+        base.append(
+            AtivoNaBase(
+                id=a.id,
+                nome=a.nome,
+                descricao=a.descricao,
+                tipo=a.tipo,
+                situacao=a.situacao,
+                torre_id=a.torre_id,
+                torre_nome=torres.get(a.torre_id),
+                n2_id=a.n2_id,
+                n2_nome=n2.nome if n2 else None,
+                owner=n2.owner if n2 else None,
+                responsavel_tecnico=tecnico,
+                responsavel_negocio=negocio,
+                cmdb=a.cmdb_codigo,
+                criticidade=a.criticidade,
+                tolerancia=a.tolerancia,
+                camada=a.camada_arquitetura,
+                natureza=a.natureza,
+                natureza_confirmada=a.natureza_confirmada,
+                pai_id=a.pai_id,
+                parte_de_id=a.parte_de_id,
+                subtipo=a.subtipo_extensao,
+                modelo_gestao=a.modelo_gestao,
+                gestao_confirmada=a.gestao_confirmada,
+                profundidade=a.profundidade,
+                hospedagens=hosp,
+                hospedagem_confirmada=a.hospedagem_confirmada,
+                funcoes=tuple(funcoes.get(a.id, ())),
+                funcoes_confirmadas=a.funcoes_confirmadas,
+                areas=tuple(areas.get(a.id, ())),
+                respostas={**resp, **{p: t for p, t in calculadas.items() if t}},
+                perguntas_aplicaveis=aplicaveis,
+                tecnologias=tuple(tecnologias),
+                usam_como_ferramenta=tuple(ferramenta_de.get(a.id, ())),
+                na_fila=esta_na_fila(a),
+                motivo_da_fila=motivo_da_fila(a),
+                reclassificacao_pendente=a.id in pendentes,
+                completude=completude(paisagem, obrigatorias=pedidas, respondidas=respondidas),
+                pendencias=faltam + len(pedidas - respondidas),
+                divergencias=titulos,
+                selo=estado.estado,
+                selo_dias_para_vencer=estado.dias_para_vencer,
+                suporte=suporte,
+                radar=pior_radar(a.natureza, hosp, para_regra),
+            )
+        )
+    return base

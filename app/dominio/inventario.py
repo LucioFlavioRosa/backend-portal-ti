@@ -1,0 +1,125 @@
+"""A base: cada ativo já com o que as telas contam. Início, Mapa e Avaliação leem daqui."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from uuid import UUID
+
+SITUACOES_DA_BASE = frozenset({"em-uso", "implementacao", "substituicao"})
+TODAS_AS_TORRES = "todas"
+BASE_PADRAO = "ativos"
+TODAS_AS_SITUACOES = "todos"
+CRITICIDADES_ALTAS = frozenset({"Crítica", "Alta"})
+SITUACAO_FINAL = "desativado"
+SEM_SUPORTE_PADRAO = frozenset({"sem", "estendido"})
+FORA_DO_PADRAO = frozenset({"evitar", "proibido"})
+
+
+@dataclass(frozen=True)
+class TecnologiaNaBase:
+    id: UUID
+    nome: str
+    tipo: str
+    situacao: str
+    radar: str | None
+    radar_fonte: str | None
+    com_excecao: bool
+    origem: str
+    fim_padrao: date | None
+    fim_estendido: date | None
+
+
+@dataclass(frozen=True)
+class AtivoNaBase:
+    id: UUID
+    nome: str
+    descricao: str
+    tipo: str
+    situacao: str
+    torre_id: str | None
+    torre_nome: str | None
+    n2_id: str | None
+    n2_nome: str | None
+    owner: str | None
+    responsavel_tecnico: str | None
+    responsavel_negocio: str | None
+    cmdb: str | None
+    criticidade: str | None
+    tolerancia: str | None
+    camada: str | None
+    natureza: str | None
+    natureza_confirmada: bool
+    pai_id: UUID | None
+    parte_de_id: UUID | None
+    subtipo: str | None
+    modelo_gestao: str | None
+    gestao_confirmada: bool
+    profundidade: str | None
+    hospedagens: tuple[str, ...]
+    hospedagem_confirmada: bool
+    funcoes: tuple[str, ...]
+    funcoes_confirmadas: bool
+    areas: tuple[str, ...]
+    #: Com valor: resposta limpa não entra. O valor é JSON: pode ser lista.
+    respostas: Mapping[str, object]
+    #: O que a ficha pergunta a este ativo, obrigatório ou não.
+    perguntas_aplicaveis: frozenset[str]
+    tecnologias: tuple[TecnologiaNaBase, ...]
+    #: Ativos que usam este como ferramenta (`a3`).
+    usam_como_ferramenta: tuple[UUID, ...]
+    na_fila: bool
+    motivo_da_fila: str | None
+    reclassificacao_pendente: bool
+    completude: float
+    pendencias: int
+    divergencias: tuple[str, ...]
+    selo: str
+    selo_dias_para_vencer: int | None
+    suporte: str
+    radar: str | None
+
+    @property
+    def critico(self) -> bool:
+        return self.criticidade in CRITICIDADES_ALTAS
+
+    @property
+    def sem_responsavel(self) -> bool:
+        return not self.responsavel_tecnico
+
+    @property
+    def tecnologias_se_aplicam(self) -> bool:
+        return self.suporte != "na"
+
+    def respondeu(self, pergunta: str) -> bool:
+        return bool(self.respostas.get(pergunta))
+
+
+@dataclass(frozen=True)
+class Recorte:
+    """O mesmo para toda leitura: a torre escolhida numa tela não fica escondida em outra."""
+
+    torre: str = TODAS_AS_TORRES
+    situacao: str = BASE_PADRAO
+
+    @property
+    def e_o_padrao(self) -> bool:
+        return self.torre == TODAS_AS_TORRES and self.situacao == BASE_PADRAO
+
+    def da_torre(self, a: AtivoNaBase) -> bool:
+        return self.torre == TODAS_AS_TORRES or a.torre_id == self.torre
+
+    def contem(self, a: AtivoNaBase) -> bool:
+        if not self.da_torre(a):
+            return False
+        if self.situacao == BASE_PADRAO:
+            return a.situacao in SITUACOES_DA_BASE
+        return self.situacao == TODAS_AS_SITUACOES or a.situacao == self.situacao
+
+    def aplicar(self, base: Iterable[AtivoNaBase]) -> list[AtivoNaBase]:
+        return [a for a in base if self.contem(a)]
+
+
+def porcentagem(parte: int, total: int) -> int:
+    return round(parte / total * 100) if total else 0

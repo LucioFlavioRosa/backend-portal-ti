@@ -1,0 +1,957 @@
+"""As telas de leitura: todas partem da mesma base, então não têm como discordar (§13)."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Sequence
+from datetime import date, timedelta
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import Tecnologia
+from app.banco.tabelas_organizacao import N2, Torre
+from app.banco.tabelas_vocabulario import (
+    BlocoDeCapability,
+    CamadaArquitetura,
+    Funcao,
+    Hospedagem,
+    ModeloGestao,
+    Natureza,
+    Radar,
+    SituacaoAtivo,
+    TipoTecnologia,
+)
+from app.casos_de_uso import simular_parada
+from app.dominio.avaliacao import cobertura
+from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
+from app.dominio.inventario import (
+    FORA_DO_PADRAO,
+    SEM_SUPORTE_PADRAO,
+    TODAS_AS_TORRES,
+    AtivoNaBase,
+    Recorte,
+    porcentagem,
+)
+from app.dominio.nome_do_ativo import nome_normalizado
+from app.dominio.plataformas import GRUPOS, plataformas, riscos
+from app.dominio.relogio import Relogio, RelogioDoSistema, somar_meses
+from app.esquemas.leituras import (
+    Agrupado,
+    AnelRadar,
+    Arvore,
+    AtividadeDaAvaliacao,
+    AtivoDaBase,
+    AtivoMini,
+    AtivoNoRisco,
+    AvaliacaoSaida,
+    BlocoNoMapa,
+    BuscaSaida,
+    CamadaNaMatriz,
+    CapabilitiesSaida,
+    CelulaOnde,
+    CelulaRisco,
+    Destaques,
+    FichaACompletar,
+    FuncaoNoMapa,
+    GrupoDaBase,
+    GrupoNaPlataforma,
+    GrupoNoMapa,
+    HospedagemNaMatriz,
+    IndicadorDaAvaliacao,
+    IndicadorDoInicio,
+    InicioSaida,
+    ItemNaPlataforma,
+    ItemRadar,
+    LinhaDoTempo,
+    N2NaArvore,
+    Numero,
+    NumerosDoInicio,
+    OndeRodaResumo,
+    OndeRodaSaida,
+    PadroesEmUso,
+    PadroesSaida,
+    PlataformaSaida,
+    PlataformasSaida,
+    PontoDestaque,
+    ResultadoDaBusca,
+    RiscoSaida,
+    Rotulo,
+    Sinal,
+    TechForBusinessSaida,
+    Tempo,
+    TorreNaArvore,
+)
+
+_SISTEMA = RelogioDoSistema()
+RANKING_DE_FICHAS = 6
+TAMANHO_DA_PAGINA = 50
+DIAS_DO_SELO_VENCENDO = 30
+JANELA_DE_12_MESES = timedelta(days=365)
+A_DEFINIR = "A definir"
+CRITICO_RODA = (
+    "sistema crítico ou de alta criticidade roda",
+    "sistemas críticos ou de alta criticidade rodam",
+)
+LINHAS_DE_RISCO = (
+    ("Crítica", "Crítica"),
+    ("Alta", "Alta"),
+    ("Média", "Média"),
+    ("Baixa", "Baixa"),
+    ("", "Criticidade a definir"),
+)
+COLUNAS_DE_RISCO = (
+    ("sem", "Sem suporte"),
+    ("estendido", "Só suporte estendido"),
+    ("excecao", "Risco aceito (exceção)"),
+    ("proximo", "Fim em 12 meses"),
+    ("suportado", "Suportado"),
+    ("desconhecida", "Data desconhecida"),
+    ("sem-dado", "Tecnologias não informadas"),
+)
+ROTULOS_DE_AGRUPAMENTO = {
+    "area": "Área usuária",
+    "resp": "Responsável técnico",
+    "natureza": "Natureza do ativo",
+    "gestao": "Modelo de gestão",
+    "status": "Status",
+    "torre": "Torre",
+}
+
+
+def _plural(n: int, um: str, varios: str) -> str:
+    return f"{n} {um if n == 1 else varios}"
+
+
+def _ids(lista: Sequence[AtivoNaBase]) -> list[UUID]:
+    return [a.id for a in lista]
+
+
+def _numero(lista: Sequence[AtivoNaBase]) -> Numero:
+    return Numero(n=len(lista), ids=_ids(lista))
+
+
+def _media(lista: Sequence[AtivoNaBase]) -> int:
+    return round(sum(a.completude for a in lista) / len(lista) * 100) if lista else 0
+
+
+def _texto_da_base(n: int, base: Sequence[AtivoNaBase], recorte: Recorte) -> str:
+    if recorte.e_o_padrao:
+        confirmar = sum(1 for a in base if a.situacao == "confirmar")
+        fora = sum(1 for a in base if a.situacao == "desativado")
+        return (
+            f"Contas sobre os {n} sistemas em uso (produção, implantação ou substituição); "
+            f"ficam fora {confirmar} com status a confirmar e {fora} descontinuados. "
+            "A mesma base vale em todas as telas."
+        )
+    return f"Contas sobre {n} sistemas neste filtro; {len(base) - n} ficam fora das contas."
+
+
+def ativos(
+    todos: Sequence[AtivoNaBase],
+    recorte: Recorte,
+    *,
+    natureza: str | None = None,
+    camada: str | None = None,
+    hospedagem: str | None = None,
+    q: str | None = None,
+    pagina: int | None = None,
+    limite: int | None = None,
+) -> list[AtivoDaBase]:
+    lista = recorte.aplicar(todos)
+    if natureza:
+        lista = [a for a in lista if a.natureza == natureza]
+    if camada:
+        lista = [a for a in lista if a.camada == camada]
+    if hospedagem:
+        lista = [a for a in lista if hospedagem in a.hospedagens]
+    termo = nome_normalizado(q or "")
+    if termo:
+        lista = [a for a in lista if termo in nome_normalizado(a.nome)]
+    if pagina:
+        inicio_da_pagina = (pagina - 1) * TAMANHO_DA_PAGINA
+        lista = lista[inicio_da_pagina : inicio_da_pagina + TAMANHO_DA_PAGINA]
+    return [_ativo_da_base(a) for a in lista[:limite]]
+
+
+def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
+    return AtivoDaBase(
+        id=a.id,
+        nome=a.nome,
+        descricao=a.descricao,
+        tipo=a.tipo,
+        situacao=a.situacao,
+        torre_id=a.torre_id,
+        torre_nome=a.torre_nome,
+        n2_id=a.n2_id,
+        n2_nome=a.n2_nome,
+        owner=a.owner,
+        responsavel_tecnico=a.responsavel_tecnico,
+        responsavel_negocio=a.responsavel_negocio,
+        area=a.areas[0] if a.areas else None,
+        areas=list(a.areas),
+        cmdb_codigo=a.cmdb,
+        criticidade=a.criticidade,
+        tolerancia=a.tolerancia,
+        camada_arquitetura=a.camada,
+        natureza=a.natureza,
+        natureza_confirmada=a.natureza_confirmada,
+        pai_id=a.pai_id,
+        subtipo_extensao=a.subtipo,
+        modelo_gestao=a.modelo_gestao,
+        profundidade=a.profundidade,
+        hospedagens=list(a.hospedagens),
+        hospedagem_confirmada=a.hospedagem_confirmada,
+        funcoes=list(a.funcoes),
+        completude=round(a.completude * 100),
+        pendencias=a.pendencias,
+        divergencias_abertas=len(a.divergencias),
+        selo=a.selo,
+        suporte=a.suporte,
+        radar=a.radar,
+        na_fila=a.na_fila,
+        critico=a.critico,
+        sem_responsavel=a.sem_responsavel,
+    )
+
+
+def _por_torre(lista: Sequence[AtivoNaBase]) -> str:
+    contagem = Counter(a.torre_nome or "sem torre" for a in lista)
+    return ", ".join(f"{t} ({n})" for t, n in contagem.items())
+
+
+def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
+    return OndeRodaResumo(
+        declarado=sum(1 for a in lista if a.hospedagem_confirmada),
+        proposta_peers=sum(
+            1
+            for a in lista
+            if not a.hospedagem_confirmada and "confirmar" not in a.hospedagens
+        ),
+        a_confirmar=sum(1 for a in lista if "confirmar" in a.hospedagens),
+    )
+
+
+def _tecnologias_vencendo(
+    lista: Sequence[AtivoNaBase],
+) -> list[tuple[str, int]]:
+    contagem: Counter = Counter()
+    for a in lista:
+        for t in a.tecnologias:
+            if t.situacao == "proximo":
+                contagem[t.nome] += 1
+    return sorted(contagem.items())
+
+
+def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> InicioSaida:
+    base = todos
+    visiveis = recorte.aplicar(base)
+    funcoes = list(sessao.scalars(select(Funcao.id)))
+    com_sistema = {f for a in visiveis for f in a.funcoes}
+    # A fila não segue o filtro de situação (P2), mas segue o de torre (G7).
+    fila = [a for a in base if a.na_fila and recorte.da_torre(a)]
+    em_uso = [a for a in visiveis if a.situacao != "desativado"]
+    criticos_sem_suporte = [
+        a for a in em_uso if a.critico and a.suporte in SEM_SUPORTE_PADRAO
+    ]
+    verificar = [a for a in em_uso if a.selo == "verificar"]
+    vencendo = [
+        a
+        for a in visiveis
+        if a.selo == "aprovado"
+        and a.selo_dias_para_vencer is not None
+        and a.selo_dias_para_vencer <= DIAS_DO_SELO_VENCENDO
+    ]
+    proibidos = [a for a in em_uso if a.radar == "proibido"]
+    com_divergencia = [a for a in visiveis if a.divergencias]
+    sem_responsavel = [a for a in visiveis if a.sem_responsavel]
+    sem_n2 = [a for a in visiveis if not a.n2_id]
+    sem_criticidade = [a for a in visiveis if not a.criticidade]
+    critico_sem_tolerancia = [a for a in visiveis if a.critico and not a.tolerancia]
+    vencem = _tecnologias_vencendo(visiveis)
+    lacunas = [f for f in funcoes if f not in com_sistema]
+
+    def sinal(chave: str, lista_ou_n, titulo: str, texto: str) -> Sinal | None:
+        ids = [] if isinstance(lista_ou_n, int) else _ids(lista_ou_n)
+        n = lista_ou_n if isinstance(lista_ou_n, int) else len(ids)
+        return Sinal(chave=chave, n=n, titulo=titulo, texto=texto, ids=ids) if n else None
+
+    sinais = [
+        sinal(
+            "selo_verificar",
+            verificar,
+            "fichas aprovadas com selo em “verificação necessária”"
+            if len(verificar) > 1
+            else "ficha aprovada com selo em “verificação necessária”",
+            f"O aprovador confere e aprova de novo. Por torre: {_por_torre(verificar)}.",
+        ),
+        sinal(
+            "selo_vencendo",
+            vencendo,
+            "fichas com selo vencendo em 30 dias",
+            "O aprovador confirma que a ficha segue correta.",
+        ),
+        sinal(
+            "tecnologia_proibida",
+            proibidos,
+            "sistemas sobre tecnologia proibida pela Arquitetura"
+            if len(proibidos) > 1
+            else "sistema sobre tecnologia proibida pela Arquitetura",
+            "Sair com prioridade ou registrar exceção.",
+        ),
+        sinal(
+            "critico_sem_suporte",
+            criticos_sem_suporte,
+            "sistemas críticos sobre tecnologia sem suporte padrão"
+            if len(criticos_sem_suporte) > 1
+            else "sistema crítico sobre tecnologia sem suporte padrão",
+            "Ver o risco tecnológico na Tech for Tech.",
+        ),
+        sinal(
+            "tecnologias_vencendo",
+            len(vencem),
+            "tecnologias em uso chegam ao fim do suporte em 12 meses"
+            if len(vencem) > 1
+            else "tecnologia em uso chega ao fim do suporte em 12 meses",
+            "; ".join(f"{t}: {_plural(n, 'sistema', 'sistemas')}" for t, n in vencem) + ".",
+        ),
+        sinal(
+            "divergencia",
+            com_divergencia,
+            "fichas com informação divergente entre fontes",
+            "Até resolver, a ficha não avança nem pode ser aprovada.",
+        ),
+        sinal(
+            "fila_classificacao",
+            fila,
+            f"{'ativo' if len(fila) == 1 else 'ativos'} na fila de classificação",
+            "Aguardam fechar a classificação.",
+        ),
+        sinal(
+            "sem_responsavel",
+            sem_responsavel,
+            "sistemas sem responsável técnico",
+            "Sem ele não há quem complete nem aprove a ficha.",
+        ),
+        sinal(
+            "sem_n2",
+            sem_n2,
+            "sistemas sem N2 definido",
+            "O N2 define a torre, o líder e o owner que respondem pelo sistema.",
+        ),
+        sinal(
+            "funcoes_sem_sistema",
+            len(lacunas),
+            "funções do mapa de processos sem sistema",
+            "Lacuna real ou vínculo pendente.",
+        ),
+        sinal(
+            "critico_sem_tolerancia",
+            critico_sem_tolerancia,
+            "sistemas críticos ou de alta criticidade sem tolerância à parada",
+            "Falta quanto tempo a operação aguenta sem o sistema.",
+        ),
+        sinal(
+            "sem_criticidade",
+            sem_criticidade,
+            "sistemas sem criticidade",
+            "Campo obrigatório da Camada 1 da ficha.",
+        ),
+    ]
+
+    por_responsavel: dict[str, list[AtivoNaBase]] = defaultdict(list)
+    for a in visiveis:
+        if a.responsavel_tecnico:
+            por_responsavel[a.responsavel_tecnico].append(a)
+    ranking = sorted(
+        por_responsavel.items(), key=lambda x: (-sum(a.pendencias for a in x[1]), x[0])
+    )[:RANKING_DE_FICHAS]
+
+    n = len(visiveis)
+    com_dono = sum(1 for a in visiveis if a.responsavel_tecnico and a.n2_id)
+    com_dependencias = sum(1 for a in visiveis if a.respondeu("d1") and a.respondeu("d2"))
+    onde = _onde_roda(visiveis)
+    completas = sum(1 for a in visiveis if a.completude >= 1)
+    n_torres = len({a.torre_id for a in visiveis if a.torre_id})
+    n_n2 = len({a.n2_id for a in visiveis if a.n2_id})
+    return InicioSaida(
+        numeros=NumerosDoInicio(
+            sistemas_em_uso=_numero(visiveis),
+            na_fila=_numero(fila),
+            sem_responsavel=_numero(sem_responsavel),
+            com_divergencia=_numero(com_divergencia),
+            selo_aprovado=_numero([a for a in visiveis if a.selo == "aprovado"]),
+            selo_verificar=_numero([a for a in visiveis if a.selo == "verificar"]),
+            selo_nunca=_numero([a for a in visiveis if a.selo == "nunca"]),
+            reclassificacoes_pendentes=_numero(
+                [a for a in visiveis if a.reclassificacao_pendente]
+            ),
+            criticos_sem_suporte=_numero(criticos_sem_suporte),
+            completude_media=_media(visiveis),
+        ),
+        texto_base=_texto_da_base(n, base, recorte),
+        indicadores=[
+            IndicadorDoInicio(
+                valor=str(n), rotulo="sistemas em uso", sub=f"{n_torres} torres · {n_n2} N2"
+            ),
+            IndicadorDoInicio(
+                valor=f"{porcentagem(com_dono, n)}%",
+                rotulo="têm responsável técnico e N2",
+                sub=f"{com_dono} de {n} sistemas",
+            ),
+            IndicadorDoInicio(
+                valor=f"{_media(visiveis)}%",
+                rotulo="de completude média das fichas",
+                sub=f"{completas} de {n} fichas completas",
+            ),
+            IndicadorDoInicio(
+                valor=f"{porcentagem(com_dependencias, n)}%",
+                rotulo="têm dependências registradas",
+                sub=f"{onde.a_confirmar} sem “onde roda” informado",
+            ),
+        ],
+        sinais=[s for s in sinais if s],
+        fichas_a_completar=[
+            FichaACompletar(
+                responsavel=nome,
+                sistemas=_ids(lista),
+                n_sistemas=len(lista),
+                completude=_media(lista),
+                itens=sum(a.pendencias for a in lista),
+            )
+            for nome, lista in ranking
+        ],
+        onde_roda=onde,
+        vinculos=sum(len(a.funcoes) for a in visiveis),
+    )
+
+
+def capabilities(
+    sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte, impacto: UUID | None = None
+) -> CapabilitiesSaida:
+    visiveis = recorte.aplicar(todos)
+    por_funcao: dict[str, list[UUID]] = defaultdict(list)
+    for a in visiveis:
+        for f in a.funcoes:
+            por_funcao[f].append(a.id)
+    estados = (
+        {f.id: f.estado for f in simular_parada.simulacao(sessao, impacto).funcoes}
+        if impacto
+        else {}
+    )
+    funcoes = _agrupar_funcoes(sessao)
+    blocos = []
+    for b in sessao.scalars(select(BlocoDeCapability).order_by(BlocoDeCapability.ordem)):
+        grupos: dict[str, list[Funcao]] = {}
+        for f in funcoes.get(b.id, ()):
+            grupos.setdefault(f.grupo or "", []).append(f)
+        nos = []
+        distintos: set[UUID] = set()
+        lacunas = 0
+        for ordem, (nome, lista) in enumerate(grupos.items()):
+            funcoes_no_mapa = []
+            for f in lista:
+                ids = por_funcao.get(f.id, [])
+                distintos.update(ids)
+                lacunas += 0 if ids else 1
+                funcoes_no_mapa.append(
+                    FuncaoNoMapa(
+                        id=f.id,
+                        nome=f.nome,
+                        nome_exibicao=f.nome,
+                        ordem=f.ordem,
+                        n_ativos=len(ids),
+                        ativos=ids,
+                        estado=estados.get(f.id),
+                    )
+                )
+            nos.append(
+                GrupoNoMapa(
+                    id=f"{b.id}-{ordem}", nome=nome, ordem=ordem, layout={}, funcoes=funcoes_no_mapa
+                )
+            )
+        blocos.append(
+            BlocoNoMapa(
+                id=b.id,
+                nome=b.nome,
+                area=b.area or b.id,
+                ordem=b.ordem,
+                layout={},
+                n_ativos=len(distintos),
+                n_lacunas=lacunas,
+                grupos=nos,
+            )
+        )
+    todas = [f for lista in funcoes.values() for f in lista]
+    return CapabilitiesSaida(
+        total_funcoes=len(todas),
+        funcoes_sem_sistema=sum(1 for f in todas if not por_funcao.get(f.id)),
+        funcoes_com_varios=sum(1 for f in todas if len(por_funcao.get(f.id, ())) >= 2),
+        total_vinculos=sum(len(v) for v in por_funcao.values()),
+        blocos=blocos,
+    )
+
+
+def _agrupar_funcoes(sessao: Session) -> dict[str, list[Funcao]]:
+    grupos: dict[str, list[Funcao]] = defaultdict(list)
+    for f in sessao.scalars(select(Funcao).order_by(Funcao.ordem)):
+        grupos[f.bloco_id].append(f)
+    return grupos
+
+
+def _mini(a: AtivoNaBase) -> AtivoMini:
+    return AtivoMini(
+        id=a.id,
+        nome=a.nome,
+        status=a.situacao,
+        torre=a.torre_nome or "",
+        resp=a.responsavel_tecnico or "",
+        n2=a.n2_nome or "",
+    )
+
+
+def tech_for_business(
+    sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte, agrupar: str
+) -> TechForBusinessSaida:
+    visiveis = recorte.aplicar(todos)
+    if agrupar == "org":
+        return TechForBusinessSaida(arvore=_arvore(sessao, visiveis, recorte), agrupado=None)
+    return TechForBusinessSaida(arvore=None, agrupado=_agrupado(sessao, visiveis, agrupar))
+
+
+def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) -> Arvore:
+    """Todo ativo da base aparece: o N2 pode ter mudado de torre, e a torre pode estar inativa."""
+    por_n2: dict[str | None, dict[str | None, list[AtivoNaBase]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for a in visiveis:
+        por_n2[a.torre_id][a.n2_id].append(a)
+    n2s: dict[str, list[N2]] = defaultdict(list)
+    for x in sessao.scalars(select(N2).order_by(N2.nome)):
+        n2s[x.torre_id].append(x)
+
+    def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
+        return N2NaArvore(
+            id=id,
+            n2=nome,
+            owner=owner or A_DEFINIR,
+            n_ativos=len(lista),
+            ativos=[_mini(a) for a in lista],
+        )
+
+    def montar(id: str | None, nome: str, lider: str) -> TorreNaArvore:
+        grupos = por_n2.get(id, {})
+        todos = [a for lista in grupos.values() for a in lista]
+        da_torre = n2s.get(id, [])
+        ids_da_torre = {x.id for x in da_torre}
+        return TorreNaArvore(
+            torre=nome,
+            lider=lider,
+            titulo="",
+            nota="",
+            bp=False,
+            n_ativos=len(todos),
+            n_sem_responsavel=sum(1 for a in todos if a.sem_responsavel),
+            n2=[
+                *(no(x.id, x.nome, x.owner, grupos.get(x.id, ())) for x in da_torre),
+                # O N2 foi para outra torre, ou já nem existe: o ativo diz como ele se chamava.
+                *(
+                    no(k, lista[0].n2_nome or k, lista[0].owner, lista)
+                    for k, lista in grupos.items()
+                    if k and k not in ids_da_torre
+                ),
+            ],
+            sem_n2=[_mini(a) for a in grupos.get(None, ())],
+        )
+
+    consulta = select(Torre).order_by(Torre.nome)
+    if recorte.torre != TODAS_AS_TORRES:
+        consulta = select(Torre).where(Torre.id == recorte.torre)
+    torres = [
+        montar(t.id, t.nome, t.lider or "")
+        for t in sessao.scalars(consulta)
+        if t.ativo or t.id in por_n2 or recorte.torre == t.id
+    ]
+    if None in por_n2:
+        torres.append(montar(None, "Sem torre", ""))
+    return Arvore(torres=torres)
+
+
+def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agrupado:
+    rotulos = {
+        "natureza": {x.codigo: x.rotulo for x in sessao.scalars(select(Natureza))},
+        "gestao": {x.codigo: x.rotulo for x in sessao.scalars(select(ModeloGestao))},
+        "status": {x.codigo: x.rotulo for x in sessao.scalars(select(SituacaoAtivo))},
+    }.get(por, {})
+    chaves = {
+        "area": lambda a: a.areas or ("",),
+        "resp": lambda a: (a.responsavel_tecnico or "",),
+        "natureza": lambda a: (a.natureza or "",),
+        "gestao": lambda a: (a.modelo_gestao or "",),
+        "status": lambda a: (a.situacao or "",),
+        "torre": lambda a: (a.torre_nome or "",),
+    }[por]
+    grupos: dict[str, list[AtivoNaBase]] = defaultdict(list)
+    for a in visiveis:
+        for chave in chaves(a):
+            grupos[chave].append(a)
+    return Agrupado(
+        por=por,
+        rotulo=ROTULOS_DE_AGRUPAMENTO[por],
+        total=len(visiveis),
+        grupos=[
+            GrupoDaBase(
+                chave=chave,
+                rotulo=rotulos.get(chave, chave),
+                vazio=not chave,
+                n=len(lista),
+                ativos=[_mini(a) for a in lista],
+            )
+            for chave, lista in grupos.items()
+        ],
+    )
+
+
+def onde_roda(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> OndeRodaSaida:
+    visiveis = recorte.aplicar(todos)
+    camadas = list(sessao.scalars(select(CamadaArquitetura).order_by(CamadaArquitetura.ordem)))
+    hosts = list(sessao.scalars(select(Hospedagem).order_by(Hospedagem.ordem)))
+    celulas: dict[tuple[str, str], list[UUID]] = defaultdict(list)
+    for a in visiveis:
+        for h in a.hospedagens:
+            celulas[(a.camada or "", h)].append(a.id)
+    resumo = _onde_roda(visiveis)
+    return OndeRodaSaida(
+        total=len(visiveis),
+        camadas=[
+            CamadaNaMatriz(id=c.codigo, nome=c.rotulo, sub=c.subtitulo or "") for c in camadas
+        ],
+        hosts=[
+            HospedagemNaMatriz(
+                id=h.codigo, nome=h.rotulo, sub=h.subtitulo or "", muted=h.e_pendencia
+            )
+            for h in hosts
+        ],
+        celulas=[
+            CelulaOnde(camada=c, host=h, n=len(ids), ids=ids) for (c, h), ids in celulas.items()
+        ],
+        resumo=resumo,
+        texto=(
+            f"{resumo.declarado} declarados pelo responsável, {resumo.proposta_peers} com "
+            f"proposta Peers e {resumo.a_confirmar} a confirmar."
+        ),
+    )
+
+
+def risco(
+    todos: Sequence[AtivoNaBase], recorte: Recorte, relogio: Relogio = _SISTEMA
+) -> RiscoSaida:
+    em_uso = [
+        a
+        for a in recorte.aplicar(todos)
+        if a.tipo == "sistema" and a.situacao != "desativado"
+    ]
+    base = [a for a in em_uso if a.tecnologias_se_aplicam]
+    celulas: dict[tuple[str, str], list[UUID]] = defaultdict(list)
+    for a in base:
+        celulas[(a.criticidade or "", a.suporte)].append(a.id)
+    criticos = [a for a in base if a.critico and a.suporte in SEM_SUPORTE_PADRAO]
+    sem_dado = [a for a in base if a.suporte == "sem-dado"]
+    tempo = _linha_do_tempo(base, relogio.hoje())
+    frase = (
+        f"{_plural(len(criticos), CRITICO_RODA[0], CRITICO_RODA[1])} "
+        "sobre tecnologia sem suporte padrão do fabricante."
+        if criticos
+        else "Entre os sistemas com tecnologia informada, nenhum crítico roda sem suporte padrão; "
+        f"{len(sem_dado)} dos {len(base)} sistemas fora de SaaS ainda não informaram "
+        "as tecnologias."
+    )
+    return RiscoSaida(
+        frase=frase,
+        base=len(base),
+        nao_se_aplica=len(em_uso) - len(base),
+        linhas=[Rotulo(id=i, rotulo=r) for i, r in LINHAS_DE_RISCO],
+        colunas=[Rotulo(id=i, rotulo=r) for i, r in COLUNAS_DE_RISCO],
+        celulas=[
+            CelulaRisco(
+                criticidade=c,
+                suporte=s,
+                n=len(ids),
+                ids=ids,
+                quente=c in ("Crítica", "Alta") and s in SEM_SUPORTE_PADRAO,
+            )
+            for (c, s), ids in celulas.items()
+        ],
+        criticos_sem_suporte=_ids(criticos),
+        sem_dado=_ids(sem_dado),
+        com_excecao=_ids([a for a in base if a.suporte == "excecao"]),
+        linha_do_tempo=tempo,
+    )
+
+
+def _linha_do_tempo(base: Sequence[AtivoNaBase], hoje: date) -> Tempo:
+    por_tecnologia: dict[UUID, list[AtivoNaBase]] = defaultdict(list)
+    excecoes: set[tuple[UUID, UUID]] = set()
+    dados = {}
+    for a in base:
+        for t in a.tecnologias:
+            por_tecnologia[t.id].append(a)
+            dados[t.id] = t
+            if t.com_excecao:
+                excecoes.add((a.id, t.id))
+    linhas = [
+        LinhaDoTempo(
+            tecnologia_id=t.id,
+            nome=t.nome,
+            tipo=t.tipo,
+            status=t.situacao,
+            radar=t.radar,
+            padrao=t.fim_padrao,
+            est=t.fim_estendido,
+            sistemas=_ids(por_tecnologia[t.id]),
+            criticos=_ids([a for a in por_tecnologia[t.id] if a.critico]),
+            ativos=[
+                AtivoNoRisco(
+                    id=a.id,
+                    nome=a.nome,
+                    criticidade=a.criticidade,
+                    com_excecao=(a.id, t.id) in excecoes,
+                )
+                for a in por_tecnologia[t.id]
+            ],
+        )
+        for t in sorted(dados.values(), key=lambda x: (x.fim_padrao or date.max, x.nome))
+    ]
+    datas = [d for x in linhas for d in (x.padrao, x.est) if d]
+    return Tempo(
+        hoje=hoje,
+        inicio=min([*datas, hoje]),
+        fim=max([*datas, somar_meses(hoje, 12)]),
+        linhas=linhas,
+        proximos_12m=[
+            x.tecnologia_id
+            for x in linhas
+            if x.padrao and hoje < x.padrao <= hoje + JANELA_DE_12_MESES
+        ],
+    )
+
+
+def tech_plataformas(todos: Sequence[AtivoNaBase], recorte: Recorte) -> PlataformasSaida:
+    base = todos
+    achadas = plataformas(recorte.aplicar(base), {a.id: a for a in base})
+    rotulos = dict(GRUPOS)
+
+    def item(a: AtivoNaBase) -> ItemNaPlataforma:
+        return ItemNaPlataforma(id=a.id, nome=a.nome, situacao=a.situacao, riscos=list(riscos(a)))
+
+    saida = [
+        PlataformaSaida(
+            id=p.pai.id,
+            nome=p.pai.nome,
+            natureza=p.pai.natureza,
+            hospedagens=list(p.pai.hospedagens),
+            responsavel_tecnico=p.pai.responsavel_tecnico,
+            n_itens=p.n_itens,
+            grupos=[
+                GrupoNaPlataforma(chave=k, rotulo=rotulos[k], itens=[item(a) for a in lista])
+                for k, lista in p.grupos.items()
+                if lista
+            ],
+        )
+        for p in achadas
+    ]
+    com_risco = {i.id for p in saida for g in p.grupos for i in g.itens if i.riscos}
+    return PlataformasSaida(
+        n_plataformas=len(saida),
+        n_itens=sum(p.n_itens for p in saida),
+        n_com_risco=len(com_risco),
+        plataformas=saida,
+    )
+
+
+def padroes(
+    sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte, relogio: Relogio = _SISTEMA
+) -> PadroesSaida:
+    visiveis = recorte.aplicar(todos)
+    em_uso = [a for a in visiveis if a.tipo == "sistema" and a.situacao != "desativado"]
+    usos: Counter = Counter(t.id for a in em_uso for t in a.tecnologias)
+    tipos = {t.codigo: t.rotulo for t in sessao.scalars(select(TipoTecnologia))}
+    hoje = relogio.hoje()
+    posicao = 0
+
+    def item(t: Tecnologia, numerar: bool) -> ItemRadar:
+        nonlocal posicao
+        posicao += 1 if numerar else 0
+        return ItemRadar(
+            id=t.id,
+            nome=nome_da_tecnologia(t.produto, t.versao, t.fabricante),
+            tipo=t.tipo,
+            tipo_rotulo=tipos.get(t.tipo, t.tipo),
+            radar=t.radar,
+            radar_fonte=t.radar_fonte,
+            decidido=t.radar_decidido_em is not None,
+            status=situacao_de_suporte(t.fim_suporte_padrao, t.fim_suporte_estendido, hoje),
+            n_ativos=usos.get(t.id, 0),
+            posicao=posicao if numerar else None,
+        )
+
+    catalogo = sorted(
+        sessao.scalars(select(Tecnologia).where(Tecnologia.ativa)),
+        key=lambda t: nome_da_tecnologia(t.produto, t.versao, t.fabricante),
+    )
+    aneis = [
+        AnelRadar(
+            radar=r.codigo,
+            rotulo=r.rotulo,
+            descricao=r.descricao or "",
+            itens=[item(t, True) for t in catalogo if t.radar == r.codigo],
+        )
+        for r in sessao.scalars(select(Radar).order_by(Radar.ordem))
+    ]
+    sem_posicao = [item(t, False) for t in catalogo if not t.radar]
+    propostas = sum(1 for t in catalogo if t.radar_fonte == FONTE_DA_PROPOSTA)
+    fora = [a for a in em_uso if a.radar in FORA_DO_PADRAO]
+    proibido = [a for a in fora if a.radar == "proibido"]
+    criticos = [a for a in fora if a.critico]
+    if fora:
+        criticos_txt = (
+            f"; {len(criticos)} {'são críticos' if len(criticos) > 1 else 'é crítico'}"
+            if criticos
+            else ""
+        )
+        frase = (
+            f"{_plural(len(fora), 'sistema usa', 'sistemas usam')} tecnologia que a Arquitetura "
+            f"quer fora da Aegea (Evitar ou Proibido){criticos_txt}."
+        )
+    else:
+        frase = (
+            "Entre os sistemas com tecnologia informada, nenhum usa versão marcada como "
+            "Evitar ou Proibido."
+        )
+    return PadroesSaida(
+        frase=frase,
+        sub=(
+            f"A posição de cada versão é decisão da Arquitetura; hoje {propostas} são proposta "
+            f"Peers e {len(sem_posicao)} estão sem posição."
+        ),
+        aneis=aneis,
+        sem_posicao=sem_posicao,
+        n_proposta_peers=propostas,
+        n_sem_posicao=len(sem_posicao),
+        padroes_em_uso=PadroesEmUso(
+            fora=_ids(fora), proibido=_ids(proibido), criticos=_ids(criticos)
+        ),
+    )
+
+
+def avaliacao(todos: Sequence[AtivoNaBase], recorte: Recorte) -> AvaliacaoSaida:
+    base = todos
+    visiveis = recorte.aplicar(base)
+    por_funcao = Counter(f for a in visiveis for f in a.funcoes)
+    atividades = cobertura(visiveis, sum(1 for n in por_funcao.values() if n >= 2))
+    linhas = [(a, i) for a in atividades for i in a.indicadores]
+    fortes = [i for _, i in linhas if i.pct >= 80]
+    fracos = sorted(
+        [(a, i) for a, i in linhas if i.n_base and i.nivel.startswith("N3")],
+        key=lambda x: x[1].pct,
+    )[:3]
+    distantes = "; ".join(i.label.lower() for _, i in fracos)
+    return AvaliacaoSaida(
+        texto_base=_texto_da_base(len(visiveis), base, recorte),
+        destaques=Destaques(
+            kicker="Evidências para o IT Score for Infrastructure & Operations (Gartner)",
+            headline=(
+                f"O inventário sustenta o nível 2 de maturidade ({len(fortes)} indicadores "
+                f"acima de 80%). Para o nível 3, os mais distantes são: {distantes}."
+            ),
+            sub=(
+                "6 das 25 atividades do IT Score dependem do inventário. Não é a nota da "
+                "Gartner: é a evidência para a autoavaliação. N2, N3 e N4 indicam o nível "
+                "de maturidade de cada indicador."
+            ),
+            pontos=[
+                PontoDestaque(
+                    label=a.en,
+                    n=f"{i.pct}%",
+                    txt=f"{i.label} ({i.nivel}): {i.n_ok} de {i.n_base} sistemas.",
+                    cta=f"Ver os {i.n_falta} que faltam",
+                    atividade=a.en,
+                    indicador=i.label,
+                    ids_falta=[UUID(x) for x in i.ids_falta],
+                )
+                for a, i in fracos
+            ],
+        ),
+        atividades=[
+            AtividadeDaAvaliacao(
+                en=a.en,
+                pt=a.pt,
+                objetivo=a.objetivo,
+                base=a.base,
+                ok=a.ok,
+                pct=a.pct,
+                indicadores=[
+                    IndicadorDaAvaliacao(
+                        label=i.label,
+                        nivel=i.nivel,
+                        nota=i.nota,
+                        n_base=i.n_base,
+                        n_ok=i.n_ok,
+                        n_falta=i.n_falta,
+                        pct=i.pct,
+                        ids_ok=[UUID(x) for x in i.ids_ok],
+                        ids_falta=[UUID(x) for x in i.ids_falta],
+                    )
+                    for i in a.indicadores
+                ],
+            )
+            for a in atividades
+        ],
+    )
+
+
+def busca(todos: Sequence[AtivoNaBase], recorte: Recorte, q: str, limite: int | None) -> BuscaSaida:
+    """Por nome, descrição, responsável e tecnologia. Quem bate no nome vem antes."""
+    termo = nome_normalizado(q)
+    if not termo:
+        return BuscaSaida(q=q, total=0, resultados=[])
+    achados = []
+    for a in recorte.aplicar(todos):
+        nome = nome_normalizado(a.nome)
+        if nome.startswith(termo):
+            peso = 0
+        elif termo in nome:
+            peso = 1
+        elif any(
+            termo in nome_normalizado(texto)
+            for texto in (
+                a.descricao,
+                a.responsavel_tecnico or "",
+                a.responsavel_negocio or "",
+                *(t.nome for t in a.tecnologias),
+            )
+        ):
+            peso = 2
+        else:
+            continue
+        achados.append((peso, a.nome, a))
+    achados.sort(key=lambda x: (x[0], x[1]))
+    return BuscaSaida(
+        q=q,
+        total=len(achados),
+        resultados=[
+            ResultadoDaBusca(
+                id=a.id,
+                nome=a.nome,
+                descricao=a.descricao,
+                resp=a.responsavel_tecnico or "",
+                area=a.areas[0] if a.areas else "",
+                n2=a.n2_nome or "",
+                owner=a.owner or "",
+                torre=a.torre_nome or "",
+                status=a.situacao,
+            )
+            for _, _, a in achados[:limite]
+        ],
+    )

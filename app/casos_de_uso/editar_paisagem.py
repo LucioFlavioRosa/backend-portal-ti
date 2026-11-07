@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import Text, cast, delete, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -40,7 +40,6 @@ from app.dominio.politica import (
     exigir_edicao_da_ficha,
 )
 from app.esquemas.ativos import (
-    AtivoResumo,
     Ficha,
     FuncoesEdicao,
     HospedagemEdicao,
@@ -57,7 +56,6 @@ CAMPOS_DE_RESPONSABILIDADE = (
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
-TETO_DA_LISTA = 50
 MOTIVO_DA_QUEBRA = {
     "descricao": "O que faz alterado",
     "situacao": "Situação alterada",
@@ -280,23 +278,3 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
     )
     sessao.flush()
     return montar_ficha(sessao, a, autor)
-
-
-def listar(sessao: Session, q: str | None) -> list[AtivoResumo]:
-    """A lista mínima para escolher um ativo. Os filtros de leitura entram na etapa 9."""
-    consulta = select(Ativo).order_by(Ativo.nome).limit(TETO_DA_LISTA)
-    termo = (q or "").strip()
-    if termo:
-        padrao = "%" + termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        consulta = consulta.where(cast(Ativo.nome, Text).ilike(padrao, escape="\\"))
-    return [
-        AtivoResumo(
-            id=a.id,
-            nome=a.nome,
-            natureza=a.natureza,
-            torre_id=a.torre_id,
-            situacao=a.situacao,
-            camada_arquitetura=a.camada_arquitetura,
-        )
-        for a in sessao.scalars(consulta)
-    ]
