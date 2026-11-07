@@ -1,0 +1,354 @@
+"""O cache das telas: não entrega o velho a quem escreveu, nem deixa a tela aberta a quem não lê."""
+
+# ruff: noqa: F401, F811
+
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.api import leituras
+from app.banco.tabelas_ativos import Ativo
+from app.casos_de_uso.cache_de_leituras import (
+    TETO_DE_TELAS,
+    CacheDeLeituras,
+    cache_para,
+    invalidar_todos,
+)
+from app.configuracao import obter_configuracao
+from app.dominio.inventario import Recorte
+from main import app
+from tests import apoio_de_ativos as apoio
+from tests.test_acesso_http import configuracao_real
+from tests.test_e2e_postgres import URL
+from tests.test_uma_base_so import (
+    _ativo,
+    _cache_limpo,
+    _inicio,
+    area,
+    cliente,
+    csrf,
+    sessao,
+)
+
+
+class Relogio:
+    def __init__(self):
+        self.agora = 0.0
+
+    def __call__(self):
+        return self.agora
+
+
+class Carga:
+    """Cada leitura devolve uma "base" diferente."""
+
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self):
+        self.n += 1
+        return [self.n]
+
+
+def _cache(ttl=10, piso=3):
+    r = Relogio()
+    return CacheDeLeituras(ttl, piso, r), r, Carga()
+
+
+def test_serve_a_mesma_ate_vencer():
+    c, r, carga = _cache()
+    assert c.fotografia(carga).base == [1]
+    r.agora = 9
+    assert c.fotografia(carga).base == [1]
+    r.agora = 10
+    assert c.fotografia(carga).base == [2]
+
+
+def test_ttl_zero_desliga():
+    c, _, carga = _cache(ttl=0)
+    assert [c.fotografia(carga).base, c.fotografia(carga).base] == [[1], [2]]
+
+
+def test_escrita_so_remonta_depois_do_piso():
+    c, r, carga = _cache()
+    c.fotografia(carga)
+    c.invalidar()
+    r.agora = 2.9
+    assert c.fotografia(carga).base == [1]
+    r.agora = 3
+    assert c.fotografia(carga).base == [2]
+
+
+def test_muitas_escritas_nao_remontam_mais_do_que_o_piso():
+    c, r, carga = _cache()
+    for i in range(100):
+        r.agora = i * 0.1
+        c.invalidar()
+        c.fotografia(carga)
+    assert carga.n == 4
+
+
+def test_escrita_durante_a_leitura_deixa_a_foto_velha():
+    c, r, carga = _cache()
+
+    def le_e_chega_escrita():
+        c.invalidar()
+        return carga()
+
+    c.fotografia(le_e_chega_escrita)
+    r.agora = 3
+    assert c.fotografia(carga).base == [2]
+
+
+def test_piso_conta_de_quando_a_leitura_comecou():
+    c, r, carga = _cache()
+
+    def demorada():
+        r.agora = 5
+        return carga()
+
+    c.fotografia(demorada)
+    c.invalidar()
+    assert c.fotografia(carga).base == [2]
+
+
+def test_sem_escrita_o_piso_nao_remonta():
+    c, r, carga = _cache()
+    c.fotografia(carga)
+    r.agora = 5
+    assert c.fotografia(carga).base == [1]
+
+
+def test_erro_ao_carregar_nao_fica_guardado_nem_prende_a_trava():
+    c, _, carga = _cache()
+
+    def falha():
+        raise ValueError
+
+    with pytest.raises(ValueError):
+        c.fotografia(falha)
+    assert c.fotografia(carga).base == [1]
+
+
+def test_erro_ao_remontar_nao_perde_a_foto_anterior():
+    c, r, carga = _cache()
+    c.fotografia(carga)
+    r.agora = 11
+
+    def falha():
+        raise ValueError
+
+    with pytest.raises(ValueError):
+        c.fotografia(falha)
+    assert c.fotografia(carga).base == [2]
+
+
+def _em_paralelo(alvos):
+    threads = [threading.Thread(target=a) for a in alvos]
+    for t in threads:
+        t.start()
+    return threads
+
+
+def test_enquanto_uma_remonta_os_outros_recebem_a_anterior():
+    c, r, carga = _cache()
+    c.fotografia(carga)
+    r.agora = 11
+    montando, liberar = threading.Event(), threading.Event()
+
+    def devagar():
+        montando.set()
+        liberar.wait(5)
+        return carga()
+
+    [t] = _em_paralelo([lambda: c.fotografia(devagar)])
+    assert montando.wait(5)
+    assert c.fotografia(lambda: pytest.fail("não devia remontar")).base == [1]
+    liberar.set()
+    t.join(5)
+    assert c.fotografia(lambda: pytest.fail("já está pronta")).base == [2]
+
+
+def test_sem_foto_muitos_pedidos_carregam_uma_vez():
+    c = CacheDeLeituras(10)
+    carga = Carga()
+    barreira = threading.Barrier(8)
+    bases = []
+
+    def pedir():
+        barreira.wait(5)
+        bases.append(c.fotografia(carga).base)
+
+    for t in _em_paralelo([pedir] * 8):
+        t.join(5)
+    assert bases == [[1]] * 8
+    assert carga.n == 1
+
+
+def test_tela_e_montada_uma_vez_por_foto_e_morre_com_ela():
+    c, r, carga = _cache()
+    vezes = []
+
+    def montar():
+        vezes.append(1)
+        return "json"
+
+    foto = c.fotografia(carga)
+    assert foto.tela("a", montar) == foto.tela("a", montar) == "json"
+    assert len(vezes) == 1
+    r.agora = 10
+    assert c.fotografia(carga).tela("a", montar) == "json"
+    assert len(vezes) == 2
+
+
+def test_chaves_de_tela_nao_se_misturam():
+    c, _, carga = _cache()
+    foto = c.fotografia(carga)
+    assert (foto.tela("a", lambda: 1), foto.tela("b", lambda: 2)) == (1, 2)
+
+
+def test_erro_ao_montar_a_tela_nao_fica_guardado():
+    c, _, carga = _cache()
+    foto = c.fotografia(carga)
+
+    def falha():
+        raise ValueError
+
+    with pytest.raises(ValueError):
+        foto.tela("a", falha)
+    assert foto.tela("a", lambda: 1) == 1
+
+
+def test_teto_de_telas_deixa_de_guardar_mas_responde():
+    c, _, carga = _cache()
+    foto = c.fotografia(carga)
+    for i in range(TETO_DE_TELAS):
+        foto.tela(i, lambda: "x")
+    vezes = []
+
+    def montar():
+        vezes.append(1)
+        return "y"
+
+    assert foto.tela("nova", montar) == foto.tela("nova", montar) == "y"
+    assert len(vezes) == 2
+
+
+# -- conexão e trava ------------------------------------------------------------------------
+
+
+def test_quem_espera_a_tela_nao_segura_conexao(monkeypatch):
+    """Medido na etapa 9: com 10 conexões, a API parava com a CPU em zero até o tempo limite."""
+    engine = create_engine(URL, pool_size=1, max_overflow=0, pool_timeout=3)
+    monkeypatch.setattr(leituras.base_do_inventario, "carregar", lambda _s: [])
+    cache = CacheDeLeituras(100)
+    recorte = Recorte()
+    montando, liberar = threading.Event(), threading.Event()
+    erros = []
+    respostas = []
+
+    def constroi():
+        with Session(engine) as s:
+
+            def montar(_base):
+                montando.set()
+                liberar.wait(5)
+                # Precisa da única conexão, que o outro pedido não pode estar segurando.
+                return s.scalar(text("select 1"))
+
+            try:
+                respostas.append(leituras.tela(s, cache, recorte, "k", montar).body)
+            except Exception as e:  # noqa: BLE001
+                erros.append(e)
+
+    def espera():
+        with Session(engine) as s:
+            s.scalar(text("select 1"))
+            respostas.append(leituras.tela(s, cache, recorte, "k", lambda _b: 2).body)
+
+    a = threading.Thread(target=constroi)
+    a.start()
+    assert montando.wait(5)
+    b = threading.Thread(target=espera)
+    b.start()
+    b.join(0.5)
+    liberar.set()
+    a.join(10)
+    b.join(10)
+    engine.dispose()
+    assert erros == []
+    assert respostas == [b"1", b"1"]
+
+
+# -- ligado, pela API --------------------------------------------------------------------
+
+
+@pytest.fixture
+def com_cache():
+    def configuracao():
+        c = configuracao_real()
+        return c.model_copy(
+            update={"leituras_cache_segundos": 300.0, "leituras_piso_segundos": 0.0}
+        )
+
+    app.dependency_overrides[obter_configuracao] = configuracao
+    invalidar_todos()
+    yield cache_para(300.0, 0.0)
+    invalidar_todos()
+
+
+def test_tela_fica_guardada_ate_uma_escrita(cliente, csrf, area, sessao, com_cache):
+    a = _ativo(cliente, csrf, area)
+    assert a["id"] in _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
+    # Por fora da API: ninguém avisou o cache, e é isso que mostra que ele guardou.
+    sessao.get(Ativo, a["id"]).situacao = "confirmar"
+    sessao.flush()
+    assert a["id"] in _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
+    b = _ativo(cliente, csrf, area)
+    ids = _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
+    assert b["id"] in ids
+    assert a["id"] not in ids
+
+
+def test_escrita_que_falhou_nao_invalida(cliente, csrf, area, sessao, com_cache):
+    a = _ativo(cliente, csrf, area)
+    _inicio(cliente)
+    sessao.get(Ativo, a["id"]).situacao = "confirmar"
+    sessao.flush()
+    r = cliente.post("/api/ativos", json={}, headers=csrf)
+    assert r.status_code == 422
+    assert a["id"] in _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
+
+
+def test_recorte_diferente_nao_recebe_a_tela_de_outro(cliente, csrf, area, sessao, com_cache):
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
+    b = _ativo(cliente, csrf, area)
+    assert {a["id"], b["id"]} <= set(_inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"])
+    assert _inicio(cliente, torre=t.id)["numeros"]["sistemas_em_uso"]["ids"] == [a["id"]]
+
+
+def test_cache_nao_abre_a_tela_para_quem_nao_le(sessao, cliente, com_cache):
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert cliente.get("/api/inicio").status_code == 200
+    sem_sessao = TestClient(app)
+    assert sem_sessao.get("/api/inicio").status_code == 401
+    apoio.entra_com_papel(cliente, sessao, None)
+    assert cliente.get("/api/inicio").status_code == 403
+
+
+def test_situacao_invalida_continua_422_com_o_cache(cliente, csrf, com_cache):
+    assert cliente.get("/api/inicio", params={"situacao": "x"}).status_code == 422
+    assert cliente.get("/api/inicio", params={"situacao": "x"}).status_code == 422
+
+
+def test_cache_devolve_o_mesmo_contrato(cliente, csrf, area, com_cache):
+    _ativo(cliente, csrf, area)
+    primeira = cliente.get("/api/ativos")
+    segunda = cliente.get("/api/ativos")
+    assert primeira.headers["content-type"] == "application/json"
+    assert primeira.json() == segunda.json()
+    assert primeira.json()[0]["completude"] >= 0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
@@ -18,15 +19,23 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic_core import to_json
 
 from app.api.dependencias import UsuarioLogado, exigir_bandeira
+from app.api.leituras import CacheDoPedido, base_guardada, conferir_situacao, tela
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
-from app.casos_de_uso import anexar_evidencia, ler_ficha, registrar_ativo, responder_ficha
+from app.casos_de_uso import (
+    anexar_evidencia,
+    ler_ficha,
+    ler_telas,
+    registrar_ativo,
+    responder_ficha,
+)
 from app.casos_de_uso import editar_paisagem as edicao
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import TODAS_AS_SITUACOES, TODAS_AS_TORRES, AtivoNaBase, Recorte
 from app.esquemas.ativos import (
-    AtivoResumo,
     EvidenciaSaida,
     Ficha,
     FuncoesEdicao,
@@ -43,6 +52,7 @@ from app.esquemas.ativos import (
     RespostaEdicao,
     VersaoEntrada,
 )
+from app.esquemas.leituras import AtivoDaBase
 
 rotas = APIRouter(prefix="/api", tags=["ativos"])
 
@@ -79,13 +89,42 @@ def registrar(sessao: SessaoDoPedido, usuario: QuemRegistra, dados: RegistroDeAt
     return registrar_ativo.registrar(sessao, dados, usuario)
 
 
-@rotas.get("/ativos")
+@rotas.get("/ativos", response_model=list[AtivoDaBase])
 def listar(
     sessao: SessaoDoPedido,
     _usuario: QuemLe,
+    cache: CacheDoPedido,
     q: Annotated[str | None, Query(max_length=100)] = None,
-) -> list[AtivoResumo]:
-    return edicao.listar(sessao, q)
+    torre: str = TODAS_AS_TORRES,
+    situacao: str = TODAS_AS_SITUACOES,
+    natureza: str | None = None,
+    camada: str | None = None,
+    hospedagem: str | None = None,
+    pagina: Annotated[int | None, Query(ge=1)] = None,
+    limite: Annotated[int | None, Query(ge=1, le=1000)] = None,
+) -> Response:
+    recorte = Recorte(torre=torre, situacao=situacao)
+
+    def montar(base: Sequence[AtivoNaBase]) -> list[AtivoDaBase]:
+        return ler_telas.ativos(
+            base,
+            recorte,
+            natureza=natureza,
+            camada=camada,
+            hospedagem=hospedagem,
+            q=q,
+            pagina=pagina,
+            limite=limite,
+        )
+
+    if q:
+        # O texto digitado não vira chave: expulsaria as telas.
+        conferir_situacao(sessao, situacao)
+        return Response(
+            content=to_json(montar(base_guardada(sessao, cache))), media_type="application/json"
+        )
+    chave = ("ativos", natureza, camada, hospedagem, pagina, limite)
+    return tela(sessao, cache, recorte, chave, montar)
 
 
 @rotas.get("/ativos/{id}")

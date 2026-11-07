@@ -11,11 +11,13 @@ from app.api import (
     catalogo,
     classificacao,
     grafo,
+    leituras,
     organizacao,
     qualidade,
     vocabulario,
 )
 from app.api.erros import registrar_tratadores
+from app.api.invalidar_leituras import InvalidarLeiturasMiddleware
 
 # O SQLAlchemy só resolve chaves entre módulos depois de todas as tabelas importadas.
 from app.banco import (  # noqa: F401
@@ -24,8 +26,10 @@ from app.banco import (  # noqa: F401
     tabelas_organizacao,
     tabelas_vocabulario,
 )
+from app.banco.sessao import PEDIDOS_SIMULTANEOS
 from app.configuracao import obter_configuracao
 from app.observabilidade import configurar_observabilidade
+from app.seguranca.limite_de_concorrencia import LimiteDeConcorrenciaMiddleware
 from app.seguranca.limite_de_taxa import LimiteDeTaxaMiddleware, RegistroDeBaldes
 from app.seguranca.protecao_http import CabecalhosDeSegurancaMiddleware, LimiteDeCorpoMiddleware
 from app.seguranca.verificacao_de_producao import conferir
@@ -46,7 +50,9 @@ def criar_app() -> FastAPI:
     )
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
-    # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, rotas.
+    # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, fila, invalidação, rotas.
+    app.add_middleware(InvalidarLeiturasMiddleware)
+    app.add_middleware(LimiteDeConcorrenciaMiddleware, simultaneos=PEDIDOS_SIMULTANEOS)
     app.add_middleware(
     LimiteDeCorpoMiddleware,
     maximo=configuracao.tamanho_maximo_do_corpo,
@@ -86,6 +92,7 @@ def criar_app() -> FastAPI:
     app.include_router(catalogo.rotas)
     app.include_router(qualidade.rotas)
     app.include_router(classificacao.rotas)
+    app.include_router(leituras.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])
     def saude() -> dict[str, str]:

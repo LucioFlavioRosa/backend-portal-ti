@@ -71,6 +71,12 @@ class Configuracao(BaseSettings):
     #: no ato. `0` relê o banco a cada requisição.
     autorizacao_cache_segundos: float = 300.0
 
+    #: Por quanto tempo a outra réplica pode mostrar uma tela sem a escrita mais recente.
+    #: `0` remonta a cada pedido: em 1 vCPU, isso derruba o pico (spec §12).
+    leituras_cache_segundos: float = 10.0
+    #: Intervalo mínimo entre remontagens, mesmo com escrita: limita a CPU no pico.
+    leituras_piso_segundos: float = 3.0
+
     #: Explícitos: com credenciais, o curinga liberaria qualquer verbo e cabeçalho. O
     #: navegador recusa no preflight o que faltar aqui, e toda escrita morre.
     metodos_permitidos: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]

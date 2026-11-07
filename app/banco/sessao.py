@@ -33,6 +33,9 @@ def _e_postgres_do_azure(url) -> bool:
 #: Teto por réplica: `--workers 1`, no máximo 2 réplicas, logo até 20 conexões no B1ms.
 TAMANHO_DO_POOL = 5
 MAXIMO_EXTRA = 5
+#: Teto de pedidos em andamento (`seguranca/limite_de_concorrencia.py`). Precisa caber no pool;
+#: a folga é dos arquivos e da sonda, que passam sem fila e também usam o banco.
+PEDIDOS_SIMULTANEOS = TAMANHO_DO_POOL + MAXIMO_EXTRA - 2
 
 
 def argumentos_do_engine() -> dict[str, object]:

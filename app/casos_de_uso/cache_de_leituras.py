@@ -1,0 +1,127 @@
+"""As telas em memória por alguns segundos. Sem isto, 1 vCPU serve 4 pedidos por segundo (§12).
+
+Montar a base custa ~300 ms de CPU e o pico pede 67 pedidos por segundo; as telas são as mesmas
+para quem lê. Cada tela vive dentro da fotografia da base de que saiu, então nenhuma tela guardada
+é mais velha do que a base.
+
+Uma escrita marca a fotografia como velha, mas a próxima só sai depois do `piso`: com gente
+preenchendo ficha no pico, remontar a cada escrita tomaria a CPU inteira. Enquanto uma remonta,
+os outros pedidos recebem a anterior em vez de enfileirar.
+
+O que se paga: depois de salvar, as telas atrasam até o `piso` nesta réplica e até o `ttl` na
+outra. A ficha não passa por aqui e mostra sempre a escrita.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Hashable, Sequence
+from typing import Any
+
+from app.dominio.inventario import AtivoNaBase
+
+#: `torre` e `situacao` são livres na URL, e a chave vem delas: o teto limita a memória.
+TETO_DE_TELAS = 128
+PISO_ENTRE_REMONTAGENS = 3.0
+
+
+class Fotografia:
+    def __init__(self, base: Sequence[AtivoNaBase], montada_em: float, geracao: int) -> None:
+        self.base = base
+        self.montada_em = montada_em
+        self.geracao = geracao
+        self._telas: dict[Hashable, Any] = {}
+        self._travas: dict[Hashable, threading.Lock] = {}
+        self._trava = threading.Lock()
+
+    def tela(self, chave: Hashable, montar: Callable[[], Any]) -> Any:
+        with self._trava:
+            if chave in self._telas:
+                return self._telas[chave]
+            trava = self._travas.setdefault(chave, threading.Lock())
+        with trava:
+            with self._trava:
+                if chave in self._telas:
+                    return self._telas[chave]
+            valor = montar()
+            with self._trava:
+                if len(self._telas) < TETO_DE_TELAS:
+                    self._telas[chave] = valor
+            return valor
+
+
+class CacheDeLeituras:
+    def __init__(
+        self,
+        ttl_segundos: float,
+        piso_segundos: float = PISO_ENTRE_REMONTAGENS,
+        relogio: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._ttl = ttl_segundos
+        self._piso = piso_segundos
+        self._relogio = relogio
+        self._trava = threading.Lock()
+        self._remontando = threading.Lock()
+        self._foto: Fotografia | None = None
+        self._geracao = 0
+
+    @property
+    def ligado(self) -> bool:
+        return self._ttl > 0
+
+    def invalidar(self) -> None:
+        with self._trava:
+            self._geracao += 1
+
+    def _vale(self, foto: Fotografia, geracao: int) -> bool:
+        idade = self._relogio() - foto.montada_em
+        return idade < self._piso or (foto.geracao == geracao and idade < self._ttl)
+
+    def _atual(self) -> tuple[Fotografia | None, int]:
+        with self._trava:
+            return self._foto, self._geracao
+
+    def fotografia(self, carregar: Callable[[], Sequence[AtivoNaBase]]) -> Fotografia:
+        if not self.ligado:
+            return Fotografia(carregar(), self._relogio(), 0)
+        foto, geracao = self._atual()
+        if foto is not None:
+            if self._vale(foto, geracao) or not self._remontando.acquire(blocking=False):
+                return foto
+        else:
+            self._remontando.acquire()
+        try:
+            foto, geracao = self._atual()
+            # Quem esperou a trava pode encontrar pronto o que ia montar.
+            if foto is not None and self._vale(foto, geracao):
+                return foto
+            # A hora e a geração são de ANTES de ler: escrita durante a leitura deixa a foto velha.
+            montada_em = self._relogio()
+            nova = Fotografia(carregar(), montada_em, geracao)
+            with self._trava:
+                self._foto = nova
+            return nova
+        finally:
+            self._remontando.release()
+
+
+_registro: dict[tuple[float, float], CacheDeLeituras] = {}
+_trava_do_registro = threading.Lock()
+
+
+def cache_para(
+    ttl_segundos: float, piso_segundos: float = PISO_ENTRE_REMONTAGENS
+) -> CacheDeLeituras:
+    with _trava_do_registro:
+        chave = (ttl_segundos, piso_segundos)
+        if chave not in _registro:
+            _registro[chave] = CacheDeLeituras(ttl_segundos, piso_segundos)
+        return _registro[chave]
+
+
+def invalidar_todos() -> None:
+    with _trava_do_registro:
+        caches = list(_registro.values())
+    for cache in caches:
+        cache.invalidar()

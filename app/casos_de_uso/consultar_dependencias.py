@@ -57,7 +57,7 @@ class DependenciasDoAtivo:
     funcoes: tuple[tuple[str, str], ...]
 
 
-def _lado(d: Dependencia, ativo_id: UUID) -> str:
+def lado_da_ligacao(d: Dependencia, ativo_id: UUID) -> str:
     if d.destino_externo:
         return d.sentido_externo or "depende"
     if d.tipo == "dados":
@@ -65,7 +65,7 @@ def _lado(d: Dependencia, ativo_id: UUID) -> str:
     return "depende" if d.destino_id == ativo_id else "derruba"
 
 
-def _outro(d: Dependencia, ativo_id: UUID, nomes: dict[UUID, str]) -> str:
+def outro_da_ligacao(d: Dependencia, ativo_id: UUID, nomes: dict[UUID, str]) -> str:
     if d.destino_externo:
         return d.destino_externo
     return nomes.get(d.origem_id if d.destino_id == ativo_id else d.destino_id, "")
@@ -89,14 +89,14 @@ def dependencias_do_ativo(sessao: Session, ativo_id: UUID, marcas: Marcas) -> De
     }
     ligacoes = []
     for d in linhas:
-        lado = _lado(d, ativo_id)
+        lado = lado_da_ligacao(d, ativo_id)
         saida = saida_da_ligacao(d, nomes, ativo_id)
         grupo = "externos" if d.destino_externo else {"depende": "depende_de"}.get(lado, lado)
         grupos[grupo].append(saida)
         ligacoes.append(
             Ligacao(
                 tipo=d.tipo,
-                outro=_outro(d, ativo_id, nomes),
+                outro=outro_da_ligacao(d, ativo_id, nomes),
                 lado=lado,
                 grau=d.grau,
                 detalhada=bool(d.meio and d.frequencia and d.mantido_por),

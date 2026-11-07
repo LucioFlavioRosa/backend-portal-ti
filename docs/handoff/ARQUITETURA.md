@@ -74,10 +74,10 @@ As pastas são **camadas**. Os arquivos dentro delas levam o nome do
 
 ### 2.1 Uma invariante que sustenta as leituras
 
-**A base é uma só.** `app/dominio/base.py` define o filtro `Recorte` (torre,
-situação, busca, natureza, camada, hospedagem), e `app/banco/filtros_sql.py` é o
-**único** lugar que o traduz em SQL. Toda contagem de toda tela usa o mesmo
-recorte. O QA do protótipo conferiu, por exemplo, que "152 sistemas em uso" no
+**A base é uma só.** `app/casos_de_uso/base_do_inventario.py` monta a lista de
+ativos com as mesmas funções da ficha, e `app/dominio/inventario.py` define o
+`Recorte` (torre e situação), **único** filtro das contagens (decisão T13). Toda
+contagem de toda tela usa o mesmo recorte. O QA do protótipo conferiu, por exemplo, que "152 sistemas em uso" no
 Início é o mesmo número da base filtrada e do Tech for Business; uma consulta
 que monte `where` próprio quebra essa garantia sem ninguém ver.
 
