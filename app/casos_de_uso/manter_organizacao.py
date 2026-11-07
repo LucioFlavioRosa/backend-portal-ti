@@ -154,6 +154,9 @@ def remover_torre(sessao: Session, id: str) -> None:
         raise NaoEncontrado("Torre não encontrada.")
     if registro.business_partners:
         raise RegraViolada(_GRUPO_FIXO)
+    # A mesma trava da concessão de acesso (0019): o escopo não tem chave estrangeira,
+    # e só ela impede contar zero acessos enquanto alguém concede um.
+    sessao.execute(select(func.pg_advisory_xact_lock(func.chave_da_torre(id))))
     _remover(
         sessao,
         registro,
@@ -367,7 +370,9 @@ def _trocar_com_a_vizinha(  # noqa: PLR0913
     """
     travadas = sessao.scalars(select(tabela).where(filtro).order_by(tabela.id).with_for_update())
     fila = sorted(travadas, key=lambda x: tuple(getattr(x, c.key) for c in ordem))
-    i = next(n for n, x in enumerate(fila) if x.id == id)
+    i = next((n for n, x in enumerate(fila) if x.id == id), None)
+    if i is None:
+        raise NaoEncontrado("Esta caixa acabou de ser removida. Recarregue a página.")
     j = i - 1 if movimento.direcao == "anterior" else i + 1
     if not 0 <= j < len(fila):
         return

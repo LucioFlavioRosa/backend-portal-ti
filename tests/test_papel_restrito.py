@@ -253,6 +253,11 @@ def test_caixa_do_organograma_vazia_se_apaga(tabela, sessao_restrita):
     sessao_restrita.execute(text(f"delete from {tabela} where false"))  # noqa: S608
 
 
+def test_a_aplicacao_toma_a_trava_comum_da_torre(sessao_restrita):
+    """A remoção de torre toma a mesma trava que a concessão de acesso (0019)."""
+    sessao_restrita.execute(text("select pg_advisory_xact_lock(chave_da_torre('qualquer'))"))
+
+
 def test_o_lider_da_ti_se_mantem_e_nao_se_apaga(sessao_restrita):
     sessao_restrita.execute(text("update lider_da_ti set versao = versao"))
     with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
