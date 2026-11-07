@@ -33,7 +33,7 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 | GET | `/api/saude` | público | `{"situacao":"ok","ambiente":…}`. É a sonda da infra |
 | GET | `/api/auth/login` | público | começa o OIDC |
 | GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
-| POST | `/api/auth/logout` | logado | encerra |
+| POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
 | GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
 

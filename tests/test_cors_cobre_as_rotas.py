@@ -34,9 +34,8 @@ cabeçalho fora da lista segura pediria preflight, e este teste ficaria calado.
 Se algum dia existir rota `HEAD` de propósito, reveja a exclusão.
 """
 
-from starlette.routing import Route
-
 from app.configuracao import Configuracao
+from tests.rotas_do_app import rotas_do_app
 
 
 def _verbos_realmente_usados() -> set[str]:
@@ -53,9 +52,8 @@ def _verbos_realmente_usados() -> set[str]:
     from main import app
 
     verbos: set[str] = set()
-    for rota in app.routes:
-        if isinstance(rota, Route) and rota.methods:
-            verbos |= {m for m in rota.methods if m not in {"HEAD", "OPTIONS"}}
+    for rota in rotas_do_app(app):
+        verbos |= {m for m in rota.metodos if m not in {"HEAD", "OPTIONS"}}
     return verbos
 
 
@@ -69,6 +67,15 @@ def test_cors_libera_todo_verbo_que_alguma_rota_usa() -> None:
         "a tela acusa 'servidor fora do ar' com a API de pé. "
         "Acrescente o verbo a `metodos_permitidos` em app/configuracao.py."
     )
+
+
+def test_a_varredura_enxerga_as_rotas_dos_routers_incluidos() -> None:
+    """Sem isto, o teste acima passa olhando só `/api/saude`.
+
+    Desde o FastAPI 0.162, `app.routes` guarda cada router incluído num objeto
+    próprio, e as rotas dele não aparecem como `Route`.
+    """
+    assert {"GET", "POST", "PUT", "PATCH", "DELETE"} <= _verbos_realmente_usados()
 
 
 def test_o_put_da_concessao_esta_coberto() -> None:
