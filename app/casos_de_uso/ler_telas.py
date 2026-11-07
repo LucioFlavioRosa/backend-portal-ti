@@ -527,16 +527,24 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     )
     for a in visiveis:
         por_n2[a.torre_id][a.n2_id].append(a)
-    todos_os_n2 = {x.id: x for x in sessao.scalars(select(N2).order_by(N2.nome))}
     n2s: dict[str, list[N2]] = defaultdict(list)
-    for x in todos_os_n2.values():
+    for x in sessao.scalars(select(N2).order_by(N2.nome)):
         n2s[x.torre_id].append(x)
+
+    def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
+        return N2NaArvore(
+            id=id,
+            n2=nome,
+            owner=owner or A_DEFINIR,
+            n_ativos=len(lista),
+            ativos=[_mini(a) for a in lista],
+        )
 
     def montar(id: str | None, nome: str, lider: str) -> TorreNaArvore:
         grupos = por_n2.get(id, {})
         todos = [a for lista in grupos.values() for a in lista]
         da_torre = n2s.get(id, [])
-        de_outra_torre = [todos_os_n2[k] for k in grupos if k and todos_os_n2[k].torre_id != id]
+        ids_da_torre = {x.id for x in da_torre}
         return TorreNaArvore(
             torre=nome,
             lider=lider,
@@ -546,13 +554,13 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             n_ativos=len(todos),
             n_sem_responsavel=sum(1 for a in todos if a.sem_responsavel),
             n2=[
-                N2NaArvore(
-                    n2=x.nome,
-                    owner=x.owner or A_DEFINIR,
-                    n_ativos=len(grupos.get(x.id, ())),
-                    ativos=[_mini(a) for a in grupos.get(x.id, ())],
-                )
-                for x in [*da_torre, *de_outra_torre]
+                *(no(x.id, x.nome, x.owner, grupos.get(x.id, ())) for x in da_torre),
+                # O N2 foi para outra torre, ou já nem existe: o ativo diz como ele se chamava.
+                *(
+                    no(k, lista[0].n2_nome or k, lista[0].owner, lista)
+                    for k, lista in grupos.items()
+                    if k and k not in ids_da_torre
+                ),
             ],
             sem_n2=[_mini(a) for a in grupos.get(None, ())],
         )

@@ -151,6 +151,8 @@ class AtivoMini(BaseModel):
 
 
 class N2NaArvore(BaseModel):
+    #: Identifica o quadro: nome e owner podem repetir entre torres.
+    id: str
     n2: str
     owner: str
     n_ativos: int

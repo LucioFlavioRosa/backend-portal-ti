@@ -1,5 +1,6 @@
 """G1-G4, G7, H2, H3, H5, K1 e a regra de ouro: toda tela conta a mesma base, sem N+1."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from app.banco.sessao import obter_sessao
 from app.banco.tabelas_ativos import Ativo, ExcecaoDeTecnologia, SeloAprovacao
 from app.banco.tabelas_organizacao import N2, Pessoa
 from app.banco.tabelas_vocabulario import Funcao
-from app.casos_de_uso import base_do_inventario
+from app.casos_de_uso import base_do_inventario, ler_telas
 from app.configuracao import obter_configuracao
 from app.dominio.inventario import AtivoNaBase, Recorte
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -560,6 +561,26 @@ def test_g1_ativo_de_torre_inativa_nao_some_da_arvore(cliente, csrf, area, sessa
     assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
     nomes = [x["torre"] for x in cliente.get("/api/tech-for-business").json()["arvore"]["torres"]]
     assert t.nome in nomes
+
+
+def test_n2_apagado_depois_da_fotografia_nao_derruba_a_arvore(sessao):
+    """A tela pode sair de uma base de até 10 s atrás, com a tabela de N2 já mudada."""
+    a = replace(_a(torre=None), n2_id="n2-apagado", n2_nome="N2 Antigo", owner="Owner Antigo")
+    arvore = ler_telas._arvore(sessao, [a], Recorte())
+    sem_torre = next(t for t in arvore.torres if t.torre == "Sem torre")
+    [no] = sem_torre.n2
+    assert (no.id, no.n2, no.owner, no.n_ativos) == ("n2-apagado", "N2 Antigo", "Owner Antigo", 1)
+
+
+def test_n2_de_mesmo_nome_em_torres_diferentes_tem_ids_diferentes(cliente, csrf, area, sessao):
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    n1 = N2(id=f"n2-{apoio.sufixo()}", torre_id=t1.id, nome="Infra", owner="Mesmo", versao=1)
+    n2 = N2(id=f"n2-{apoio.sufixo()}", torre_id=t2.id, nome="Infra", owner="Mesmo", versao=1)
+    sessao.add_all([n1, n2])
+    sessao.flush()
+    arvore = cliente.get("/api/tech-for-business").json()["arvore"]
+    ids = {x["id"] for t in arvore["torres"] for x in t["n2"] if x["n2"] == "Infra"}
+    assert ids == {n1.id, n2.id}
 
 
 def test_torre_inativa_e_vazia_nao_aparece(cliente, csrf, sessao):
