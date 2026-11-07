@@ -32,3 +32,7 @@ def rotas_do_app(app) -> Iterator[Rota]:
         elif hasattr(r, "effective_route_contexts"):
             for c in r.effective_route_contexts():
                 yield Rota(c.path, frozenset(c.methods), c.dependant)
+        else:
+            # `Mount` e subapps teriam rotas que esta varredura não vê: falhar é melhor
+            # do que conferir menos do que parece.
+            raise TypeError(f"Tipo de rota que a varredura não percorre: {type(r).__name__}")

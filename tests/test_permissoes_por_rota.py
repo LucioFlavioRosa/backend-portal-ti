@@ -9,8 +9,8 @@ reclassificação e mudava datas. Três conferências:
 
 O selo, a resolução e a correção de divergência e o pedido de reclassificação
 precisam de estado próprio (aprovador, divergência aberta, pedido pendente) e
-têm a matriz nos seus arquivos: `test_selo.py`, `test_divergencias.py` e
-`test_reclassificacao.py`. A evidência, em `test_evidencia_no_blob.py`.
+têm os testes HTTP de permissão em `test_selo.py` e `test_reclassificacao.py`. A
+evidência, em `test_evidencia_no_blob.py`.
 """
 
 # ruff: noqa: F401, F811
@@ -238,9 +238,23 @@ def test_cada_papel_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, p
             metodo, _url(caminho), json=CORPOS.get((metodo, caminho), {}), headers=csrf
         )
         pode = papel is not None and regra in PAPEIS[papel]
-        if (resposta.status_code == 403) == pode:
-            erradas[f"{metodo} {caminho}"] = (regra, resposta.status_code)
+        # Para quem pode, a autorização roda antes de validar caminho e corpo: o 404 ou o
+        # 422 que vier depois prova que ela deixou passar. Para quem não pode, o 403
+        # precisa ser o da bandeira, e não de CSRF, conta ou escopo.
+        motivo = _motivo_esperado(regra, papel)
+        if pode == (resposta.status_code == 403) or (
+            not pode and motivo not in resposta.json().get("detalhe", "")
+        ):
+            erradas[f"{metodo} {caminho}"] = (regra, resposta.status_code, resposta.text[:120])
     assert erradas == {}
+
+
+def _motivo_esperado(regra: str, papel: str | None) -> str:
+    if papel is None:
+        return "ainda não foi liberado"
+    if regra == "administra_acessos":
+        return "não administra acessos"
+    return f"permissão {regra}"
 
 
 # -- 3: edição da ficha, com ativo e escopo de verdade ---------------------------------
