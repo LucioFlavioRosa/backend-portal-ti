@@ -36,6 +36,10 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 | POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
 | GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
+| GET | `/api/acessos/diretorio?q=` | `administra_acessos` | membros do grupo do Entra ID que ainda não entram no portal: `[{oid, nome, email, pessoa_id, usuario_id, tem_acesso}]`. 503 com a frase se o grupo não estiver configurado (`ENTRA_GRUPO_ID`) ou a Graph não responder |
+| POST | `/api/acessos/do-diretorio` | `administra_acessos` | `{oid}`: cria o usuário de quem é do grupo e ainda não entrou, sem papel, e devolve `{usuario_id}` (201) para seguir com `PUT /api/acessos/{id}`. O primeiro login o acha pelo `oid`. 404 se o `oid` não for do grupo; 409 se o e-mail já for de outra conta |
+| GET | `/api/diretorio/membros?q=` | `administra_dicionarios` | os mesmos membros, todos, para o cadastro de pessoas |
+| POST | `/api/organizacao/pessoas/do-diretorio` | `administra_dicionarios` | `{oids}` (nulo: todos): cadastra como pessoa quem ainda não está, pelo e-mail, e liga ao usuário que já existir. Devolve `{novas, ja_havia}` (201). 404 se algum `oid` não for do grupo |
 
 **Códigos de `/?erro=`.** A URL leva só o código, e o front mantém a frase de cada um, para
 um link forjado não mostrar texto qualquer como se fosse do portal. Código desconhecido vira

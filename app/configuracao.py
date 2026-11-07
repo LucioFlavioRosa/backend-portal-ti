@@ -41,6 +41,11 @@ class Configuracao(BaseSettings):
     #: Precisa bater com o App Registration, ou o login falha com `AADSTS50011`.
     entra_redirect_uri: str = "http://localhost:8000/api/auth/callback"
     entra_autoridade: str = "https://login.microsoftonline.com"
+    #: O grupo do Entra de quem usa o portal: a lista para escolher responsáveis e
+    #: conceder acesso antes do primeiro login. Vazio, essas telas dizem que falta.
+    entra_grupo_id: str | None = None
+    #: Membros inventados no lugar da Graph, para o ambiente local. Produção recusa.
+    diretorio_mock: bool = False
 
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"

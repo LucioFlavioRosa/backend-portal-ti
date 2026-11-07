@@ -36,6 +36,10 @@ class Conflito(ErroDeDominio):
     """O estado de agora recusa o pedido, que não tem defeito. Vira 409."""
 
 
+class Indisponivel(ErroDeDominio):
+    """Um serviço de fora não está configurado ou não respondeu. Vira 503."""
+
+
 class NaoAutorizado(ErroDeDominio):
     """A operação foi recusada. Vira 403.
 

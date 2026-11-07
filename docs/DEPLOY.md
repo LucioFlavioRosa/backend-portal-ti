@@ -25,6 +25,32 @@ update usuario
 
 Os demais acessos se concedem pela administração de acessos.
 
+## Grupo do Entra ID
+
+Só o grupo do portal entra, e o portal lê o grupo para escolher responsáveis e conceder
+acesso antes do primeiro login (`/api/diretorio/membros`, `/api/acessos/diretorio`).
+
+1. **Só o grupo entra:** `exigir_atribuicao_de_usuario = true` no `terraform.tfvars`, e o
+   grupo atribuído ao Enterprise Application do portal no Entra ID.
+2. **Ler o grupo:** a permissão de **aplicação** `GroupMember.Read.All` da Microsoft Graph
+   no App Registration, com consentimento de administrador do tenant. Em `entra.tf`, no
+   `required_resource_access` do Microsoft Graph:
+
+   ```hcl
+   resource_access {
+     id   = azuread_service_principal.msgraph[0].app_role_ids["GroupMember.Read.All"]
+     type = "Role"
+   }
+   ```
+
+   No modo "proprietário" (registro já existente), a administração do tenant inclui a
+   permissão no registro e dá o consentimento.
+3. **Qual grupo:** `ENTRA_GRUPO_ID` (o *Object ID* do grupo) no Container App da API.
+
+Sem o passo 3, as telas dizem que o grupo não está configurado e o resto funciona. Sem o
+passo 2, dizem que não foi possível ler o grupo (a Graph responde 403, que vai para o log).
+`DIRETORIO_MOCK=true` (membros fictícios, só local) impede a subida em produção.
+
 ## Ambiente novo
 
 O banco nasce sem dado de negócio. Antes de registrar ativos, o administrador concede os papéis e cadastra áreas, torres, N2 e pessoas: o registro exige ao menos uma área usuária.

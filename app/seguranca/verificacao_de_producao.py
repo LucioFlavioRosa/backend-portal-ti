@@ -138,6 +138,17 @@ def _autenticacao_de_mentira(c: Configuracao) -> Achado | None:
     )
 
 
+def _diretorio_de_mentira(c: Configuracao) -> Achado | None:
+    if not c.diretorio_mock:
+        return None
+    return Achado(
+        "DIRETORIO_MOCK",
+        "a lista do grupo do Entra é inventada: quem administra concederia acesso a "
+        "pessoas que não existem",
+        "DIRETORIO_MOCK=false, com ENTRA_GRUPO_ID do grupo do portal",
+    )
+
+
 def _origem_impropria(c: Configuracao) -> Achado | None:
     problemas = [p for p in (_problema_na_origem(o) for o in c.origens_permitidas) if p]
     if not problemas:
@@ -368,6 +379,7 @@ def _telemetria_desligada(c: Configuracao) -> Achado | None:
 #: produção, simplesmente não existiria.
 GRAVES: tuple[Verificacao, ...] = (
     _autenticacao_de_mentira,
+    _diretorio_de_mentira,
     _origem_impropria,
     _segredo_de_sessao_fraco,
     _sso_sem_porta,

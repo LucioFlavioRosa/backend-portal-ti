@@ -28,6 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.dominio.erros import (
     Conflito,
     ErroDeDominio,
+    Indisponivel,
     NaoAutorizado,
     NaoEncontrado,
     RegraViolada,
@@ -51,6 +52,7 @@ _STATUS_POR_ERRO: list[tuple[type[ErroDeDominio], int]] = [
     # virar uma armadilha silenciosa.
     (Conflito, 409),
     (RegraViolada, 422),
+    (Indisponivel, 503),
 ]
 
 

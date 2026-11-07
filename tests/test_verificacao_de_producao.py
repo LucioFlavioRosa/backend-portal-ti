@@ -97,6 +97,12 @@ def test_auth_mock_em_producao_impede_a_subida():
         conferir(producao(auth_mock=True))
 
 
+def test_diretorio_inventado_em_producao_impede_a_subida():
+    """Quem administra concederia acesso a membros que não existem no grupo."""
+    with pytest.raises(ConfiguracaoInsegura, match="DIRETORIO_MOCK"):
+        conferir(producao(diretorio_mock=True))
+
+
 def test_localhost_na_allowlist_de_producao_impede_a_subida():
     """Com `allow_credentials=True`, uma origem a mais é uma porta a mais.
 
