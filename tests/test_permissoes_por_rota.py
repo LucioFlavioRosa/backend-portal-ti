@@ -87,6 +87,14 @@ MATRIZ: dict[tuple[str, str], str] = {
         for coisa in ("torres", "n2", "areas", "pessoas")
         for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
     },
+    # O organograma do Tech for Business, editado na página (etapa 12).
+    ("PUT", "/api/organizacao/lider"): "administra_dicionarios",
+    ("POST", "/api/organizacao/business-partners"): "administra_dicionarios",
+    **{
+        (metodo, f"/api/organizacao/{caixa}/{{id}}{sufixo}"): "administra_dicionarios"
+        for caixa in ("torres", "n2")
+        for metodo, sufixo in (("POST", "/mover"), ("DELETE", ""))
+    },
     ("POST", "/api/registro/identificacao"): "registra_ativo",
     ("POST", "/api/registro/funil"): "registra_ativo",
     ("POST", "/api/registro/profundidade"): "registra_ativo",
