@@ -75,13 +75,8 @@ def _fotografia(sessao: Session, cache: CacheDeLeituras) -> Fotografia:
     a API para com a CPU em zero até o tempo limite do pool. O commit devolve a conexão.
     """
 
-    def carregar() -> list[AtivoNaBase]:
-        base = base_do_inventario.carregar(sessao)
-        sessao.commit()
-        return base
-
     sessao.commit()
-    return cache.fotografia(carregar)
+    return cache.fotografia(lambda: base_do_inventario.carregar_consistente(sessao))
 
 
 def base_guardada(sessao: Session, cache: CacheDeLeituras) -> Sequence[AtivoNaBase]:

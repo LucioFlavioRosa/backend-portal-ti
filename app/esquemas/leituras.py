@@ -237,6 +237,13 @@ class CelulaRisco(BaseModel):
     quente: bool
 
 
+class AtivoNoRisco(BaseModel):
+    id: UUID
+    nome: str
+    criticidade: str | None
+    com_excecao: bool
+
+
 class LinhaDoTempo(BaseModel):
     tecnologia_id: UUID
     nome: str
@@ -247,6 +254,7 @@ class LinhaDoTempo(BaseModel):
     est: date | None
     sistemas: list[UUID]
     criticos: list[UUID]
+    ativos: list[AtivoNoRisco]
 
 
 class Tempo(BaseModel):

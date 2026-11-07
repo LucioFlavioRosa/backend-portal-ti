@@ -81,7 +81,10 @@ def _critico_com_suporte(a: AtivoNaBase) -> bool:
 
 
 def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Atividade, ...]:
-    profundas = [a for a in base if a.profundidade == "profunda"]
+    # Desvio do protótipo: não se cobra o que a ficha dispensa (módulo, ferramenta isolada).
+    com_sla = [
+        a for a in base if a.profundidade == "profunda" and "o8" in a.perguntas_aplicaveis
+    ]
     em_implantacao = [a for a in base if a.situacao == "implementacao"]
     com_cmdb = [a for a in base if a.modelo_gestao != "isolada"]
     fora_de_saas = [a for a in base if a.tipo == "sistema" and a.tecnologias_se_aplicam]
@@ -233,7 +236,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                 _linha(
                     "SLA do fornecedor registrado (fichas profundas)",
                     "N4 · SLA com fornecedores",
-                    profundas,
+                    com_sla,
                     lambda a: a.respondeu("o8"),
                 ),
             ),

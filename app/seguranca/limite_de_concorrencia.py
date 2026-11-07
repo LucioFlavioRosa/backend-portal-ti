@@ -21,11 +21,12 @@ logger = logging.getLogger("painel_tecnologia.erros")
 
 ESPERA_MAXIMA_NA_FILA = 20.0
 
-#: Arquivos levam minutos e não seguram conexão enquanto trafegam; a sonda de saúde não usa banco.
-_FORA_DA_FILA = (
-    re.compile(r"^/api/saude$"),
-    re.compile(r"^/api/ativos/[^/]+/evidencias(/[^/]+)?$"),
-)
+#: Arquivo leva minutos ocupando thread, sem segurar conexão. Fila própria: nem toma a vaga das
+#: telas, nem ocupa as 40 threads a ponto de elas não andarem.
+ARQUIVOS_SIMULTANEOS = 8
+
+_SONDA = re.compile(r"^/api/saude$")
+_ARQUIVOS = re.compile(r"^/api/ativos/[^/]+/evidencias(/[^/]+)?$")
 _CORPO_DO_503 = json.dumps(
     {"detalhe": "Muitos acessos neste momento. Tente de novo em instantes."},
     ensure_ascii=False,
@@ -37,27 +38,30 @@ class LimiteDeConcorrenciaMiddleware:
         self,
         app: ASGIApp,
         simultaneos: int,
+        arquivos: int = ARQUIVOS_SIMULTANEOS,
         espera_maxima: float = ESPERA_MAXIMA_NA_FILA,
     ) -> None:
         self.app = app
         self._simultaneos = simultaneos
+        self._arquivos = arquivos
         self._espera_maxima = espera_maxima
-        self._semaforo: asyncio.Semaphore | None = None
+        self._filas: tuple[asyncio.Semaphore, asyncio.Semaphore] | None = None
         self._laco: asyncio.AbstractEventLoop | None = None
 
-    def _do_laco_atual(self) -> asyncio.Semaphore:
+    def _do_laco_atual(self) -> tuple[asyncio.Semaphore, asyncio.Semaphore]:
         # O semáforo pertence a um laço; os testes abrem um laço por pedido.
         laco = asyncio.get_running_loop()
-        if self._semaforo is None or self._laco is not laco:
-            self._semaforo = asyncio.Semaphore(self._simultaneos)
+        if self._filas is None or self._laco is not laco:
+            self._filas = (asyncio.Semaphore(self._simultaneos), asyncio.Semaphore(self._arquivos))
             self._laco = laco
-        return self._semaforo
+        return self._filas
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or any(p.match(scope["path"]) for p in _FORA_DA_FILA):
+        if scope["type"] != "http" or _SONDA.match(scope["path"]):
             await self.app(scope, receive, send)
             return
-        semaforo = self._do_laco_atual()
+        telas, arquivos = self._do_laco_atual()
+        semaforo = arquivos if _ARQUIVOS.match(scope["path"]) else telas
         try:
             await asyncio.wait_for(semaforo.acquire(), self._espera_maxima)
         except TimeoutError:

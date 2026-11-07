@@ -64,6 +64,8 @@ class AtivoNaBase:
     areas: tuple[str, ...]
     #: Com valor: resposta limpa não entra. O valor é JSON: pode ser lista.
     respostas: Mapping[str, object]
+    #: O que a ficha pergunta a este ativo, obrigatório ou não.
+    perguntas_aplicaveis: frozenset[str]
     tecnologias: tuple[TecnologiaNaBase, ...]
     #: Ativos que usam este como ferramenta (`a3`).
     usam_como_ferramenta: tuple[UUID, ...]

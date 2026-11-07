@@ -8,7 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.banco.sessao import MAXIMO_EXTRA, PEDIDOS_SIMULTANEOS, TAMANHO_DO_POOL
-from app.seguranca.limite_de_concorrencia import LimiteDeConcorrenciaMiddleware
+from app.seguranca.limite_de_concorrencia import (
+    ARQUIVOS_SIMULTANEOS,
+    LimiteDeConcorrenciaMiddleware,
+)
 from main import app as aplicacao
 
 
@@ -119,23 +122,45 @@ def test_cliente_que_desistiu_devolve_a_vaga():
     asyncio.run(cenario())
 
 
-@pytest.mark.parametrize(
-    "caminho",
-    [
-        "/api/saude",
-        "/api/ativos/abc/evidencias",
-        "/api/ativos/abc/evidencias/def",
-    ],
-)
-def test_sonda_e_arquivos_nao_entram_na_fila(caminho):
+def test_a_sonda_nao_entra_em_fila():
     async def cenario():
         destino = Destino()
         m = LimiteDeConcorrenciaMiddleware(destino, simultaneos=1, espera_maxima=0.05)
-        tarefas = [asyncio.create_task(m(_escopo(caminho), _receber, Resposta())) for _ in range(5)]
+        tarefas = [
+            asyncio.create_task(m(_escopo("/api/saude"), _receber, Resposta())) for _ in range(5)
+        ]
         await _deixar_andar()
         assert destino.andando == 5
         destino.liberar.set()
         await asyncio.gather(*tarefas)
+
+    asyncio.run(cenario())
+
+
+@pytest.mark.parametrize("caminho", ["/api/ativos/abc/evidencias", "/api/ativos/abc/evidencias/d"])
+def test_arquivos_tem_fila_propria_e_nao_tomam_a_vaga_das_telas(caminho):
+    async def cenario():
+        destino = Destino()
+        m = LimiteDeConcorrenciaMiddleware(destino, simultaneos=1, arquivos=2, espera_maxima=0.05)
+        arquivos = [
+            asyncio.create_task(m(_escopo(caminho), _receber, Resposta())) for _ in range(2)
+        ]
+        await _deixar_andar()
+        assert destino.andando == 2
+
+        # A terceira transferência espera e desiste; os arquivos lentos não passam do teto.
+        terceira = Resposta()
+        # Sem o teto ela entraria e ficaria presa: o limite faz o teste falhar em vez de travar.
+        await asyncio.wait_for(m(_escopo(caminho), _receber, terceira), 2)
+        assert terceira.status == 503
+        assert destino.andando == 2
+
+        # A tela ainda entra: arquivo lento não toma a vaga dela.
+        tela = asyncio.create_task(m(_escopo(), _receber, Resposta()))
+        await _deixar_andar()
+        assert destino.andando == 3
+        destino.liberar.set()
+        await asyncio.gather(*arquivos, tela)
 
     asyncio.run(cenario())
 
@@ -163,7 +188,8 @@ def test_o_limite_cabe_no_threadpool():
     async def cenario():
         return anyio.to_thread.current_default_thread_limiter().total_tokens
 
-    assert PEDIDOS_SIMULTANEOS < asyncio.run(cenario())
+    # Arquivo lento ocupa thread: somados, telas e arquivos precisam deixar folga no threadpool.
+    assert PEDIDOS_SIMULTANEOS + ARQUIVOS_SIMULTANEOS < asyncio.run(cenario())
 
 
 def test_a_aplicacao_usa_o_limite():

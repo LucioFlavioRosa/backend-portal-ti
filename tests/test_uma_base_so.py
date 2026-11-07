@@ -136,6 +136,7 @@ def _a(situacao="em-uso", torre="t1") -> AtivoNaBase:
         funcoes_confirmadas=False,
         areas=(),
         respostas={},
+        perguntas_aplicaveis=frozenset(),
         tecnologias=(),
         usam_como_ferramenta=(),
         na_fila=False,
@@ -668,6 +669,47 @@ def test_avaliacao_cmdb_nao_cobra_de_quem_e_isolado(cliente, csrf, area, sessao)
         if x["label"] == "Código na CMDB informado"
     )
     assert a["id"] not in i["ids_falta"]
+
+
+def test_risco_por_tecnologia_traz_radar_criticidade_e_excecao(cliente, csrf, area):
+    t = _tecnologia(cliente, csrf)
+    a = _instalado(cliente, csrf, area, t, criticidade="Alta")
+    b = _instalado(cliente, csrf, area, t)
+    r = cliente.post(
+        f"/api/ativos/{b['id']}/excecoes",
+        json={
+            "tecnologia_id": t["id"],
+            "valida_ate": "2099-01-01",
+            "justificativa": "Migração planejada para 2027",
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 201, r.text
+    d = cliente.get("/api/tech-for-tech/risco").json()["linha_do_tempo"]["linhas"]
+    [linha] = [x for x in d if x["tecnologia_id"] == t["id"]]
+    assert (linha["status"], linha["radar"]) == ("sem", t["radar"])
+    por_id = {x["id"]: x for x in linha["ativos"]}
+    assert (por_id[a["id"]]["criticidade"], por_id[a["id"]]["com_excecao"]) == ("Alta", False)
+    assert (por_id[b["id"]]["criticidade"], por_id[b["id"]]["com_excecao"]) == (None, True)
+
+
+def _indicador(cliente, rotulo):
+    return next(
+        x
+        for at in cliente.get("/api/avaliacao").json()["atividades"]
+        for x in at["indicadores"]
+        if x["label"] == rotulo
+    )
+
+
+def test_avaliacao_nao_cobra_sla_de_quem_a_ficha_dispensa(cliente, csrf, area):
+    profunda = ["sim", "sim", "sim", "sim"]
+    pedido = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="ti")
+    isolado = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="isolada")
+    i = _indicador(cliente, "SLA do fornecedor registrado (fichas profundas)")
+    assert pedido["id"] in i["ids_falta"]
+    assert isolado["id"] not in i["ids_falta"]
+    assert isolado["id"] not in i["ids_ok"]
 
 
 # -- permissão ----------------------------------------------------------------------------

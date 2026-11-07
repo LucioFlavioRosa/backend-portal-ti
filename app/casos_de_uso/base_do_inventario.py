@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import (
@@ -63,7 +63,7 @@ from app.dominio.dependencias import (
 )
 from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
 from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
-from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, obrigatorias
+from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, obrigatorias, opcionais
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import FatoDatado, Quebra, avaliar
 
@@ -77,6 +77,16 @@ def _agrupar(linhas: Iterable[tuple]) -> dict:
     for chave, *resto in linhas:
         grupos[chave].append(resto[0] if len(resto) == 1 else tuple(resto))
     return grupos
+
+
+def carregar_consistente(sessao: Session) -> list[AtivoNaBase]:
+    """As consultas enxergam o mesmo instante: uma ligação nunca aponta para o que não foi lido."""
+    conexao = sessao.get_bind()
+    if not isinstance(conexao, Engine):
+        # Já dentro de uma transação aberta por quem chamou (os testes).
+        return carregar(sessao)
+    with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
+        return carregar(s)
 
 
 def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
@@ -201,13 +211,14 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     meses = {p.codigo: p.meses_do_selo for p in sessao.scalars(select(Profundidade))}
     gestoes = {g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))}
     perguntas = catalogo_de_perguntas(sessao)
-    pedidas_por_contexto: dict = {}
+    por_contexto: dict = {}
 
-    def pedidas_de(a: Ativo) -> frozenset[str]:
+    def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
         ctx = contexto_do_ativo(a)
-        if ctx not in pedidas_por_contexto:
-            pedidas_por_contexto[ctx] = frozenset(p.id for p in obrigatorias(perguntas, ctx))
-        return pedidas_por_contexto[ctx]
+        if ctx not in por_contexto:
+            pedidas = frozenset(p.id for p in obrigatorias(perguntas, ctx))
+            por_contexto[ctx] = (pedidas, pedidas | {p.id for p in opcionais(perguntas, ctx)})
+        return por_contexto[ctx]
 
     base = []
     for a in ativos:
@@ -318,7 +329,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         )
         calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
         respondidas = set(resp) | {p for p, texto in calculadas.items() if texto}
-        pedidas = pedidas_de(a)
+        pedidas, aplicaveis = perguntas_de(a)
         faltam = sum(1 for s in situacao_dos_campos(paisagem).values() if s == FALTA)
 
         base.append(
@@ -353,6 +364,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 funcoes_confirmadas=a.funcoes_confirmadas,
                 areas=tuple(areas.get(a.id, ())),
                 respostas={**resp, **{p: t for p, t in calculadas.items() if t}},
+                perguntas_aplicaveis=aplicaveis,
                 tecnologias=tuple(tecnologias),
                 usam_como_ferramenta=tuple(ferramenta_de.get(a.id, ())),
                 na_fila=esta_na_fila(a),

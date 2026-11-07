@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api import leituras
 from app.banco.tabelas_ativos import Ativo
+from app.casos_de_uso import base_do_inventario
 from app.casos_de_uso.cache_de_leituras import (
     TETO_DE_TELAS,
     CacheDeLeituras,
@@ -235,6 +236,33 @@ def test_teto_de_telas_deixa_de_guardar_mas_responde():
 
     assert foto.tela("nova", montar) == foto.tela("nova", montar) == "y"
     assert len(vezes) == 2
+
+
+def test_travas_das_telas_tambem_tem_teto():
+    c, _, carga = _cache()
+    foto = c.fotografia(carga)
+    for i in range(TETO_DE_TELAS * 3):
+        assert foto.tela(i, lambda: "x") == "x"
+    assert len(foto._travas) <= TETO_DE_TELAS
+
+
+def test_base_e_lida_numa_foto_so_do_banco(monkeypatch):
+    """Sem isso, tecnologia criada entre duas consultas derruba a tela com `KeyError`."""
+    engine = create_engine(URL, pool_size=1, max_overflow=0)
+    vistos = []
+
+    def carregar(s):
+        vistos.append(s.scalar(text("show transaction_isolation")))
+        return []
+
+    monkeypatch.setattr(base_do_inventario, "carregar", carregar)
+    with Session(engine) as s:
+        assert base_do_inventario.carregar_consistente(s) == []
+    with engine.connect() as conexao:
+        depois = conexao.scalar(text("show transaction_isolation"))
+    engine.dispose()
+    assert vistos == ["repeatable read"]
+    assert depois == "read committed"
 
 
 # -- conexão e trava ------------------------------------------------------------------------

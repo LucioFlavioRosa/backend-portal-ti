@@ -12,10 +12,11 @@ Meta do spec §12: p95 abaixo de 800 ms e menos de 1% de erro.
 
 | vCPU | Escrita | p95 | Erro | Pedidos | Meta |
 |---|---|---|---|---|---|
-| 1 | 5% | 215 ms | 0% | 14.847 | cumpre |
-| 1 | 20% | 435 ms | 0% | 14.515 | cumpre |
+| 1 | 5% | 174 ms | 0% | 14.852 | cumpre |
+| 1 | 20% | 320 ms | 0% | 14.628 | cumpre |
 | 0,5 | 5% | 1,18 s | 0% | 8.196 | não cumpre |
 
+A linha de 0,5 vCPU é anterior às correções da revisão (snapshot e fila de arquivos).
 Medido em Docker local, com o banco na mesma máquina. Não substitui a medição no
 Azure da etapa 11, com a latência real até o Postgres.
 
@@ -26,7 +27,9 @@ Azure da etapa 11, com a latência real até o Postgres.
 2. **Fila de pedidos** (`seguranca/limite_de_concorrencia.py`). Sem ela, com
    escrita: p95 de até 47 s, com 40 respostas 503 a cada 10 s e a CPU em zero. A
    pilha das threads mostrou as 40 do FastAPI à espera de conexão, e as conexões
-   presas em pedidos que só precisavam de uma thread para o commit.
+   presas em pedidos que só precisavam de uma thread para o commit. Arquivos têm
+   fila própria, porque ocupam thread por minutos. Esse caso não foi medido com
+   upload real: só por teste de unidade.
 
 ## Consultas
 

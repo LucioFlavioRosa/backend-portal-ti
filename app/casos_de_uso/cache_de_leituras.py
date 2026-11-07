@@ -39,7 +39,12 @@ class Fotografia:
         with self._trava:
             if chave in self._telas:
                 return self._telas[chave]
-            trava = self._travas.setdefault(chave, threading.Lock())
+            if chave not in self._travas and len(self._travas) >= TETO_DE_TELAS:
+                trava = None
+            else:
+                trava = self._travas.setdefault(chave, threading.Lock())
+        if trava is None:
+            return montar()
         with trava:
             with self._trava:
                 if chave in self._telas:

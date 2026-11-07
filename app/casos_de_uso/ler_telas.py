@@ -43,6 +43,7 @@ from app.esquemas.leituras import (
     AtividadeDaAvaliacao,
     AtivoDaBase,
     AtivoMini,
+    AtivoNoRisco,
     AvaliacaoSaida,
     BlocoNoMapa,
     BuscaSaida,
@@ -674,11 +675,14 @@ def risco(
 
 def _linha_do_tempo(base: Sequence[AtivoNaBase], hoje: date) -> Tempo:
     por_tecnologia: dict[UUID, list[AtivoNaBase]] = defaultdict(list)
+    excecoes: set[tuple[UUID, UUID]] = set()
     dados = {}
     for a in base:
         for t in a.tecnologias:
             por_tecnologia[t.id].append(a)
             dados[t.id] = t
+            if t.com_excecao:
+                excecoes.add((a.id, t.id))
     linhas = [
         LinhaDoTempo(
             tecnologia_id=t.id,
@@ -690,6 +694,15 @@ def _linha_do_tempo(base: Sequence[AtivoNaBase], hoje: date) -> Tempo:
             est=t.fim_estendido,
             sistemas=_ids(por_tecnologia[t.id]),
             criticos=_ids([a for a in por_tecnologia[t.id] if a.critico]),
+            ativos=[
+                AtivoNoRisco(
+                    id=a.id,
+                    nome=a.nome,
+                    criticidade=a.criticidade,
+                    com_excecao=(a.id, t.id) in excecoes,
+                )
+                for a in por_tecnologia[t.id]
+            ],
         )
         for t in sorted(dados.values(), key=lambda x: (x.fim_padrao or date.max, x.nome))
     ]
