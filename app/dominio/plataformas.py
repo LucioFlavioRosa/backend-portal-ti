@@ -72,8 +72,12 @@ def plataformas(
     for ferramenta in todos_por_id.values():
         for uso in ferramenta.usam_como_ferramenta:
             robo = visiveis_por_id.get(uso)
-            if robo is not None:
-                da(ferramenta).grupos["ferramenta"].append(robo)
+            if robo is None:
+                continue
+            p = da(ferramenta)
+            # Já entrou pelo pai: o item aparece e conta uma vez só.
+            if not any(robo in lista for lista in p.grupos.values()):
+                p.grupos["ferramenta"].append(robo)
     for p in achadas.values():
         for lista in p.grupos.values():
             lista.sort(key=lambda x: x.nome)
