@@ -25,7 +25,7 @@ from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, Profundidad
 from app.dominio.catalogo import nome_da_tecnologia
 from app.dominio.divergencias import Divergencia, FatosDaFicha, abertas, divergencias
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo
+from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo, pode_decidir_reclassificacao
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import (
     FatoDatado,
@@ -84,7 +84,7 @@ def saida_do_pedido(
         motivo_da_decisao=p.motivo_da_decisao,
         pode_decidir=(
             p.situacao == "pendente"
-            and usuario.pode("decide_reclassificacao")
+            and pode_decidir_reclassificacao(usuario, a.torre_id)
             and p.pedido_por != usuario.id
         ),
     )

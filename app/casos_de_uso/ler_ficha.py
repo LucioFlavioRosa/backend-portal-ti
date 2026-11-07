@@ -53,6 +53,7 @@ from app.dominio.perguntas import (
 from app.dominio.politica import (
     AlvoDaEdicao,
     pode_aceitar_excecao,
+    pode_concluir_classificacao,
     pode_definir_responsaveis,
     pode_editar_ficha,
     pode_pedir_reclassificacao,
@@ -437,7 +438,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
             resolver_divergencia=pode_resolver_divergencia(usuario, alvo),
             pedir_reclassificacao=pode_pedir_reclassificacao(usuario, alvo),
-            concluir_classificacao=usuario.pode("classifica_fila"),
+            concluir_classificacao=pode_concluir_classificacao(usuario, a.torre_id),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),

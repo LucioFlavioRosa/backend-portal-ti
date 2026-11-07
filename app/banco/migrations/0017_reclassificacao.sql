@@ -21,7 +21,10 @@ create table pedido_de_reclassificacao (
   decidido_por uuid references usuario(id),
   decidido_em timestamptz,
   motivo_da_decisao text,
-  constraint decisao_completa check ((situacao = 'pendente') = (decidido_em is null))
+  constraint decisao_completa check (
+    (situacao = 'pendente') = (decidido_em is null)
+    and (situacao = 'pendente') = (decidido_por is null)
+  )
 );
 create unique index um_pedido_pendente on pedido_de_reclassificacao (ativo_id) where situacao = 'pendente';
 create index pedido_por_situacao on pedido_de_reclassificacao (situacao, pedido_em);

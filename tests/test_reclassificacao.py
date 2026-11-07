@@ -2,10 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
+from app.banco.tabelas_acesso import Papel
 from app.banco.tabelas_ativos import Ativo, PedidoDeReclassificacao, Triagem
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -487,3 +489,89 @@ def test_a_aplicacao_nao_apaga_pedido(sessao):
         select(func.has_table_privilege("painel_app", "pedido_de_reclassificacao", "DELETE"))
     )
     assert pode is False
+
+
+# -- revisão ---------------------------------------------------------------------------
+
+
+def test_pedido_envelhecido_nao_aplica_classificacao_obsoleta(cliente, csrf, area, sessao):
+    pai = _ativo(cliente, csrf, area)
+    a = _ativo(cliente, csrf, area)
+    resp = {"campo": "nao", "dentro": "sim", "pai": pai["id"], "quemDentro": "aegea"}
+    p = _pedir(cliente, csrf, a, area, respostas_do_registro=resp).json()
+    assert p["reclassificacao_pendente"]["natureza"] == "extensao"
+    # O principal vira desenvolvido depois do pedido: a mesma resposta dá outra natureza.
+    sessao.get(Ativo, pai["id"]).natureza = "desenvolvida"
+    sessao.flush()
+    r = _decidir(
+        cliente, _arquitetura(cliente, sessao), p["reclassificacao_pendente"]["id"]
+    )
+    assert r.status_code == 409, r.text
+    assert "mudou desde o pedido" in r.json()["detalhe"]
+    assert _ficha(cliente, a)["classificacao"]["natureza"] == "produto_mercado"
+
+
+def test_correcao_que_vira_pedido_exige_registra_ativo(cliente, csrf, area, sessao):
+    a = _com_divergencia_de_triagem(cliente, csrf, area)
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "plataforma")).one()
+    papel.registra_ativo = False
+    sessao.flush()
+    limpar_todos()
+    h = apoio.entra_com_papel(cliente, sessao)
+    assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is False
+    assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
+
+
+def test_decidir_fora_do_escopo_e_403(cliente, csrf, area, sessao):
+    x = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=x.id)
+    p = _pedir(cliente, csrf, a, area).json()["reclassificacao_pendente"]
+    h = apoio.entra_com_papel(cliente, sessao, "arquitetura", irrestrito=False)
+    assert _ficha(cliente, a)["reclassificacao_pendente"]["pode_decidir"] is False
+    assert _decidir(cliente, h, p["id"]).status_code == 403
+
+
+def test_concluir_fora_do_escopo_e_403(cliente, csrf, area, sessao):
+    x = apoio.torre(sessao)
+    a = apoio.registrar(
+        cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=SEM_SABER, torre_id=x.id
+    )
+    u = apoio.usuario_com_papel(sessao, "arquitetura", irrestrito=False)
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["permissoes"]["concluir_classificacao"] is False
+    assert _concluir(cliente, h, a, area).status_code == 403
+
+
+def test_sem_triagem_nao_inventa_respostas(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    x = sessao.get(Ativo, a["id"])
+    x.modelo_gestao = "fornecedor"
+    x.gestao_confirmada = True
+    sessao.scalars(select(Triagem).where(Triagem.ativo_id == a["id"])).one().vigente = False
+    sessao.flush()
+    versao = next(
+        p["versao"]
+        for c in _ficha(cliente, a)["camadas"]
+        for p in c["perguntas"]
+        if p["id"] == "o2"
+    )
+    cliente.put(
+        f"/api/ativos/{a['id']}/respostas/o2",
+        json={"valor": "Equipe interna da Aegea", "nao_sei": False, "versao": versao},
+        headers=csrf,
+    )
+    r = _corrigir(cliente, csrf, a, "gest-o2", "gestao")
+    assert r.status_code == 422
+    assert "triagem" in r.json()["detalhe"]
+
+
+def test_o_banco_nao_aceita_decisao_sem_autor(cliente, csrf, area, sessao):
+    _a, p = _pedido(cliente, csrf, area)
+    with pytest.raises(IntegrityError), sessao.begin_nested():
+        sessao.execute(
+            text(
+                "update pedido_de_reclassificacao set situacao = 'aprovado', decidido_em = now() "
+                "where id = :p"
+            ),
+            {"p": p["id"]},
+        )

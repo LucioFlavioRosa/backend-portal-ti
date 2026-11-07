@@ -29,7 +29,11 @@ from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, pede_produto_digital
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import exigir_edicao_da_ficha
+from app.dominio.politica import (
+    exigir_edicao_da_ficha,
+    exigir_no_escopo,
+    exigir_pedir_reclassificacao,
+)
 from app.dominio.profundidade import profundidade_da_triagem
 from app.esquemas.ativos import ClassificacaoEntrada, Ficha, PedidoEntrada
 from app.esquemas.classificacao import (
@@ -44,8 +48,10 @@ JA_DECIDIDO = "Este pedido já foi decidido. Recarregue a página."
 PRIMEIRO_CONCLUA = "Este ativo ainda está na fila: conclua a classificação em vez de pedir."
 FORA_DA_FILA = "Este ativo não está na fila de classificação."
 REABRE_A_DIVERGENCIA = ": a divergência que gerou o pedido volta a ficar aberta"
-RESPOSTA_DE_NAO_SEI = "nao_sei"
-PERGUNTAS_DA_TRIAGEM = 4
+PEDIDO_ENVELHECEU = (
+    "A classificação mudou desde o pedido, porque o sistema principal foi alterado. "
+    "Recuse e peça de novo."
+)
 
 
 def _conferir_sem_ciclo(sessao: Session, a: Ativo, pai_id: UUID | None) -> None:
@@ -139,6 +145,7 @@ def concluir(
     sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual
 ) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
+    exigir_no_escopo(autor, a.torre_id)
     if not esta_na_fila(a):
         raise Conflito(FORA_DA_FILA)
     calc = calcular_classificacao(
@@ -272,12 +279,16 @@ def pedir_pela_divergencia(
     autor: UsuarioAtual,
 ) -> Ficha:
     """A correção muda a classificação: o resto do pedido é o que o ativo já tem."""
+    exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
     guardadas = dict(a.respostas_do_registro or {})
     produto = guardadas.pop("produto", None) or {}
     vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
-    triagem = (
-        list(vigente.respostas) if vigente else [RESPOSTA_DE_NAO_SEI] * PERGUNTAS_DA_TRIAGEM
-    )
+    # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
+    if vigente is None:
+        raise RegraViolada(
+            "Este ativo não tem triagem: peça a reclassificação respondendo as quatro perguntas."
+        )
+    triagem = list(vigente.respostas)
     if "pergunta" in patch:
         triagem[int(patch["pergunta"])] = str(patch["valor"])
     gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
@@ -318,6 +329,7 @@ def decidir(sessao: Session, pid: UUID, dados: DecisaoEntrada, autor: UsuarioAtu
         raise NaoEncontrado("Registro não encontrado.")
     # A trava do ativo fecha a corrida entre duas decisões e com a edição da ficha.
     a = buscar_ativo(sessao, ativo_id, trava=True)
+    exigir_no_escopo(autor, a.torre_id)
     p = sessao.get(PedidoDeReclassificacao, pid, populate_existing=True)
     if p.situacao != "pendente":
         raise Conflito(JA_DECIDIDO)
@@ -362,6 +374,14 @@ def _aprovar(
     calc = calcular_classificacao(
         sessao, respostas, produto, p.modelo_gestao, list(p.areas), list(p.triagem)
     )
+    # A Arquitetura decide sobre o que viu: se o cálculo de hoje diverge, não aplica às cegas.
+    if (calc.natureza, calc.pai_id, calc.parte_de_id, calc.subtipo) != (
+        p.natureza,
+        p.pai_id,
+        p.parte_de_id,
+        p.subtipo_extensao,
+    ):
+        raise Conflito(PEDIDO_ENVELHECEU)
     _aplicar(
         sessao,
         a,
