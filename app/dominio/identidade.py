@@ -41,6 +41,7 @@ BANDEIRAS = (
     "define_radar",
     "aceita_excecao",
     "resolve_divergencia",
+    "certifica_ficha",
     "administra_acessos",
     "administra_dicionarios",
 )
@@ -65,6 +66,7 @@ class Papel:
     define_radar: bool = False
     aceita_excecao: bool = False
     resolve_divergencia: bool = False
+    certifica_ficha: bool = False
     administra_acessos: bool = False
     administra_dicionarios: bool = False
 

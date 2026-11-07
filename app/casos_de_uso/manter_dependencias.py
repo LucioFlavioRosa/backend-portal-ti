@@ -11,7 +11,7 @@ from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia, Resposta
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.consultar_dependencias import PREFIXO_DA_FICHA
-from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar
+from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar, quebrar_selo
 from app.casos_de_uso.ler_ficha import montar_ficha
 from app.casos_de_uso.responder_ficha import esvaziar
 from app.dominio.dependencias import (
@@ -180,9 +180,47 @@ def _marcar(
         esvaziar(r, autor.id)
 
 
+def _retrato(sessao: Session, a: Ativo) -> tuple:
+    """O que esta ficha declara: salvar a mesma coisa de novo não é edição."""
+    ligacoes = sorted(
+        
+            repr(
+                (
+                    d.origem_id,
+                    d.destino_id,
+                    d.destino_externo,
+                    d.sentido_externo,
+                    d.tipo,
+                    d.grau,
+                    d.fluxo,
+                    d.meio,
+                    d.frequencia,
+                    d.mantido_por,
+                    d.situacao,
+                    d.observacao,
+                )
+            )
+            for d in sessao.scalars(
+                select(Dependencia).where(Dependencia.declarada_no_ativo == a.id)
+            )
+        
+    )
+    funcoes = sorted(
+        (funcao, grau)
+        for funcao, grau in sessao.execute(
+            select(AtivoImpactoFuncao.funcao_id, AtivoImpactoFuncao.grau).where(
+                AtivoImpactoFuncao.ativo_id == a.id
+            )
+        )
+    )
+    marcas = [sessao.get(Resposta, (a.id, p)) for p in ("d1", "d2", "d3")]
+    return ligacoes, funcoes, [r.valor if r else "" for r in marcas]
+
+
 def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     _conferir(sessao, a, dados)
+    antes = _retrato(sessao, a)
     _aplicar_ligacoes(sessao, a, dados.ligacoes, autor)
     _aplicar_funcoes(sessao, a, dados)
     _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
@@ -190,4 +228,7 @@ def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioA
     _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
     carimbar(a)
     sessao.flush()
+    if _retrato(sessao, a) != antes:
+        quebrar_selo(sessao, a.id, ["Dependências alteradas"], autor.id)
+        sessao.flush()
     return montar_ficha(sessao, a, autor)

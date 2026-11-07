@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 
 from app.dominio.erros import RegraViolada
 from app.dominio.nome_do_ativo import nome_normalizado
+from app.dominio.relogio import somar_meses
 
 JANELA_DO_PROXIMO = timedelta(days=365)
 MESES_DO_ESTENDIDO_PERTO = 24
@@ -121,15 +122,6 @@ def pior_radar(
     return max(radares, key=_GRAVIDADE_DO_RADAR.__getitem__, default=None)
 
 
-def _daqui_a_meses(hoje: date, meses: int) -> date:
-    ano = hoje.year + (hoje.month - 1 + meses) // 12
-    mes = (hoje.month - 1 + meses) % 12 + 1
-    try:
-        return hoje.replace(year=ano, month=mes)
-    except ValueError:
-        return hoje.replace(year=ano, month=mes, day=28)
-
-
 def proposta_de_radar(
     padrao: date | None,
     estendido: date | None,
@@ -142,7 +134,7 @@ def proposta_de_radar(
     if situacao == "sem":
         return "proibido"
     if situacao == "estendido":
-        perto = estendido <= _daqui_a_meses(hoje, MESES_DO_ESTENDIDO_PERTO)
+        perto = estendido <= somar_meses(hoje, MESES_DO_ESTENDIDO_PERTO)
         return "evitar" if perto else "manter"
     if situacao == "proximo":
         return "manter"

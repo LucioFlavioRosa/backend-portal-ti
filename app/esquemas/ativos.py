@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
+from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
 
@@ -251,12 +252,6 @@ class Pendencia(BaseModel):
     texto: str
 
 
-class SeloSaida(BaseModel):
-    estado: str = "nunca"
-    motivos: list[str] = []
-    vence_em: str | None = None
-
-
 class LigacaoSaida(BaseModel):
     id: UUID
     tipo: str
@@ -372,6 +367,7 @@ class PermissoesDaFicha(BaseModel):
     editar_ficha: bool
     definir_responsaveis: bool
     aceitar_excecao: bool
+    resolver_divergencia: bool
 
 
 class Ficha(BaseModel):
@@ -390,8 +386,8 @@ class Ficha(BaseModel):
     camadas: list[CamadaDaFichaSaida]
     pendencias: list[Pendencia]
     completude: float
-    divergencias: list[dict] = []
-    selo: SeloSaida = SeloSaida()
+    divergencias: list[DivergenciaSaida]
+    selo: SeloSaida
     tecnologias: list[TecnologiaDaFicha]
     excecoes_sem_ligacao: list[ExcecaoSemLigacao]
     suporte: SuporteDoAtivo

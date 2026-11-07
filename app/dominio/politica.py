@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.selo import RESPONSAVEL_DE_NEGOCIO, papel_do_aprovador
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,10 @@ def exigir_edicao_da_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
             "Você só edita fichas de que é responsável ou das torres do seu escopo. "
             "Peça a quem administra o portal."
         )
+
+
+def pode_resolver_divergencia(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
+    return u.pode("resolve_divergencia") and pode_editar_ficha(u, alvo)
 
 
 def pode_definir_responsaveis(u: UsuarioAtual, torre_id: str | None) -> bool:
@@ -58,6 +63,25 @@ def pode_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> bool:
 def exigir_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> None:
     if not pode_aceitar_excecao(u, torre_id):
         raise NaoAutorizado("Esta torre não está no seu escopo.")
+
+
+def pode_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> bool:
+    """A regra não é bandeira: é ser a pessoa ligada ao aprovador daquele ativo."""
+    if u.pode("aprova_selo_de_qualquer_ficha"):
+        return True
+    # Quem levanta não certifica o próprio levantamento, nem sendo o responsável.
+    if not u.pode("certifica_ficha"):
+        return False
+    fora_da_ti = papel_do_aprovador(gestao) == RESPONSAVEL_DE_NEGOCIO
+    return u.id == (alvo.usuario_de_negocio if fora_da_ti else alvo.usuario_tecnico)
+
+
+def exigir_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> None:
+    if not pode_aprovar_selo(u, alvo, gestao):
+        raise NaoAutorizado(
+            f"Só o {papel_do_aprovador(gestao)} deste ativo aprova o selo. "
+            "Peça a ele a conferência da ficha."
+        )
 
 
 def exigir_torre_ao_registrar(u: UsuarioAtual, torre_id: str | None) -> None:

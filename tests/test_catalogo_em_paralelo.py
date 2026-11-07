@@ -2,18 +2,23 @@
 
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoTecnologia, Tecnologia
-from app.casos_de_uso import manter_catalogo
+from app.banco.tabelas_ativos import Ativo, AtivoTecnologia, SeloQuebra, Tecnologia
+from app.casos_de_uso import manter_catalogo, manter_qualidade
 from app.casos_de_uso.provisionar_usuario import carregar
 from app.dominio.erros import Conflito
-from app.esquemas.catalogo import ExcecaoEntrada, LigacaoDeTecnologias, RadarEdicao
+from app.esquemas.catalogo import (
+    EdicaoDeTecnologia,
+    ExcecaoEntrada,
+    LigacaoDeTecnologias,
+    RadarEdicao,
+)
 from tests import apoio_de_ativos as apoio
 from tests.test_e2e_postgres import URL
 
@@ -60,6 +65,8 @@ def cenario():
             "ativo_evento",
             "ativo_tecnologia",
             "excecao_de_tecnologia",
+            "selo_quebra",
+            "selo_aprovacao",
         ):
             c.execute(text(f"delete from {tabela} where ativo_id = :a"), {"a": ids[1]})
         c.execute(text("delete from ativo where id = :a"), {"a": ids[1]})
@@ -206,3 +213,56 @@ def test_aceitar_excecao_e_decidir_o_radar_ao_mesmo_tempo_nao_dao_deadlock(cenar
         )
 
     assert not _em_fila_atras_de_quem_segura_o_ativo(cenario, aceitar, _decidir(tecnologia_id))
+
+
+def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
+    """Sem travar os ativos, a aprovação em andamento ficaria de fora das quebras."""
+    usuario_id, ativo_id, tecnologia_id = cenario
+    with Session(bind=_engine) as s:
+        a = s.get(Ativo, ativo_id)
+        a.natureza, a.modelo_gestao, a.profundidade = "produto_mercado", "ti", "basica"
+        s.add(
+            AtivoTecnologia(
+                ativo_id=ativo_id,
+                tecnologia_id=tecnologia_id,
+                origem="pessoa",
+                ligada_por=usuario_id,
+            )
+        )
+        s.commit()
+
+    aprovando = Session(bind=_engine, expire_on_commit=False)
+    quem = carregar(aprovando, usuario_id)
+    aprovando.commit()
+    manter_qualidade.aprovar_selo(aprovando, ativo_id, quem)
+    quebrou: list[str] = []
+
+    def mudar_a_data():
+        with Session(bind=_engine, expire_on_commit=False) as s:
+            autor = carregar(s, usuario_id)
+            s.commit()
+            try:
+                manter_catalogo.editar(
+                    s,
+                    tecnologia_id,
+                    EdicaoDeTecnologia(versao_registro=1, fim_suporte_padrao=date(2020, 1, 1)),
+                    autor,
+                )
+                s.commit()
+            except Exception as erro:  # noqa: BLE001 - o teste julga o que escapou
+                quebrou.append(f"{type(erro).__name__}: {erro}")
+
+    fio = threading.Thread(target=mudar_a_data, daemon=True)
+    fio.start()
+    try:
+        assert _esperou_por_lock(), "a data não esperou a aprovação: o teste não provaria nada"
+    finally:
+        aprovando.commit()
+        aprovando.close()
+    fio.join(timeout=20)
+    assert not fio.is_alive(), "travou"
+    assert not quebrou, quebrou
+    with Session(bind=_engine) as s:
+        motivos = list(s.scalars(select(SeloQuebra.motivo).where(SeloQuebra.ativo_id == ativo_id)))
+    assert len(motivos) == 1
+    assert "Data de fim de suporte" in motivos[0]

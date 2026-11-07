@@ -66,9 +66,9 @@ def detalhe(sessao: SessaoDoPedido, _usuario: QuemLe, tid: UUID) -> TecnologiaDe
 
 @rotas.patch("/tecnologias/{tid}")
 def editar(
-    sessao: SessaoDoPedido, _usuario: QuemCadastra, tid: UUID, dados: EdicaoDeTecnologia
+    sessao: SessaoDoPedido, usuario: QuemCadastra, tid: UUID, dados: EdicaoDeTecnologia
 ) -> EdicaoDeTecnologiaSaida:
-    return manter_catalogo.editar(sessao, tid, dados)
+    return manter_catalogo.editar(sessao, tid, dados, usuario)
 
 
 @rotas.put("/tecnologias/{tid}/radar")

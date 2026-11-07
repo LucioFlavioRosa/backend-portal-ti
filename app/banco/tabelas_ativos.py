@@ -291,3 +291,45 @@ class ExcecaoDeTecnologia(Tabela):
     aceita_por: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"))
     aceita_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     revogada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DivergenciaResolvida(Tabela):
+    __tablename__ = "divergencia_resolvida"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    divergencia_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    assinatura: Mapped[str] = mapped_column(Text, primary_key=True)
+    justificativa: Mapped[str | None] = mapped_column(Text)
+    via: Mapped[str] = mapped_column(Text)
+    pedido_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    resolvida_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    resolvida_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class SeloAprovacao(Tabela):
+    __tablename__ = "selo_aprovacao"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    profundidade: Mapped[str] = mapped_column(Text, ForeignKey("profundidade.codigo"))
+    aprovado_por: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"))
+    papel_do_aprovador: Mapped[str] = mapped_column(Text)
+    aprovado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class SeloQuebra(Tabela):
+    __tablename__ = "selo_quebra"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    motivo: Mapped[str] = mapped_column(Text)
+    ocorrida_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    por: Mapped[uuid.UUID | None] = _chave("usuario.id")

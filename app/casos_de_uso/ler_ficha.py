@@ -24,7 +24,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
-from app.casos_de_uso import consultar_catalogo
+from app.casos_de_uso import consultar_catalogo, consultar_qualidade
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import classificar, respostas_do_json
 from app.dominio.completude import (
@@ -55,6 +55,7 @@ from app.dominio.politica import (
     pode_aceitar_excecao,
     pode_definir_responsaveis,
     pode_editar_ficha,
+    pode_resolver_divergencia,
 )
 from app.esquemas.ativos import (
     AreaDoAtivo,
@@ -326,6 +327,22 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     negocio = _pessoa(sessao, a.responsavel_negocio_id)
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
+    divergencias = consultar_qualidade.divergencias_abertas(
+        sessao, a, triagem, {pid: _valor(r) for pid, r in respostas.items()}, hospedagens
+    )
+    selo = consultar_qualidade.selo_do_ativo(
+        sessao,
+        a,
+        usuario,
+        alvo=alvo,
+        tecnico=tecnico,
+        negocio=negocio,
+        na_fila=esta_na_fila(a),
+        abertas_agora=divergencias,
+        tecnologias=do_catalogo.tecnologias,
+        tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
+    )
+
     situacoes = situacao_dos_campos(paisagem)
     pendencias = [
         Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
@@ -415,6 +432,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             editar_ficha=pode_editar_ficha(usuario, alvo),
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
             aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
+            resolver_divergencia=pode_resolver_divergencia(usuario, alvo),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
@@ -422,6 +440,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tecnologias=do_catalogo.tecnologias,
         excecoes_sem_ligacao=do_catalogo.excecoes_sem_ligacao,
         suporte=do_catalogo.suporte,
+        divergencias=divergencias,
+        selo=selo,
     )
 
 

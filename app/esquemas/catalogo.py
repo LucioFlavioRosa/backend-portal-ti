@@ -39,7 +39,7 @@ class TecnologiaDetalhe(TecnologiaSaida):
 
 
 class EdicaoDeTecnologiaSaida(TecnologiaSaida):
-    #: Ativos cujo selo muda com a nova data. Zero até a etapa 7, que traz o selo.
+    #: Selos que estavam aprovados e caíram com a nova data.
     selos_que_mudam: int = 0
 
 

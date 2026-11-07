@@ -25,7 +25,8 @@ que o encontrou.
 | P14 | **Decidido (06/11/2026):** a torre é opcional no registro, dentro do escopo de quem registra (`politica.exigir_torre_ao_registrar`) | decidido | Lucio |
 | P15 | **Decidido (06/11/2026):** reativar um ativo descontinuado pede o mesmo que desativar: `define_responsaveis` e a torre no escopo. Quem só edita recebe 403 | decidido | Lucio |
 | P16 | **O provedor de `provedor_por_resposta` precisa ter o `codigo` certo.** O código sai do nome: "Microsoft Entra ID" vira `microsoft-entra-id`, e o mapa espera `microsoft-entraid`. Sem coincidir, a resposta grava e a ligação não nasce, sem aviso. E quem respondeu antes de o provedor existir só ganha a ligação ao salvar a resposta de novo | o mapa é o do protótipo (`IDP`); recalcula ao salvar a resposta | Aegea |
-| P17 | **Três lacunas do catálogo (§11), a confirmar.** a) Só o radar decidido pela Arquitetura barra ativo novo; a proposta `proibido` não barra. b) A exceção pode ser aceita antes de a tecnologia estar ligada, senão nunca liberaria o proibido. c) `n_ativos` não conta ativo desativado, mas o detalhe da tecnologia lista todos, com a situação | como descrito | Aegea |
+| P17 | **Decidido (06/11/2026):** só o radar decidido pela Arquitetura barra ativo novo, e a proposta `proibido` não barra; a exceção pode ser aceita antes de a tecnologia estar ligada; `n_ativos` não conta ativo desativado, mas o detalhe da tecnologia lista todos | decidido | Lucio |
+| P18 | **Correção que muda a classificação.** Responder o outro valor na triagem e mudar a gestão viram pedido de reclassificação, que nasce na etapa 8. Até lá a rota devolve 409 e a tela só oferece corrigir o campo ou justificar | decidido no plano | Peers |
 | P10 | **Prazo do selo**: 12/12/6 meses contados da aprovação, sem tolerância. Avisar 30 dias antes por e-mail? | sem e-mail (não há serviço de envio na infra); só destaque na tela | Aegea |
 
 ## Decisões técnicas

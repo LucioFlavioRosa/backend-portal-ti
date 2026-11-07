@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -16,11 +16,17 @@ from app.banco.tabelas_ativos import (
     AtivoHospedagem,
     AtivoTecnologia,
     ExcecaoDeTecnologia,
+    SeloAprovacao,
     Tecnologia,
 )
 from app.banco.tabelas_vocabulario import Radar, TipoTecnologia
 from app.casos_de_uso import consultar_catalogo
-from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar
+from app.casos_de_uso.edicao_de_ativo import (
+    carimbar,
+    para_editar,
+    quebrar_selo,
+    quebrar_selo_dos_dependentes,
+)
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.dominio.catalogo import (
     FONTE_DA_PROPOSTA,
@@ -151,10 +157,40 @@ def _ativos_que_usam(sessao: Session, id: UUID) -> list[UUID]:
     )
 
 
+def _selos_aprovados_que_usam(sessao: Session, id: UUID, autor: UsuarioAtual) -> tuple[list, int]:
+    """Quem tem aprovação recebe a quebra; só quem está aprovado agora muda de estado."""
+    # A trava vem antes de olhar a aprovação: uma em andamento espera, ou entra na conta.
+    # Em ordem de id, depois da tecnologia, como nas outras escritas.
+    usam = list(
+        sessao.scalars(
+            select(Ativo)
+            .join(AtivoTecnologia, AtivoTecnologia.ativo_id == Ativo.id)
+            .where(AtivoTecnologia.tecnologia_id == id)
+            .order_by(Ativo.id)
+            .with_for_update(of=Ativo)
+        )
+    )
+    ids_aprovados = set(
+        sessao.scalars(
+            select(SeloAprovacao.ativo_id).where(SeloAprovacao.ativo_id.in_([a.id for a in usam]))
+        )
+    )
+    com_aprovacao = [a for a in usam if a.id in ids_aprovados]
+    aprovados = sum(
+        1 for a in com_aprovacao if montar_ficha(sessao, a, autor).selo.estado == "aprovado"
+    )
+    return com_aprovacao, aprovados
+
+
+def _data_br(d: date | None) -> str:
+    return f"{d:%d/%m/%Y}" if d else "—"
+
+
 def editar(
     sessao: Session,
     id: UUID,
     dados: EdicaoDeTecnologia,
+    autor: UsuarioAtual,
     relogio: Relogio = _SISTEMA,
 ) -> EdicaoDeTecnologiaSaida:
     t = _para_editar(sessao, id, dados.versao_registro)
@@ -169,6 +205,11 @@ def editar(
     if "fonte_da_data" in enviados and not (dados.fonte_da_data or "").strip():
         raise RegraViolada("Informe a fonte da data (página do fabricante ou contrato).")
 
+    mudou_a_data = (padrao, estendido) != (t.fim_suporte_padrao, t.fim_suporte_estendido)
+    com_aprovacao, aprovados = (
+        _selos_aprovados_que_usam(sessao, id, autor) if mudou_a_data else ([], 0)
+    )
+    antes = f"{_data_br(t.fim_suporte_padrao)} / {_data_br(t.fim_suporte_estendido)}"
     t.fim_suporte_padrao = padrao
     t.fim_suporte_estendido = estendido
     if "fonte_da_data" in enviados:
@@ -178,9 +219,20 @@ def editar(
         t.radar = _proposta(sessao, t, relogio)
         t.radar_fonte = FONTE_DA_PROPOSTA if t.radar else None
     t.versao_registro += 1
+    if com_aprovacao:
+        marcar_autor_na_sessao(sessao, autor.id)
+        nome = nome_da_tecnologia(t.produto, t.versao, t.fabricante)
+        motivo = (
+            f"Data de fim de suporte de {nome} alterada "
+            f"({antes} → {_data_br(padrao)} / {_data_br(estendido)})"
+        )
+        for a in com_aprovacao:
+            quebrar_selo(sessao, a.id, [motivo], autor.id, veio_de_fora=True)
     sessao.flush()
     n = len(_ativos_que_usam(sessao, id))
-    return EdicaoDeTecnologiaSaida(**consultar_catalogo.saida(t, n, relogio).model_dump())
+    return EdicaoDeTecnologiaSaida(
+        **consultar_catalogo.saida(t, n, relogio).model_dump(), selos_que_mudam=aprovados
+    )
 
 
 def definir_radar(
@@ -268,6 +320,9 @@ def ligar_ao_ativo(
                 f"{nome} está proibida pela Arquitetura para ativo novo. "
                 "Peça uma exceção antes de ligar."
             )
+    if set(atuais) != desejadas:
+        quebrar_selo(sessao, a.id, ["Tecnologias de base alteradas"], autor.id)
+        quebrar_selo_dos_dependentes(sessao, a, autor.id)
     for tid, x in atuais.items():
         if tid not in desejadas:
             sessao.delete(x)

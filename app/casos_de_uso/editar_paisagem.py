@@ -23,7 +23,13 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
-from app.casos_de_uso.edicao_de_ativo import carimbar, conferir_versao, para_editar
+from app.casos_de_uso.edicao_de_ativo import (
+    carimbar,
+    conferir_versao,
+    para_editar,
+    quebrar_selo,
+    quebrar_selo_dos_dependentes,
+)
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, RegraViolada
@@ -52,6 +58,17 @@ CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
 TETO_DA_LISTA = 50
+MOTIVO_DA_QUEBRA = {
+    "descricao": "O que faz alterado",
+    "situacao": "Situação alterada",
+    "cmdb_codigo": "Código na CMDB alterado",
+    "criticidade": "Criticidade alterada",
+    "tolerancia": "Tolerância à parada alterada",
+    "torre_id": "Torre alterada",
+    "n2_id": "N2 da torre alterado",
+    "responsavel_tecnico_id": "Responsável técnico alterado",
+    "responsavel_negocio_id": "Responsável de negócio alterado",
+}
 
 
 
@@ -84,6 +101,8 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
 
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
+    antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
+    areas_antes = _areas_de(sessao, a) if "areas" in enviados else None
 
     if "descricao" in enviados:
         a.descricao = (dados.descricao or "").strip()
@@ -102,8 +121,25 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
 
     carimbar(a)
     sessao.flush()
+    motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] != getattr(a, c)]
+    if areas_antes is not None and areas_antes != _areas_de(sessao, a):
+        motivos.append("Área usuária alterada")
+    quebrar_selo(sessao, a.id, motivos, autor.id)
+    if antes["situacao"] != a.situacao:
+        quebrar_selo_dos_dependentes(sessao, a, autor.id)
     reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
+
+
+def _areas_de(sessao: Session, a: Ativo) -> list:
+    """Em ordem: a primeira é a principal, e trocá-la é mudança."""
+    return list(
+        sessao.scalars(
+            select(AtivoArea.area_id)
+            .where(AtivoArea.ativo_id == a.id)
+            .order_by(AtivoArea.principal.desc(), AtivoArea.area_id)
+        )
+    )
 
 
 def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
@@ -184,6 +220,9 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     conhecidas = set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(desejadas))))
     if conhecidas != desejadas:
         raise RegraViolada("Escolha funções do mapa de processos.")
+    antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
+    if antes != desejadas or a.funcoes_confirmadas != dados.funcoes_confirmadas:
+        quebrar_selo(sessao, a.id, ["Funções do mapa de processos alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
     a.funcoes_confirmadas = dados.funcoes_confirmadas
     carimbar(a)
@@ -205,6 +244,12 @@ def editar_hospedagem(
     )
     if conhecidas != desejadas:
         raise RegraViolada("Escolha onde ele roda entre as opções da lista.")
+    antes = set(
+        sessao.scalars(select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id))
+    )
+    if antes != desejadas or a.hospedagem_confirmada != dados.hospedagem_confirmada:
+        quebrar_selo(sessao, a.id, ["Onde roda alterado"], autor.id)
+        quebrar_selo_dos_dependentes(sessao, a, autor.id)
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
     a.hospedagem_confirmada = dados.hospedagem_confirmada
     carimbar(a)
@@ -222,6 +267,8 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
     conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     a.situacao = "desativado"
+    quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA["situacao"]], autor.id)
+    quebrar_selo_dos_dependentes(sessao, a, autor.id)
     carimbar(a)
     sessao.add(
         AtivoEvento(
