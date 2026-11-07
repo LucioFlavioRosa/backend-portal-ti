@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
@@ -15,6 +15,10 @@ from app.esquemas.organizacao import (
     AreaEdicao,
     AreaNova,
     AreaSaida,
+    BusinessPartnerNovo,
+    LiderEdicao,
+    LiderSaida,
+    Movimento,
     N2Edicao,
     N2Novo,
     N2Saida,
@@ -68,6 +72,44 @@ def cadastrar_n2(sessao: SessaoDoPedido, usuario: QuemMantem, dados: N2Novo) -> 
 @rotas.put("/organizacao/n2/{id}")
 def editar_n2(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, dados: N2Edicao) -> N2Saida:
     return manter_organizacao.editar_n2(sessao, id, dados)
+
+
+@rotas.post("/organizacao/torres/{id}/mover")
+def mover_torre(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, movimento: Movimento
+) -> OrganizacaoSaida:
+    return manter_organizacao.mover_torre(sessao, id, movimento)
+
+
+@rotas.delete("/organizacao/torres/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover_torre(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
+    manter_organizacao.remover_torre(sessao, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@rotas.post("/organizacao/n2/{id}/mover")
+def mover_n2(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, movimento: Movimento
+) -> OrganizacaoSaida:
+    return manter_organizacao.mover_n2(sessao, id, movimento)
+
+
+@rotas.delete("/organizacao/n2/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover_n2(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
+    manter_organizacao.remover_n2(sessao, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@rotas.post("/organizacao/business-partners", status_code=status.HTTP_201_CREATED)
+def cadastrar_business_partner(
+    sessao: SessaoDoPedido, usuario: QuemMantem, dados: BusinessPartnerNovo
+) -> N2Saida:
+    return manter_organizacao.cadastrar_business_partner(sessao, dados, usuario)
+
+
+@rotas.put("/organizacao/lider")
+def definir_lider(sessao: SessaoDoPedido, usuario: QuemMantem, dados: LiderEdicao) -> LiderSaida:
+    return manter_organizacao.definir_lider(sessao, dados, usuario)
 
 
 @rotas.post("/organizacao/areas", status_code=status.HTTP_201_CREATED)

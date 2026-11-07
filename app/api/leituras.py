@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_vocabulario import SituacaoAtivo
-from app.casos_de_uso import base_do_inventario, ler_telas
+from app.casos_de_uso import base_do_inventario, ler_telas, manter_organizacao
 from app.casos_de_uso.cache_de_leituras import CacheDeLeituras, Fotografia, cache_para
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import RegraViolada
@@ -137,11 +137,13 @@ def tech_for_business(
     cache: CacheDoPedido,
     agrupar: Literal["org", "area", "resp", "natureza", "gestao", "status", "torre"] = "org",
 ) -> Response:
+    # A estrutura editada aparece na hora, também na outra réplica: o carimbo muda a chave.
+    carimbo = manter_organizacao.carimbo_da_estrutura(sessao) if agrupar == "org" else None
     return tela(
         sessao,
         cache,
         recorte,
-        ("negocio", agrupar),
+        ("negocio", agrupar, carimbo),
         lambda base: ler_telas.tech_for_business(sessao, base, recorte, agrupar),
     )
 

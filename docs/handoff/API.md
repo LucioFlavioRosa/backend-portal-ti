@@ -62,9 +62,13 @@ responde 503, porque ninguém deveria chegar a ele.
 | GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
 | GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes |
 | GET | `/api/funcoes` | `le` | as funções do mapa, para escolher na Camada 1: `[{id, nome, bloco, grupo}]`, na ordem do mapa. O mapa com os ativos é `GET /api/capabilities` |
-| GET | `/api/organizacao` | `le` | `{torres: [{id, nome, lider, ativo, versao, n2: [{id, torre_id, nome, owner, versao}]}], areas: [{id, nome, sinonimos, versao}]}` |
-| POST | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409 |
-| PUT | `/api/organizacao/{torres,n2,areas,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Nada se apaga: torre se desativa, e torre inativa não recebe concessão nova |
+| GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}], areas: [{id, nome, sinonimos, versao}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
+| POST | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
+| PUT | `/api/organizacao/{torres,n2,areas,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Torre inativa não recebe concessão nova. Renomear o grupo dos BPs é 422 |
+| PUT | `/api/organizacao/lider` | `administra_dicionarios` | `{nome, cargo, versao}`: a caixa fixa do topo do organograma. `versao` 0 cadastra; desatualizada é 409 |
+| POST | `/api/organizacao/business-partners` | `administra_dicionarios` | `{nome, owner}`: cadastra um BP e devolve o N2 (201). O primeiro cria o grupo "Business Partners" |
+| POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
+| DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas por nome ou e-mail: `[{id, nome, email, tem_acesso, versao}]` |
 
 ## Registro (o assistente de 6 passos)

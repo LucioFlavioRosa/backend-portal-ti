@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
@@ -60,6 +60,23 @@ class N2Edicao(N2Novo):
     versao: int
 
 
+class BusinessPartnerNovo(BaseModel):
+    #: A área de negócio que o BP atende.
+    nome: Nome
+    owner: TextoOpcional
+
+
+class LiderEdicao(BaseModel):
+    nome: Nome
+    cargo: TextoOpcional
+    #: 0 enquanto ainda não há líder cadastrado.
+    versao: int
+
+
+class Movimento(BaseModel):
+    direcao: Literal["anterior", "seguinte"]
+
+
 class AreaNova(BaseModel):
     nome: Nome
     sinonimos: Sinonimos
@@ -87,6 +104,7 @@ class N2Saida(_DoBanco):
     torre_id: str
     nome: str
     owner: str | None
+    ordem: int
     versao: int
 
 
@@ -95,6 +113,8 @@ class TorreSaida(_DoBanco):
     nome: str
     lider: str | None
     ativo: bool
+    ordem: int
+    business_partners: bool
     versao: int
     n2: list[N2Saida] = []
 
@@ -115,6 +135,14 @@ class PessoaSaida(BaseModel):
     versao: int
 
 
+class LiderSaida(_DoBanco):
+    nome: str
+    cargo: str | None
+    versao: int
+
+
 class OrganizacaoSaida(BaseModel):
+    lider: LiderSaida | None
+    #: Na ordem da página: as áreas da esquerda para a direita, e o grupo de BPs por último.
     torres: list[TorreSaida]
     areas: list[AreaSaida]

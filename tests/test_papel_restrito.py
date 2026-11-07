@@ -193,9 +193,7 @@ def test_funcao_aceita_torre_ativa_lendo_como_painel_concessao(sessao_restrita):
     """Superusuário esconderia a falta do direito de ler `torre` dentro da função."""
     concedente, alvo = _dois_usuarios(sessao_restrita)
     torre = f"torre-{uuid4().hex[:8]}"
-    sessao_restrita.execute(
-        text("insert into torre (id, nome) values (:id, :id)"), {"id": torre}
-    )
+    sessao_restrita.execute(text("insert into torre (id, nome) values (:id, :id)"), {"id": torre})
     sessao_restrita.execute(
         text(
             "select conceder_acesso(:alvo, :quem, 'gestor_torre', false, false, null, "
@@ -212,10 +210,24 @@ def test_funcao_aceita_torre_ativa_lendo_como_painel_concessao(sessao_restrita):
 @pytest.mark.parametrize(
     "tabela",
     [
-        "natureza", "modelo_gestao", "camada_arquitetura", "hospedagem", "situacao_ativo",
-        "criticidade", "tolerancia_parada", "profundidade", "tipo_tecnologia", "radar",
-        "termo_de_tecnologia", "palavra_de_ativo", "termo_do_glossario",
-        "bloco_de_capability", "funcao", "pergunta", "pergunta_dispensa", "pergunta_variante",
+        "natureza",
+        "modelo_gestao",
+        "camada_arquitetura",
+        "hospedagem",
+        "situacao_ativo",
+        "criticidade",
+        "tolerancia_parada",
+        "profundidade",
+        "tipo_tecnologia",
+        "radar",
+        "termo_de_tecnologia",
+        "palavra_de_ativo",
+        "termo_do_glossario",
+        "bloco_de_capability",
+        "funcao",
+        "pergunta",
+        "pergunta_dispensa",
+        "pergunta_variante",
     ],
 )
 def test_vocabulario_a_aplicacao_le_e_nao_altera(tabela, sessao_restrita):
@@ -228,11 +240,28 @@ def test_vocabulario_a_aplicacao_le_e_nao_altera(tabela, sessao_restrita):
             sessao_restrita.execute(text(comando))
 
 
-@pytest.mark.parametrize("tabela", ["torre", "n2", "area", "pessoa"])
+@pytest.mark.parametrize("tabela", ["area", "pessoa"])
 def test_organizacao_a_aplicacao_mantem_e_nao_apaga(tabela, sessao_restrita):
     sessao_restrita.execute(text(f"update {tabela} set versao = versao"))  # noqa: S608
     with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
         sessao_restrita.execute(text(f"delete from {tabela}"))  # noqa: S608
+
+
+@pytest.mark.parametrize("tabela", ["torre", "n2"])
+def test_caixa_do_organograma_vazia_se_apaga(tabela, sessao_restrita):
+    """A estrutura se edita na página; a chave estrangeira de `ativo` barra a caixa com sistema."""
+    sessao_restrita.execute(text(f"delete from {tabela} where false"))  # noqa: S608
+
+
+def test_a_aplicacao_toma_a_trava_comum_da_torre(sessao_restrita):
+    """A remoção de torre toma a mesma trava que a concessão de acesso (0019)."""
+    sessao_restrita.execute(text("select pg_advisory_xact_lock(chave_da_torre('qualquer'))"))
+
+
+def test_o_lider_da_ti_se_mantem_e_nao_se_apaga(sessao_restrita):
+    sessao_restrita.execute(text("update lider_da_ti set versao = versao"))
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(text("delete from lider_da_ti"))
 
 
 def test_funcao_nao_e_executavel_por_public(sessao_restrita):

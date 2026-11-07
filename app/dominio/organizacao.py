@@ -17,3 +17,19 @@ def codigo_do_nome(nome: str) -> str:
     if not codigo:
         raise RegraViolada("O nome precisa ter ao menos uma letra ou um número.")
     return codigo
+
+
+_LIGADOS = {
+    "sistemas": ("sistema", "sistemas"),
+    "n2": ("N2", "N2"),
+    "acessos": ("acesso concedido", "acessos concedidos"),
+}
+
+
+def o_que_impede_remover(quem: str, **ligados: int) -> str | None:
+    """Só caixa vazia se remove. Sistema desativado também conta: ele segue ligado a ela."""
+    partes = [f"{n} {_LIGADOS[chave][n != 1]}" for chave, n in ligados.items() if n]
+    if not partes:
+        return None
+    lista = partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+    return f"{quem} tem {lista}. Mova ou remova o que está ligado antes de apagar."

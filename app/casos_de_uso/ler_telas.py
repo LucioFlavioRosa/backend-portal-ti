@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Tecnologia
-from app.banco.tabelas_organizacao import N2, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTi, Torre
 from app.banco.tabelas_vocabulario import (
     BlocoDeCapability,
     CamadaArquitetura,
@@ -24,6 +24,7 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
 )
 from app.casos_de_uso import simular_parada
+from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, ORDEM_DA_TORRE, ORDEM_DO_N2
 from app.dominio.avaliacao import cobertura
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
 from app.dominio.inventario import (
@@ -64,6 +65,7 @@ from app.esquemas.leituras import (
     InicioSaida,
     ItemNaPlataforma,
     ItemRadar,
+    LiderNaArvore,
     LinhaDoTempo,
     N2NaArvore,
     Numero,
@@ -225,9 +227,7 @@ def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
     return OndeRodaResumo(
         declarado=sum(1 for a in lista if a.hospedagem_confirmada),
         proposta_peers=sum(
-            1
-            for a in lista
-            if not a.hospedagem_confirmada and "confirmar" not in a.hospedagens
+            1 for a in lista if not a.hospedagem_confirmada and "confirmar" not in a.hospedagens
         ),
         a_confirmar=sum(1 for a in lista if "confirmar" in a.hospedagens),
     )
@@ -252,9 +252,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
     # A fila não segue o filtro de situação (P2), mas segue o de torre (G7).
     fila = [a for a in base if a.na_fila and recorte.da_torre(a)]
     em_uso = [a for a in visiveis if a.situacao != "desativado"]
-    criticos_sem_suporte = [
-        a for a in em_uso if a.critico and a.suporte in SEM_SUPORTE_PADRAO
-    ]
+    criticos_sem_suporte = [a for a in em_uso if a.critico and a.suporte in SEM_SUPORTE_PADRAO]
     verificar = [a for a in em_uso if a.selo == "verificar"]
     vencendo = [
         a
@@ -384,9 +382,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             selo_aprovado=_numero([a for a in visiveis if a.selo == "aprovado"]),
             selo_verificar=_numero([a for a in visiveis if a.selo == "verificar"]),
             selo_nunca=_numero([a for a in visiveis if a.selo == "nunca"]),
-            reclassificacoes_pendentes=_numero(
-                [a for a in visiveis if a.reclassificacao_pendente]
-            ),
+            reclassificacoes_pendentes=_numero([a for a in visiveis if a.reclassificacao_pendente]),
             criticos_sem_suporte=_numero(criticos_sem_suporte),
             completude_media=_media(visiveis),
         ),
@@ -528,8 +524,9 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     for a in visiveis:
         por_n2[a.torre_id][a.n2_id].append(a)
     n2s: dict[str, list[N2]] = defaultdict(list)
-    for x in sessao.scalars(select(N2).order_by(N2.nome)):
+    for x in sessao.scalars(select(N2).order_by(*ORDEM_DO_N2)):
         n2s[x.torre_id].append(x)
+    lider = sessao.get(LiderDaTi, True)
 
     def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
         return N2NaArvore(
@@ -540,17 +537,18 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             ativos=[_mini(a) for a in lista],
         )
 
-    def montar(id: str | None, nome: str, lider: str) -> TorreNaArvore:
+    def montar(id: str | None, nome: str, lider: str, bp: bool = False) -> TorreNaArvore:
         grupos = por_n2.get(id, {})
         todos = [a for lista in grupos.values() for a in lista]
         da_torre = n2s.get(id, [])
         ids_da_torre = {x.id for x in da_torre}
         return TorreNaArvore(
+            id=id,
             torre=nome,
             lider=lider,
-            titulo="",
+            titulo=GRUPO_DE_BPS if bp else "",
             nota="",
-            bp=False,
+            bp=bp,
             n_ativos=len(todos),
             n_sem_responsavel=sum(1 for a in todos if a.sem_responsavel),
             n2=[
@@ -565,17 +563,22 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             sem_n2=[_mini(a) for a in grupos.get(None, ())],
         )
 
-    consulta = select(Torre).order_by(Torre.nome)
+    consulta = select(Torre).order_by(*ORDEM_DA_TORRE)
     if recorte.torre != TODAS_AS_TORRES:
         consulta = select(Torre).where(Torre.id == recorte.torre)
     torres = [
-        montar(t.id, t.nome, t.lider or "")
+        montar(t.id, t.nome, t.lider or "", t.business_partners)
         for t in sessao.scalars(consulta)
-        if t.ativo or t.id in por_n2 or recorte.torre == t.id
+        if (t.ativo or t.id in por_n2 or recorte.torre == t.id)
+        # O grupo dos BPs sem nenhum BP some da página.
+        and not (t.business_partners and not n2s.get(t.id) and t.id not in por_n2)
     ]
     if None in por_n2:
         torres.append(montar(None, "Sem torre", ""))
-    return Arvore(torres=torres)
+    return Arvore(
+        lider=LiderNaArvore(nome=lider.nome, cargo=lider.cargo) if lider else None,
+        torres=torres,
+    )
 
 
 def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agrupado:
@@ -648,9 +651,7 @@ def risco(
     todos: Sequence[AtivoNaBase], recorte: Recorte, relogio: Relogio = _SISTEMA
 ) -> RiscoSaida:
     em_uso = [
-        a
-        for a in recorte.aplicar(todos)
-        if a.tipo == "sistema" and a.situacao != "desativado"
+        a for a in recorte.aplicar(todos) if a.tipo == "sistema" and a.situacao != "desativado"
     ]
     base = [a for a in em_uso if a.tecnologias_se_aplicam]
     celulas: dict[tuple[str, str], list[UUID]] = defaultdict(list)
