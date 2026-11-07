@@ -530,6 +530,35 @@ def test_provedor_cadastrado_depois_liga_quem_ja_tinha_respondido(cliente, csrf,
     assert provedores(a["id"]) == []
 
 
+def test_provedor_desativado_nao_recebe_ligacao_nova(cliente, csrf, area):
+    entra = _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    r = cliente.post(
+        f"/api/ativos/{entra['id']}/desativacao", json={"versao": entra["versao"]}, headers=csrf
+    )
+    assert r.status_code == 200, r.text
+    a = _ativo(cliente, csrf, area)
+    ficha = _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
+    assert ficha["dependencias"]["depende_de"] == []
+
+
+def test_dois_provedores_com_o_mesmo_codigo_compacto_nao_ligam_a_nenhum(cliente, csrf, area):
+    """Ambíguo: escolher um em silêncio poderia ligar ao sistema errado."""
+    _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    _provedor(cliente, csrf, area, "Microsoft EntraID")
+    a = _ativo(cliente, csrf, area)
+    ficha = _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
+    assert ficha["dependencias"]["depende_de"] == []
+
+
+def test_o_segundo_provedor_ambiguo_nao_herda_as_respostas_anteriores(cliente, csrf, area):
+    primeiro = _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    a = _ativo(cliente, csrf, area)
+    _responder(cliente, csrf, a["id"], "s4", "SSO pelo Microsoft Entra ID")
+    _provedor(cliente, csrf, area, "Microsoft EntraID")
+    ficha = cliente.get(f"/api/ativos/{a['id']}").json()
+    assert [x["origem_id"] for x in ficha["dependencias"]["depende_de"]] == [primeiro["id"]]
+
+
 def test_salvar_as_dependencias_nao_toca_na_que_nasceu_de_resposta(cliente, csrf, area):
     pp = _provedor(cliente, csrf, area, "Microsoft Power Platform")
     robo = _ativo(cliente, csrf, area, respostas_do_registro=AUTOMACAO)

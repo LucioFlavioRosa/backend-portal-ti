@@ -39,6 +39,10 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
     for mapa in sessao.scalars(select(ProvedorPorResposta)):
         if codigo_compacto(mapa.provedor_codigo) != compacto:
             continue
+        # Com outro ativo casando o mesmo código, a resposta não diz qual é o provedor.
+        escolhido = _provedor(sessao, mapa.provedor_codigo)
+        if escolhido is None or escolhido.id != provedor.id:
+            continue
         quem_respondeu = sessao.scalars(
             select(Resposta.ativo_id).where(
                 Resposta.pergunta_id == mapa.pergunta_id,
@@ -52,16 +56,21 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
 
 
 def _provedor(sessao: Session, provedor_codigo: str) -> Ativo | None:
-    """O primeiro registrado ganha: um segundo com o mesmo nome recebe sufixo (`-2`) e não casa."""
-    return sessao.scalar(
+    """O provedor em uso, e só se for um: dois candidatos ("A-B" e "AB") não ligam a nenhum.
+
+    Escolher um em silêncio poderia pôr no Impacto o sistema errado. Desativado não é
+    provedor de ninguém. Um segundo ativo de mesmo nome ganha sufixo (`-2`) e não casa.
+    """
+    candidatos = sessao.scalars(
         select(Ativo)
         .where(
             func.regexp_replace(Ativo.codigo, "[^a-z0-9]", "", "g")
-            == codigo_compacto(provedor_codigo)
+            == codigo_compacto(provedor_codigo),
+            Ativo.situacao != "desativado",
         )
-        .order_by(Ativo.criado_em)
-        .limit(1)
-    )
+        .limit(2)
+    ).all()
+    return candidatos[0] if len(candidatos) == 1 else None
 
 
 def _ligar(
