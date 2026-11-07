@@ -38,6 +38,10 @@ def pode_resolver_divergencia(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
     return u.pode("resolve_divergencia") and pode_editar_ficha(u, alvo)
 
 
+def pode_pedir_reclassificacao(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
+    return u.pode("registra_ativo") and pode_editar_ficha(u, alvo)
+
+
 def pode_definir_responsaveis(u: UsuarioAtual, torre_id: str | None) -> bool:
     if not u.pode("define_responsaveis"):
         return False

@@ -14,6 +14,7 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     DivergenciaResolvida,
     ExcecaoDeTecnologia,
+    PedidoDeReclassificacao,
     SeloAprovacao,
     SeloQuebra,
     Tecnologia,
@@ -34,6 +35,7 @@ from app.dominio.selo import (
     papel_do_aprovador,
 )
 from app.esquemas.catalogo import TecnologiaDaFicha
+from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.qualidade import (
     AprovadorSaida,
     DivergenciaSaida,
@@ -43,6 +45,49 @@ from app.esquemas.qualidade import (
 
 _SISTEMA = RelogioDoSistema()
 SEM_CONTAR_COMO_LIGADA = "exemplo"
+
+
+def pedido_pendente(sessao: Session, ativo_id: UUID) -> PedidoDeReclassificacao | None:
+    return sessao.scalar(
+        select(PedidoDeReclassificacao).where(
+            PedidoDeReclassificacao.ativo_id == ativo_id,
+            PedidoDeReclassificacao.situacao == "pendente",
+        )
+    )
+
+
+def _nome_do_usuario(sessao: Session, id: UUID | None) -> str | None:
+    u = sessao.get(Usuario, id) if id else None
+    return u.nome if u else None
+
+
+def saida_do_pedido(
+    sessao: Session, p: PedidoDeReclassificacao, a: Ativo, usuario: UsuarioAtual
+) -> PedidoDeReclassificacaoSaida:
+    return PedidoDeReclassificacaoSaida(
+        id=p.id,
+        ativo_id=a.id,
+        ativo_nome=a.nome,
+        situacao=p.situacao,
+        natureza=p.natureza,
+        natureza_antes=a.natureza,
+        modelo_gestao=p.modelo_gestao,
+        gestao_antes=a.modelo_gestao,
+        profundidade=p.profundidade,
+        profundidade_antes=a.profundidade,
+        justificativa=p.justificativa,
+        divergencia_id=p.divergencia_id,
+        pedido_por=_nome_do_usuario(sessao, p.pedido_por),
+        pedido_em=p.pedido_em,
+        decidido_por=_nome_do_usuario(sessao, p.decidido_por),
+        decidido_em=p.decidido_em,
+        motivo_da_decisao=p.motivo_da_decisao,
+        pode_decidir=(
+            p.situacao == "pendente"
+            and usuario.pode("decide_reclassificacao")
+            and p.pedido_por != usuario.id
+        ),
+    )
 
 
 def _sistemas_que_trocam_dados(sessao: Session, a: Ativo) -> int:
@@ -106,6 +151,20 @@ def _abertas(
             )
         )
     }
+    # O pedido resolve enquanto vale: recusado, a divergência reabre sem apagar nada.
+    resolvidas |= {
+        (d, assinatura)
+        for d, assinatura in sessao.execute(
+            select(
+                PedidoDeReclassificacao.divergencia_id,
+                PedidoDeReclassificacao.divergencia_assinatura,
+            ).where(
+                PedidoDeReclassificacao.ativo_id == a.id,
+                PedidoDeReclassificacao.situacao != "recusado",
+                PedidoDeReclassificacao.divergencia_id.is_not(None),
+            )
+        )
+    }
     return abertas(achadas, resolvidas)
 
 
@@ -165,6 +224,7 @@ def selo_do_ativo(
     tecnico: Pessoa | None,
     negocio: Pessoa | None,
     na_fila: bool,
+    reclassificacao_pendente: bool,
     abertas_agora: Sequence[DivergenciaSaida],
     tecnologias: Sequence[TecnologiaDaFicha],
     tecnologias_se_aplicam: bool,
@@ -216,8 +276,7 @@ def selo_do_ativo(
         bloqueio=bloqueio(
             situacao=a.situacao,
             na_fila=na_fila,
-            # O pedido de reclassificação nasce na etapa 8, que liga este bloqueio.
-            reclassificacao_pendente=False,
+            reclassificacao_pendente=reclassificacao_pendente,
             divergencias_abertas=len(abertas_agora),
         ),
         pode_aprovar=pode_aprovar_selo(usuario, alvo, a.modelo_gestao),

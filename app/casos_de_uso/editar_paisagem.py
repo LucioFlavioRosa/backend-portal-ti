@@ -102,7 +102,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
-    areas_antes = _areas_de(sessao, a) if "areas" in enviados else None
+    areas_antes = areas_de(sessao, a) if "areas" in enviados else None
 
     if "descricao" in enviados:
         a.descricao = (dados.descricao or "").strip()
@@ -117,12 +117,12 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
     if "areas" in enviados:
-        _trocar_areas(sessao, a, dados.areas or [])
+        trocar_areas(sessao, a, dados.areas or [])
 
     carimbar(a)
     sessao.flush()
     motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] != getattr(a, c)]
-    if areas_antes is not None and areas_antes != _areas_de(sessao, a):
+    if areas_antes is not None and areas_antes != areas_de(sessao, a):
         motivos.append("Área usuária alterada")
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
@@ -131,7 +131,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     return montar_ficha(sessao, a, autor)
 
 
-def _areas_de(sessao: Session, a: Ativo) -> list:
+def areas_de(sessao: Session, a: Ativo) -> list:
     """Em ordem: a primeira é a principal, e trocá-la é mudança."""
     return list(
         sessao.scalars(
@@ -189,7 +189,7 @@ def _aplicar_responsabilidade(
             a.n2_id = None
 
 
-def _trocar_areas(sessao: Session, a: Ativo, areas: list[UUID]) -> None:
+def trocar_areas(sessao: Session, a: Ativo, areas: list[UUID]) -> None:
     desejadas = list(dict.fromkeys(areas))
     atuais = {
         v.area_id: v for v in sessao.scalars(select(AtivoArea).where(AtivoArea.ativo_id == a.id))

@@ -136,7 +136,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 |---|---|---|---|
 | GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação, **da etapa 8**: até lá, 409 |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação; recusado, a divergência reabre. 409 se já houver um pendente |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
 

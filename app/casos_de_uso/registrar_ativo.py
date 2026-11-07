@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from sqlalchemy import select
@@ -206,6 +206,75 @@ def _hospedagens_iniciais(
     return ["confirmar"]
 
 
+@dataclass(frozen=True)
+class ClassificacaoCalculada:
+    """O que o servidor conclui das respostas: o registro, a fila e o pedido usam o mesmo."""
+
+    c: object
+    respostas_lidas: RespostasDoRegistro
+    respostas: dict
+    pai: Ativo | None
+    pai_id: UUID | None
+    natureza: str | None
+    confirmar: str | None
+    subtipo: str | None
+    parte_de_id: UUID | None
+    gestao: str
+    areas: list[UUID]
+    produto_digital: bool
+    profundidade: str
+    camada: str
+
+
+def calcular_classificacao(
+    sessao: Session,
+    respostas_brutas: dict,
+    produto: dict,
+    modelo_gestao: str,
+    areas_pedidas: list[UUID],
+    triagem: list[str],
+) -> ClassificacaoCalculada:
+    conferir_respostas(respostas_brutas)
+    conferir_produto(produto)
+    # A natureza é recalculada aqui: o que o front calculou não vale.
+    respostas = respostas_do_json(respostas_brutas)
+    pai = _pai(sessao, respostas)
+    if respostas.pai and pai is None:
+        raise RegraViolada("Escolha um sistema principal que exista no inventário.")
+    c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    if c.falta:
+        raise RegraViolada(c.falta)
+    gestao = sessao.get(ModeloGestao, modelo_gestao)
+    if gestao is None:
+        raise RegraViolada("Escolha o modelo de gestão.")
+    areas = list(dict.fromkeys(areas_pedidas))
+    conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
+    if len(conhecidas) != len(areas):
+        raise RegraViolada("Escolha áreas usuárias cadastradas.")
+    if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
+        raise RegraViolada("Responda as três perguntas de produto digital.")
+    profundidade = profundidade_da_triagem(triagem)
+    camada = (
+        camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"
+    )
+    return ClassificacaoCalculada(
+        c=c,
+        respostas_lidas=respostas,
+        respostas={**respostas_brutas, "produto": produto},
+        pai=pai,
+        pai_id=UUID(c.pai) if c.pai and c.natureza else None,
+        natureza=c.natureza,
+        confirmar=c.confirmar,
+        subtipo=c.subtipo,
+        parte_de_id=UUID(c.parte_de) if c.parte_de else None,
+        gestao=gestao.codigo,
+        areas=areas,
+        produto_digital=pede_produto_digital(c.natureza)
+        and all(produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
+        profundidade=profundidade,
+        camada=camada,
+    )
+
 def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
     exigir_torre_ao_registrar(autor, dados.torre_id)
     conferir_identificacao(dados.nome, dados.descricao)
@@ -216,36 +285,20 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 
-    conferir_respostas(dados.respostas_do_registro)
-    conferir_produto(dados.produto)
-    # A natureza é recalculada aqui: o que o front calculou não vale.
-    respostas = respostas_do_json(dados.respostas_do_registro)
-    pai = _pai(sessao, respostas)
-    if respostas.pai and pai is None:
-        raise RegraViolada("Escolha um sistema principal que exista no inventário.")
-    c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
-    if c.falta:
-        raise RegraViolada(c.falta)
-
-    gestao = sessao.get(ModeloGestao, dados.modelo_gestao)
-    if gestao is None:
-        raise RegraViolada("Escolha o modelo de gestão.")
     if dados.torre_id is not None and sessao.get(Torre, dados.torre_id) is None:
         raise RegraViolada("Escolha uma torre cadastrada.")
-    areas = list(dict.fromkeys(dados.areas))
-    conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
-    if len(conhecidas) != len(areas):
-        raise RegraViolada("Escolha áreas usuárias cadastradas.")
-    if pede_produto_digital(c.natureza) and any(
-        k not in dados.produto for k in PERGUNTAS_DE_PRODUTO
-    ):
-        raise RegraViolada("Responda as três perguntas de produto digital.")
-    profundidade = profundidade_da_triagem(dados.triagem)
-
-    marcar_autor_na_sessao(sessao, autor.id)
-    camada = (
-        camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"
+    calc = calcular_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        dados.areas,
+        dados.triagem,
     )
+    c, respostas, pai, areas = calc.c, calc.respostas_lidas, calc.pai, calc.areas
+    gestao = sessao.get(ModeloGestao, calc.gestao)
+    profundidade = calc.profundidade
+    marcar_autor_na_sessao(sessao, autor.id)
     ativo = Ativo(
         codigo=_codigo_livre(sessao, nome),
         nome=nome,
@@ -255,15 +308,14 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         tipo="sistema",
         situacao="implementacao",
         torre_id=dados.torre_id,
-        camada_arquitetura=camada,
+        camada_arquitetura=calc.camada,
         natureza=c.natureza,
         natureza_confirmada=bool(c.natureza),
-        pai_id=UUID(c.pai) if c.pai and c.natureza else None,
-        subtipo_extensao=c.subtipo,
-        parte_de_id=UUID(c.parte_de) if c.parte_de else None,
-        produto_digital=pede_produto_digital(c.natureza)
-        and all(dados.produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
-        respostas_do_registro={**dados.respostas_do_registro, "produto": dados.produto},
+        pai_id=calc.pai_id,
+        subtipo_extensao=calc.subtipo,
+        parte_de_id=calc.parte_de_id,
+        produto_digital=calc.produto_digital,
+        respostas_do_registro=calc.respostas,
         modelo_gestao=gestao.codigo,
         gestao_confirmada=True,
         profundidade=profundidade,

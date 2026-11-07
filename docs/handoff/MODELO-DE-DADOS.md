@@ -348,6 +348,7 @@ create table pedido_de_reclassificacao (
   modelo_gestao text not null references modelo_gestao(codigo),
   triagem text[] not null, profundidade text not null references profundidade(codigo), areas uuid[] not null,
   justificativa text not null check (length(trim(justificativa)) >= 10),
+  divergencia_id text, divergencia_assinatura text,  -- a divergência que motivou o pedido
   situacao text not null default 'pendente' check (situacao in ('pendente','aprovado','recusado')),
   pedido_por uuid not null references usuario(id), pedido_em timestamptz not null default now(),
   decidido_por uuid references usuario(id), decidido_em timestamptz, motivo_da_decisao text,

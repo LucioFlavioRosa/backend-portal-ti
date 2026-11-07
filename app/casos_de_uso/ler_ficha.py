@@ -55,6 +55,7 @@ from app.dominio.politica import (
     pode_aceitar_excecao,
     pode_definir_responsaveis,
     pode_editar_ficha,
+    pode_pedir_reclassificacao,
     pode_resolver_divergencia,
 )
 from app.esquemas.ativos import (
@@ -119,7 +120,7 @@ def esta_na_fila(a: Ativo) -> bool:
     )
 
 
-def _motivo_da_fila(a: Ativo) -> str | None:
+def motivo_da_fila(a: Ativo) -> str | None:
     if not esta_na_fila(a):
         return None
     if a.natureza:
@@ -330,6 +331,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     divergencias = consultar_qualidade.divergencias_abertas(
         sessao, a, triagem, {pid: _valor(r) for pid, r in respostas.items()}, hospedagens
     )
+    pedido = consultar_qualidade.pedido_pendente(sessao, a.id)
     selo = consultar_qualidade.selo_do_ativo(
         sessao,
         a,
@@ -338,6 +340,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tecnico=tecnico,
         negocio=negocio,
         na_fila=esta_na_fila(a),
+        reclassificacao_pendente=pedido is not None,
         abertas_agora=divergencias,
         tecnologias=do_catalogo.tecnologias,
         tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
@@ -364,7 +367,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tipo=a.tipo,
         versao=a.versao,
         na_fila=esta_na_fila(a),
-        motivo_da_fila=_motivo_da_fila(a),
+        motivo_da_fila=motivo_da_fila(a),
         camada_arquitetura=a.camada_arquitetura,
         classificacao=ClassificacaoSaida(
             natureza=a.natureza,
@@ -433,6 +436,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
             aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
             resolver_divergencia=pode_resolver_divergencia(usuario, alvo),
+            pedir_reclassificacao=pode_pedir_reclassificacao(usuario, alvo),
+            concluir_classificacao=usuario.pode("classifica_fila"),
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
@@ -442,6 +447,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         suporte=do_catalogo.suporte,
         divergencias=divergencias,
         selo=selo,
+        reclassificacao_pendente=(
+            consultar_qualidade.saida_do_pedido(sessao, pedido, a, usuario) if pedido else None
+        ),
     )
 
 
