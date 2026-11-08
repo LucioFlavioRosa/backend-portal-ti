@@ -2,7 +2,10 @@
 
 # ruff: noqa: F401, F811
 
+from tests import apoio_de_ativos as apoio
 from tests.test_uma_base_so import (
+    MERCADO,
+    TRIAGEM,
     _ativo,
     _cache_limpo,
     _com_funcao,
@@ -24,6 +27,41 @@ def test_h5_mapa_conta_blocos_grupos_e_ativos(cliente, csrf, area, sessao):
     assert d["total_funcoes"] == sum(len(g["funcoes"]) for b in d["blocos"] for g in b["grupos"])
     assert d["funcoes_sem_sistema"] == d["total_funcoes"] - 1
     assert d["total_vinculos"] == 1
+
+
+def _no_mapa(cliente, funcao_id):
+    d = cliente.get("/api/capabilities").json()
+    return next(
+        x for b in d["blocos"] for g in b["grupos"] for x in g["funcoes"] if x["id"] == funcao_id
+    )
+
+
+def test_a_funcao_escolhida_no_registro_poe_o_ativo_no_mapa(cliente, csrf, area):
+    """Estratégia e Planejamento › Novos Negócios (P001), sem passar pela ficha."""
+    a = _ativo(cliente, csrf, area, funcoes=["P001", "P007"])
+    assert a["id"] in _no_mapa(cliente, "P001")["ativos"]
+    assert a["id"] in _no_mapa(cliente, "P007")["ativos"]
+    camada_1 = {c["chave"]: c for c in a["camada_1"]}
+    assert camada_1["funcoes"]["situacao"] == "ok"
+
+
+def test_registro_sem_funcao_continua_como_antes(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    assert a["id"] not in _no_mapa(cliente, "P001")["ativos"]
+    camada_1 = {c["chave"]: c for c in a["camada_1"]}
+    assert camada_1["funcoes"]["situacao"] != "ok"
+
+
+def test_funcao_que_nao_e_do_mapa_recusa_o_registro(cliente, csrf, area):
+    r = cliente.post(
+        "/api/ativos",
+        json=apoio.corpo_do_registro(
+            area.id, respostas_do_registro=MERCADO, triagem=TRIAGEM, funcoes=["P999"]
+        ),
+        headers=csrf,
+    )
+    assert r.status_code == 422
+    assert "mapa de processos" in r.json()["detalhe"]
 
 
 def test_mapa_com_impacto_diz_o_estado(cliente, csrf, area, sessao):

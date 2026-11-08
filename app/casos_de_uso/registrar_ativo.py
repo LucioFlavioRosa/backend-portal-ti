@@ -14,11 +14,13 @@ from app.banco.tabelas_ativos import (
     Ativo,
     AtivoArea,
     AtivoEvento,
+    AtivoFuncao,
     AtivoHospedagem,
     Triagem,
 )
 from app.banco.tabelas_organizacao import Area, Torre
 from app.banco.tabelas_vocabulario import (
+    Funcao,
     ModeloGestao,
     Natureza,
     PalavraDeAtivo,
@@ -289,6 +291,9 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
 
     if dados.torre_id is not None and sessao.get(Torre, dados.torre_id) is None:
         raise RegraViolada("Escolha uma torre cadastrada.")
+    funcoes = set(dados.funcoes)
+    if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(funcoes)))) != funcoes:
+        raise RegraViolada("Escolha funções do mapa de processos.")
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -322,10 +327,13 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         gestao_confirmada=True,
         profundidade=profundidade,
         classificacao_origem="registro",
+        # Quem registra e escolhe as caixas do mapa está declarando: nascem confirmadas.
+        funcoes_confirmadas=bool(funcoes),
         versao=1,
         criado_por=autor.id,
     )
     inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
 
     sessao.add_all(
         AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0) for i, area in enumerate(areas)
