@@ -197,7 +197,9 @@ def _hospedagens_iniciais(
     sessao: Session, r: RespostasDoRegistro, natureza: str | None, gestao: str, pai: Ativo | None
 ) -> list[str]:
     """Só propostas: quem confirma é a pessoa, na Camada 1."""
-    if natureza in {"modulo", "extensao"} and pai is not None:
+    # Tudo o que roda dentro de outro sistema herda dele: módulo, extensão, parte de uma
+    # solução da Aegea, e também o que ainda está a classificar.
+    if r.dentro == "sim" and pai is not None:
         herdadas = list(
             sessao.scalars(
                 select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == pai.id)
@@ -315,6 +317,11 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         dados.triagem,
     )
     c, respostas, pai, areas = calc.c, calc.respostas_lidas, calc.pai, calc.areas
+    if hospedagens and respostas.dentro == "sim":
+        raise RegraViolada(
+            "Ele roda dentro de outro sistema e herda dele onde roda. "
+            "Se o sistema principal estiver errado, corrija na ficha dele."
+        )
     gestao = sessao.get(ModeloGestao, calc.gestao)
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
