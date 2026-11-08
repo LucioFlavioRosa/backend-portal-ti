@@ -62,6 +62,15 @@ def test_lista_diz_o_que_cada_membro_ja_e_no_portal(cliente, sessao, grupo, adm)
     assert [x["oid"] for x in filtrada] == [m3.oid]
 
 
+def test_conta_de_mesmo_email_e_outro_oid_nao_e_o_membro(cliente, sessao, grupo, adm):
+    m1 = grupo.lista[0]
+    outra = apoio.usuario_com_papel(sessao, "leitura")
+    outra.email = m1.email
+    sessao.flush()
+    [x] = [x for x in cliente.get("/api/diretorio/membros").json() if x["oid"] == m1.oid]
+    assert (x["usuario_id"], x["tem_acesso"]) == (None, False)
+
+
 def test_sem_grupo_configurado_diz_o_que_falta(cliente, adm):
     app.dependency_overrides[obter_diretorio] = lambda: None
     r = cliente.get("/api/diretorio/membros")
@@ -85,10 +94,13 @@ def test_graph_fora_do_ar_vira_503_com_frase_para_gente(cliente, adm):
 
 
 def test_cadastrar_todos_nao_duplica_e_liga_quem_ja_entrou(cliente, sessao, grupo, adm):
-    m1, m2, _ = grupo.lista
+    m1, m2, m3 = grupo.lista
     sessao.add(Pessoa(nome="Já cadastrada", email=m1.email, versao=1))
     u = apoio.usuario_com_papel(sessao, "leitura")
-    u.email = m2.email
+    u.entra_object_id, u.email = m2.oid, m2.email
+    # Mesmo e-mail, outro `oid`: outra conta. Ligar por e-mail daria a pessoa a ela.
+    outra = apoio.usuario_com_papel(sessao, "leitura")
+    outra.email = m3.email
     sessao.flush()
 
     r = cliente.post("/api/organizacao/pessoas/do-diretorio", json={"oids": None}, headers=adm)
@@ -96,6 +108,8 @@ def test_cadastrar_todos_nao_duplica_e_liga_quem_ja_entrou(cliente, sessao, grup
     assert r.json() == {"novas": 2, "ja_havia": 1}
     p2 = sessao.scalar(select(Pessoa).where(Pessoa.email == m2.email))
     assert (p2.nome, p2.usuario_id) == (m2.nome, u.id)
+    p3 = sessao.scalar(select(Pessoa).where(Pessoa.email == m3.email))
+    assert p3.usuario_id is None
 
     de_novo = cliente.post("/api/organizacao/pessoas/do-diretorio", json={}, headers=adm)
     assert de_novo.json() == {"novas": 0, "ja_havia": 3}

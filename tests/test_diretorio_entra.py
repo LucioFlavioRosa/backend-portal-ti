@@ -32,7 +32,7 @@ def microsoft(monkeypatch):
                 },
                 {"id": "o3", "displayName": "Sem e-mail", "mail": None, "userPrincipalName": None},
             ],
-            "@odata.nextLink": "https://graph.exemplo/segunda",
+            "@odata.nextLink": f"{diretorio_entra.GRAPH}/groups/grupo/segunda",
         },
         "segunda": {"value": [{"id": "o4", "displayName": "Caio", "mail": "caio@exemplo.invalid"}]},
     }
@@ -43,7 +43,7 @@ def microsoft(monkeypatch):
 
     def get(url, headers, timeout):
         pedidos["graph"].append((url, headers["Authorization"]))
-        return _Resposta(200, paginas["segunda" if url.endswith("segunda") else "primeira"])
+        return _Resposta(200, paginas["segunda" if url.endswith("/segunda") else "primeira"])
 
     monkeypatch.setattr(identidade_azure, "token_para_troca", lambda: "asercao-do-conteiner")
     monkeypatch.setattr(diretorio_entra.httpx, "post", post)
@@ -99,3 +99,76 @@ def test_falha_de_rede_vira_diretorio_indisponivel(monkeypatch, microsoft):
     monkeypatch.setattr(diretorio_entra.httpx, "get", sem_rede)
     with pytest.raises(DiretorioIndisponivel):
         _diretorio().membros()
+
+
+class _JsonQuebrado(_Resposta):
+    def json(self) -> dict:
+        raise ValueError("não é JSON")
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        _JsonQuebrado(200, {}),
+        _Resposta(200, {"value": "não é lista"}),
+        _Resposta(200, {"value": [{"id": 1, "mail": ["não é texto"]}]}),
+    ],
+)
+def test_resposta_malformada_da_graph_vira_diretorio_indisponivel(monkeypatch, microsoft, resposta):
+    monkeypatch.setattr(diretorio_entra.httpx, "get", lambda url, headers, timeout: resposta)
+    with pytest.raises(DiretorioIndisponivel):
+        _diretorio().membros()
+
+
+def test_token_sem_access_token_vira_diretorio_indisponivel(monkeypatch, microsoft):
+    monkeypatch.setattr(
+        diretorio_entra.httpx, "post", lambda url, data, timeout: _Resposta(200, {"erro": "x"})
+    )
+    with pytest.raises(DiretorioIndisponivel):
+        _diretorio().membros()
+
+
+def test_link_da_proxima_pagina_fora_da_graph_nao_recebe_o_token(monkeypatch, microsoft):
+    def get(url, headers, timeout):
+        microsoft["graph"].append((url, headers["Authorization"]))
+        return _Resposta(200, {"value": [], "@odata.nextLink": "https://outro.exemplo/roubo"})
+
+    monkeypatch.setattr(diretorio_entra.httpx, "get", get)
+    with pytest.raises(DiretorioIndisponivel):
+        _diretorio().membros()
+    assert all("outro.exemplo" not in url for url, _ in microsoft["graph"])
+
+
+def test_link_da_proxima_pagina_repetido_nao_vira_loop(monkeypatch, microsoft):
+    def get(url, headers, timeout):
+        microsoft["graph"].append((url, headers["Authorization"]))
+        return _Resposta(
+            200, {"value": [], "@odata.nextLink": f"{diretorio_entra.GRAPH}/groups/grupo/mesma"}
+        )
+
+    monkeypatch.setattr(diretorio_entra.httpx, "get", get)
+    with pytest.raises(DiretorioIndisponivel):
+        _diretorio().membros()
+    assert len(microsoft["graph"]) <= 3
+
+
+def test_varias_requisicoes_ao_mesmo_tempo_leem_o_grupo_uma_vez(monkeypatch, microsoft):
+    """Quando a lista vence, quem chega junto espera a primeira leitura, e não lê de novo."""
+    import threading
+    import time
+
+    original = diretorio_entra.httpx.get
+
+    def devagar(url, headers, timeout):
+        time.sleep(0.05)
+        return original(url, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(diretorio_entra.httpx, "get", devagar)
+    d = _diretorio()
+    fios = [threading.Thread(target=d.membros) for _ in range(8)]
+    for f in fios:
+        f.start()
+    for f in fios:
+        f.join()
+    assert len(microsoft["token"]) == 1
+    assert len(microsoft["graph"]) == 2  # as duas páginas, uma leitura só

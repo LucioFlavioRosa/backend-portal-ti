@@ -129,8 +129,16 @@ def pre_cadastrar(sessao: Session, *, entra_object_id: str, email: str, nome: st
     if sessao.scalar(select(Usuario.id).where(Usuario.email == email)) is not None:
         raise Conflito(_EMAIL_DE_OUTRA_CONTA)
     registro = Usuario(entra_object_id=entra_object_id, email=email, nome=nome)
-    sessao.add(registro)
-    sessao.flush()
+    try:
+        with sessao.begin_nested():
+            sessao.add(registro)
+            sessao.flush()
+    except IntegrityError as erro:
+        # Dois cliques ao mesmo tempo: o índice único decide, e o segundo usa o do primeiro.
+        outro = sessao.scalar(select(Usuario.id).where(Usuario.entra_object_id == entra_object_id))
+        if outro is None:
+            raise Conflito(_EMAIL_DE_OUTRA_CONTA) from erro
+        return outro
     _ligar_a_pessoa(sessao, registro)
     return registro.id
 

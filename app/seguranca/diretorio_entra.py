@@ -11,6 +11,7 @@ usuário criado antes com a pessoa quando ela entrar).
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -22,13 +23,19 @@ ESCOPO_GRAPH = "https://graph.microsoft.com/.default"
 TIPO_DA_ASSERCAO = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 #: O grupo muda pouco, e a lista aparece em telas de administração: cinco minutos
 #: poupam a Microsoft sem deixar quem acabou de entrar no grupo esperando muito.
+#: Cada réplica guarda a sua: entre elas a lista pode divergir por até esse prazo.
 VALIDADE_DA_LISTA = 300.0
 #: Folga para renovar o token antes de vencer.
 FOLGA_DO_TOKEN = 120.0
+#: 999 por página: cem páginas são quase cem mil pessoas. Passar disso é defeito.
+MAXIMO_DE_PAGINAS = 100
 
 
 class DiretorioIndisponivel(Exception):
-    """A Graph recusou ou não respondeu. A mensagem vai para o log, não para a tela."""
+    """A Graph recusou, não respondeu ou respondeu o que não se entende.
+
+    A mensagem vai para o log, não para a tela.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,14 +72,18 @@ class DiretorioEntra:
         self._token_vence_em = 0.0
         self._lista: list[Membro] = []
         self._lista_em = 0.0
+        # As rotas rodam em threads: quando a lista vence, quem chega junto espera a
+        # primeira leitura em vez de cada um ler o grupo inteiro de novo.
+        self._trava = threading.Lock()
 
     def membros(self) -> list[Membro]:
-        agora = time.monotonic()
-        if self._lista_em and agora - self._lista_em < VALIDADE_DA_LISTA:
+        with self._trava:
+            agora = time.monotonic()
+            if self._lista_em and agora - self._lista_em < VALIDADE_DA_LISTA:
+                return self._lista
+            self._lista = self._ler_o_grupo()
+            self._lista_em = time.monotonic()
             return self._lista
-        self._lista = self._ler_o_grupo()
-        self._lista_em = agora
-        return self._lista
 
     def _ler_o_grupo(self) -> list[Membro]:
         # `transitiveMembers`: quem está num subgrupo também é do grupo.
@@ -81,29 +92,39 @@ class DiretorioEntra:
             "?$select=id,displayName,mail,userPrincipalName&$top=999"
         )
         achados: dict[str, Membro] = {}
+        visitadas: set[str] = set()
         while url:
-            try:
-                resposta = httpx.get(
-                    url,
-                    headers={"Authorization": f"Bearer {self._token_da_graph()}"},
-                    timeout=self.tempo_limite,
-                )
-            except httpx.HTTPError as erro:
-                raise DiretorioIndisponivel(f"Graph não respondeu: {erro}") from erro
-            if resposta.status_code != 200:
-                raise DiretorioIndisponivel(
-                    f"Graph recusou a leitura do grupo: {resposta.status_code}"
-                )
-            corpo = resposta.json()
-            for u in corpo.get("value", []):
-                # Sem e-mail não há como ligar à pessoa nem ao login.
-                email = (u.get("mail") or u.get("userPrincipalName") or "").strip()
-                if u.get("id") and email:
-                    achados[u["id"]] = Membro(
-                        oid=u["id"], nome=(u.get("displayName") or email).strip(), email=email
-                    )
+            # O token só vai para a Graph: um `nextLink` de outro endereço o levaria embora.
+            if not url.startswith(f"{self.graph}/") or url in visitadas:
+                raise DiretorioIndisponivel(f"Próxima página inesperada da Graph: {url[:80]}")
+            if len(visitadas) >= MAXIMO_DE_PAGINAS:
+                raise DiretorioIndisponivel("Grupo com páginas demais na Graph.")
+            visitadas.add(url)
+            corpo = self._pagina(url)
+            for u in corpo["value"]:
+                membro = _membro(u)
+                if membro:
+                    achados[membro.oid] = membro
             url = corpo.get("@odata.nextLink")
+            if url is not None and not isinstance(url, str):
+                raise DiretorioIndisponivel("Próxima página da Graph sem endereço.")
         return sorted(achados.values(), key=lambda m: (m.nome.lower(), m.email.lower()))
+
+    def _pagina(self, url: str) -> dict:
+        try:
+            resposta = httpx.get(
+                url,
+                headers={"Authorization": f"Bearer {self._token_da_graph()}"},
+                timeout=self.tempo_limite,
+            )
+        except httpx.HTTPError as erro:
+            raise DiretorioIndisponivel(f"Graph não respondeu: {erro}") from erro
+        if resposta.status_code != 200:
+            raise DiretorioIndisponivel(f"Graph recusou a leitura do grupo: {resposta.status_code}")
+        corpo = _json(resposta)
+        if not isinstance(corpo.get("value"), list):
+            raise DiretorioIndisponivel("Resposta da Graph sem a lista de membros.")
+        return corpo
 
     def _token_da_graph(self) -> str:
         if self._token and time.time() < self._token_vence_em - FOLGA_DO_TOKEN:
@@ -126,10 +147,42 @@ class DiretorioEntra:
             raise DiretorioIndisponivel(f"Endpoint de token indisponível: {erro}") from erro
         if resposta.status_code != 200:
             raise DiretorioIndisponivel(f"Token da Graph recusado: {resposta.status_code}")
-        corpo = resposta.json()
-        self._token = corpo["access_token"]
-        self._token_vence_em = time.time() + float(corpo.get("expires_in", 3600))
+        corpo = _json(resposta)
+        token = corpo.get("access_token")
+        try:
+            validade = float(corpo.get("expires_in", 3600))
+        except (TypeError, ValueError) as erro:
+            raise DiretorioIndisponivel("Token da Graph com validade ilegível.") from erro
+        if not isinstance(token, str) or not token:
+            raise DiretorioIndisponivel("Resposta de token sem `access_token`.")
+        self._token = token
+        self._token_vence_em = time.time() + validade
         return self._token
+
+
+def _json(resposta) -> dict:  # noqa: ANN001
+    try:
+        corpo = resposta.json()
+    except ValueError as erro:
+        raise DiretorioIndisponivel("Resposta da Microsoft que não é JSON.") from erro
+    if not isinstance(corpo, dict):
+        raise DiretorioIndisponivel("Resposta da Microsoft em formato inesperado.")
+    return corpo
+
+
+def _membro(u: object) -> Membro | None:
+    """Sem e-mail não há como ligar à pessoa nem ao login: fica de fora."""
+    if not isinstance(u, dict):
+        raise DiretorioIndisponivel("Membro da Graph em formato inesperado.")
+    oid, nome = u.get("id"), u.get("displayName")
+    email = u.get("mail") or u.get("userPrincipalName")
+    for valor in (oid, nome, email):
+        if valor is not None and not isinstance(valor, str):
+            raise DiretorioIndisponivel("Membro da Graph com campo em formato inesperado.")
+    email = (email or "").strip()
+    if not oid or not email:
+        return None
+    return Membro(oid=oid, nome=(nome or email).strip(), email=email)
 
 
 class DiretorioFicticio:

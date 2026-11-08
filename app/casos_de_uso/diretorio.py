@@ -52,19 +52,17 @@ def membros(
             select(func.lower(Pessoa.email), Pessoa.id).where(func.lower(Pessoa.email).in_(emails))
         ).all()
     )
+    # Só pelo `oid`: mesmo e-mail com outro `oid` é outra conta (recriada, ou UPN de outra
+    # pessoa), e casar por e-mail mostraria o acesso de alguém como se fosse do membro.
     usuarios_por_oid = {
         u.entra_object_id: u
         for u in sessao.scalars(
             select(Usuario).where(Usuario.entra_object_id.in_([m.oid for m in lista]))
         )
     }
-    usuarios_por_email = {
-        u.email.lower(): u
-        for u in sessao.scalars(select(Usuario).where(func.lower(Usuario.email).in_(emails)))
-    }
     saida = []
     for m in lista:
-        u = usuarios_por_oid.get(m.oid) or usuarios_por_email.get(m.email.lower())
+        u = usuarios_por_oid.get(m.oid)
         saida.append(
             MembroNoPortal(
                 oid=m.oid,
@@ -98,9 +96,8 @@ def cadastrar_pessoas(
     }
     novas = [m for m in lista if m.email.lower() not in ja_havia]
     for m in novas:
-        usuario_id = sessao.scalar(
-            select(Usuario.id).where(func.lower(Usuario.email) == m.email.lower())
-        )
+        # A pessoa só nasce ligada ao usuário do mesmo `oid`; sem ele, o login liga depois.
+        usuario_id = sessao.scalar(select(Usuario.id).where(Usuario.entra_object_id == m.oid))
         sessao.add(
             Pessoa(nome=m.nome, email=m.email, usuario_id=usuario_id, versao=1, criado_por=autor.id)
         )
