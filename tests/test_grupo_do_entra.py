@@ -62,6 +62,23 @@ def test_lista_diz_o_que_cada_membro_ja_e_no_portal(cliente, sessao, grupo, adm)
     assert [x["oid"] for x in filtrada] == [m3.oid]
 
 
+def test_quem_trocou_de_email_no_entra_continua_cadastrado(cliente, sessao, grupo, adm):
+    """A pessoa está ligada ao usuário do mesmo `oid`, com o e-mail antigo."""
+    m2 = grupo.lista[1]
+    u = apoio.usuario_com_papel(sessao, "leitura")
+    u.entra_object_id = m2.oid
+    sessao.flush()
+    p = Pessoa(nome="Nome antigo", email=f"antigo.{u.email}", usuario_id=u.id, versao=1)
+    sessao.add(p)
+    sessao.flush()
+
+    [x] = [x for x in cliente.get("/api/diretorio/membros").json() if x["oid"] == m2.oid]
+    assert x["pessoa_id"] == str(p.id)
+    r = cliente.post("/api/organizacao/pessoas/do-diretorio", json={"oids": [m2.oid]}, headers=adm)
+    assert r.status_code == 201, r.text
+    assert r.json() == {"novas": 0, "ja_havia": 1}
+
+
 def test_conta_de_mesmo_email_e_outro_oid_nao_e_o_membro(cliente, sessao, grupo, adm):
     m1 = grupo.lista[0]
     outra = apoio.usuario_com_papel(sessao, "leitura")

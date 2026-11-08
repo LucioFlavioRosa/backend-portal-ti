@@ -46,20 +46,8 @@ def membros(
     termo = (q or "").strip().lower()
     if termo:
         lista = [m for m in lista if termo in m.nome.lower() or termo in m.email.lower()]
-    emails = [m.email.lower() for m in lista]
-    pessoas = dict(
-        sessao.execute(
-            select(func.lower(Pessoa.email), Pessoa.id).where(func.lower(Pessoa.email).in_(emails))
-        ).all()
-    )
-    # Só pelo `oid`: mesmo e-mail com outro `oid` é outra conta (recriada, ou UPN de outra
-    # pessoa), e casar por e-mail mostraria o acesso de alguém como se fosse do membro.
-    usuarios_por_oid = {
-        u.entra_object_id: u
-        for u in sessao.scalars(
-            select(Usuario).where(Usuario.entra_object_id.in_([m.oid for m in lista]))
-        )
-    }
+    usuarios_por_oid = _usuarios_por_oid(sessao, lista)
+    pessoas = _pessoas_por_oid(sessao, lista, usuarios_por_oid)
     saida = []
     for m in lista:
         u = usuarios_por_oid.get(m.oid)
@@ -68,7 +56,7 @@ def membros(
                 oid=m.oid,
                 nome=m.nome,
                 email=m.email,
-                pessoa_id=pessoas.get(m.email.lower()),
+                pessoa_id=pessoas.get(m.oid),
                 usuario_id=u.id if u else None,
                 tem_acesso=bool(u and u.ativo and u.papel_id is not None),
             )
@@ -86,23 +74,65 @@ def cadastrar_pessoas(
         lista = [m for m in lista if m.oid in escolhidos]
         if len(lista) != len(escolhidos):
             raise NaoEncontrado("Membro fora do grupo do Entra ID.")
-    ja_havia = {
-        e
-        for (e,) in sessao.execute(
-            select(func.lower(Pessoa.email)).where(
-                func.lower(Pessoa.email).in_([m.email.lower() for m in lista])
-            )
-        )
-    }
-    novas = [m for m in lista if m.email.lower() not in ja_havia]
+    usuarios_por_oid = _usuarios_por_oid(sessao, lista)
+    ja_havia = _pessoas_por_oid(sessao, lista, usuarios_por_oid)
+    novas = [m for m in lista if m.oid not in ja_havia]
     for m in novas:
         # A pessoa só nasce ligada ao usuário do mesmo `oid`; sem ele, o login liga depois.
-        usuario_id = sessao.scalar(select(Usuario.id).where(Usuario.entra_object_id == m.oid))
+        u = usuarios_por_oid.get(m.oid)
         sessao.add(
-            Pessoa(nome=m.nome, email=m.email, usuario_id=usuario_id, versao=1, criado_por=autor.id)
+            Pessoa(
+                nome=m.nome,
+                email=m.email,
+                usuario_id=u.id if u else None,
+                versao=1,
+                criado_por=autor.id,
+            )
         )
     sessao.flush()
     return len(novas), len(lista) - len(novas)
+
+
+def _usuarios_por_oid(sessao: Session, lista: list[Membro]) -> dict[str, Usuario]:
+    """Só pelo `oid`: mesmo e-mail com outro `oid` é outra conta (recriada, ou UPN de outra
+    pessoa), e casar por e-mail mostraria o acesso de alguém como se fosse do membro."""
+    return {
+        u.entra_object_id: u
+        for u in sessao.scalars(
+            select(Usuario).where(Usuario.entra_object_id.in_([m.oid for m in lista]))
+        )
+    }
+
+
+def _pessoas_por_oid(
+    sessao: Session, lista: list[Membro], usuarios: dict[str, Usuario]
+) -> dict[str, UUID]:
+    """A pessoa de cada membro: pelo e-mail, ou pelo usuário dele.
+
+    Quem trocou de e-mail no Entra continua com a pessoa ligada ao usuário, com o e-mail
+    antigo; sem isto, ela apareceria como não cadastrada e uma segunda seria criada.
+    """
+    por_email = dict(
+        sessao.execute(
+            select(func.lower(Pessoa.email), Pessoa.id).where(
+                func.lower(Pessoa.email).in_([m.email.lower() for m in lista])
+            )
+        ).all()
+    )
+    por_usuario = dict(
+        sessao.execute(
+            select(Pessoa.usuario_id, Pessoa.id).where(
+                Pessoa.usuario_id.in_([u.id for u in usuarios.values()])
+            )
+        ).all()
+    )
+    achadas = {}
+    for m in lista:
+        u = usuarios.get(m.oid)
+        pessoa = por_email.get(m.email.lower()) or (por_usuario.get(u.id) if u else None)
+        if pessoa:
+            achadas[m.oid] = pessoa
+    return achadas
 
 
 def preparar_acesso(sessao: Session, diretorio: Diretorio | None, oid: str) -> UUID:
