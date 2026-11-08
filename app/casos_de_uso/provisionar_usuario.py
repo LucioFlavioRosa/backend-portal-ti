@@ -13,6 +13,7 @@ quem acabou de chegar de fora é o erro que se quer evitar.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -27,7 +28,7 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.banco.tabelas_organizacao import Pessoa
-from app.dominio.erros import NaoAutorizado
+from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
 
 #: De quanto em quanto tempo `ultimo_acesso_em` é atualizado.
@@ -114,6 +115,32 @@ def provisionar(
 
     _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
+
+
+def pre_cadastrar(sessao: Session, *, entra_object_id: str, email: str, nome: str) -> uuid.UUID:
+    """O usuário de quem é do grupo e ainda não entrou, sem papel.
+
+    O primeiro login acha esta linha pelo `oid` e segue com o papel que tiver sido
+    concedido. `ultimo_acesso_em` fica nulo: a tela de acessos mostra que nunca entrou.
+    """
+    existente = sessao.scalar(select(Usuario).where(Usuario.entra_object_id == entra_object_id))
+    if existente is not None:
+        return existente.id
+    if sessao.scalar(select(Usuario.id).where(Usuario.email == email)) is not None:
+        raise Conflito(_EMAIL_DE_OUTRA_CONTA)
+    registro = Usuario(entra_object_id=entra_object_id, email=email, nome=nome)
+    try:
+        with sessao.begin_nested():
+            sessao.add(registro)
+            sessao.flush()
+    except IntegrityError as erro:
+        # Dois cliques ao mesmo tempo: o índice único decide, e o segundo usa o do primeiro.
+        outro = sessao.scalar(select(Usuario.id).where(Usuario.entra_object_id == entra_object_id))
+        if outro is None:
+            raise Conflito(_EMAIL_DE_OUTRA_CONTA) from erro
+        return outro
+    _ligar_a_pessoa(sessao, registro)
+    return registro.id
 
 
 def _trocar_email(sessao: Session, usuario: Usuario, email: str) -> None:

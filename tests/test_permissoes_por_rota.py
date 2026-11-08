@@ -87,6 +87,11 @@ MATRIZ: dict[tuple[str, str], str] = {
         for coisa in ("torres", "n2", "areas", "pessoas")
         for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
     },
+    # O grupo do Entra ID: escolher responsáveis e conceder acesso antes do login.
+    ("GET", "/api/diretorio/membros"): "administra_dicionarios",
+    ("POST", "/api/organizacao/pessoas/do-diretorio"): "administra_dicionarios",
+    ("GET", "/api/acessos/diretorio"): "administra_acessos",
+    ("POST", "/api/acessos/do-diretorio"): "administra_acessos",
     # O organograma do Tech for Business, editado na página (etapa 12).
     ("PUT", "/api/organizacao/lider"): "administra_dicionarios",
     ("POST", "/api/organizacao/business-partners"): "administra_dicionarios",
@@ -152,6 +157,7 @@ MATRIZ: dict[tuple[str, str], str] = {
 CORPOS: dict[tuple[str, str], dict] = {
     ("PUT", "/api/acessos/{id}"): {"papel": "leitura", "versao_vista": None},
     ("PATCH", "/api/acessos/{id}/situacao"): {"ativo": True},
+    ("POST", "/api/acessos/do-diretorio"): {"oid": "fora-do-grupo"},
 }
 
 
