@@ -107,8 +107,9 @@ Sem elas, o registro segue como antes, e as funções se escolhem na Camada 1 da
 
 `hospedagens` é opcional: onde ele roda (`saas`, `azure`, `onprem`, `ot`; mais de uma vale).
 Respondido no registro, nasce confirmado e já entra na matriz "Onde roda". `confirmar` ou código
-fora da lista é 422: quem não sabe não manda nada, e fica a proposta do servidor (herda do
-sistema principal; `saas` para fornecedor com gestão do fornecedor; senão `confirmar`).
+fora da lista é 422: quem não sabe não manda nada, e fica a proposta do servidor (`saas` para
+fornecedor com gestão do fornecedor; senão `confirmar`). Quem roda dentro de outro sistema
+(`dentro = sim`) herda dele, seja qual for a natureza, e mandar `hospedagens` nesse caso é 422.
 
 O servidor:
 
