@@ -21,6 +21,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import Area, Torre
 from app.banco.tabelas_vocabulario import (
     Funcao,
+    Hospedagem,
     ModeloGestao,
     Natureza,
     PalavraDeAtivo,
@@ -294,6 +295,17 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     funcoes = set(dados.funcoes)
     if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(funcoes)))) != funcoes:
         raise RegraViolada("Escolha funções do mapa de processos.")
+    hospedagens = set(dados.hospedagens)
+    # "A confirmar" é a falta de resposta: quem não sabe não manda nada.
+    respostas_de_onde_roda = set(
+        sessao.scalars(
+            select(Hospedagem.codigo).where(
+                Hospedagem.codigo.in_(hospedagens), Hospedagem.e_pendencia.is_(False)
+            )
+        )
+    )
+    if respostas_de_onde_roda != hospedagens:
+        raise RegraViolada("Escolha onde ele roda entre as opções da lista.")
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -329,6 +341,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         classificacao_origem="registro",
         # Quem registra e escolhe as caixas do mapa está declarando: nascem confirmadas.
         funcoes_confirmadas=bool(funcoes),
+        hospedagem_confirmada=bool(hospedagens),
         versao=1,
         criado_por=autor.id,
     )
@@ -340,7 +353,8 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     )
     sessao.add_all(
         AtivoHospedagem(ativo_id=ativo.id, hospedagem=h)
-        for h in _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
+        for h in sorted(hospedagens)
+        or _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
     )
     sessao.add(
         Triagem(
