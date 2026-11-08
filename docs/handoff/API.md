@@ -93,12 +93,16 @@ Corpo do `POST /api/ativos`:
 { "nome": "…", "descricao": "…", "instancia_propria": false,
   "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
   "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"po":"nao","backlog":"nao","metrica":"nao"},
-  "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>" }
+  "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>", "funcoes": ["P001"] }
 ```
 
 `torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
 torre vem depois, por quem tem `define_responsaveis` (P14 de `PENDENCIAS.md`). O funil aceita
 também `antes` e `ultima`, de onde sai `descartadas_pela_ultima`.
+
+`funcoes` é opcional: as caixas do mapa de capabilities (ids de `GET /api/funcoes`). Escolhidas
+no registro, o ativo já nasce no mapa e as funções nascem confirmadas; id fora do mapa é 422.
+Sem elas, o registro segue como antes, e as funções se escolhem na Camada 1 da ficha.
 
 O servidor:
 

@@ -94,6 +94,8 @@ class RegistroDeAtivo(BaseModel):
     produto: dict[str, str] = {}
     triagem: list[str]
     torre_id: str | None = None
+    #: Opcional: as caixas do mapa de capabilities. Escolhidas aqui, nascem confirmadas.
+    funcoes: list[str] = Field(default_factory=list, max_length=200)
 
 
 class ClassificacaoEntrada(BaseModel):
