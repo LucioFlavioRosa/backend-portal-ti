@@ -107,7 +107,8 @@ def catalogo_de_perguntas(sessao: Session) -> tuple[Pergunta, ...]:
 
 
 def buscar_ativo(sessao: Session, id: UUID, *, trava: bool = False) -> Ativo:
-    ativo = sessao.get(Ativo, id, with_for_update=trava)
+    # Com a trava, relê a linha: um objeto já carregado na sessão viria com os valores de antes.
+    ativo = sessao.get(Ativo, id, with_for_update=trava, populate_existing=trava)
     if ativo is None:
         raise NaoEncontrado("Registro não encontrado.")
     return ativo

@@ -141,7 +141,15 @@ def sistema():
         c.execute(text("delete from usuario where id = :u"), {"u": ids[0]})
 
 
-def test_responder_e_ligar_ao_provedor_ao_mesmo_tempo_nao_viram_impasse(sistema):
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "SSO pelo Microsoft Entra ID",
+        # Gravado sem os espaços: a trava antecipada precisa achar o mesmo provedor.
+        "  SSO pelo Microsoft Entra ID  ",
+    ],
+)
+def test_responder_e_ligar_ao_provedor_ao_mesmo_tempo_nao_viram_impasse(sistema, valor):
     """A resposta travava a ficha e depois esperava o provedor; o registro do provedor
     segurava a trava dele e esperava a ficha para criar a ligação. O Postgres desfazia um."""
     from app.casos_de_uso.responder_ficha import responder
@@ -158,7 +166,7 @@ def test_responder_e_ligar_ao_provedor_ao_mesmo_tempo_nao_viram_impasse(sistema)
             try:
                 autor = carregar(s, usuario_id)
                 s.commit()
-                resposta = RespostaEdicao(valor="SSO pelo Microsoft Entra ID", versao=0)
+                resposta = RespostaEdicao(valor=valor, versao=0)
                 responder(s, sistema_id, "s4", resposta, autor)
                 s.commit()
                 desfecho["resposta"] = "ok"
@@ -194,3 +202,92 @@ def test_responder_e_ligar_ao_provedor_ao_mesmo_tempo_nao_viram_impasse(sistema)
         t.join(timeout=15)
 
     assert desfecho == {"registro": "ok", "resposta": "ok"}, desfecho
+
+
+def test_quem_nao_pode_editar_e_recusado_sem_esperar_a_trava_do_provedor(sistema):
+    """A permissão vem antes da trava: quem não pode editar não entra na fila do provedor."""
+    from app.casos_de_uso.responder_ficha import responder
+    from app.dominio.erros import NaoAutorizado
+    from app.esquemas.ativos import RespostaEdicao
+
+    _, sistema_id, _ = sistema
+    with Session(bind=_engine, expire_on_commit=False) as s:
+        leitor = apoio.usuario_com_papel(s, "leitura")
+        s.commit()
+    desfecho: dict[str, object] = {}
+
+    registro = Session(bind=_engine)
+    ligacoes_por_resposta._travar_o_provedor(registro, "microsoft-entraid")
+
+    def responder_sem_permissao() -> None:
+        with Session(bind=_engine) as s:
+            try:
+                autor = carregar(s, leitor.id)
+                s.commit()
+                resposta = RespostaEdicao(valor="SSO pelo Microsoft Entra ID", versao=0)
+                responder(s, sistema_id, "s4", resposta, autor)
+                desfecho["resposta"] = "gravou"
+            except Exception as erro:  # noqa: BLE001
+                desfecho["resposta"] = erro
+
+    t = threading.Thread(target=responder_sem_permissao)
+    t.start()
+    try:
+        t.join(timeout=3)
+        assert not t.is_alive(), "quem não pode editar ficou esperando a trava do provedor"
+        assert isinstance(desfecho["resposta"], NaoAutorizado), desfecho
+    finally:
+        registro.rollback()
+        registro.close()
+        t.join(timeout=10)
+        with _engine.begin() as c:
+            c.execute(text("delete from usuario where id = :u"), {"u": leitor.id})
+
+
+def test_nao_sei_nao_espera_a_trava_do_provedor(sistema):
+    """Não sei não liga a provedor nenhum: o texto que veio junto não pode travar um."""
+    from app.casos_de_uso.responder_ficha import responder
+    from app.esquemas.ativos import RespostaEdicao
+
+    usuario_id, sistema_id, _ = sistema
+    desfecho: dict[str, object] = {}
+
+    registro = Session(bind=_engine)
+    ligacoes_por_resposta._travar_o_provedor(registro, "microsoft-entraid")
+
+    def responder_nao_sei() -> None:
+        with Session(bind=_engine) as s:
+            try:
+                autor = carregar(s, usuario_id)
+                s.commit()
+                resposta = RespostaEdicao(
+                    valor="SSO pelo Microsoft Entra ID", nao_sei=True, versao=0
+                )
+                responder(s, sistema_id, "s4", resposta, autor)
+                s.rollback()
+                desfecho["resposta"] = "ok"
+            except Exception as erro:  # noqa: BLE001
+                desfecho["resposta"] = erro
+
+    t = threading.Thread(target=responder_nao_sei)
+    t.start()
+    try:
+        t.join(timeout=3)
+        assert not t.is_alive(), 'o "não sei" ficou esperando a trava do provedor'
+        assert desfecho["resposta"] == "ok", desfecho
+    finally:
+        registro.rollback()
+        registro.close()
+        t.join(timeout=10)
+
+
+def test_correcao_por_resposta_nao_aponta_para_provedor():
+    """`manter_qualidade.corrigir` trava o ativo e só depois chama `responder`.
+
+    Hoje a única correção por resposta é a `o2`, que não liga a provedor. Se ela passar
+    a ligar, a trava do provedor viria depois da do ativo e voltaria o impasse: antes de
+    mapear a `o2`, `corrigir` precisa tomar a trava do provedor primeiro.
+    """
+    with _engine.connect() as c:
+        perguntas = set(c.execute(text("select pergunta_id from provedor_por_resposta")).scalars())
+    assert "o2" not in perguntas
