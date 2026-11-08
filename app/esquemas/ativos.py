@@ -96,6 +96,8 @@ class RegistroDeAtivo(BaseModel):
     torre_id: str | None = None
     #: Opcional: as caixas do mapa de capabilities. Escolhidas aqui, nascem confirmadas.
     funcoes: list[str] = Field(default_factory=list, max_length=200)
+    #: Opcional: onde ele roda. Respondido aqui, nasce confirmado; vazio fica a proposta.
+    hospedagens: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ClassificacaoEntrada(BaseModel):

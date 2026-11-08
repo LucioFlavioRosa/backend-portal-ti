@@ -93,7 +93,8 @@ Corpo do `POST /api/ativos`:
 { "nome": "…", "descricao": "…", "instancia_propria": false,
   "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
   "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"po":"nao","backlog":"nao","metrica":"nao"},
-  "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>", "funcoes": ["P001"] }
+  "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>", "funcoes": ["P001"],
+  "hospedagens": ["azure"] }
 ```
 
 `torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
@@ -103,6 +104,11 @@ também `antes` e `ultima`, de onde sai `descartadas_pela_ultima`.
 `funcoes` é opcional: as caixas do mapa de capabilities (ids de `GET /api/funcoes`). Escolhidas
 no registro, o ativo já nasce no mapa e as funções nascem confirmadas; id fora do mapa é 422.
 Sem elas, o registro segue como antes, e as funções se escolhem na Camada 1 da ficha.
+
+`hospedagens` é opcional: onde ele roda (`saas`, `azure`, `onprem`, `ot`; mais de uma vale).
+Respondido no registro, nasce confirmado e já entra na matriz "Onde roda". `confirmar` ou código
+fora da lista é 422: quem não sabe não manda nada, e fica a proposta do servidor (herda do
+sistema principal; `saas` para fornecedor com gestão do fornecedor; senão `confirmar`).
 
 O servidor:
 
