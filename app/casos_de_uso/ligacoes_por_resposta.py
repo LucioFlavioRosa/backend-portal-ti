@@ -27,6 +27,7 @@ def recalcular(
     mapa = sessao.get(ProvedorPorResposta, (pergunta_id, valor)) if valor else None
     if mapa is None:
         return
+    _travar_o_provedor(sessao, mapa.provedor_codigo)
     provedor = _provedor(sessao, mapa.provedor_codigo)
     if provedor is None or provedor.id == a.id:
         return
@@ -39,6 +40,7 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
     for mapa in sessao.scalars(select(ProvedorPorResposta)):
         if codigo_compacto(mapa.provedor_codigo) != compacto:
             continue
+        _travar_o_provedor(sessao, mapa.provedor_codigo)
         # Com outro ativo casando o mesmo código, a resposta não diz qual é o provedor.
         escolhido = _provedor(sessao, mapa.provedor_codigo)
         if escolhido is None or escolhido.id != provedor.id:
@@ -53,6 +55,18 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
         )
         for ativo_id in quem_respondeu:
             _ligar(sessao, provedor, ativo_id, mapa, autor)
+
+
+def _travar_o_provedor(sessao: Session, provedor_codigo: str) -> None:
+    """Registrar o provedor e responder apontando para ele esperam um pelo outro.
+
+    Sem isto, dois provedores equivalentes registrados juntos não se enxergavam e os dois
+    ligavam as respostas antigas; e uma resposta salva junto com o registro do provedor
+    não via o provedor, nem o registro via a resposta, e a ligação não nascia. A trava
+    vale até o fim da transação: quem chega depois já enxerga o que o outro confirmou.
+    """
+    chave = f"provedor:{codigo_compacto(provedor_codigo)}"
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(chave, 0))))
 
 
 def _provedor(sessao: Session, provedor_codigo: str) -> Ativo | None:
