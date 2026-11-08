@@ -58,7 +58,9 @@ def responder(
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, buscar_ativo(sessao, id)))
     # O provedor antes do ativo: quem registra o provedor segura a trava dele e espera a
     # linha do ativo para criar a ligação. Na ordem inversa, as duas se esperavam.
-    ligacoes_por_resposta.travar_antes_de_responder(sessao, pergunta_id, dados.valor)
+    # "Não sei" grava NAO_SEI, não o texto que veio junto: não aponta para provedor.
+    valor_pedido = None if dados.nao_sei else dados.valor
+    ligacoes_por_resposta.travar_antes_de_responder(sessao, pergunta_id, valor_pedido)
     # A trava do ativo fecha a corrida entre conferir a versão e gravar, inclusive na resposta nova.
     a = buscar_ativo(sessao, id, trava=True)
     # De novo com a linha travada: a torre ou o responsável podem ter mudado no intervalo.
