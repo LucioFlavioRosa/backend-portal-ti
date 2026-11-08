@@ -57,6 +57,18 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
             _ligar(sessao, provedor, ativo_id, mapa, autor)
 
 
+def travar_antes_de_responder(sessao: Session, pergunta_id: str, valor: str | None) -> None:
+    """A trava do provedor que a resposta vai apontar, tomada antes da trava do ativo.
+
+    A ordem é sempre provedor, depois ativo: o registro do provedor segura a trava dele e
+    precisa da linha do ativo para criar a ligação. A trava se repete em `recalcular` sem
+    custo: na mesma transação, ela já é desta sessão.
+    """
+    mapa = sessao.get(ProvedorPorResposta, (pergunta_id, valor)) if valor else None
+    if mapa is not None:
+        _travar_o_provedor(sessao, mapa.provedor_codigo)
+
+
 def _travar_o_provedor(sessao: Session, provedor_codigo: str) -> None:
     """Registrar o provedor e responder apontando para ele esperam um pelo outro.
 

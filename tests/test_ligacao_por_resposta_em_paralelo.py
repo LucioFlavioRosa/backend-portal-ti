@@ -107,3 +107,90 @@ def test_o_segundo_provedor_equivalente_espera_e_nenhum_dos_dois_ganha_ligacao_d
             s.scalars(select(Dependencia.origem_id).where(Dependencia.destino_id == quem_respondeu))
         )
     assert len(origens) == 1, "a resposta antiga ganhou ligação para os dois provedores"
+
+
+@pytest.fixture
+def sistema():
+    """Comitado: um sistema registrado de verdade, onde a pergunta de login (s4) vale."""
+    from app.casos_de_uso.registrar_ativo import registrar
+    from app.esquemas.ativos import RegistroDeAtivo
+
+    with Session(bind=_engine, expire_on_commit=False) as s:
+        usuario = apoio.usuario_com_papel(s, "plataforma")
+        area = apoio.area(s)
+        s.commit()
+        autor = carregar(s, usuario.id)
+        ficha = registrar(s, RegistroDeAtivo(**apoio.corpo_do_registro(area.id)), autor)
+        s.commit()
+        ids = (usuario.id, ficha.id, area.id)
+    yield ids
+    with _engine.begin() as c:
+        c.execute(text("set local session_replication_role = replica"))
+        alvos = {"a": ids[1]}
+        tabelas = c.execute(
+            text(
+                "select table_name from information_schema.columns "
+                "where table_schema = 'public' and column_name = 'ativo_id'"
+            )
+        ).scalars()
+        for tabela in tabelas:
+            c.execute(text(f"delete from {tabela} where ativo_id = :a"), alvos)  # noqa: S608
+        c.execute(text("delete from dependencia where destino_id = :a or origem_id = :a"), alvos)
+        c.execute(text("delete from ativo where id = :a or codigo = 'microsoft-entra-id'"), alvos)
+        c.execute(text("delete from area where id = :r"), {"r": ids[2]})
+        c.execute(text("delete from usuario where id = :u"), {"u": ids[0]})
+
+
+def test_responder_e_ligar_ao_provedor_ao_mesmo_tempo_nao_viram_impasse(sistema):
+    """A resposta travava a ficha e depois esperava o provedor; o registro do provedor
+    segurava a trava dele e esperava a ficha para criar a ligação. O Postgres desfazia um."""
+    from app.casos_de_uso.responder_ficha import responder
+    from app.esquemas.ativos import RespostaEdicao
+
+    usuario_id, sistema_id, _ = sistema
+    desfecho: dict[str, object] = {}
+
+    registro = Session(bind=_engine, expire_on_commit=False)
+    ligacoes_por_resposta._travar_o_provedor(registro, "microsoft-entraid")
+
+    def responder_login() -> None:
+        with Session(bind=_engine) as s:
+            try:
+                autor = carregar(s, usuario_id)
+                s.commit()
+                resposta = RespostaEdicao(valor="SSO pelo Microsoft Entra ID", versao=0)
+                responder(s, sistema_id, "s4", resposta, autor)
+                s.commit()
+                desfecho["resposta"] = "ok"
+            except Exception as erro:  # noqa: BLE001
+                desfecho["resposta"] = erro
+
+    t = threading.Thread(target=responder_login)
+    t.start()
+    try:
+        assert _esperou_por_lock(prazo_segundos=5), "a resposta não esperou o provedor"
+        # O registro cria a ligação para o sistema que está sendo respondido.
+        provedor = _ativo("Microsoft Entra ID", "microsoft-entra-id")
+        registro.add(provedor)
+        registro.flush()
+        registro.add(
+            Dependencia(
+                origem_id=provedor.id,
+                destino_id=sistema_id,
+                tipo="infra",
+                situacao="ativa",
+                fonte="resposta:s4",
+                declarada_no_ativo=sistema_id,
+            )
+        )
+        registro.flush()
+        registro.commit()
+        desfecho["registro"] = "ok"
+    except Exception as erro:  # noqa: BLE001
+        desfecho["registro"] = erro
+        registro.rollback()
+    finally:
+        registro.close()
+        t.join(timeout=15)
+
+    assert desfecho == {"registro": "ok", "resposta": "ok"}, desfecho
