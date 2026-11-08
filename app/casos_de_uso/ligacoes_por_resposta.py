@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from uuid import UUID
+
+from sqlalchemy import Text, cast, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
-from app.banco.tabelas_ativos import Ativo, Dependencia, ProvedorPorResposta
+from app.banco.tabelas_ativos import Ativo, Dependencia, ProvedorPorResposta, Resposta
+from app.dominio.dependencias import codigo_compacto
 from app.dominio.identidade import UsuarioAtual
 
 
 def recalcular(
     sessao: Session, a: Ativo, pergunta_id: str, valor: str | None, autor: UsuarioAtual
 ) -> None:
-    """Sem o provedor registrado, a resposta vale e a ligação não existe (spec §4)."""
+    """Sem o provedor registrado, a resposta vale e a ligação não existe (spec §4).
+
+    Ela nasce depois, quando o provedor for registrado (`ligar_respostas_anteriores`).
+    """
     fonte = f"resposta:{pergunta_id}"
     sessao.execute(
         delete(Dependencia).where(Dependencia.destino_id == a.id, Dependencia.fonte == fonte)
@@ -21,15 +27,67 @@ def recalcular(
     mapa = sessao.get(ProvedorPorResposta, (pergunta_id, valor)) if valor else None
     if mapa is None:
         return
-    provedor = sessao.scalar(select(Ativo).where(Ativo.codigo == mapa.provedor_codigo))
+    provedor = _provedor(sessao, mapa.provedor_codigo)
     if provedor is None or provedor.id == a.id:
         return
+    _ligar(sessao, provedor, a.id, mapa, autor)
+
+
+def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioAtual) -> None:
+    """T8: quem respondeu antes de o provedor existir ganha a ligação quando ele é registrado."""
+    compacto = codigo_compacto(provedor.codigo)
+    for mapa in sessao.scalars(select(ProvedorPorResposta)):
+        if codigo_compacto(mapa.provedor_codigo) != compacto:
+            continue
+        # Com outro ativo casando o mesmo código, a resposta não diz qual é o provedor.
+        escolhido = _provedor(sessao, mapa.provedor_codigo)
+        if escolhido is None or escolhido.id != provedor.id:
+            continue
+        quem_respondeu = sessao.scalars(
+            select(Resposta.ativo_id).where(
+                Resposta.pergunta_id == mapa.pergunta_id,
+                # `valor` é JSONB: o texto da resposta é uma string JSON.
+                Resposta.valor == func.to_jsonb(cast(mapa.valor, Text)),
+                Resposta.ativo_id != provedor.id,
+            )
+        )
+        for ativo_id in quem_respondeu:
+            _ligar(sessao, provedor, ativo_id, mapa, autor)
+
+
+def _provedor(sessao: Session, provedor_codigo: str) -> Ativo | None:
+    """O provedor em uso, e só se for um: dois candidatos ("A-B" e "AB") não ligam a nenhum.
+
+    Escolher um em silêncio poderia pôr no Impacto o sistema errado. Desativado não é
+    provedor de ninguém. Um segundo ativo de mesmo nome ganha sufixo (`-2`) e não casa.
+    """
+    candidatos = sessao.scalars(
+        select(Ativo)
+        .where(
+            func.regexp_replace(Ativo.codigo, "[^a-z0-9]", "", "g")
+            == codigo_compacto(provedor_codigo),
+            Ativo.situacao != "desativado",
+        )
+        .limit(2)
+    ).all()
+    return candidatos[0] if len(candidatos) == 1 else None
+
+
+def _ligar(
+    sessao: Session,
+    provedor: Ativo,
+    ativo_id: UUID,
+    mapa: ProvedorPorResposta,
+    autor: UsuarioAtual,
+) -> None:
+    fonte = f"resposta:{mapa.pergunta_id}"
     # Alguém já declarou a mesma ligação à mão: ela fica, e não some quando a resposta mudar.
+    # E uma resposta liga a um provedor só.
     ja_existe = sessao.scalar(
         select(Dependencia.id).where(
-            Dependencia.origem_id == provedor.id,
-            Dependencia.destino_id == a.id,
-            Dependencia.tipo == "infra",
+            Dependencia.destino_id == ativo_id,
+            ((Dependencia.origem_id == provedor.id) & (Dependencia.tipo == "infra"))
+            | (Dependencia.fonte == fonte),
         )
     )
     if ja_existe:
@@ -38,12 +96,12 @@ def recalcular(
         sessao,
         Dependencia(
             origem_id=provedor.id,
-            destino_id=a.id,
+            destino_id=ativo_id,
             tipo="infra",
             situacao="ativa",
             observacao=mapa.observacao,
             fonte=fonte,
-            declarada_no_ativo=a.id,
+            declarada_no_ativo=ativo_id,
             criado_por=autor.id,
         ),
         ao_colidir=(

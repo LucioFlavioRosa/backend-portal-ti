@@ -25,6 +25,7 @@ from app.banco.tabelas_vocabulario import (
     Profundidade,
     TermoDeTecnologia,
 )
+from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.classificacao import (
@@ -275,6 +276,7 @@ def calcular_classificacao(
         camada=camada,
     )
 
+
 def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
     exigir_torre_ao_registrar(autor, dados.torre_id)
     conferir_identificacao(dados.nome, dados.descricao)
@@ -359,4 +361,5 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     )
     sessao.flush()
     reaplicar_derivados(sessao, ativo)
+    ligacoes_por_resposta.ligar_respostas_anteriores(sessao, ativo, autor)
     return montar_ficha(sessao, ativo, autor)

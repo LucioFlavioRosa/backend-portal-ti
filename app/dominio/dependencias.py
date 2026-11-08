@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
+
+
+def codigo_compacto(codigo: str) -> str:
+    """O código do provedor sem hífen nem pontuação: `microsoft-entra-id` = `microsoft-entraid`.
+
+    O código do ativo sai do nome, e o mapa de provedores por resposta foi escrito à mão:
+    sem isto, "Microsoft Entra ID" nunca casava com `microsoft-entraid`, e a ligação não
+    nascia, sem aviso (P16).
+    """
+    return re.sub(r"[^a-z0-9]", "", codigo.lower())
+
 
 SEM_DADOS = "Não troca dados com outros sistemas"
 SEM_INFRA = "Não depende de serviços de infraestrutura da Aegea"
