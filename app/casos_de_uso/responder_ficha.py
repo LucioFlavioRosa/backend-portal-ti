@@ -54,11 +54,14 @@ def esvaziar(r: Resposta, autor_id: UUID | None) -> None:
 def responder(
     sessao: Session, id: UUID, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> Ficha:
+    # Quem não pode editar é recusado antes de qualquer trava, sem entrar na fila do provedor.
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, buscar_ativo(sessao, id)))
     # O provedor antes do ativo: quem registra o provedor segura a trava dele e espera a
     # linha do ativo para criar a ligação. Na ordem inversa, as duas se esperavam.
     ligacoes_por_resposta.travar_antes_de_responder(sessao, pergunta_id, dados.valor)
     # A trava do ativo fecha a corrida entre conferir a versão e gravar, inclusive na resposta nova.
     a = buscar_ativo(sessao, id, trava=True)
+    # De novo com a linha travada: a torre ou o responsável podem ter mudado no intervalo.
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     ctx = contexto_do_ativo(a)
     pergunta = pergunta_que_vale(sessao, pergunta_id, ctx)

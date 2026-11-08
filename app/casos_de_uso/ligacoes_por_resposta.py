@@ -64,7 +64,9 @@ def travar_antes_de_responder(sessao: Session, pergunta_id: str, valor: str | No
     precisa da linha do ativo para criar a ligação. A trava se repete em `recalcular` sem
     custo: na mesma transação, ela já é desta sessão.
     """
-    mapa = sessao.get(ProvedorPorResposta, (pergunta_id, valor)) if valor else None
+    # O valor é gravado sem os espaços das pontas; a busca precisa achar o mesmo provedor.
+    texto = (valor or "").strip()
+    mapa = sessao.get(ProvedorPorResposta, (pergunta_id, texto)) if texto else None
     if mapa is not None:
         _travar_o_provedor(sessao, mapa.provedor_codigo)
 
