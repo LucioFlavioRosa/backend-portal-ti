@@ -10,12 +10,22 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, PedidoDeReclassificacao, Triagem
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoEvento,
+    AtivoHospedagem,
+    PedidoDeReclassificacao,
+    Triagem,
+)
 from app.banco.tabelas_organizacao import Area
 from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
 from app.casos_de_uso.consultar_qualidade import saida_do_pedido
-from app.casos_de_uso.edicao_de_ativo import carimbar, quebrar_selo
-from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas
+from app.casos_de_uso.edicao_de_ativo import (
+    carimbar,
+    quebrar_selo,
+    quebrar_selo_dos_dependentes,
+)
+from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas, trocar_hospedagens
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -23,7 +33,11 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
     motivo_da_fila,
 )
-from app.casos_de_uso.registrar_ativo import ClassificacaoCalculada, calcular_classificacao
+from app.casos_de_uso.registrar_ativo import (
+    ClassificacaoCalculada,
+    calcular_classificacao,
+    exigir_principal_em_uso,
+)
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, pede_produto_digital
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
@@ -54,15 +68,25 @@ PEDIDO_ENVELHECEU = (
 )
 
 
-def _conferir_sem_ciclo(sessao: Session, a: Ativo, pai_id: UUID | None) -> None:
-    """Módulo do próprio módulo travaria a simulação de parada."""
-    atual = pai_id
+def _conferir_sem_ciclo(sessao: Session, a: Ativo, calc: ClassificacaoCalculada) -> None:
+    """Módulo do próprio módulo travaria a simulação de parada; `parte_de` também fecha ciclo."""
+    # Os dois vínculos de cada ancestral: o banco aceita um módulo com `pai_id` e `parte_de_id`.
+    a_visitar = {x for x in (calc.pai_id, calc.parte_de_id) if x is not None}
     vistos: set[UUID] = set()
-    while atual is not None and atual not in vistos:
-        if atual == a.id:
+    while a_visitar:
+        if a.id in a_visitar:
             raise RegraViolada("Um ativo não pode estar dentro dele mesmo.")
-        vistos.add(atual)
-        atual = sessao.scalar(select(Ativo.pai_id).where(Ativo.id == atual))
+        vistos |= a_visitar
+        acima = sessao.execute(
+            select(Ativo.pai_id, Ativo.parte_de_id).where(Ativo.id.in_(a_visitar))
+        ).all()
+        a_visitar = {x for linha in acima for x in linha if x is not None} - vistos
+
+
+def _principal_atual(a: Ativo) -> str | None:
+    """O principal que o ativo já tem: na fila, ainda só nas respostas do registro."""
+    atual = a.pai_id or a.parte_de_id or (a.respostas_do_registro or {}).get("pai")
+    return str(atual) if atual else None
 
 
 def _aplicar(
@@ -82,6 +106,8 @@ def _aplicar(
     triagem: list[str],
     origem: str,
     respondida_por: UUID,
+    principal: Ativo | None,
+    decidida_por: UUID,
 ) -> None:
     a.natureza = natureza
     a.natureza_confirmada = bool(natureza)
@@ -111,9 +137,40 @@ def _aplicar(
             vigente=True,
         )
     )
+    # Quem respondeu é quem pediu; a mudança só acontece quando alguém decide aplicar.
+    _herdar_onde_roda(sessao, a, principal, decidida_por)
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
+
+
+def _hospedagens(sessao: Session, ativo_id: UUID) -> set[str]:
+    return set(
+        sessao.scalars(
+            select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == ativo_id)
+        )
+    )
+
+
+def _herdar_onde_roda(
+    sessao: Session, a: Ativo, principal: Ativo | None, autor_id: UUID | None
+) -> None:
+    """Dentro de outro sistema, a proposta segue o principal; o que foi confirmado fica.
+
+    Mudou onde roda: quebra o selo, dele e de quem está dentro dele, como na edição da ficha.
+    """
+    if principal is None or a.hospedagem_confirmada:
+        return
+    do_principal = _hospedagens(sessao, principal.id)
+    if not do_principal or do_principal == _hospedagens(sessao, a.id):
+        return
+    trocar_hospedagens(sessao, a, do_principal)
+    quebrar_selo(sessao, a.id, ["Onde roda alterado"], autor_id)
+    quebrar_selo_dos_dependentes(sessao, a, autor_id)
+
+
+def _principal(calc: ClassificacaoCalculada) -> Ativo | None:
+    return calc.pai if calc.respostas_lidas.dentro == "sim" else None
 
 
 def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "a confirmar") -> str:  # noqa: ANN001
@@ -156,7 +213,8 @@ def concluir(
         dados.areas,
         dados.triagem,
     )
-    _conferir_sem_ciclo(sessao, a, calc.pai_id)
+    _conferir_sem_ciclo(sessao, a, calc)
+    exigir_principal_em_uso(calc.pai, _principal_atual(a))
     if not calc.natureza:
         raise RegraViolada(
             f"Para concluir, falta saber {calc.confirmar or 'a natureza'}. "
@@ -179,6 +237,8 @@ def concluir(
         triagem=dados.triagem,
         origem="fila",
         respondida_por=autor.id,
+        principal=_principal(calc),
+        decidida_por=autor.id,
     )
     sessao.add(
         AtivoEvento(
@@ -210,7 +270,7 @@ def _gravar_pedido(
 ) -> None:
     if esta_na_fila(a):
         raise Conflito(PRIMEIRO_CONCLUA)
-    _conferir_sem_ciclo(sessao, a, calc.pai_id)
+    _conferir_sem_ciclo(sessao, a, calc)
     marcar_autor_na_sessao(sessao, autor.id)
     inserir(
         sessao,
@@ -264,6 +324,7 @@ def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) 
         dados.areas,
         dados.triagem,
     )
+    exigir_principal_em_uso(calc.pai, _principal_atual(a))
     _gravar_pedido(sessao, a, calc, dados.triagem, justificativa, autor)
     return montar_ficha(sessao, a, autor)
 
@@ -295,6 +356,7 @@ def pedir_pela_divergencia(
     calc = calcular_classificacao(
         sessao, guardadas, produto, gestao, areas_de(sessao, a), triagem
     )
+    exigir_principal_em_uso(calc.pai, _principal_atual(a))
     _gravar_pedido(
         sessao,
         a,
@@ -399,6 +461,8 @@ def _aprovar(
         triagem=list(p.triagem),
         origem="reclassificada",
         respondida_por=p.pedido_por,
+        principal=_principal(calc),
+        decidida_por=autor.id,
     )
     quebrar_selo(
         sessao,

@@ -212,6 +212,18 @@ def _hospedagens_iniciais(
     return ["confirmar"]
 
 
+def exigir_principal_em_uso(pai: Ativo | None, atual: str | None = None) -> None:
+    """Só na escolha: o principal que já era o do ativo continua valendo depois de desativado.
+
+    Um pedido feito antes da desativação, ou a correção de uma divergência do módulo, não
+    trocam o principal e não podem ficar presos por isso.
+    """
+    if pai is not None and pai.situacao == "desativado" and str(pai.id) != atual:
+        raise RegraViolada(
+            "O sistema principal escolhido foi desativado. Escolha um que esteja em uso."
+        )
+
+
 @dataclass(frozen=True)
 class ClassificacaoCalculada:
     """O que o servidor conclui das respostas: o registro, a fila e o pedido usam o mesmo."""
@@ -317,6 +329,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         dados.triagem,
     )
     c, respostas, pai, areas = calc.c, calc.respostas_lidas, calc.pai, calc.areas
+    exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
             "Ele roda dentro de outro sistema e herda dele onde roda. "
