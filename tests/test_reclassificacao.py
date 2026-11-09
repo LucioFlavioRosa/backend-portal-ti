@@ -575,3 +575,78 @@ def test_o_banco_nao_aceita_decisao_sem_autor(cliente, csrf, area, sessao):
             ),
             {"p": p["id"]},
         )
+
+
+# -- dentro de outro sistema -----------------------------------------------------------
+
+
+def _dentro(principal, quem_dentro="mesmo"):
+    return {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": quem_dentro}
+
+
+def _modulo(cliente, csrf, area, principal, **ajustes):
+    ajustes.setdefault("triagem", TRIAGEM)
+    return apoio.registrar(
+        cliente, csrf, area.id, respostas_do_registro=_dentro(principal), **ajustes
+    )
+
+
+def _desativar(sessao, a):
+    sessao.get(Ativo, a["id"]).situacao = "desativado"
+    sessao.flush()
+
+
+def test_pedido_feito_com_o_principal_ativo_ainda_pode_ser_aprovado(cliente, csrf, area, sessao):
+    """O principal foi escolhido quando estava em uso: desativá-lo não prende o pedido."""
+    principal = _ativo(cliente, csrf, area)
+    modulo = _modulo(cliente, csrf, area, principal)
+    r = _pedir(cliente, csrf, modulo, area, respostas_do_registro=_dentro(principal))
+    assert r.status_code == 201, r.text
+    pid = r.json()["reclassificacao_pendente"]["id"]
+    _desativar(sessao, principal)
+
+    r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
+    assert r.status_code == 200, r.text
+
+
+def test_pedir_sem_trocar_o_principal_desativado_e_aceito(cliente, csrf, area, sessao):
+    principal = _ativo(cliente, csrf, area)
+    modulo = _modulo(cliente, csrf, area, principal)
+    _desativar(sessao, principal)
+    r = _pedir(cliente, csrf, modulo, area, respostas_do_registro=_dentro(principal))
+    assert r.status_code == 201, r.text
+
+
+def test_pedir_para_dentro_de_um_principal_desativado_e_recusado(cliente, csrf, area, sessao):
+    principal = _ativo(cliente, csrf, area)
+    a = _ativo(cliente, csrf, area)
+    _desativar(sessao, principal)
+    r = _pedir(cliente, csrf, a, area, respostas_do_registro=_dentro(principal))
+    assert r.status_code == 422, r.text
+    assert "desativado" in r.json()["detalhe"]
+
+
+def test_corrigir_divergencia_de_modulo_com_principal_desativado(cliente, csrf, area, sessao):
+    """A correção não troca o principal: o bloqueio de principal desativado não vale aqui."""
+    principal = _ativo(cliente, csrf, area)
+    modulo = _modulo(
+        cliente, csrf, area, principal, triagem=["nao", "nao_sei", "nao_sei", "nao_sei"]
+    )
+    f = _ficha(cliente, modulo)
+    r = cliente.patch(
+        f"/api/ativos/{modulo['id']}/paisagem",
+        json={"versao": f["versao"], "criticidade": "Alta"},
+        headers=csrf,
+    )
+    assert "tri0" in [d["id"] for d in r.json()["divergencias"]]
+    _desativar(sessao, principal)
+    r = _corrigir(cliente, csrf, modulo, "tri0", "triagem")
+    assert r.status_code == 200, r.text
+
+
+def test_solucao_da_aegea_nao_vira_parte_dela_mesma(cliente, csrf, area):
+    """`parte_de` também fecha ciclo: a simulação de parada andaria em círculo."""
+    a = apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=DESENVOLVIDA)
+    r = _pedir(cliente, csrf, a, area, respostas_do_registro=_dentro(a, "aegea"))
+    assert r.status_code == 422, r.text
+    assert "dentro dele mesmo" in r.json()["detalhe"]

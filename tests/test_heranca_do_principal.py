@@ -100,3 +100,33 @@ def test_parte_de_solucao_perde_o_selo_quando_o_principal_muda_onde_roda(
     sessao.flush()
     quebras = sessao.scalars(select(SeloQuebra.motivo).where(SeloQuebra.ativo_id == da_parte.id))
     assert any("Sistema principal" in m for m in quebras)
+
+
+def test_quem_esta_dentro_perde_o_selo_quando_a_classificacao_muda_onde_roda(
+    cliente, csrf, area, sessao
+):
+    """A classificação trocou onde roda do principal: o módulo dele confere de novo."""
+    from sqlalchemy import select
+
+    from app.banco.tabelas_ativos import Ativo, SeloAprovacao, SeloQuebra
+
+    destino = _principal(cliente, csrf, area, "onprem")
+    respostas = {"campo": "nao", "dentro": "ns", "uso": "e", "quem": "fornecedor"}
+    na_fila = _ativo(cliente, csrf, area, respostas_do_registro=respostas)
+    modulo = _ativo(cliente, csrf, area, respostas_do_registro=_dentro(na_fila, "mesmo"))
+    do_modulo = sessao.get(Ativo, modulo["id"])
+    sessao.add(
+        SeloAprovacao(
+            ativo_id=do_modulo.id,
+            profundidade=do_modulo.profundidade,
+            aprovado_por=do_modulo.criado_por,
+            papel_do_aprovador="responsável técnico",
+        )
+    )
+    sessao.flush()
+
+    concluida = _concluir(cliente, csrf, na_fila, _dentro(destino, "mesmo"))
+    assert concluida["paisagem"]["hospedagens"] == ["onprem"]
+    sessao.flush()
+    quebras = sessao.scalars(select(SeloQuebra.motivo).where(SeloQuebra.ativo_id == do_modulo.id))
+    assert any("Sistema principal" in m for m in quebras)
