@@ -28,3 +28,8 @@ def test_o_mapa_do_banco_e_o_mesmo_do_python():
     """O `translate` do banco usa estas duas cadeias: elas precisam casar letra a letra."""
     assert len(COM_ACENTO) == len(SEM_ACENTO)
     assert sem_acento(COM_ACENTO) == SEM_ACENTO.lower()
+
+
+def test_i_com_ponto_vira_i_nas_duas_pontas():
+    """No Python, "İ".lower() é "i" + ponto combinante; no banco, `lower` dá "i"."""
+    assert sem_acento("İpek") == "ipek"

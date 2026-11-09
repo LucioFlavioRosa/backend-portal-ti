@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import unicodedata
 
-COM_ACENTO = "ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖØÚÙÛÜÝÇÑáàâãäåéèêëíìîïóòôõöøúùûüýÿçñ"
-SEM_ACENTO = "AAAAAAEEEEIIIIOOOOOOUUUUYCNaaaaaaeeeeiiiioooooouuuuyycn"
+# "İ" e "ı" (turco): o `lower` do Python faz de "İ" um "i" com ponto combinante, e o do
+# banco, só "i". Mapeados antes do `lower`, os dois dão "i".
+COM_ACENTO = "ÁÀÂÃÄÅÉÈÊËÍÌÎÏİÓÒÔÕÖØÚÙÛÜÝÇÑáàâãäåéèêëíìîïıóòôõöøúùûüýÿçñ"
+SEM_ACENTO = "AAAAAAEEEEIIIIIOOOOOOUUUUYCNaaaaaaeeeeiiiiioooooouuuuyycn"
 _MAPA = str.maketrans(COM_ACENTO, SEM_ACENTO)
 
 
