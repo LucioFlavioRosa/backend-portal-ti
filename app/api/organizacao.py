@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import manter_organizacao
+from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import (
     AreaEdicao,
@@ -26,6 +27,7 @@ from app.esquemas.organizacao import (
     PessoaEdicao,
     PessoaNova,
     PessoaSaida,
+    SugestaoDePessoa,
     TorreEdicao,
     TorreNova,
     TorreSaida,
@@ -48,8 +50,18 @@ def buscar_pessoas(
     _usuario: QuemLe,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[PessoaSaida]:
-    """Até 50 pessoas, pelo nome ou pelo e-mail."""
+    """Até 50 pessoas, pelas palavras do nome ou do e-mail."""
     return manter_organizacao.buscar_pessoas(sessao, q)
+
+
+@rotas.get("/organizacao/sugestoes-de-pessoa")
+def sugerir_pessoas(
+    sessao: SessaoDoPedido,
+    _usuario: QuemMantem,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+) -> list[SugestaoDePessoa]:
+    """Para quem edita a estrutura: lista contas com acesso, que a leitura não vê."""
+    return sugerir_pessoas_caso.sugerir(sessao, q)
 
 
 @rotas.post("/organizacao/torres", status_code=status.HTTP_201_CREATED)

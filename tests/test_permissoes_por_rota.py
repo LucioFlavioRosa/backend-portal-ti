@@ -82,6 +82,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/funcoes"): "le_inventario",
     ("GET", "/api/organizacao"): "le_inventario",
     ("GET", "/api/pessoas"): "le_inventario",
+    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "administra_dicionarios",
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
         for coisa in ("torres", "n2", "areas", "pessoas")

@@ -73,7 +73,8 @@ responde 503, porque ninguém deveria chegar a ele.
 | POST | `/api/organizacao/business-partners` | `administra_dicionarios` | `{nome, owner}`: cadastra um BP e devolve o N2 (201). O primeiro cria o grupo "Business Partners" |
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
-| GET | `/api/pessoas?q=` | `le` | até 50 pessoas por nome ou e-mail: `[{id, nome, email, tem_acesso, versao}]` |
+| GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
+| GET | `/api/organizacao/sugestoes-de-pessoa?q=` | `administra_dicionarios` | nomes para os campos de pessoa da estrutura: pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso"}]`; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia |
 
 ## Registro (o assistente de 6 passos)
 

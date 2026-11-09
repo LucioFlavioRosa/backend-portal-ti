@@ -126,6 +126,15 @@ class AreaSaida(_DoBanco):
     versao: int
 
 
+class SugestaoDePessoa(BaseModel):
+    """Um nome para os campos de texto da estrutura. Sem id: o campo grava o nome."""
+
+    nome: str
+    email: str | None
+    #: `pessoa`: do cadastro de pessoas; `acesso`: só tem conta no portal.
+    origem: Literal["pessoa", "acesso"]
+
+
 class PessoaSaida(BaseModel):
     id: UUID
     nome: str
