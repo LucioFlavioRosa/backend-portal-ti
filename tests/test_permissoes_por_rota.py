@@ -23,7 +23,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
-from app.api.organizacao import QUEM_PREENCHE_PESSOA
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_acesso import Papel
 from app.configuracao import obter_configuracao
@@ -84,7 +83,10 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/funcoes"): "le_inventario",
     ("GET", "/api/organizacao"): "le_inventario",
     ("GET", "/api/pessoas"): "le_inventario",
-    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "alguma:" + ",".join(QUEM_PREENCHE_PESSOA),
+    # Escrita aqui, e não importada do código: a matriz confere o código, não o repete.
+    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "alguma:"
+    + "administra_dicionarios,define_responsaveis,edita_ficha_propria,"
+    + "edita_ficha_da_torre,edita_qualquer_ficha",
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
         for coisa in ("torres", "n2", "areas", "pessoas")

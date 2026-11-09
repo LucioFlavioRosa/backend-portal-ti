@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import igual_sem_acento
@@ -21,12 +21,24 @@ from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import PessoaNova
 
 
+def chave(informada: PessoaNova) -> str:
+    """Quem é a mesma pessoa: o e-mail, ou o nome sem acento, caixa nem espaço repetido."""
+    if informada.email:
+        return f"pessoa-email:{informada.email.lower()}"
+    return "pessoa-nome:" + " ".join(palavras(informada.nome))
+
+
 def achar(sessao: Session, informada: PessoaNova) -> UUID | None:
     """Pelo e-mail, quando veio; senão pelo nome, sem acento nem caixa.
 
     Dois cadastros com o mesmo nome não dizem qual é: quem preenche escolhe na lista,
     onde o e-mail os separa.
+
+    A trava pela chave vale até o fim da transação: dois salvamentos com a mesma pessoa
+    nova não a acham ao mesmo tempo, e o segundo usa a que o primeiro cadastrou. Ela vem
+    depois da trava do ativo, e nenhum caminho toma as duas na ordem inversa.
     """
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(chave(informada), 0))))
     if informada.email:
         return sessao.scalar(select(Pessoa.id).where(Pessoa.email == informada.email))
     mesmas = sessao.scalars(

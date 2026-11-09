@@ -106,10 +106,14 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
     # Só depois da permissão: quem não define responsáveis não cria pessoa nenhuma.
     if a_cadastrar:
-        novos = {
-            campo: achar_ou_cadastrar_pessoa.cadastrar(sessao, pessoa, autor)
-            for campo, pessoa in a_cadastrar.items()
-        }
+        # A mesma pessoa nos dois campos é um cadastro só.
+        por_chave: dict[str, UUID] = {}
+        novos = {}
+        for campo, pessoa in a_cadastrar.items():
+            k = achar_ou_cadastrar_pessoa.chave(pessoa)
+            if k not in por_chave:
+                por_chave[k] = achar_ou_cadastrar_pessoa.cadastrar(sessao, pessoa, autor)
+            novos[campo] = por_chave[k]
         dados = dados.model_copy(update=novos)
     # Reativar pede o mesmo que desativar (P15).
     if "situacao" in enviados and a.situacao == "desativado" and dados.situacao != a.situacao:

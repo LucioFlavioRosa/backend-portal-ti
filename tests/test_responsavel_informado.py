@@ -78,6 +78,22 @@ def test_nome_digitado_de_quem_ja_existe_usa_o_cadastro_sem_acento_nem_caixa(
     assert r.json()["paisagem"]["responsavel_tecnico_id"] == str(existente.id)
 
 
+def test_o_mesmo_nome_novo_nos_dois_campos_cadastra_uma_pessoa(cliente, sessao, ficha):
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    nome = f"Mesma Pessoa {apoio.sufixo()}"
+    r = _paisagem(
+        cliente,
+        plataforma,
+        ficha,
+        responsavel_tecnico_informado={"nome": nome},
+        responsavel_negocio_informado={"nome": nome.upper()},
+    )
+    assert r.status_code == 200, r.text
+    p = r.json()["paisagem"]
+    assert p["responsavel_tecnico_id"] == p["responsavel_negocio_id"]
+    assert _quantas(sessao, nome=nome) == 1
+
+
 def test_homonimos_pedem_escolher_na_lista(cliente, sessao, ficha):
     marca = apoio.sufixo()
     sessao.add_all([Pessoa(nome=f"Ana Lima {marca}", versao=1) for _ in range(2)])
