@@ -650,3 +650,48 @@ def test_solucao_da_aegea_nao_vira_parte_dela_mesma(cliente, csrf, area):
     r = _pedir(cliente, csrf, a, area, respostas_do_registro=_dentro(a, "aegea"))
     assert r.status_code == 422, r.text
     assert "dentro dele mesmo" in r.json()["detalhe"]
+
+
+def test_ciclo_pelo_outro_vinculo_do_ancestral_tambem_e_barrado(cliente, csrf, area, sessao):
+    """Um ancestral com `pai_id` e `parte_de_id` não esconde o segundo da conferência."""
+    a = apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=DESENVOLVIDA)
+    b = _ativo(cliente, csrf, area)
+    c = _ativo(cliente, csrf, area)
+    do_b = sessao.get(Ativo, b["id"])
+    # O banco aceita os dois vínculos num módulo; a API não cria, mas a carga pode.
+    do_b.natureza = "modulo"
+    do_b.pai_id = sessao.get(Ativo, c["id"]).id
+    do_b.parte_de_id = sessao.get(Ativo, a["id"]).id
+    sessao.flush()
+    r = _pedir(cliente, csrf, a, area, respostas_do_registro=_dentro(b, "mesmo"))
+    assert r.status_code == 422, r.text
+    assert "dentro dele mesmo" in r.json()["detalhe"]
+
+
+def test_quebra_propagada_pela_aprovacao_e_de_quem_aprovou(cliente, csrf, area, sessao):
+    from app.banco.tabelas_ativos import SeloAprovacao, SeloQuebra
+
+    destino = _ativo(cliente, csrf, area, hospedagens=["onprem"])
+    a = _ativo(cliente, csrf, area)
+    modulo = _modulo(cliente, csrf, area, a)
+    do_modulo = sessao.get(Ativo, modulo["id"])
+    sessao.add(
+        SeloAprovacao(
+            ativo_id=do_modulo.id,
+            profundidade=do_modulo.profundidade,
+            aprovado_por=do_modulo.criado_por,
+            papel_do_aprovador="responsável técnico",
+        )
+    )
+    sessao.flush()
+    r = _pedir(cliente, csrf, a, area, respostas_do_registro=_dentro(destino))
+    assert r.status_code == 201, r.text
+    pid = r.json()["reclassificacao_pendente"]["id"]
+    r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["hospedagens"] == ["onprem"]
+
+    sessao.flush()
+    pedido = sessao.get(PedidoDeReclassificacao, pid)
+    autores = set(sessao.scalars(select(SeloQuebra.por).where(SeloQuebra.ativo_id == do_modulo.id)))
+    assert autores == {pedido.decidido_por}

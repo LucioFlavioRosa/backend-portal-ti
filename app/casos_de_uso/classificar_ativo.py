@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -70,15 +70,17 @@ PEDIDO_ENVELHECEU = (
 
 def _conferir_sem_ciclo(sessao: Session, a: Ativo, calc: ClassificacaoCalculada) -> None:
     """Módulo do próprio módulo travaria a simulação de parada; `parte_de` também fecha ciclo."""
-    atual = calc.pai_id or calc.parte_de_id
+    # Os dois vínculos de cada ancestral: o banco aceita um módulo com `pai_id` e `parte_de_id`.
+    a_visitar = {x for x in (calc.pai_id, calc.parte_de_id) if x is not None}
     vistos: set[UUID] = set()
-    while atual is not None and atual not in vistos:
-        if atual == a.id:
+    while a_visitar:
+        if a.id in a_visitar:
             raise RegraViolada("Um ativo não pode estar dentro dele mesmo.")
-        vistos.add(atual)
-        atual = sessao.scalar(
-            select(func.coalesce(Ativo.pai_id, Ativo.parte_de_id)).where(Ativo.id == atual)
-        )
+        vistos |= a_visitar
+        acima = sessao.execute(
+            select(Ativo.pai_id, Ativo.parte_de_id).where(Ativo.id.in_(a_visitar))
+        ).all()
+        a_visitar = {x for linha in acima for x in linha if x is not None} - vistos
 
 
 def _principal_atual(a: Ativo) -> str | None:
@@ -105,6 +107,7 @@ def _aplicar(
     origem: str,
     respondida_por: UUID,
     principal: Ativo | None,
+    decidida_por: UUID,
 ) -> None:
     a.natureza = natureza
     a.natureza_confirmada = bool(natureza)
@@ -134,7 +137,8 @@ def _aplicar(
             vigente=True,
         )
     )
-    _herdar_onde_roda(sessao, a, principal, respondida_por)
+    # Quem respondeu é quem pediu; a mudança só acontece quando alguém decide aplicar.
+    _herdar_onde_roda(sessao, a, principal, decidida_por)
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
@@ -234,6 +238,7 @@ def concluir(
         origem="fila",
         respondida_por=autor.id,
         principal=_principal(calc),
+        decidida_por=autor.id,
     )
     sessao.add(
         AtivoEvento(
@@ -351,6 +356,7 @@ def pedir_pela_divergencia(
     calc = calcular_classificacao(
         sessao, guardadas, produto, gestao, areas_de(sessao, a), triagem
     )
+    exigir_principal_em_uso(calc.pai, _principal_atual(a))
     _gravar_pedido(
         sessao,
         a,
@@ -456,6 +462,7 @@ def _aprovar(
         origem="reclassificada",
         respondida_por=p.pedido_por,
         principal=_principal(calc),
+        decidida_por=autor.id,
     )
     quebrar_selo(
         sessao,
