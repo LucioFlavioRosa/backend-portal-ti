@@ -145,3 +145,12 @@ def test_busca_de_pessoas_tambem_e_por_palavras(cliente, sessao):
     r = cliente.get("/api/pessoas", params={"q": f"cadastro pessoa {marca}"})
     nomes = [p["nome"] for p in r.json()]
     assert nomes == [f"Pessoa do Cadastro {marca}"]
+
+
+def test_nome_com_i_com_ponto_e_achado_como_foi_digitado(cliente, sessao):
+    _entra(cliente, sessao)
+    marca = _sufixo()
+    sessao.add(Pessoa(nome=f"İpek {marca}"))
+    sessao.flush()
+    assert len(_sugestoes(cliente, f"İpek {marca}")) == 1
+    assert len(_sugestoes(cliente, f"ipek {marca}")) == 1
