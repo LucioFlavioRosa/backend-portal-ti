@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
+from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
@@ -129,6 +130,9 @@ class PaisagemEdicao(BaseModel):
     n2_id: str | None = None
     responsavel_tecnico_id: UUID | None = None
     responsavel_negocio_id: UUID | None = None
+    #: Em vez do id: nome (e e-mail, se veio de uma conta). O servidor acha ou cadastra.
+    responsavel_tecnico_informado: PessoaNova | None = None
+    responsavel_negocio_informado: PessoaNova | None = None
     areas: list[UUID] | None = None
 
 

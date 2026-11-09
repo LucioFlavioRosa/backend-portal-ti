@@ -15,6 +15,7 @@ evidência, em `test_evidencia_no_blob.py`.
 
 # ruff: noqa: F401, F811
 
+import inspect
 import re
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
+from app.api.organizacao import QUEM_PREENCHE_PESSOA
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_acesso import Papel
 from app.configuracao import obter_configuracao
@@ -82,7 +84,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/funcoes"): "le_inventario",
     ("GET", "/api/organizacao"): "le_inventario",
     ("GET", "/api/pessoas"): "le_inventario",
-    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "administra_dicionarios",
+    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "alguma:" + ",".join(QUEM_PREENCHE_PESSOA),
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
         for coisa in ("torres", "n2", "areas", "pessoas")
@@ -178,6 +180,9 @@ def _cobrado_pelo_codigo(dependant, achadas: set[str] | None = None) -> set[str]
         nome = getattr(d.call, "__qualname__", "")
         if nome.endswith("exigir_bandeira.<locals>._exigir"):
             achadas.add(d.call.__closure__[0].cell_contents)
+        elif nome.endswith("exigir_alguma_bandeira.<locals>._exigir"):
+            bandeiras = inspect.getclosurevars(d.call).nonlocals["bandeiras"]
+            achadas.add("alguma:" + ",".join(bandeiras))
         elif nome == "obter_usuario_atual":
             achadas.add(LOGADO)
         _cobrado_pelo_codigo(d, achadas)
@@ -187,6 +192,8 @@ def _cobrado_pelo_codigo(dependant, achadas: set[str] | None = None) -> set[str]
 def _esperado_na_dependencia(regra: str) -> set[str]:
     if regra == PUBLICO:
         return set()
+    if regra.startswith("alguma:"):
+        return {LOGADO, regra}
     # Junto com o escopo, que depende da torre do ativo: só dá para conferir na rota.
     if regra == DEFINE_RESPONSAVEIS:
         return {LOGADO}
@@ -247,12 +254,13 @@ def test_cada_papel_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, p
     csrf = apoio.entra(cliente, apoio.usuario_com_papel(sessao, papel))
     erradas = {}
     for (metodo, caminho), regra in sorted(MATRIZ.items()):
-        if regra not in BANDEIRAS:
+        bandeiras = _bandeiras_da_regra(regra)
+        if not bandeiras:
             continue
         resposta = cliente.request(
             metodo, _url(caminho), json=CORPOS.get((metodo, caminho), {}), headers=csrf
         )
-        pode = papel is not None and regra in PAPEIS[papel]
+        pode = papel is not None and bool(bandeiras & PAPEIS[papel])
         # Para quem pode, a autorização roda antes de validar caminho e corpo: o 404 ou o
         # 422 que vier depois prova que ela deixou passar. Para quem não pode, o 403
         # precisa ser o da bandeira, e não de CSRF, conta ou escopo.
@@ -264,11 +272,20 @@ def test_cada_papel_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, p
     assert erradas == {}
 
 
+def _bandeiras_da_regra(regra: str) -> set[str]:
+    """Uma bandeira, ou qualquer uma de várias (`alguma:`). Vazio: a regra é de outro tipo."""
+    if regra.startswith("alguma:"):
+        return set(regra.removeprefix("alguma:").split(","))
+    return {regra} if regra in BANDEIRAS else set()
+
+
 def _motivo_esperado(regra: str, papel: str | None) -> str:
     if papel is None:
         return "ainda não foi liberado"
     if regra == "administra_acessos":
         return "não administra acessos"
+    if regra.startswith("alguma:"):
+        return "Seu perfil não tem permissão para"
     return f"permissão {regra}"
 
 

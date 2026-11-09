@@ -24,7 +24,7 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
     if not termos:
         return []
     pessoas = sessao.execute(
-        select(Pessoa.nome, Pessoa.email)
+        select(Pessoa.id, Pessoa.nome, Pessoa.email)
         .where(contem_todas([Pessoa.nome, Pessoa.email], termos))
         .order_by(Pessoa.nome)
         .limit(TETO_DAS_SUGESTOES)
@@ -47,6 +47,6 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
         .order_by(Usuario.nome)
         .limit(TETO_DAS_SUGESTOES)
     ).all()
-    saida = [SugestaoDePessoa(nome=n, email=e, origem="pessoa") for n, e in pessoas]
+    saida = [SugestaoDePessoa(nome=n, email=e, origem="pessoa", pessoa_id=i) for i, n, e in pessoas]
     saida += [SugestaoDePessoa(nome=n, email=e, origem="acesso") for n, e in contas]
     return sorted(saida, key=lambda s: s.nome.lower())[:TETO_DAS_SUGESTOES]

@@ -131,9 +131,25 @@ def test_sem_texto_nao_sugere_ninguem(cliente, sessao):
     assert _sugestoes(cliente, "   ") == []
 
 
-def test_so_quem_mantem_a_estrutura_ve_as_contas(cliente, sessao):
+def test_so_quem_preenche_pessoa_ve_as_contas(cliente, sessao):
+    """Estrutura, responsáveis e respostas: quem edita algum deles. A leitura não vê."""
     _entra(cliente, sessao, "leitura")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 403
+    _entra(cliente, sessao, "responsavel")
+    assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
+
+
+def test_pessoa_cadastrada_vem_com_o_id_e_a_conta_sem(cliente, sessao):
+    """O id é o que a ficha grava; a conta sem cadastro vai por nome e e-mail."""
+    _entra(cliente, sessao)
+    marca = _sufixo()
+    pessoa = Pessoa(nome=f"Com Cadastro {marca}")
+    sessao.add(pessoa)
+    _conta(sessao, f"Só Conta {marca}")
+    sessao.flush()
+    por_nome = {s["nome"]: s for s in _sugestoes(cliente, marca)}
+    assert por_nome[f"Com Cadastro {marca}"]["pessoa_id"] == str(pessoa.id)
+    assert por_nome[f"Só Conta {marca}"]["pessoa_id"] is None
 
 
 def test_busca_de_pessoas_tambem_e_por_palavras(cliente, sessao):

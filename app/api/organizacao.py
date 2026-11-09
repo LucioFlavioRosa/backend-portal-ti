@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.dependencias import exigir_bandeira
+from app.api.dependencias import exigir_alguma_bandeira, exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
@@ -37,6 +37,18 @@ rotas = APIRouter(prefix="/api", tags=["organização"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 QuemMantem = Annotated[UsuarioAtual, Depends(exigir_bandeira("administra_dicionarios"))]
+#: Quem preenche algum campo de pessoa: a estrutura, os responsáveis ou as respostas da ficha.
+QUEM_PREENCHE_PESSOA = (
+    "administra_dicionarios",
+    "define_responsaveis",
+    "edita_ficha_propria",
+    "edita_ficha_da_torre",
+    "edita_qualquer_ficha",
+)
+QuemPreenchePessoa = Annotated[
+    UsuarioAtual,
+    Depends(exigir_alguma_bandeira(*QUEM_PREENCHE_PESSOA, para="preencher pessoas")),
+]
 
 
 @rotas.get("/organizacao")
@@ -57,10 +69,10 @@ def buscar_pessoas(
 @rotas.get("/organizacao/sugestoes-de-pessoa")
 def sugerir_pessoas(
     sessao: SessaoDoPedido,
-    _usuario: QuemMantem,
+    _usuario: QuemPreenchePessoa,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[SugestaoDePessoa]:
-    """Para quem edita a estrutura: lista contas com acesso, que a leitura não vê."""
+    """Para quem preenche pessoa: lista contas com acesso, que a leitura não vê."""
     return sugerir_pessoas_caso.sugerir(sessao, q)
 
 

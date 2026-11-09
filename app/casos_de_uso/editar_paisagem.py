@@ -23,6 +23,7 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
+from app.casos_de_uso import achar_ou_cadastrar_pessoa
 from app.casos_de_uso.edicao_de_ativo import (
     carimbar,
     conferir_versao,
@@ -45,6 +46,7 @@ from app.esquemas.ativos import (
     HospedagemEdicao,
     PaisagemEdicao,
 )
+from app.esquemas.organizacao import PessoaNova
 
 #: Quem pode mudar estes é `define_responsaveis`, não quem só edita a ficha.
 CAMPOS_DE_RESPONSABILIDADE = (
@@ -53,6 +55,11 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "responsavel_tecnico_id",
     "responsavel_negocio_id",
 )
+#: O responsável também pode vir por nome; o caso de uso o troca pelo id.
+RESPONSAVEL_INFORMADO = {
+    "responsavel_tecnico_id": "responsavel_tecnico_informado",
+    "responsavel_negocio_id": "responsavel_negocio_informado",
+}
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
@@ -86,13 +93,24 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     conferir_versao(a, dados.versao)
 
-    enviados = dados.model_fields_set - {"versao"}
+    enviados = dados.model_fields_set - {"versao", *RESPONSAVEL_INFORMADO.values()}
+    # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
+    informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
+    dados, a_cadastrar = _responsaveis_informados(sessao, dados)
+    enviados |= informados
     mudam = {
         c for c in enviados & set(CAMPOS_DE_RESPONSABILIDADE) if getattr(dados, c) != getattr(a, c)
-    }
+    } | set(a_cadastrar)
     if mudam:
         nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
+    # Só depois da permissão: quem não define responsáveis não cria pessoa nenhuma.
+    if a_cadastrar:
+        novos = {
+            campo: achar_ou_cadastrar_pessoa.cadastrar(sessao, pessoa, autor)
+            for campo, pessoa in a_cadastrar.items()
+        }
+        dados = dados.model_copy(update=novos)
     # Reativar pede o mesmo que desativar (P15).
     if "situacao" in enviados and a.situacao == "desativado" and dados.situacao != a.situacao:
         exigir_definir_responsaveis(autor, a.torre_id)
@@ -127,6 +145,27 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
     reaplicar_derivados(sessao, a)
     return montar_ficha(sessao, a, autor)
+
+
+def _responsaveis_informados(
+    sessao: Session, dados: PaisagemEdicao
+) -> tuple[PaisagemEdicao, dict[str, PessoaNova]]:
+    """Quem já está no cadastro vira o id; quem não está volta à parte, para cadastrar
+    depois da permissão. Achar não grava nada."""
+    achados: dict[str, object] = {}
+    a_cadastrar: dict[str, PessoaNova] = {}
+    for campo_do_id, campo_informado in RESPONSAVEL_INFORMADO.items():
+        informada = getattr(dados, campo_informado)
+        if campo_informado not in dados.model_fields_set or informada is None:
+            continue
+        if campo_do_id in dados.model_fields_set:
+            raise RegraViolada("Informe o responsável pela lista ou pelo nome, não pelos dois.")
+        pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
+        if pessoa_id is None:
+            a_cadastrar[campo_do_id] = informada
+        else:
+            achados[campo_do_id] = pessoa_id
+    return dados.model_copy(update=achados), a_cadastrar
 
 
 def areas_de(sessao: Session, a: Ativo) -> list:
