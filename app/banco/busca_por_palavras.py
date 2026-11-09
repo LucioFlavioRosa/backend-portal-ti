@@ -23,6 +23,12 @@ def _literal(palavra: str) -> str:
     return "%" + palavra.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def igual_sem_acento(coluna: ColumnElement, palavras: Sequence[str]) -> ColumnElement:
+    """O nome inteiro igual, sem acento, caixa nem espaço repetido. Palavras como do domínio."""
+    sem_espaco_repetido = func.regexp_replace(func.btrim(_sem_acento(coluna)), r"\s+", " ", "g")
+    return sem_espaco_repetido == " ".join(palavras)
+
+
 def contem_todas(colunas: Sequence[ColumnElement], palavras: Sequence[str]) -> ColumnElement:
     """Cada palavra aparece em alguma das colunas. As palavras já vêm sem acento e minúsculas."""
     return and_(

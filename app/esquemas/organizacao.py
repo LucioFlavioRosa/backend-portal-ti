@@ -127,12 +127,14 @@ class AreaSaida(_DoBanco):
 
 
 class SugestaoDePessoa(BaseModel):
-    """Um nome para os campos de texto da estrutura. Sem id: o campo grava o nome."""
+    """Um nome para os campos de pessoa: da estrutura, dos responsáveis e das respostas."""
 
     nome: str
     email: str | None
     #: `pessoa`: do cadastro de pessoas; `acesso`: só tem conta no portal.
     origem: Literal["pessoa", "acesso"]
+    #: Só de quem está no cadastro: é o que a ficha grava. A conta vai por nome e e-mail.
+    pessoa_id: UUID | None = None
 
 
 class PessoaSaida(BaseModel):

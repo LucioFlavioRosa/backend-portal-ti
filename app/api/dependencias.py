@@ -167,6 +167,19 @@ def exigir_bandeira(bandeira: str) -> Callable[[UsuarioAtual], UsuarioAtual]:
     return _exigir
 
 
+def exigir_alguma_bandeira(*bandeiras: str, para: str) -> Callable[[UsuarioAtual], UsuarioAtual]:
+    """Barra quem não tem nenhuma das bandeiras. `para` diz, na frase, o que ficou de fora."""
+
+    def _exigir(usuario: UsuarioLogado) -> UsuarioAtual:
+        if not any(usuario.pode(b) for b in bandeiras):
+            raise NaoAutorizado(
+                f"Seu perfil não tem permissão para {para}. Fale com quem administra o portal."
+            )
+        return usuario
+
+    return _exigir
+
+
 #: Os baldes por pessoa, por combinação de teto: vivem no processo, e uma escrita no
 #: banco por requisição seria o próprio problema.
 _registros: dict[tuple[float, float], RegistroDeBaldes] = {}
