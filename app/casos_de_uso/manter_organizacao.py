@@ -5,15 +5,17 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import Text, cast, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.banco.busca_por_palavras import contem_todas
 from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
 from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_organizacao import N2, Area, LiderDaTi, Pessoa, Torre
+from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
@@ -92,16 +94,9 @@ def carimbo_da_estrutura(sessao: Session) -> tuple:
 
 def buscar_pessoas(sessao: Session, q: str | None) -> list[PessoaSaida]:
     consulta = select(Pessoa).order_by(Pessoa.nome).limit(TETO_DA_BUSCA)
-    termo = (q or "").strip()
-    if termo:
-        # O que a pessoa digita é texto: `%` e `_` não podem virar curinga.
-        padrao = "%" + termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        consulta = consulta.where(
-            or_(
-                Pessoa.nome.ilike(padrao, escape="\\"),
-                cast(Pessoa.email, Text).ilike(padrao, escape="\\"),
-            )
-        )
+    termos = palavras(q)
+    if termos:
+        consulta = consulta.where(contem_todas([Pessoa.nome, Pessoa.email], termos))
     return [_pessoa_saida(p) for p in sessao.scalars(consulta)]
 
 
