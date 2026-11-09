@@ -6,13 +6,14 @@ e-mail) aparece uma vez, como pessoa cadastrada.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import contem_todas
-from app.banco.tabelas_acesso import Usuario
+from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.busca_por_palavras import palavras
+from app.dominio.relogio import RelogioDoSistema
 from app.esquemas.organizacao import SugestaoDePessoa
 
 TETO_DAS_SUGESTOES = 20
@@ -28,22 +29,24 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
         .order_by(Pessoa.nome)
         .limit(TETO_DAS_SUGESTOES)
     ).all()
-    # Conta com papel e ativa: é quem entra no portal hoje.
+    # A régua da autorização: conta ativa, papel ativo e acesso que vale até o dia do prazo.
+    # A repetida sai na consulta, e não depois do teto: senão ocuparia o lugar de outra.
     contas = sessao.execute(
         select(Usuario.nome, Usuario.email)
+        .join(Papel, Papel.id == Usuario.papel_id)
         .where(
             Usuario.ativo.is_(True),
-            Usuario.papel_id.is_not(None),
+            Papel.ativo.is_(True),
+            or_(
+                Usuario.acesso_expira_em.is_(None),
+                Usuario.acesso_expira_em >= RelogioDoSistema().hoje(),
+            ),
+            ~exists().where(Pessoa.email == Usuario.email),
             contem_todas([Usuario.nome, Usuario.email], termos),
         )
         .order_by(Usuario.nome)
         .limit(TETO_DAS_SUGESTOES)
     ).all()
-    ja_cadastrados = {e.lower() for _, e in pessoas if e}
     saida = [SugestaoDePessoa(nome=n, email=e, origem="pessoa") for n, e in pessoas]
-    saida += [
-        SugestaoDePessoa(nome=n, email=e, origem="acesso")
-        for n, e in contas
-        if e.lower() not in ja_cadastrados
-    ]
+    saida += [SugestaoDePessoa(nome=n, email=e, origem="acesso") for n, e in contas]
     return sorted(saida, key=lambda s: s.nome.lower())[:TETO_DAS_SUGESTOES]

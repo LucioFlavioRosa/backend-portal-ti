@@ -74,6 +74,49 @@ def test_conta_sem_papel_ou_desativada_nao_e_sugerida(cliente, sessao):
     assert _sugestoes(cliente, marca) == []
 
 
+def test_conta_vencida_ou_de_papel_desativado_nao_e_sugerida(cliente, sessao):
+    """A régua da autorização: vale até o dia do prazo; papel desativado é papel nenhum."""
+    from datetime import UTC, datetime, timedelta
+
+    _entra(cliente, sessao)
+    marca = _sufixo()
+    hoje = datetime.now(UTC).date()
+    # Outro papel: o "leitura" é desativado logo abaixo.
+    vencida = _conta(sessao, f"Vencida {marca}", papel="plataforma")
+    vencida.acesso_expira_em = hoje - timedelta(days=1)
+    _conta(sessao, f"Vence Hoje {marca}", papel="plataforma").acesso_expira_em = hoje
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).one()
+    _conta(sessao, f"Papel Desativado {marca}", papel="leitura")
+    papel.ativo = False
+    sessao.flush()
+    assert [s["nome"] for s in _sugestoes(cliente, marca)] == [f"Vence Hoje {marca}"]
+
+
+def test_nome_gravado_decomposto_tambem_e_achado(cliente, sessao):
+    """Nome vindo de fora em NFD ("c" + cedilha combinante) casa com "conceicao"."""
+    import unicodedata
+
+    _entra(cliente, sessao)
+    marca = _sufixo()
+    sessao.add(Pessoa(nome=unicodedata.normalize("NFD", f"Conceição {marca}")))
+    sessao.flush()
+    assert len(_sugestoes(cliente, f"conceicao {marca}")) == 1
+
+
+def test_contas_repetidas_nao_tomam_o_lugar_de_quem_so_tem_conta(cliente, sessao):
+    """O teto vale depois de tirar as repetidas: a conta "B" não some atrás de 20 "A" repetidas."""
+    _entra(cliente, sessao)
+    marca = _sufixo()
+    for n in range(20):
+        conta = _conta(sessao, f"Aaa {marca} {n:02}")
+        sessao.add(Pessoa(nome=f"Zzz {marca} {n:02}", email=conta.email))
+    _conta(sessao, f"Bbb {marca}")
+    sessao.flush()
+    nomes = [s["nome"] for s in _sugestoes(cliente, marca)]
+    assert f"Bbb {marca}" in nomes
+    assert not any(n.startswith("Aaa") for n in nomes)
+
+
 def test_o_que_se_digita_e_texto_e_nao_curinga(cliente, sessao):
     _entra(cliente, sessao)
     marca = _sufixo()

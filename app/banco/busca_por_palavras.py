@@ -1,21 +1,21 @@
-"""A comparação sem acento no banco, para a busca por palavras do domínio.
+"""A comparação sem acento no banco, com o mesmo mapa da regra do domínio.
 
-A extensão `unaccent` não está liberada na infra: o `translate` cobre os acentos do
-português. Ele vem antes do `lower`, que com collation C não baixa letra acentuada.
+`normalize(..., NFC)` junta o acento combinante à letra antes do `translate`, e o
+`translate` vem antes do `lower`, que com collation C não baixa letra acentuada.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, Text, and_, cast, func, or_
+from sqlalchemy import ColumnElement, Text, and_, cast, func, literal_column, or_
 
-_COM_ACENTO = "ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ"
-_SEM_ACENTO = "AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn"
+from app.dominio.busca_por_palavras import COM_ACENTO, SEM_ACENTO
 
 
 def _sem_acento(coluna: ColumnElement) -> ColumnElement:
-    return func.lower(func.translate(cast(coluna, Text), _COM_ACENTO, _SEM_ACENTO))
+    composto = func.normalize(cast(coluna, Text), literal_column("NFC"))
+    return func.lower(func.translate(composto, COM_ACENTO, SEM_ACENTO))
 
 
 def _literal(palavra: str) -> str:
