@@ -60,6 +60,54 @@ def _salvar(s: Session, usuario_id, ativo_id, nome: str) -> None:
     editar_paisagem(s, ativo_id, dados, autor)
 
 
+def test_quem_nao_define_responsaveis_e_recusado_sem_esperar_a_trava_da_pessoa(cenario):
+    """A permissão vem antes da trava: quem não pode não entra na fila de quem pode."""
+    from app.casos_de_uso import achar_ou_cadastrar_pessoa
+    from app.dominio.erros import NaoAutorizado
+    from app.esquemas.organizacao import PessoaNova
+
+    _, a, _, marca = cenario
+    nome = f"Pessoa Disputada {marca}"
+    # O responsável técnico da própria ficha: edita a ficha, mas não define responsáveis.
+    with Session(bind=_engine, expire_on_commit=False) as s:
+        leitor = apoio.usuario_com_papel(s, "responsavel", irrestrito=False)
+        dono = apoio.pessoa(s, usuario=leitor)
+        s.get(Ativo, a).responsavel_tecnico_id = dono.id
+        s.commit()
+    desfecho: dict[str, object] = {}
+
+    segurando = Session(bind=_engine)
+    achar_ou_cadastrar_pessoa.achar(segurando, PessoaNova(nome=nome))
+
+    def sem_permissao() -> None:
+        with Session(bind=_engine) as s:
+            try:
+                autor = carregar(s, leitor.id)
+                s.commit()
+                dados = PaisagemEdicao(versao=1, responsavel_negocio_informado={"nome": nome})
+                editar_paisagem(s, a, dados, autor)
+                desfecho["r"] = "gravou"
+            except Exception as erro:  # noqa: BLE001
+                desfecho["r"] = erro
+
+    t = threading.Thread(target=sem_permissao)
+    t.start()
+    try:
+        t.join(timeout=3)
+        assert not t.is_alive(), "quem não define responsáveis ficou esperando a trava da pessoa"
+        assert isinstance(desfecho["r"], NaoAutorizado), desfecho
+    finally:
+        segurando.rollback()
+        segurando.close()
+        t.join(timeout=10)
+        with _engine.begin() as c:
+            c.execute(text("set local session_replication_role = replica"))
+            sem_dono = text("update ativo set responsavel_tecnico_id = null where id = :a")
+            c.execute(sem_dono, {"a": a})
+            c.execute(text("delete from pessoa where id = :p"), {"p": dono.id})
+            c.execute(text("delete from usuario where id = :u"), {"u": leitor.id})
+
+
 def test_dois_salvamentos_com_o_mesmo_nome_novo_cadastram_uma_pessoa(cenario):
     usuario_id, a, b, marca = cenario
     nome = f"Pessoa Nova {marca}"

@@ -96,6 +96,11 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     enviados = dados.model_fields_set - {"versao", *RESPONSAVEL_INFORMADO.values()}
     # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
+    # Antes de procurar: achar toma a trava da pessoa, e quem não pode não entra na fila.
+    # O front só manda o responsável por nome quando ele muda.
+    if informados:
+        nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
+        exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
     enviados |= informados
     mudam = {
