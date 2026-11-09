@@ -10,12 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, PedidoDeReclassificacao, Triagem
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoEvento,
+    AtivoHospedagem,
+    PedidoDeReclassificacao,
+    Triagem,
+)
 from app.banco.tabelas_organizacao import Area
 from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
 from app.casos_de_uso.consultar_qualidade import saida_do_pedido
 from app.casos_de_uso.edicao_de_ativo import carimbar, quebrar_selo
-from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas
+from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas, trocar_hospedagens
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -82,6 +88,7 @@ def _aplicar(
     triagem: list[str],
     origem: str,
     respondida_por: UUID,
+    principal: Ativo | None,
 ) -> None:
     a.natureza = natureza
     a.natureza_confirmada = bool(natureza)
@@ -111,9 +118,27 @@ def _aplicar(
             vigente=True,
         )
     )
+    _herdar_onde_roda(sessao, a, principal)
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
+
+
+def _herdar_onde_roda(sessao: Session, a: Ativo, principal: Ativo | None) -> None:
+    """Dentro de outro sistema, a proposta segue o principal; o que foi confirmado fica."""
+    if principal is None or a.hospedagem_confirmada:
+        return
+    do_principal = set(
+        sessao.scalars(
+            select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == principal.id)
+        )
+    )
+    if do_principal:
+        trocar_hospedagens(sessao, a, do_principal)
+
+
+def _principal(calc: ClassificacaoCalculada) -> Ativo | None:
+    return calc.pai if calc.respostas_lidas.dentro == "sim" else None
 
 
 def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "a confirmar") -> str:  # noqa: ANN001
@@ -179,6 +204,7 @@ def concluir(
         triagem=dados.triagem,
         origem="fila",
         respondida_por=autor.id,
+        principal=_principal(calc),
     )
     sessao.add(
         AtivoEvento(
@@ -399,6 +425,7 @@ def _aprovar(
         triagem=list(p.triagem),
         origem="reclassificada",
         respondida_por=p.pedido_por,
+        principal=_principal(calc),
     )
     quebrar_selo(
         sessao,

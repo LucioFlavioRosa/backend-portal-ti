@@ -212,6 +212,10 @@ def _trocar_filhos(sessao: Session, modelo, coluna, a: Ativo, desejados: set[str
     sessao.add_all(modelo(ativo_id=a.id, **{coluna.key: d}) for d in desejados - atuais)
 
 
+def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
+    _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
+
+
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)

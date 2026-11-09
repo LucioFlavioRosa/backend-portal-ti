@@ -247,6 +247,10 @@ def calcular_classificacao(
     pai = _pai(sessao, respostas)
     if respostas.pai and pai is None:
         raise RegraViolada("Escolha um sistema principal que exista no inventário.")
+    if pai is not None and pai.situacao == "desativado":
+        raise RegraViolada(
+            "O sistema principal escolhido foi desativado. Escolha um que esteja em uso."
+        )
     c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
     if c.falta:
         raise RegraViolada(c.falta)

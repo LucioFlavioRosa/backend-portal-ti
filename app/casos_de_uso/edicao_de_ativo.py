@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -71,7 +71,8 @@ def quebrar_selo(
 
 
 def quebrar_selo_dos_dependentes(sessao: Session, a: Ativo, autor_id: UUID | None) -> None:
-    """Módulo e extensão herdam do principal: se ele muda, a ficha deles precisa de conferência."""
+    """Módulo, extensão e parte de solução herdam do principal: se ele muda, conferem de novo."""
     motivo = f"Sistema principal {a.nome} alterado (status, onde roda ou tecnologias de base)"
-    for filho in sessao.scalars(select(Ativo.id).where(Ativo.pai_id == a.id)):
+    dentro_dele = or_(Ativo.pai_id == a.id, Ativo.parte_de_id == a.id)
+    for filho in sessao.scalars(select(Ativo.id).where(dentro_dele)):
         quebrar_selo(sessao, filho, [motivo], autor_id, veio_de_fora=True)
