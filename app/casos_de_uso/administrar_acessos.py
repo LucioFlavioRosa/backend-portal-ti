@@ -309,4 +309,4 @@ def _mensagem_do_banco(erro: DBAPIError) -> str:
         return bruto.strip().splitlines()[0]
 
     # Falha inesperada: o detalhe fica no log, pela cadeia de exceções.
-    return "Não foi possível aplicar a concessão."
+    return "Falha ao aplicar a concessão."

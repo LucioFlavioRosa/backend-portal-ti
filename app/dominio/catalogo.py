@@ -85,17 +85,14 @@ def regra_de_tecnologia(natureza: str | None, hospedagens: Sequence[str]) -> Reg
     if _so_em_saas(hospedagens):
         return RegraDeTecnologia(
             False,
-            "SaaS: o fornecedor mantém a tecnologia; o suporte vale enquanto o contrato "
-            "estiver vigente.",
+            "SaaS: tecnologia do fornecedor · suporte = vigência do contrato",
         )
     if natureza == "extensao":
-        return RegraDeTecnologia(True, "Extensão: a versão dela tem fim de suporte próprio.")
+        return RegraDeTecnologia(True, "Extensão · fim de suporte próprio")
     if "confirmar" in hospedagens:
-        return RegraDeTecnologia(
-            True, "Onde roda ainda não foi confirmado: a pergunta vale até alguém marcar SaaS."
-        )
+        return RegraDeTecnologia(True, "Hospedagem a confirmar · vale até marcar “SaaS”")
     return RegraDeTecnologia(
-        True, "Instalado na Aegea: banco, sistema operacional e versão têm data de fim de suporte."
+        True, "Instalado na Aegea · banco, sistema operacional e versão com fim de suporte"
     )
 
 

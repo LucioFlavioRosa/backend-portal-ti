@@ -10,6 +10,11 @@ from tests.test_e2e_postgres import URL
 
 REFERENCIAS = Path(__file__).resolve().parents[1] / "docs/handoff/referencias"
 VOCABULARIOS = json.loads((REFERENCIAS / "vocabularios.json").read_text("utf-8"))
+
+#: Textos que a migration 0020 (revisão de textos) troca em relação ao protótipo.
+CRIT_DESC_REVISADA = {"Média": "Contorno possível por até 1 dia útil"}
+TEMPO_REVISADO = {"basica": "só Camada 1"}
+HOSPEDAGEM_SEM_SUBTITULO = {"saas", "confirmar"}
 PERGUNTAS = json.loads((REFERENCIAS / "perguntas.json").read_text("utf-8"))["perguntas"]
 MAPA = json.loads((REFERENCIAS / "mapa-de-capabilities.json").read_text("utf-8"))
 
@@ -64,7 +69,10 @@ def test_hospedagens():
     assert [
         (linha.codigo, linha.rotulo, linha.subtitulo)
         for linha in linhas("select * from hospedagem order by ordem")
-    ] == [(c["id"], c["nome"], c["sub"]) for c in VOCABULARIOS["HOSTS"]]
+    ] == [
+        (c["id"], c["nome"], None if c["id"] in HOSPEDAGEM_SEM_SUBTITULO else c["sub"])
+        for c in VOCABULARIOS["HOSTS"]
+    ]
     pendencias = [
         linha.codigo for linha in linhas("select codigo from hospedagem where e_pendencia")
     ]
@@ -83,7 +91,8 @@ def test_criticidades():
     assert ordem_dos_codigos("criticidade") == VOCABULARIOS["CRIT_ORDER"]
     assert por_codigo("criticidade", "faixa") == VOCABULARIOS["CRIT_BUCKET"]
     assert por_codigo("criticidade", "descricao") == {
-        c: VOCABULARIOS["CRIT_DESC"][c] for c in VOCABULARIOS["CRIT_ORDER"]
+        c: CRIT_DESC_REVISADA.get(c, VOCABULARIOS["CRIT_DESC"][c])
+        for c in VOCABULARIOS["CRIT_ORDER"]
     }
 
 
@@ -100,7 +109,11 @@ def test_profundidades():
     assert por_codigo("profundidade", "nivel") == {"basica": 0, "intermediaria": 1, "profunda": 2}
     assert por_codigo("profundidade", "meses_do_selo") == VOCABULARIOS["RECERT_MESES"]
     assert por_codigo("profundidade", "tempo_estimado") == {
-        c: v["tempo"] for c, v in VOCABULARIOS["PROF_INFO"].items()
+        c: TEMPO_REVISADO.get(c, v["tempo"]) for c, v in VOCABULARIOS["PROF_INFO"].items()
+    }
+    assert por_codigo("profundidade", "descricao") == {
+        c: f"Recertificação: {m} meses (responsável técnico)"
+        for c, m in VOCABULARIOS["RECERT_MESES"].items()
     }
 
 

@@ -196,7 +196,7 @@ def test_regra_de_tecnologia_explica_por_que():
     assert regra_de_tecnologia("produto_mercado", ("saas",)).aplica is False
     assert "SaaS" in regra_de_tecnologia("produto_mercado", ("saas",)).motivo
     assert regra_de_tecnologia("extensao", ("azure",)).aplica is True
-    assert "confirmado" in regra_de_tecnologia("dados", ("confirmar",)).motivo
+    assert "a confirmar" in regra_de_tecnologia("dados", ("confirmar",)).motivo
 
 
 # -- exceção e escopo ---------------------------------------------------------------

@@ -104,7 +104,7 @@ def test_graph_fora_do_ar_vira_503_com_frase_para_gente(cliente, adm):
     r = cliente.get("/api/diretorio/membros")
     assert r.status_code == 503
     assert "403" not in r.json()["detalhe"]
-    assert "Tente de novo" in r.json()["detalhe"]
+    assert "Tente novamente" in r.json()["detalhe"]
 
 
 # -- pessoas -------------------------------------------------------------------------

@@ -23,7 +23,7 @@ SEM_GRUPO = (
     "O grupo do Entra ID ainda não foi configurado no portal. "
     "Peça a quem cuida da infraestrutura para definir ENTRA_GRUPO_ID."
 )
-GRAPH_FORA = "Não foi possível ler o grupo do Entra ID agora. Tente de novo em instantes."
+GRAPH_FORA = "Falha ao ler o grupo do Entra ID. Tente novamente."
 
 
 @dataclass(frozen=True)

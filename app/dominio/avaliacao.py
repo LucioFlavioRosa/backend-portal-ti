@@ -138,8 +138,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "N3 · ciclo de vida dos ativos",
                     criticos,
                     _critico_com_suporte,
-                    "Conta como falta o sistema crítico sem tecnologias informadas: "
-                    "não dá para afirmar que tem suporte.",
+                    "Crítico sem tecnologias informadas conta como falta",
                 ),
             ),
         ),
@@ -166,8 +165,6 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "N3 · TI paralela sob governança",
                     fora_da_ti,
                     lambda a: a.responsavel_tecnico,
-                    "Sem ponto focal, ninguém na TI responde por acessos, contrato e selo "
-                    "de qualidade dessas aplicações.",
                 ),
                 _linha(
                     "Responsável de negócio definido",
@@ -192,8 +189,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "N3 · revisões periódicas",
                     base,
                     lambda a: a.selo == "aprovado",
-                    "O selo cai sozinho quando algo muda depois da aprovação: o número mede "
-                    "fichas confirmadas e ainda válidas.",
+                    "Só selos vigentes",
                 ),
             ),
         ),
@@ -251,8 +247,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "N3 · comparar com o que já existe",
                     base,
                     lambda a: a.funcoes_confirmadas,
-                    f"{funcoes_com_varios} funções têm 2 ou mais sistemas ativos: "
-                    "candidatas a racionalização.",
+                    f"{funcoes_com_varios} funções com 2+ sistemas (candidatas a racionalização)",
                 ),
             ),
         ),

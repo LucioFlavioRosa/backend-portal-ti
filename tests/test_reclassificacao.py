@@ -254,10 +254,10 @@ def test_f9_paisagem_continua_recusando_a_classificacao(cliente, csrf, area):
 def test_i6_pedido_pendente_bloqueia_o_selo(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
     f = _pedir(cliente, csrf, a, area).json()
-    assert "pedido de reclassificação" in f["selo"]["bloqueio"]
+    assert "reclassificação pendente" in f["selo"]["bloqueio"]
     r = cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf)
     assert r.status_code == 409
-    assert "pedido de reclassificação" in r.json()["detalhe"]
+    assert "reclassificação pendente" in r.json()["detalhe"]
 
 
 def test_pedir_pede_a_bandeira_e_a_edicao(cliente, csrf, area, sessao):

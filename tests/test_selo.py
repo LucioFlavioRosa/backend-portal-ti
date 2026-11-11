@@ -93,10 +93,10 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
 @pytest.mark.parametrize(
     "ajuste,frase",
     [
-        ({"situacao": "desativado"}, "Sistema descontinuado: não recebe selo."),
-        ({"na_fila": True}, "A classificação ainda está na fila da Peers"),
-        ({"reclassificacao_pendente": True}, "Há um pedido de reclassificação aguardando"),
-        ({"divergencias_abertas": 1}, "Resolva as divergências antes de aprovar."),
+        ({"situacao": "desativado"}, "Bloqueado: sistema descontinuado"),
+        ({"na_fila": True}, "Bloqueado: classificação na fila da Peers"),
+        ({"reclassificacao_pendente": True}, "Bloqueado: reclassificação pendente"),
+        ({"divergencias_abertas": 1}, "Bloqueado: divergências abertas"),
     ],
 )
 def test_bloqueios(ajuste, frase):
@@ -558,8 +558,8 @@ def test_f5_divergencia_aberta_bloqueia_com_409(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     r = _aprovar(cliente, csrf, f)
     assert r.status_code == 409
-    assert r.json()["detalhe"] == "Resolva as divergências antes de aprovar."
-    assert f["selo"]["bloqueio"] == "Resolva as divergências antes de aprovar."
+    assert r.json()["detalhe"] == "Bloqueado: divergências abertas"
+    assert f["selo"]["bloqueio"] == "Bloqueado: divergências abertas"
 
 
 def test_descontinuado_nao_recebe_selo(cliente, csrf, area):

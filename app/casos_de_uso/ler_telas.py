@@ -146,11 +146,10 @@ def _texto_da_base(n: int, base: Sequence[AtivoNaBase], recorte: Recorte) -> str
         confirmar = sum(1 for a in base if a.situacao == "confirmar")
         fora = sum(1 for a in base if a.situacao == "desativado")
         return (
-            f"Contas sobre os {n} sistemas em uso (produção, implantação ou substituição); "
-            f"ficam fora {confirmar} com status a confirmar e {fora} descontinuados. "
-            "A mesma base vale em todas as telas."
+            f"Base: {n} sistemas em uso (produção, implantação, substituição) · "
+            f"fora: {confirmar} a confirmar, {fora} descontinuados"
         )
-    return f"Contas sobre {n} sistemas neste filtro; {len(base) - n} ficam fora das contas."
+    return f"Base: {n} sistemas no filtro · fora da base: {len(base) - n}"
 
 
 def ativos(
@@ -285,13 +284,13 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             "fichas aprovadas com selo em “verificação necessária”"
             if len(verificar) > 1
             else "ficha aprovada com selo em “verificação necessária”",
-            f"O aprovador confere e aprova de novo. Por torre: {_por_torre(verificar)}.",
+            f"Reaprovação pendente · por torre: {_por_torre(verificar)}",
         ),
         sinal(
             "selo_vencendo",
             vencendo,
             "fichas com selo vencendo em 30 dias",
-            "O aprovador confirma que a ficha segue correta.",
+            "Reaprovação pendente",
         ),
         sinal(
             "tecnologia_proibida",
@@ -307,7 +306,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             "sistemas críticos sobre tecnologia sem suporte padrão"
             if len(criticos_sem_suporte) > 1
             else "sistema crítico sobre tecnologia sem suporte padrão",
-            "Ver o risco tecnológico na Tech for Tech.",
+            "",
         ),
         sinal(
             "tecnologias_vencendo",
@@ -321,25 +320,25 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             "divergencia",
             com_divergencia,
             "fichas com informação divergente entre fontes",
-            "Até resolver, a ficha não avança nem pode ser aprovada.",
+            "Bloqueia avanço e aprovação",
         ),
         sinal(
             "fila_classificacao",
             fila,
             f"{'ativo' if len(fila) == 1 else 'ativos'} na fila de classificação",
-            "Aguardam fechar a classificação.",
+            "",
         ),
         sinal(
             "sem_responsavel",
             sem_responsavel,
             "sistemas sem responsável técnico",
-            "Sem ele não há quem complete nem aprove a ficha.",
+            "Bloqueia preenchimento e aprovação",
         ),
         sinal(
             "sem_n2",
             sem_n2,
             "sistemas sem N2 definido",
-            "O N2 define a torre, o líder e o owner que respondem pelo sistema.",
+            "",
         ),
         sinal(
             "funcoes_sem_sistema",
@@ -350,8 +349,8 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         sinal(
             "critico_sem_tolerancia",
             critico_sem_tolerancia,
-            "sistemas críticos ou de alta criticidade sem tolerância à parada",
-            "Falta quanto tempo a operação aguenta sem o sistema.",
+            "críticos/altos sem tempo limite de parada",
+            "Campo pendente: tempo limite de parada",
         ),
         sinal(
             "sem_criticidade",
@@ -901,15 +900,13 @@ def avaliacao(todos: Sequence[AtivoNaBase], recorte: Recorte) -> AvaliacaoSaida:
     return AvaliacaoSaida(
         texto_base=_texto_da_base(len(visiveis), base, recorte),
         destaques=Destaques(
-            kicker="Evidências para o IT Score for Infrastructure & Operations (Gartner)",
+            kicker="Gartner IT Score I&O · evidências",
             headline=(
-                f"O inventário sustenta o nível 2 de maturidade ({len(fortes)} indicadores "
-                f"acima de 80%). Para o nível 3, os mais distantes são: {distantes}."
+                f"Nível 2 ({len(fortes)} indicadores ≥ 80%) · maiores lacunas para N3: {distantes}"
             ),
             sub=(
-                "6 das 25 atividades do IT Score dependem do inventário. Não é a nota da "
-                "Gartner: é a evidência para a autoavaliação. N2, N3 e N4 indicam o nível "
-                "de maturidade de cada indicador."
+                "6 de 25 atividades · evidência para autoavaliação (não é a nota Gartner) · "
+                "N2–N4 = nível do indicador"
             ),
             pontos=[
                 PontoDestaque(

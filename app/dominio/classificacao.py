@@ -166,7 +166,7 @@ def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> 
     if r.campo == "ns":
         return Classificacao(confirmar="conexão com campo a confirmar")
     if r.campo in CAMPO_DE_OPERACAO:
-        return Classificacao(natureza="automacao_to", porque="conversa com equipamentos de campo")
+        return Classificacao(natureza="automacao_to", porque="conexão com equipamentos de campo")
 
     if not r.dentro:
         return Classificacao(falta="Responda se ele funciona dentro de outro sistema.")
@@ -181,12 +181,12 @@ def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> 
         return Classificacao(confirmar="uso principal")
     if r.uso in USO_DE_COMPONENTE:
         return Classificacao(
-            natureza="componente", porque="serve a outros sistemas ou à própria TI"
+            natureza="componente", porque="serve a outros sistemas ou à TI"
         )
     if r.uso == "d":
         return Classificacao(
             natureza="dados",
-            porque="é consultado para acompanhar ou decidir, com dados de outros sistemas",
+            porque="consulta e decisão · dados de outros sistemas",
         )
 
     if not r.quem:
@@ -207,26 +207,26 @@ def _dentro_de_outro(r: RespostasDoRegistro, pai_e_desenvolvida: bool) -> Classi
         return Classificacao(
             natureza="modulo",
             pai=r.pai,
-            porque="roda dentro do sistema principal e é do mesmo fabricante",
+            porque="dentro do sistema principal · mesmo fabricante",
         )
     if r.quem_dentro == "outro":
         return Classificacao(
             natureza="extensao",
             pai=r.pai,
             subtipo="terceiro",
-            porque="roda dentro do sistema principal e é de outro fornecedor",
+            porque="dentro do sistema principal · outro fornecedor",
         )
     if pai_e_desenvolvida:
         return Classificacao(
             natureza="desenvolvida",
             parte_de=r.pai,
-            porque="é parte de uma solução da própria Aegea",
+            porque="parte de solução da Aegea",
         )
     return Classificacao(
         natureza="extensao",
         pai=r.pai,
         subtipo="aegea",
-        porque="é uma customização da Aegea dentro de um produto de mercado",
+        porque="customização da Aegea · produto de mercado",
     )
 
 
@@ -236,27 +236,27 @@ def _pelo_construtor(r: RespostasDoRegistro) -> Classificacao:
     if r.uso == "a":
         if nosso:
             return Classificacao(
-                natureza="automacao", porque="roda sozinho e foi construído para a Aegea"
+                natureza="automacao", porque="execução automática · construído para a Aegea"
             )
         return Classificacao(
             natureza="produto_mercado",
             porque=(
-                "é uma automação pronta de software livre"
+                "automação pronta · software livre"
                 if livre
-                else "é um serviço de automação comprado pronto"
+                else "automação pronta · comprada"
             ),
         )
     if nosso:
         return Classificacao(
             natureza="desenvolvida",
-            porque="pessoas trabalham nele e ele foi construído para a Aegea",
+            porque="uso por pessoas · construído para a Aegea",
         )
     return Classificacao(
         natureza="produto_mercado",
         porque=(
-            "pessoas trabalham nele e ele é software livre de terceiros"
+            "uso por pessoas · software livre de terceiros"
             if livre
-            else "pessoas trabalham nele e ele é comprado de um fornecedor"
+            else "uso por pessoas · produto de fornecedor"
         ),
     )
 
