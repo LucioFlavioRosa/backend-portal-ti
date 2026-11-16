@@ -101,11 +101,11 @@ def respostas_desconhecidas(r: RespostasDoRegistro) -> tuple[str, ...]:
     (README de refinamento de campos, B4).
     """
     operacao = r.campo in CAMPO_DE_OPERACAO
-    roda_dentro = r.dentro == "sim" and not operacao
     perguntas = (
         ("quem construiu", r.quem),
         ("se roda dentro de outro sistema", r.dentro),
-        ("quem fez esta parte", r.quem_dentro if roda_dentro else None),
+        # A tela pergunta sempre que roda dentro de outro sistema, mesmo com equipamento de campo.
+        ("quem fez esta parte", r.quem_dentro if r.dentro == "sim" else None),
         ("se conversa com equipamentos de campo", r.campo),
         ("o uso principal", None if r.dentro == "sim" or operacao else r.uso),
     )

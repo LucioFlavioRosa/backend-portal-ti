@@ -171,6 +171,18 @@ def test_concluir_com_nao_sei_continua_recusando(cliente, csrf, area):
     assert "Para concluir" in r.json()["detalhe"]
 
 
+def test_a_recusa_de_concluir_lista_todas_as_respostas_nao_sei(cliente, csrf, area):
+    """README de refinamento de campos, B4: a mensagem não para na primeira."""
+    a = _na_fila(cliente, csrf, area)
+    respostas = {"campo": "ns", "dentro": "ns", "quem": "ns"}
+    r = _concluir(cliente, csrf, a, area, respostas_do_registro=respostas)
+    assert r.status_code == 422
+    assert r.json()["detalhe"].endswith(
+        "Falta saber: quem construiu, se roda dentro de outro sistema, "
+        "se conversa com equipamentos de campo."
+    )
+
+
 def test_concluir_pede_a_bandeira(cliente, csrf, area, sessao):
     a = _na_fila(cliente, csrf, area)
     h = apoio.entra_com_papel(cliente, sessao, "leitura")

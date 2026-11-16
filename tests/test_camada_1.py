@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_ativos import AtivoAuditoria, AtivoEvento
+from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, AtivoEvento
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -406,6 +406,15 @@ def test_a_ficha_descontinuada_diz_desde_quando(cliente, sessao, ficha):
     quando = r.json()["paisagem"]["descontinuado_em"]
     assert quando is not None
     assert datetime.fromisoformat(quando) == evento.ocorrido_em
+
+
+def test_descontinuado_sem_o_evento_vem_sem_data(cliente, sessao, ficha):
+    """Ativo que chegou descontinuado (carga) não tem o evento: a ficha não inventa a data."""
+    sessao.get(Ativo, ficha["id"]).situacao = "desativado"
+    sessao.flush()
+    paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
+    assert paisagem["situacao"] == "desativado"
+    assert paisagem["descontinuado_em"] is None
 
 
 def test_desativar_exige_define_responsaveis(cliente, sessao, ficha):

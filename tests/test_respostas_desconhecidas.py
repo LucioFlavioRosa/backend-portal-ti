@@ -31,6 +31,12 @@ def test_quem_fez_a_parte_so_conta_quando_roda_dentro_de_outro_sistema():
     assert respostas_desconhecidas(fora) == ()
 
 
+def test_quem_fez_a_parte_conta_mesmo_com_equipamento_de_campo():
+    """A tela mostra "Quem fabricou esta parte?" sempre que roda dentro de outro sistema."""
+    r = RespostasDoRegistro(quem="ti", dentro="sim", pai="x", quem_dentro="ns", campo="sinais")
+    assert respostas_desconhecidas(r) == ("quem fez esta parte",)
+
+
 def test_o_uso_nao_conta_quando_a_tela_nao_pergunta():
     """Rodando dentro de outro sistema, ou conversando com o campo, a tela não pergunta o uso."""
     dentro = RespostasDoRegistro(quem="ti", dentro="sim", pai="x", quem_dentro="mesmo", uso="ns")

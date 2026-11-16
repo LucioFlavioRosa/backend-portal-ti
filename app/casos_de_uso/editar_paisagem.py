@@ -49,7 +49,8 @@ from app.esquemas.ativos import (
 from app.esquemas.organizacao import PessoaNova
 
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
-    "Ativo descontinuado não volta a ficar ativo. Se ele voltou a ser usado, registre um ativo novo."
+    "Ativo descontinuado não volta a ficar ativo. "
+    "Se ele voltou a ser usado, registre um ativo novo."
 )
 
 #: Quem pode mudar estes é `define_responsaveis`, não quem só edita a ficha.
