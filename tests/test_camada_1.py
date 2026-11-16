@@ -616,7 +616,7 @@ def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
     parada = _descontinuada(cliente, plataforma, com_dono)
     csrf = apoio.entra(cliente, u)
     r = _paisagem(cliente, csrf, parada, situacao="em-uso")
-    assert r.status_code == 403, r.text
+    assert r.status_code == 422, r.text
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"
 
 
@@ -633,9 +633,12 @@ def test_quem_so_edita_ainda_edita_os_outros_campos_do_descontinuado(cliente, se
     assert r.status_code == 200, r.text
 
 
-def test_quem_define_responsaveis_reativa(cliente, sessao, ficha):
+@pytest.mark.parametrize("situacao", ["em-uso", "implementacao"])
+def test_descontinuar_e_definitivo_nem_a_plataforma_reativa(cliente, sessao, ficha, situacao):
+    """Decisão do dono do produto (16/11/2026), PENDENCIAS P23: ativo descontinuado não volta."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     parada = _descontinuada(cliente, csrf, ficha)
-    r = _paisagem(cliente, csrf, parada, situacao="em-uso")
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["situacao"] == "em-uso"
+    r = _paisagem(cliente, csrf, parada, situacao=situacao)
+    assert r.status_code == 422, r.text
+    assert "não volta" in r.json()["detalhe"]
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"

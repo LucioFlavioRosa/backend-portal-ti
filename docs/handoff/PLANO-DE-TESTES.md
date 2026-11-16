@@ -103,7 +103,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|---|
 | B3 | `test_reclassificacao.py` (`..._a_divergencia_aguarda_a_arquitetura`, `test_divergencia_sem_pedido_nao_aguarda`, `test_a_opcao_de_triagem_diz_que_pede_reclassificacao`, `test_recusar_reabre_...`) | pedido pendente deixa a divergência aberta, "aguardando a Arquitetura" e contando na base; aprovado resolve; recusado segue aberta |
 | B4 | `test_respostas_desconhecidas.py`; `test_registrar_ativo.py` (`test_o_motivo_da_fila_lista_todas_as_respostas_nao_sei`) | o aviso e o motivo da fila listam todas as respostas "Não sei", na ordem da tela, sem "a confirmar" repetido |
-| B12 | `test_camada_1.py` (`test_a_ficha_descontinuada_diz_desde_quando`) | a ficha descontinuada traz a data, lida do histórico |
+| B12 | `test_camada_1.py` (`test_a_ficha_descontinuada_diz_desde_quando`, `test_descontinuar_e_definitivo_nem_a_plataforma_reativa`, `test_quem_so_edita_nao_reativa_ativo_descontinuado`) | a ficha descontinuada traz a data, lida do histórico; ninguém reativa (P23) |
 | B1, B2, B5–B11 | **front** (vitest e e2e) | ver o PR do front |
 
 ## 4. Critério de pronto
