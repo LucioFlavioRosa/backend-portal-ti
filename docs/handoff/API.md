@@ -84,7 +84,7 @@ O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | POST | `/api/registro/identificacao` | `registra_ativo` | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
-| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, pede_produto_digital}` |
+| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
 | POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4]}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo}` |
 | POST | `/api/ativos` | `registra_ativo` | **conclui o registro.** O corpo e a resposta estão abaixo |
 
@@ -132,7 +132,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | `{valor, nao_sei, versao}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
 | PUT | `/api/ativos/{id}/funcoes` | edição* | funções do mapa e `funcoes_confirmadas` |
 | PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
-| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
+| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). Reativar é pelo `PATCH .../paisagem`, com a mesma permissão |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo |
 | POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui |
 | GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |
@@ -144,7 +144,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo (`sem natureza: fabricante a confirmar`) |
+| GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
 | POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
 | POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | pedido: respostas do registro, gestão, áreas, triagem e justificativa (10+). 409 se já houver um pendente |
 | GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois |
@@ -154,9 +154,9 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica |
+| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` é verdadeiro quando há um pedido pendente gerado por esta divergência: ela continua aberta e contando (README de refinamento de campos, B3) |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação; recusado, a divergência reabre. 409 se já houver um pendente |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação, e a divergência só sai de aberta quando ele é aprovado. 409 se já houver um pendente |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
 

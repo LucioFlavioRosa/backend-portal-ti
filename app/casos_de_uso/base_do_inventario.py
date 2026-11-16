@@ -173,7 +173,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     ):
         if situacao == "pendente":
             pendentes.add(ativo_id)
-        if situacao != "recusado" and d:
+        # §8.5: só o pedido aprovado resolve; o pendente deixa a divergência contando.
+        if situacao == "aprovado" and d:
             resolvidas[ativo_id].add((d, assinatura))
 
     ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)

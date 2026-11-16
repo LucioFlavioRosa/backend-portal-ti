@@ -10,6 +10,7 @@ from app.dominio.classificacao import (
     RespostasDoRegistro,
     classificar,
     pede_produto_digital,
+    respostas_desconhecidas,
 )
 
 #: A ordem em que a tela mostra as naturezas.
@@ -48,6 +49,8 @@ class ResultadoDoFunil:
     porque: str | None = None
     falta: str | None = None
     confirmar: str | None = None
+    #: Todas as respostas "não sei", na ordem da tela; `confirmar` é só a primeira pela regra.
+    desconhecidas: tuple[str, ...] = ()
     descartadas_pela_ultima: Descartadas | None = None
     pede_produto_digital: bool = True
 
@@ -121,6 +124,7 @@ def avaliar(
         porque=c.porque,
         falta=c.falta,
         confirmar=c.confirmar,
+        desconhecidas=respostas_desconhecidas(r),
         descartadas_pela_ultima=descartadas,
         pede_produto_digital=pede_produto_digital(c.natureza),
     )

@@ -39,7 +39,7 @@ from app.casos_de_uso.registrar_ativo import (
     exigir_principal_em_uso,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, pede_produto_digital
+from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, falta_saber, pede_produto_digital
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -216,10 +216,8 @@ def concluir(
     _conferir_sem_ciclo(sessao, a, calc)
     exigir_principal_em_uso(calc.pai, _principal_atual(a))
     if not calc.natureza:
-        raise RegraViolada(
-            f"Para concluir, falta saber {calc.confirmar or 'a natureza'}. "
-            "Responda sem “Não sei”."
-        )
+        falta = falta_saber(calc.respostas_lidas) or "Falta saber a natureza."
+        raise RegraViolada(f"Para concluir, responda sem “Não sei”. {falta}")
     marcar_autor_na_sessao(sessao, autor.id)
     _aplicar(
         sessao,

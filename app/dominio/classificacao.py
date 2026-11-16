@@ -94,6 +94,29 @@ def pede_produto_digital(natureza: str | None) -> bool:
     return not natureza or natureza in NATUREZAS_DE_PRODUTO
 
 
+def respostas_desconhecidas(r: RespostasDoRegistro) -> tuple[str, ...]:
+    """Todas as respostas "não sei", na ordem da tela, só das perguntas que a tela mostra.
+
+    `classificar` para na primeira, pela ordem da regra; o aviso precisa de todas
+    (README de refinamento de campos, B4).
+    """
+    operacao = r.campo in CAMPO_DE_OPERACAO
+    roda_dentro = r.dentro == "sim" and not operacao
+    perguntas = (
+        ("quem construiu", r.quem),
+        ("se roda dentro de outro sistema", r.dentro),
+        ("quem fez esta parte", r.quem_dentro if roda_dentro else None),
+        ("se conversa com equipamentos de campo", r.campo),
+        ("o uso principal", None if r.dentro == "sim" or operacao else r.uso),
+    )
+    return tuple(rotulo for rotulo, valor in perguntas if valor == "ns")
+
+
+def falta_saber(r: RespostasDoRegistro) -> str | None:
+    desconhecidas = respostas_desconhecidas(r)
+    return f"Falta saber: {', '.join(desconhecidas)}." if desconhecidas else None
+
+
 def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> Classificacao:
     """§2.2, na ordem de prioridade da regra, que não é a ordem da tela."""
     if not r.campo:

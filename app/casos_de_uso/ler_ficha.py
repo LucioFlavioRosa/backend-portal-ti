@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -26,7 +27,7 @@ from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.casos_de_uso import consultar_catalogo, consultar_qualidade
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
-from app.dominio.classificacao import classificar, respostas_do_json
+from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
     FALTA,
@@ -127,11 +128,19 @@ def motivo_da_fila(a: Ativo) -> str | None:
         return None
     if a.natureza:
         return "modelo de gestão a definir"
-    confirmar = classificar(respostas_do_json(a.respostas_do_registro)).confirmar
-    if not confirmar:
-        return "sem natureza"
-    sufixo = "" if confirmar.endswith("a confirmar") else " a confirmar"
-    return f"sem natureza: {confirmar}{sufixo}"
+    return falta_saber(respostas_do_json(a.respostas_do_registro)) or "sem natureza"
+
+
+def _descontinuado_em(sessao: Session, a: Ativo) -> datetime | None:
+    """A data vem do evento do histórico: a situação não guarda desde quando."""
+    if a.situacao != "desativado":
+        return None
+    return sessao.scalar(
+        select(AtivoEvento.ocorrido_em)
+        .where(AtivoEvento.ativo_id == a.id, AtivoEvento.tipo == "desativado")
+        .order_by(AtivoEvento.ocorrido_em.desc())
+        .limit(1)
+    )
 
 
 def _valor(r: Resposta | None) -> str | None:
@@ -420,6 +429,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             hospedagem_confirmada=a.hospedagem_confirmada,
             funcoes=funcoes,
             funcoes_confirmadas=a.funcoes_confirmadas,
+            descontinuado_em=_descontinuado_em(sessao, a),
         ),
         camada_1=[
             CampoDaCamada1(

@@ -447,8 +447,14 @@ Uma divergência sai de "aberta" de três jeitos:
 - por um pedido de reclassificação aceito.
 
 **A resolução vale para aquela assinatura.** Se os dados mudam e a divergência
-volta com outra assinatura, ela reabre. Pedido de reclassificação **recusado**
-reabre a divergência que o motivou.
+volta com outra assinatura, ela reabre.
+
+**Enquanto o pedido de reclassificação está pendente, a divergência continua
+aberta**, com o estado "aguardando a Arquitetura" (`aguardando_reclassificacao`),
+e continua contando no Início e na Avaliação. Recusado o pedido, ela continua
+aberta e volta a aceitar correção. As opções que viram pedido dizem isso no
+rótulo: "Pedir reclassificação (pergunta 3 = Sim)". Origem: README de
+refinamento de campos (16/11/2026), B3.
 
 - [ ] Ficha com divergência aberta não pode ser aprovada.
 - [ ] Justificativa com menos de 10 caracteres é recusada (422).
@@ -459,6 +465,11 @@ reabre a divergência que o motivou.
 
 A fila é dos ativos `tipo = sistema`, com situação diferente de
 `desativado`, e **sem natureza ou sem gestão**.
+
+O motivo da fila, e o aviso do registro, listam **todas** as respostas "Não
+sei", na ordem da tela e só das perguntas que a tela mostrou: "Falta saber:
+quem construiu, se roda dentro de outro sistema." Origem: README de
+refinamento de campos (16/11/2026), B4.
 
 Concluir a classificação de um ativo da fila:
 

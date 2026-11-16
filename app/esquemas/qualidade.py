@@ -22,6 +22,8 @@ class DivergenciaSaida(BaseModel):
     fontes: list[str]
     assinatura: str
     opcoes_de_correcao: list[OpcaoDeCorrecaoSaida]
+    #: Há um pedido de reclassificação pendente, gerado por esta divergência (§8.5).
+    aguardando_reclassificacao: bool = False
 
 
 class ResolucaoEntrada(BaseModel):

@@ -1,5 +1,6 @@
 """A ficha, a Camada 1 e a trilha pela API: F9, matriz de permissões e auditoria."""
 
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -388,6 +389,23 @@ def test_desativar_guarda_o_historico_e_nao_repete(cliente, sessao, ficha):
     assert cliente.post(url, json={"versao": r.json()["versao"]}, headers=csrf).status_code == 409
     tipos = [e["tipo"] for e in cliente.get(f"/api/ativos/{ficha['id']}/historico").json()]
     assert "desativado" in tipos
+
+
+def test_a_ficha_descontinuada_diz_desde_quando(cliente, sessao, ficha):
+    """README de refinamento de campos, B12: a data sai do histórico, sem coluna nova."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["descontinuado_em"] is None
+    url = f"/api/ativos/{ficha['id']}/desativacao"
+    r = cliente.post(url, json={"versao": ficha["versao"]}, headers=csrf)
+    assert r.status_code == 200, r.text
+    evento = sessao.scalars(
+        select(AtivoEvento).where(
+            AtivoEvento.ativo_id == ficha["id"], AtivoEvento.tipo == "desativado"
+        )
+    ).one()
+    quando = r.json()["paisagem"]["descontinuado_em"]
+    assert quando is not None
+    assert datetime.fromisoformat(quando) == evento.ocorrido_em
 
 
 def test_desativar_exige_define_responsaveis(cliente, sessao, ficha):

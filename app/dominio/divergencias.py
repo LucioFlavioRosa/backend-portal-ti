@@ -170,7 +170,8 @@ def _da_triagem(f: FatosDaFicha) -> list[Divergencia]:
             OpcaoDeCorrecao(
                 "triagem",
                 "triagem",
-                f"Responder “{outra}” na pergunta {i + 1}",
+                # A triagem só muda pela Arquitetura: o rótulo diz que vira pedido.
+                f"Pedir reclassificação (pergunta {i + 1} = {outra})",
                 {"pergunta": i, "valor": e.valor},
             )
         ]

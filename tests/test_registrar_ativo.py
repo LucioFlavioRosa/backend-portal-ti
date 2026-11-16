@@ -325,9 +325,26 @@ def test_c5_nao_sei_registra_e_manda_para_a_fila(cliente, sessao):
         triagem=["nao_sei"] * 4,
     )
     assert ficha["na_fila"] is True
-    assert ficha["motivo_da_fila"] == "sem natureza: fabricante a confirmar"
+    assert ficha["motivo_da_fila"] == "Falta saber: quem construiu."
     assert ficha["classificacao"]["natureza"] is None
     assert ficha["classificacao"]["profundidade"] == "basica", "C5b"
+
+
+def test_o_motivo_da_fila_lista_todas_as_respostas_nao_sei(cliente, sessao):
+    """README de refinamento de campos, B4: nem truncado, nem com "a confirmar" repetido."""
+    a = apoio.area(sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        a.id,
+        respostas_do_registro={"campo": "ns", "dentro": "ns", "quem": "ns"},
+        triagem=["nao_sei"] * 4,
+    )
+    assert ficha["motivo_da_fila"] == (
+        "Falta saber: quem construiu, se roda dentro de outro sistema, "
+        "se conversa com equipamentos de campo."
+    )
 
 
 def test_pergunta_faltando_nao_registra(cliente, sessao):
@@ -578,6 +595,7 @@ def test_funil_aceita_nome_do_fornecedor_e_nao_sei(cliente, sessao):
         headers=csrf,
     )
     assert r.status_code == 200, r.text
+    assert r.json()["desconhecidas"] == ["se conversa com equipamentos de campo"]
 
 
 def test_natureza_sem_produto_nao_vira_produto_digital_mesmo_com_tres_sim(cliente, sessao):

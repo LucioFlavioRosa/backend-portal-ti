@@ -123,7 +123,7 @@ def test_fila_lista_com_o_motivo(cliente, csrf, area):
     b = _ativo(cliente, csrf, area)
     itens = {i["id"]: i for i in cliente.get("/api/fila-de-classificacao").json()}
     assert a["id"] in itens and b["id"] not in itens
-    assert itens[a["id"]]["motivo"].startswith("sem natureza")
+    assert itens[a["id"]]["motivo"].startswith("Falta saber: ")
 
 
 def test_fila_nao_lista_descontinuado(cliente, csrf, area):
@@ -408,8 +408,21 @@ def _corrigir(cliente, h, a, did, opcao):
     )
 
 
-def test_corrigir_a_triagem_vira_pedido_e_tira_a_divergencia(cliente, csrf, area):
+def _divergencia(f, did):
+    return next((d for d in f["divergencias"] if d["id"] == did), None)
+
+
+def _divergencias_na_base(cliente, a):
+    linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == a["id"])
+    return linha["divergencias_abertas"]
+
+
+def test_corrigir_a_triagem_vira_pedido_e_a_divergencia_aguarda_a_arquitetura(
+    cliente, csrf, area
+):
+    """§8.5 e README de refinamento (B3): só o pedido aceito tira a divergência de aberta."""
     a = _com_divergencia_de_triagem(cliente, csrf, area)
+    antes = _divergencias_na_base(cliente, a)
     r = _corrigir(cliente, csrf, a, "tri0", "triagem")
     assert r.status_code == 200, r.text
     f = r.json()
@@ -417,14 +430,28 @@ def test_corrigir_a_triagem_vira_pedido_e_tira_a_divergencia(cliente, csrf, area
     p = f["reclassificacao_pendente"]
     assert p["divergencia_id"] == "tri0"
     assert "Gerado ao resolver divergência" in p["justificativa"]
-    assert "tri0" not in [d["id"] for d in f["divergencias"]]
+    d = _divergencia(f, "tri0")
+    assert d is not None, "a divergência sumiu antes da decisão"
+    assert d["aguardando_reclassificacao"] is True
+    assert _divergencias_na_base(cliente, a) == antes
+
+
+def test_divergencia_sem_pedido_nao_aguarda(cliente, csrf, area):
+    f = _ficha(cliente, _com_divergencia_de_triagem(cliente, csrf, area))
+    assert _divergencia(f, "tri0")["aguardando_reclassificacao"] is False
+
+
+def test_a_opcao_de_triagem_diz_que_pede_reclassificacao(cliente, csrf, area):
+    f = _ficha(cliente, _com_divergencia_de_triagem(cliente, csrf, area))
+    rotulos = [o["rotulo"] for o in _divergencia(f, "tri0")["opcoes_de_correcao"]]
+    assert "Pedir reclassificação (pergunta 1 = Sim)" in rotulos
 
 
 def test_recusar_reabre_a_divergencia_que_gerou_o_pedido(cliente, csrf, area, sessao):
     a = _com_divergencia_de_triagem(cliente, csrf, area)
     p = _corrigir(cliente, csrf, a, "tri0", "triagem").json()["reclassificacao_pendente"]
     f = _decidir(cliente, _arquitetura(cliente, sessao), p["id"], aprovar=False).json()
-    assert "tri0" in [d["id"] for d in f["divergencias"]]
+    assert _divergencia(f, "tri0")["aguardando_reclassificacao"] is False
     assert any("volta a ficar aberta" in t for t in _historico(cliente, a))
 
 
