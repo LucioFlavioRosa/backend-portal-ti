@@ -190,6 +190,9 @@ def _contexto_previsto(
     plataforma = None
     if dados.ferramenta_id and pede_ferramenta(c.natureza, r.quem):
         plataforma = sessao.get(Ativo, dados.ferramenta_id)
+        # O registro recusaria a descontinuada: a prévia conta como se ela não viesse.
+        if plataforma is not None and plataforma.situacao == "desativado":
+            plataforma = None
     dentro = pai if r.dentro == "sim" else None
     herda = dentro if c.natureza in {"modulo", "extensao"} else plataforma
     hospedagens = (
@@ -200,6 +203,7 @@ def _contexto_previsto(
         profundidade=profundidade,
         gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
         subtipo=c.subtipo,
+        produto_digital=e_produto_digital(c.natureza, dados.produto),
         quem=r.quem,
         hospedagens=tuple(hospedagens),
         criticidade=criticidade,
@@ -300,7 +304,7 @@ def calcular_classificacao(
     sessao: Session,
     respostas_brutas: dict,
     produto: dict,
-    modelo_gestao: str,
+    modelo_gestao: str | None,
     areas_pedidas: list[UUID],
     triagem: list[str],
 ) -> ClassificacaoCalculada:
@@ -315,7 +319,8 @@ def calcular_classificacao(
     if c.falta:
         raise RegraViolada(c.falta)
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
-    gestao = sessao.get(ModeloGestao, gestao_fixa(c.natureza) or modelo_gestao)
+    codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
+    gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
     if gestao is None:
         raise RegraViolada("Escolha o modelo de gestão.")
     areas = list(dict.fromkeys(areas_pedidas))
@@ -373,17 +378,42 @@ def _plataforma(
     )
 
 
-def _sistemas_que_usam(
-    sessao: Session, dados: RegistroDeAtivo, natureza: str | None
-) -> list[Ativo]:
-    if not dados.sistemas_que_usam:
+def sistemas_que_usam(sessao: Session, ids: list[UUID], natureza: str | None) -> list[Ativo]:
+    if not ids:
         return []
     if natureza != "componente":
         raise RegraViolada("Os sistemas que usam valem só para o componente técnico.")
     return [
         _em_uso(sessao, i, "Escolha sistemas que estejam em uso no inventário.")
-        for i in dict.fromkeys(dados.sistemas_que_usam)
+        for i in dict.fromkeys(ids)
     ]
+
+
+def ligar_quem_usa(
+    sessao: Session, componente: Ativo, sistemas: list[Ativo], autor: UsuarioAtual
+) -> None:
+    """Cada sistema depende do componente. A ligação de infraestrutura que já existe fica."""
+    ja_ligados = set(
+        sessao.scalars(
+            select(Dependencia.destino_id).where(
+                Dependencia.origem_id == componente.id, Dependencia.tipo == "infra"
+            )
+        )
+    )
+    for s in sistemas:
+        if s.id == componente.id or s.id in ja_ligados:
+            continue
+        sessao.add(
+            Dependencia(
+                origem_id=componente.id,
+                destino_id=s.id,
+                tipo="infra",
+                situacao="ativa",
+                fonte=FONTE_DO_COMPONENTE,
+                declarada_no_ativo=componente.id,
+                criado_por=autor.id,
+            )
+        )
 
 
 def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
@@ -447,7 +477,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
             "Ele roda na plataforma escolhida e herda dela onde roda. "
             "Se estiver errado, corrija na ficha da plataforma."
         )
-    quem_usa = _sistemas_que_usam(sessao, dados, c.natureza)
+    quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, c.natureza)
     gestao = sessao.get(ModeloGestao, calc.gestao)
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
@@ -489,21 +519,19 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         or _hospedagens_de(sessao, plataforma)
         or _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
     )
-    for origem, destino, fonte in [
-        *([(plataforma.id, ativo.id, FONTE_DA_FERRAMENTA_DO_REGISTRO)] if plataforma else []),
-        *((ativo.id, s.id, FONTE_DO_COMPONENTE) for s in quem_usa),
-    ]:
+    if plataforma is not None:
         sessao.add(
             Dependencia(
-                origem_id=origem,
-                destino_id=destino,
+                origem_id=plataforma.id,
+                destino_id=ativo.id,
                 tipo="infra",
                 situacao="ativa",
-                fonte=fonte,
+                fonte=FONTE_DA_FERRAMENTA_DO_REGISTRO,
                 declarada_no_ativo=ativo.id,
                 criado_por=autor.id,
             )
         )
+    ligar_quem_usa(sessao, ativo, quem_usa, autor)
     sessao.add_all(AtivoHospedagem(ativo_id=ativo.id, hospedagem=h) for h in onde_roda)
     sessao.add(
         Triagem(

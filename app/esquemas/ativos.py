@@ -75,6 +75,7 @@ class ProfundidadeEntrada(BaseModel):
     modelo_gestao: str | None = None
     hospedagens: list[str] = Field(default_factory=list, max_length=10)
     ferramenta_id: UUID | None = None
+    produto: dict[str, str] = {}
 
 
 class PerguntasPrevistas(BaseModel):
@@ -100,7 +101,8 @@ class RegistroDeAtivo(BaseModel):
     descricao: str
     instancia_propria: bool = False
     respostas_do_registro: dict[str, str | None]
-    modelo_gestao: str
+    #: Obrigatório, menos no componente técnico, que é sempre da TI (o caso de uso confere).
+    modelo_gestao: str | None = None
     #: Obrigatórias, menos no componente técnico (o caso de uso confere).
     areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
@@ -122,10 +124,12 @@ class ClassificacaoEntrada(BaseModel):
     """O registro sem nome e descrição: quem classifica é o servidor."""
 
     respostas_do_registro: dict[str, str | None]
-    modelo_gestao: str
+    modelo_gestao: str | None = None
     areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
+    #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.
+    sistemas_que_usam: list[UUID] = Field(default_factory=list, max_length=50)
 
 
 class PedidoEntrada(ClassificacaoEntrada):

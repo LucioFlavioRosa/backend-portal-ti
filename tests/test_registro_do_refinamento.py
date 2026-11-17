@@ -249,3 +249,52 @@ def test_previa_conta_os_campos_e_as_perguntas_do_contexto(cliente, sessao):  # 
     ).json()
     assert componente["perguntas_obrigatorias"] < d["perguntas_obrigatorias"]
     assert componente["campos_da_camada_1"] == 5
+
+
+def test_previa_conta_as_perguntas_de_produto_digital(cliente, sessao):  # noqa: F811
+    csrf = _entrar(cliente, sessao)
+    corpo = {
+        "triagem": ["sim", "sim", "sim", "nao"],
+        "respostas_do_registro": DESENVOLVIDA,
+        "modelo_gestao": "ti",
+        "hospedagens": ["azure"],
+    }
+    nao = cliente.post(
+        "/api/registro/profundidade", json={**corpo, "produto": {"produto": "nao"}}, headers=csrf
+    ).json()
+    sim = cliente.post(
+        "/api/registro/profundidade", json={**corpo, "produto": {"produto": "sim"}}, headers=csrf
+    ).json()
+    assert sim["perguntas_obrigatorias"] > nao["perguntas_obrigatorias"]
+
+
+def test_previa_ignora_plataforma_descontinuada(cliente, sessao):  # noqa: F811
+    csrf = _entrar(cliente, sessao)
+    plataforma = apoio.registrar(cliente, csrf, apoio.area(sessao).id, hospedagens=["saas"])
+    sessao.get(Ativo, plataforma["id"]).situacao = "desativado"
+    sessao.flush()
+    corpo = {
+        "triagem": ["nao", "sim", "sim", "nao"],
+        "respostas_do_registro": DADOS,
+        "hospedagens": [],
+        "ferramenta_id": plataforma["id"],
+    }
+    com = cliente.post("/api/registro/profundidade", json=corpo, headers=csrf).json()
+    sem = cliente.post(
+        "/api/registro/profundidade", json={**corpo, "ferramenta_id": None}, headers=csrf
+    ).json()
+    assert com == sem
+
+
+def test_componente_pode_vir_sem_gestao_e_os_outros_nao(cliente, sessao):  # noqa: F811
+    csrf = _entrar(cliente, sessao)
+    corpo = apoio.corpo_do_registro(
+        apoio.area(sessao).id, respostas_do_registro=COMPONENTE, areas=[]
+    )
+    del corpo["modelo_gestao"]
+    assert cliente.post("/api/ativos", json=corpo, headers=csrf).status_code == 201
+    outro = apoio.corpo_do_registro(apoio.area(sessao).id)
+    del outro["modelo_gestao"]
+    r = cliente.post("/api/ativos", json=outro, headers=csrf)
+    assert r.status_code == 422
+    assert "gestão" in r.json()["detalhe"]

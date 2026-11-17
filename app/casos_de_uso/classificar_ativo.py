@@ -37,9 +37,11 @@ from app.casos_de_uso.registrar_ativo import (
     ClassificacaoCalculada,
     calcular_classificacao,
     exigir_principal_em_uso,
+    ligar_quem_usa,
+    sistemas_que_usam,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.classificacao import e_produto_digital, falta_saber
+from app.dominio.classificacao import e_produto_digital, falta_saber, produto_vigente
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
@@ -220,6 +222,7 @@ def concluir(
     if not calc.natureza:
         falta = falta_saber(calc.respostas_lidas) or "Falta saber a natureza."
         raise RegraViolada(f"Para concluir, responda sem “Não sei”. {falta}")
+    quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, calc.natureza)
     marcar_autor_na_sessao(sessao, autor.id)
     _aplicar(
         sessao,
@@ -240,6 +243,7 @@ def concluir(
         principal=_principal(calc),
         decidida_por=autor.id,
     )
+    ligar_quem_usa(sessao, a, quem_usa, autor)
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
@@ -316,6 +320,12 @@ def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) 
     justificativa = dados.justificativa.strip()
     if len(justificativa) < MINIMO_DA_JUSTIFICATIVA:
         raise RegraViolada("Explique o pedido, com ao menos 10 caracteres.")
+    if dados.sistemas_que_usam:
+        # O pedido espera a Arquitetura; as ligações se declaram na ficha (P36).
+        raise RegraViolada(
+            "O pedido não leva os sistemas que usam o componente. "
+            "Depois da aprovação, ligue-os em Dependências, na ficha."
+        )
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -342,7 +352,7 @@ def pedir_pela_divergencia(
     """A correção muda a classificação: o resto do pedido é o que o ativo já tem."""
     exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
     guardadas = dict(a.respostas_do_registro or {})
-    produto = guardadas.pop("produto", None) or {}
+    produto = produto_vigente(guardadas.pop("produto", None) or {})
     vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
     # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
     if vigente is None:
@@ -432,7 +442,8 @@ def _aprovar(
     if conhecidas != set(p.areas):
         raise Conflito("Uma das áreas do pedido não existe mais. Peça a reclassificação de novo.")
     respostas = dict(p.respostas_do_registro)
-    produto = respostas.pop("produto", None) or {}
+    # Pedido gravado antes do refinamento de campos tem as três respostas antigas.
+    produto = produto_vigente(respostas.pop("produto", None) or {})
     calc = calcular_classificacao(
         sessao, respostas, produto, p.modelo_gestao, list(p.areas), list(p.triagem)
     )

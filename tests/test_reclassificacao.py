@@ -110,9 +110,7 @@ def _historico(cliente, a):
 
 
 def _na_fila(cliente, csrf, area):
-    return apoio.registrar(
-        cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=SEM_SABER
-    )
+    return apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=SEM_SABER)
 
 
 # -- fila ------------------------------------------------------------------------------
@@ -370,6 +368,7 @@ def test_caixa_filtra_por_situacao(cliente, csrf, area, sessao):
     b, q = _pedido(cliente, csrf, area)
     h = _arquitetura(cliente, sessao)
     _decidir(cliente, h, q["id"], aprovar=False)
+
     def ids(situacao):
         r = cliente.get("/api/reclassificacoes", params={"situacao": situacao})
         assert r.status_code == 200, r.text
@@ -429,9 +428,7 @@ def _divergencias_na_base(cliente, a):
     return linha["divergencias_abertas"]
 
 
-def test_corrigir_a_triagem_vira_pedido_e_a_divergencia_aguarda_a_arquitetura(
-    cliente, csrf, area
-):
+def test_corrigir_a_triagem_vira_pedido_e_a_divergencia_aguarda_a_arquitetura(cliente, csrf, area):
     """§8.5 e README de refinamento (B3): só o pedido aceito tira a divergência de aberta."""
     a = _com_divergencia_de_triagem(cliente, csrf, area)
     antes = _divergencias_na_base(cliente, a)
@@ -542,9 +539,7 @@ def test_pedido_envelhecido_nao_aplica_classificacao_obsoleta(cliente, csrf, are
     # O principal vira desenvolvido depois do pedido: a mesma resposta dá outra natureza.
     sessao.get(Ativo, pai["id"]).natureza = "desenvolvida"
     sessao.flush()
-    r = _decidir(
-        cliente, _arquitetura(cliente, sessao), p["reclassificacao_pendente"]["id"]
-    )
+    r = _decidir(cliente, _arquitetura(cliente, sessao), p["reclassificacao_pendente"]["id"])
     assert r.status_code == 409, r.text
     assert "mudou desde o pedido" in r.json()["detalhe"]
     assert _ficha(cliente, a)["classificacao"]["natureza"] == "produto_mercado"
@@ -734,3 +729,64 @@ def test_quebra_propagada_pela_aprovacao_e_de_quem_aprovou(cliente, csrf, area, 
     pedido = sessao.get(PedidoDeReclassificacao, pid)
     autores = set(sessao.scalars(select(SeloQuebra.por).where(SeloQuebra.ativo_id == do_modulo.id)))
     assert autores == {pedido.decidido_por}
+
+
+# -- revisão do Codex do PR 4 do refinamento de campos ---------------------------------
+
+ANTIGAS_SIM = {"po": "sim", "backlog": "sim", "metrica": "sim"}
+COMPONENTE = {"campo": "nao", "dentro": "nao", "uso": "b"}
+
+
+def test_pedido_gravado_com_as_tres_respostas_antigas_ainda_e_aprovado(cliente, csrf, area, sessao):
+    a, p = _pedido(cliente, csrf, area)
+    x = sessao.get(PedidoDeReclassificacao, p["id"])
+    x.respostas_do_registro = {**DESENVOLVIDA, "produto": ANTIGAS_SIM}
+    sessao.flush()
+    r = _decidir(cliente, _arquitetura(cliente, sessao), p["id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["produto_digital"] is True
+
+
+def test_correcao_de_divergencia_em_ativo_com_as_tres_respostas_antigas(
+    cliente, csrf, area, sessao
+):
+    a = _com_divergencia_de_triagem(cliente, csrf, area)
+    ativo = sessao.get(Ativo, a["id"])
+    # Como a migration 0021 deixa: as antigas ficam, a nova é acrescentada.
+    ativo.respostas_do_registro = {**MERCADO, "produto": {**ANTIGAS_SIM, "produto": "sim"}}
+    sessao.flush()
+    r = _corrigir(cliente, csrf, a, "tri0", "triagem")
+    assert r.status_code in (200, 201), r.text
+
+
+def test_concluir_como_componente_liga_os_sistemas_que_o_usam(cliente, csrf, area, sessao):
+    from app.banco.tabelas_ativos import Dependencia
+
+    a = _na_fila(cliente, csrf, area)
+    usuario = _ativo(cliente, csrf, area)
+    corpo = _corpo(area, respostas_do_registro=COMPONENTE, areas=[], produto={})
+    corpo.pop("justificativa")
+    corpo.pop("modelo_gestao")
+    corpo["sistemas_que_usam"] = [usuario["id"]]
+    r = cliente.post(f"/api/ativos/{a['id']}/classificacao", json=corpo, headers=csrf)
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["modelo_gestao"] == "ti"
+    destinos = sessao.scalars(
+        select(Dependencia.destino_id).where(Dependencia.origem_id == a["id"])
+    ).all()
+    assert [str(d) for d in destinos] == [usuario["id"]]
+
+
+def test_pedido_nao_leva_sistemas_que_usam(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    outro = _ativo(cliente, csrf, area)
+    r = _pedir(
+        cliente,
+        csrf,
+        a,
+        area,
+        respostas_do_registro=COMPONENTE,
+        areas=[],
+        sistemas_que_usam=[outro["id"]],
+    )
+    assert r.status_code == 422

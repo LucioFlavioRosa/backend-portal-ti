@@ -113,6 +113,20 @@ def pede_produto_digital(natureza: str | None) -> bool:
     return natureza in NATUREZAS_DE_PRODUTO
 
 
+def produto_vigente(gravado: Mapping[str, str]) -> dict[str, str]:
+    """A resposta de produto como vale hoje, a partir do que foi gravado em qualquer época.
+
+    O pedido e o registro gravados antes do refinamento têm só as três antigas; depois da
+    0021, o registro tem as duas formas. Quem lê do banco passa por aqui antes de reclassificar.
+    """
+    if gravado.get("produto") in {"sim", "nao"}:
+        return {"produto": gravado["produto"]}
+    antigas = [gravado.get(k) for k in PERGUNTAS_DE_PRODUTO_ANTIGAS]
+    if all(v in {"sim", "nao"} for v in antigas):
+        return {"produto": "sim" if all(v == "sim" for v in antigas) else "nao"}
+    return {}
+
+
 def e_produto_digital(natureza: str | None, produto: Mapping[str, str]) -> bool:
     """A resposta nova, ou as três antigas todas "sim" (pedido gravado antes da mudança)."""
     if not pede_produto_digital(natureza):

@@ -103,7 +103,11 @@ ou `substituicao`). `produto` tem uma chave só, `produto`, obrigatória para `d
 `areas` pode ir vazia só no componente, que grava gestão `ti` seja qual for a mandada.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a
-depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422.
+depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422. No componente,
+`modelo_gestao` pode faltar (vale `ti`); nos demais, faltar é 422. Concluir a classificação
+(`POST /api/ativos/{id}/classificacao`) também aceita `sistemas_que_usam`; o pedido de
+reclassificação, não (422, P36). A prévia aceita `produto` e conta `p1`/`p2` quando é produto
+digital; ferramenta descontinuada é ignorada nela.
 
 `torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
 torre vem depois, por quem tem `define_responsaveis` (P14 de `PENDENCIAS.md`). O funil aceita
