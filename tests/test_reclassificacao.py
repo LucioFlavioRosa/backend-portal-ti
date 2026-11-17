@@ -20,7 +20,7 @@ _engine = create_engine(URL, pool_pre_ping=True)
 MERCADO = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "fornecedor"}
 DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
 SEM_SABER = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ns"}
-PRODUTO = {"po": "nao", "backlog": "nao", "metrica": "nao"}
+PRODUTO = {"produto": "nao"}
 TRIAGEM = ["nao_sei", "nao_sei", "nao_sei", "nao_sei"]
 JUSTIFICATIVA = "A TI assumiu o desenvolvimento em 2026"
 

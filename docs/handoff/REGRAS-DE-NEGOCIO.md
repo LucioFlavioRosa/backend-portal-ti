@@ -35,6 +35,7 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 | **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
 | nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
+| **situação** | obrigatória, sem valor marcado: `em-uso` (Em produção), `implementacao` (Em implantação) ou `substituicao` (Em substituição). Outro valor → 422. Não há mais "Em implantação" automático (README de refinamento de campos, PR 4) |
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
@@ -104,6 +105,14 @@ A lista de termos genéricos é um dicionário em tabela, não uma constante.
 Cada resultado traz um `porque` em texto simples ("roda dentro do sistema
 principal e é do mesmo fabricante"), que a tela de resumo mostra.
 
+**Na tela, uma pergunta por vez, nesta mesma ordem** (README de refinamento de
+campos, PR 4): campo, dentro, sistema principal, quem fez esta parte, uso,
+quem construiu. A pergunta some quando as anteriores já decidem (por exemplo,
+"quem construiu" não aparece para componente e dados). "Não sei" não encerra a
+sequência: as seguintes ainda são perguntadas, para a fila saber tudo o que
+falta. O rodapé cobra a pergunta da tela. O nome do fornecedor aparece com
+`quem` = `fornecedor` ou `fabrica` e na extensão de terceiro.
+
 **Pergunta faltando** devolve `falta` (o passo não avança). **"Não sei"**
 devolve `confirmar` e o registro conclui: o ativo nasce **sem natureza**, entra
 na fila de classificação (§9) e recebe ficha Básica.
@@ -146,17 +155,32 @@ existe para o front não duplicar a regra.
 
 **Gestão:** um dos quatro códigos (`ti`, `compartilhada`, `fornecedor`,
 `isolada`), obrigatório para avançar. Sem gestão, o ativo fica na fila.
+O **componente técnico é sempre `ti`**: o passo não aparece, e o servidor grava
+`ti` mesmo que venha outro valor. O módulo **escolhe** a gestão como os demais
+(decisão do dono do produto em 17/11/2026, contra o README, que pedia herdar do
+pai).
 
-**Alcance:**
+**Alcance** (README de refinamento de campos, PR 4):
 
-- áreas usuárias (uma ou mais);
-- **produto digital**, com três perguntas sim/não (`po`, `backlog`, `metrica`).
-  Elas são obrigatórias quando a natureza é `desenvolvida`, `produto_mercado`,
-  `dados` ou `extensao`, ou quando ainda não há natureza.
+| Campo | Para quem |
+|---|---|
+| Áreas usuárias (uma ou mais) | todos, menos componente (nele, pode ir vazio) |
+| **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
+| Funções de negócio (opcional) | todos, menos componente |
+| **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
+| Onde roda | não se pergunta no módulo e na extensão (herdam do principal) nem na automação, nos dados e no low-code (vêm da plataforma). Com ferramenta, o ativo nasce com o onde roda da plataforma; mandar `hospedagens` junto → 422 |
+| **Produto digital** | uma pergunta, `produto` = `sim`/`nao`: "É gerido como produto digital, com uma pessoa que decide as prioridades?". Só para `desenvolvida`, onde é obrigatória |
 
-O ativo é **produto digital** quando as três são "sim". Isso libera as
-perguntas `p1` e `p2`, que no `perguntas.json` aparecem com natureza
-`produto`. O protótipo exige as três; ver `PENDENCIAS.md`.
+O ativo é **produto digital** quando `produto = sim`. Isso libera as perguntas
+`p1` e `p2`. As três respostas de antes (`po`, `backlog`, `metrica`) ficam
+gravadas: a migration `0021` acrescenta `produto = sim` onde as três eram "sim"
+(e `nao` onde as três foram respondidas com algum "não"), e um pedido de
+reclassificação gravado antes da mudança ainda vale pelas três.
+
+**Prévia da ficha:** a rota da profundidade recebe o contexto do registro
+(respostas, gestão, onde roda, ferramenta) e devolve quantos campos da Camada 1
+contam (os seis da §5.1 que se aplicam) e quantas perguntas obrigatórias o
+ativo terá, em vez de um texto fixo.
 
 **Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
 `isolada`), o responsável técnico é o ponto focal da TI, e o **aprovador do

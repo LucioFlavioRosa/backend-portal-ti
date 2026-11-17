@@ -40,7 +40,7 @@ from app.banco.tabelas_vocabulario import (
 )
 from app.casos_de_uso.consultar_dependencias import lado_da_ligacao, outro_da_ligacao
 from app.casos_de_uso.ler_ficha import (
-    FONTE_DA_FERRAMENTA,
+    FONTES_DA_FERRAMENTA,
     NATUREZAS_DENTRO_DO_PAI,
     catalogo_de_perguntas,
     contexto_do_ativo,
@@ -199,7 +199,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             else:
                 trocam[d.origem_id].add(d.destino_id)
                 trocam[d.destino_id].add(d.origem_id)
-        if d.fonte == FONTE_DA_FERRAMENTA and d.destino_id:
+        if d.fonte in FONTES_DA_FERRAMENTA and d.destino_id:
             ferramenta_de[d.origem_id].append(d.destino_id)
             # A primeira ligação de ferramenta diz em que plataforma o ativo roda.
             plataforma_de.setdefault(d.destino_id, d.origem_id)

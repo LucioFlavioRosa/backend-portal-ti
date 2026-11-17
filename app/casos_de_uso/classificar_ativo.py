@@ -39,7 +39,7 @@ from app.casos_de_uso.registrar_ativo import (
     exigir_principal_em_uso,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, falta_saber, pede_produto_digital
+from app.dominio.classificacao import e_produto_digital, falta_saber
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
@@ -453,8 +453,7 @@ def _aprovar(
         parte_de_id=p.parte_de_id,
         respostas=p.respostas_do_registro,
         gestao=p.modelo_gestao,
-        produto_digital=pede_produto_digital(p.natureza)
-        and all(produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
+        produto_digital=e_produto_digital(p.natureza, produto),
         profundidade=profundidade_da_triagem(p.triagem),
         camada=calc.camada,
         areas=list(p.areas),

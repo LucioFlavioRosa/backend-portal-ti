@@ -125,6 +125,14 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_oraculo_do_refinamento.py` | os casos A a F da §10 passam todos, com a herança |
 | `test_derivacao_e_heranca_na_ficha.py` | pela API: derivados no registro; criticidade proposta e confirmada; módulo lê do pai na hora, sem cópia e sem pendência; responder herdada é 422; a base conta igual à ficha. Provado por mutação |
 
+### 3.4 Refinamento de campos, PR 4 — registro
+
+| Arquivo | O que prova |
+|---|---|
+| `test_registro_do_refinamento.py` | situação obrigatória e sem padrão; produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
+| `test_produto_digital_em_uma_pergunta.py` | a 0021: as três "sim" viram `produto = sim`, com algum "não" viram `nao`, incompletas e já convertidas ficam; as antigas continuam gravadas |
+| front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; situação no primeiro passo; passos e campos que somem no componente, no módulo e em quem tem ferramenta |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

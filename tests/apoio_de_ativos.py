@@ -86,7 +86,8 @@ def corpo_do_registro(area_id, **ajustes) -> dict:
         },
         "modelo_gestao": "ti",
         "areas": [str(area_id)],
-        "produto": {"po": "nao", "backlog": "nao", "metrica": "nao"},
+        "produto": {"produto": "nao"},
+        "situacao": "em-uso",
         "triagem": ["sim", "nao", "nao_sei", "nao"],
         **ajustes,
     }

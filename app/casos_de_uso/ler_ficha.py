@@ -175,6 +175,9 @@ def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
 
 #: A ligação que a ferramenta (a `a3`) cria entre o ativo e a plataforma em que ele roda.
 FONTE_DA_FERRAMENTA = f"resposta:{FERRAMENTA_DA_AUTOMACAO.id}"
+#: A ferramenta escolhida no registro (refinamento de campos, PR 4): liga do mesmo jeito.
+FONTE_DA_FERRAMENTA_DO_REGISTRO = "registro:ferramenta"
+FONTES_DA_FERRAMENTA = frozenset({FONTE_DA_FERRAMENTA, FONTE_DA_FERRAMENTA_DO_REGISTRO})
 NATUREZAS_DENTRO_DO_PAI = frozenset({"modulo", "extensao"})
 
 
@@ -191,7 +194,7 @@ def de_quem_herda(sessao: Session, a: Ativo) -> Ativo | None:
         select(Dependencia.origem_id)
         .where(
             Dependencia.destino_id == a.id,
-            Dependencia.fonte == FONTE_DA_FERRAMENTA,
+            Dependencia.fonte.in_(FONTES_DA_FERRAMENTA),
         )
         .order_by(Dependencia.criado_em)
         .limit(1)

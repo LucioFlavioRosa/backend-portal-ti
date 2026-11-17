@@ -66,7 +66,26 @@ VALORES_DAS_RESPOSTAS = {
     "quem": frozenset({"fornecedor", "ti", "fabrica", "area", "livre", "ns"}),
 }
 RESPOSTAS_SEM_LISTA = frozenset({"pai", "fornecedor"})
-PERGUNTAS_DE_PRODUTO = ("po", "backlog", "metrica")
+#: Uma pergunta só desde o refinamento de campos (PR 4): "É gerido como produto digital?".
+PERGUNTAS_DE_PRODUTO = ("produto",)
+#: As três de antes. Seguem nos registros e nos pedidos gravados; as três "sim" valem "sim".
+PERGUNTAS_DE_PRODUTO_ANTIGAS = ("po", "backlog", "metrica")
+
+#: §1 do refinamento de campos: o registro pergunta a situação, sem valor marcado.
+SITUACOES_DO_REGISTRO = frozenset({"em-uso", "implementacao", "substituicao"})
+
+#: Rodam numa plataforma informada no registro: a escolha liga ao ativo dela.
+NATUREZAS_COM_FERRAMENTA = frozenset({"automacao", "dados"})
+
+
+def pede_ferramenta(natureza: str | None, quem: str | None) -> bool:
+    """Automação, dados e o low-code (desenvolvida pela área de negócio)."""
+    return natureza in NATUREZAS_COM_FERRAMENTA or (natureza == "desenvolvida" and quem == "area")
+
+
+def gestao_fixa(natureza: str | None) -> str | None:
+    """O componente técnico é sempre da TI. O módulo escolhe: decisão de 17/11/2026."""
+    return "ti" if natureza == "componente" else None
 
 
 def conferir_respostas(dados: Mapping[str, object]) -> None:
@@ -83,15 +102,24 @@ def conferir_respostas(dados: Mapping[str, object]) -> None:
 def conferir_produto(produto: Mapping[str, str]) -> None:
     for chave, valor in produto.items():
         if chave not in PERGUNTAS_DE_PRODUTO or valor not in {"sim", "nao"}:
-            raise RegraViolada("Responda as perguntas de produto digital com sim ou não.")
+            raise RegraViolada("Responda se ele é gerido como produto digital com sim ou não.")
 
 
-#: Pedem as três perguntas de produto digital, e também quem ainda não tem natureza (§3).
-NATUREZAS_DE_PRODUTO = frozenset({"desenvolvida", "produto_mercado", "dados", "extensao"})
+#: Só a desenvolvida pela Aegea é perguntada (refinamento de campos, PR 4).
+NATUREZAS_DE_PRODUTO = frozenset({"desenvolvida"})
 
 
 def pede_produto_digital(natureza: str | None) -> bool:
-    return not natureza or natureza in NATUREZAS_DE_PRODUTO
+    return natureza in NATUREZAS_DE_PRODUTO
+
+
+def e_produto_digital(natureza: str | None, produto: Mapping[str, str]) -> bool:
+    """A resposta nova, ou as três antigas todas "sim" (pedido gravado antes da mudança)."""
+    if not pede_produto_digital(natureza):
+        return False
+    if "produto" in produto:
+        return produto["produto"] == "sim"
+    return all(produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO_ANTIGAS)
 
 
 def respostas_desconhecidas(r: RespostasDoRegistro) -> tuple[str, ...]:

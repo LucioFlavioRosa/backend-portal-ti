@@ -305,7 +305,7 @@ def test_o_servidor_recalcula_a_natureza_e_grava_triagem_e_evento(cliente, sessa
     ativo = sessao.get(Ativo, ficha["id"])
     assert ativo.natureza_confirmada and ativo.gestao_confirmada
     assert ativo.classificacao_origem == "registro"
-    assert ativo.situacao == "implementacao"
+    assert ativo.situacao == "em-uso", "a situação vem do registro, sem padrão"
     triagem = sessao.scalars(select(Triagem).where(Triagem.ativo_id == ativo.id)).one()
     assert triagem.origens == ["declarada"] * 4
     assert triagem.respondida_por == u.id
@@ -382,24 +382,30 @@ def test_area_inexistente_e_422(cliente, sessao):
     assert resposta.status_code == 422
 
 
-def test_produto_digital_so_com_as_tres_respostas_sim(cliente, sessao):
+DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
+
+
+def test_produto_digital_pela_resposta_unica(cliente, sessao):
     a = apoio.area(sessao)
     csrf = apoio.entra_com_papel(cliente, sessao)
-    sim = {"po": "sim", "backlog": "sim", "metrica": "sim"}
-    assert apoio.registrar(cliente, csrf, a.id, produto=sim)["classificacao"]["produto_digital"]
-    quase = {**sim, "metrica": "nao"}
-    assert not apoio.registrar(cliente, csrf, a.id, produto=quase)["classificacao"][
-        "produto_digital"
-    ]
+    for valor, esperado in (("sim", True), ("nao", False)):
+        f = apoio.registrar(
+            cliente, csrf, a.id, respostas_do_registro=DESENVOLVIDA, produto={"produto": valor}
+        )
+        assert f["classificacao"]["produto_digital"] is esperado
 
 
 def test_produto_e_obrigatorio_onde_a_regra_pede(cliente, sessao):
     a = apoio.area(sessao)
     csrf = apoio.entra_com_papel(cliente, sessao)
     resposta = cliente.post(
-        "/api/ativos", json=apoio.corpo_do_registro(a.id, produto={}), headers=csrf
+        "/api/ativos",
+        json=apoio.corpo_do_registro(a.id, produto={}, respostas_do_registro=DESENVOLVIDA),
+        headers=csrf,
     )
     assert resposta.status_code == 422
+    # Produto de mercado não pede mais (refinamento de campos, PR 4).
+    apoio.registrar(cliente, csrf, a.id, produto={})
     # Componente não pede.
     apoio.registrar(
         cliente,
@@ -552,8 +558,10 @@ def test_registro_recusa_resposta_fora_do_dominio(cliente, sessao, chave, valor)
 @pytest.mark.parametrize(
     "produto",
     [
-        {"po": "talvez", "backlog": "nao", "metrica": "nao"},
-        {"po": "nao", "backlog": "nao", "metrica": "nao", "inventada": "sim"},
+        {"produto": "talvez"},
+        {"produto": "nao", "inventada": "sim"},
+        # As três de antes do refinamento de campos não entram mais.
+        {"po": "sim", "backlog": "sim", "metrica": "sim"},
     ],
 )
 def test_registro_recusa_produto_fora_do_dominio(cliente, sessao, produto):
@@ -607,7 +615,7 @@ def test_natureza_sem_produto_nao_vira_produto_digital_mesmo_com_tres_sim(client
         csrf,
         a.id,
         respostas_do_registro={"campo": "sinais"},
-        produto={"po": "sim", "backlog": "sim", "metrica": "sim"},
+        produto={"produto": "sim"},
     )
     assert ficha["classificacao"]["natureza"] == "automacao_to"
     assert ficha["classificacao"]["produto_digital"] is False
@@ -643,6 +651,6 @@ def test_funil_trata_vazio_como_sem_resposta(cliente, sessao, vazio):
 def test_registro_recusa_produto_vazio(cliente, sessao, valor):
     a = apoio.area(sessao)
     csrf = apoio.entra_com_papel(cliente, sessao)
-    corpo = apoio.corpo_do_registro(a.id, produto={"po": valor, "backlog": "nao", "metrica": "nao"})
+    corpo = apoio.corpo_do_registro(a.id, produto={"produto": valor})
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert r.status_code == 422, r.text
