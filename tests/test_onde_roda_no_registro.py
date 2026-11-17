@@ -46,7 +46,8 @@ def test_sem_resposta_segue_a_proposta_de_antes(cliente, csrf, area):
     a = _ativo(cliente, csrf, area, **corpo)
     assert a["paisagem"]["hospedagens"] == ["saas"]
     assert a["paisagem"]["hospedagem_confirmada"] is False
-    assert _onde_roda(a) == "proposta"
+    # O que veio do registro não fica como proposta na Camada 1 (refinamento de campos, §6.1).
+    assert _onde_roda(a) == "ok"
 
 
 def _recusado(cliente, csrf, area, hospedagens):

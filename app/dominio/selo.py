@@ -50,6 +50,7 @@ def bloqueio(
     na_fila: bool,
     reclassificacao_pendente: bool,
     divergencias_abertas: int,
+    pendentes: int = 0,
 ) -> str | None:
     if situacao == SITUACAO_FINAL:
         return "Sistema descontinuado: não recebe selo."
@@ -61,6 +62,12 @@ def bloqueio(
         return "Há um pedido de reclassificação aguardando a Arquitetura: aprove depois da decisão."
     if divergencias_abertas:
         return "Resolva as divergências antes de aprovar."
+    # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.
+    if pendentes:
+        return (
+            "Responda as perguntas obrigatórias desta ficha antes de aprovar "
+            f"({pendentes} pendentes)."
+        )
     return None
 
 

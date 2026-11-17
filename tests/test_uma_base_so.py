@@ -313,6 +313,7 @@ def test_base_bate_com_a_ficha_com_tudo_preenchido(cliente, csrf, area, sessao):
 
 def test_base_bate_com_a_ficha_depois_do_selo(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
+    apoio.deixar_aprovavel(cliente, a["id"])
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     _comparar(cliente, a)
     cliente.patch(
@@ -339,6 +340,7 @@ def test_base_bate_com_a_ficha_com_excecao_vencida(cliente, csrf, area, sessao):
         },
         headers=csrf,
     )
+    apoio.deixar_aprovavel(cliente, a["id"])
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     _comparar(cliente, a)
     e = sessao.scalars(select(ExcecaoDeTecnologia).where(ExcecaoDeTecnologia.ativo_id == a["id"]))
@@ -358,6 +360,7 @@ def test_base_bate_com_a_ficha_quando_o_suporte_vence_depois_da_aprovacao(
     ontem = date.today() - timedelta(days=1)
     t = _tecnologia(cliente, csrf, padrao=ontem.isoformat())
     a = _instalado(cliente, csrf, area, t)
+    apoio.deixar_aprovavel(cliente, a["id"])
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).first()
     z.aprovado_em -= timedelta(days=30)

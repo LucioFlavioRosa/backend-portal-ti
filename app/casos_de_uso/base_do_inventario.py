@@ -54,7 +54,12 @@ from app.dominio.catalogo import (
     situacao_de_suporte,
     situacao_do_ativo,
 )
-from app.dominio.completude import FALTA, PaisagemDoAtivo, completude, situacao_dos_campos
+from app.dominio.completude import (
+    PaisagemDoAtivo,
+    campos_em_falta,
+    completude,
+    respondida,
+)
 from app.dominio.dependencias import (
     SEM_DADOS,
     SEM_IMPACTO,
@@ -329,10 +334,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         paisagem = PaisagemDoAtivo(
             natureza=a.natureza,
             gestao=a.modelo_gestao,
+            quem=(a.respostas_do_registro or {}).get("quem"),
             descricao=a.descricao,
             responsavel_tecnico=str(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
             owner=n2.owner if n2 else None,
             cmdb=a.cmdb_codigo,
+            acesso_suporte=a.acesso_suporte_url,
             n2=a.n2_id,
             tem_area=bool(areas.get(a.id)),
             situacao=a.situacao,
@@ -356,9 +363,11 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             sem_impacto=resp.get("d3") == SEM_IMPACTO,
         )
         calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
-        respondidas = set(resp) | {p for p, texto in calculadas.items() if texto}
+        # "Não sei" não conta como respondida (refinamento de campos, §6.3).
+        respondidas = {p for p, v in resp.items() if respondida(v)}
+        respondidas |= {p for p, texto in calculadas.items() if texto}
         pedidas, aplicaveis = perguntas_de(a)
-        faltam = sum(1 for s in situacao_dos_campos(paisagem).values() if s == FALTA)
+        faltam = len(campos_em_falta(paisagem))
 
         base.append(
             AtivoNaBase(

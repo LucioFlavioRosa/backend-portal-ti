@@ -182,6 +182,8 @@ def _sem_divergencia(cliente, csrf, area):
 
 
 def _aprovar(cliente, csrf, a):
+    # O selo só aprova a ficha sem pendências (refinamento de campos, §6.4).
+    apoio.deixar_aprovavel(cliente, a["id"])
     return cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf)
 
 
@@ -206,7 +208,8 @@ def test_ficha_nasce_sem_selo(cliente, csrf, area):
     selo = _ficha(cliente, _sem_divergencia(cliente, csrf, area))["selo"]
     assert selo["estado"] == "nunca"
     assert selo["pode_aprovar"] is True
-    assert selo["bloqueio"] is None
+    # Ficha nova tem pendências: o selo espera (refinamento de campos, §6.4).
+    assert selo["bloqueio"].startswith("Responda as perguntas obrigatórias desta ficha")
     assert selo["aprovador"]["papel"] == "responsável técnico"
 
 
@@ -231,6 +234,8 @@ def test_get_selo_e_o_mesmo_da_ficha(cliente, csrf, area):
 
 def test_f6_editar_depois_de_aprovar_derruba_com_o_nome_do_campo(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
+    # Mudar um valor que existia derruba; preencher o vazio, não (§12.2, refinamento de campos).
+    _paisagem(cliente, csrf, a, cmdb_codigo="CI-0")
     _aprovar(cliente, csrf, a)
     f = _paisagem(cliente, csrf, a, cmdb_codigo="CI-1")
     assert f["selo"]["estado"] == "verificar"
@@ -263,12 +268,23 @@ def test_aprovar_de_novo_zera_as_quebras(cliente, csrf, area):
 @pytest.mark.parametrize(
     "rota,corpo,motivo",
     [
-        ("hospedagem", {"hospedagens": ["azure"], "hospedagem_confirmada": True}, "Onde roda"),
+        # O apoio deixa a ficha no Azure e com uma função: mudar o que existe derruba.
+        ("hospedagem", {"hospedagens": ["onprem"], "hospedagem_confirmada": True}, "Onde roda"),
         ("funcoes", {"funcoes": [], "funcoes_confirmadas": True}, "Funções"),
     ],
 )
 def test_outras_rotas_da_camada_1_derrubam(cliente, csrf, area, rota, corpo, motivo):
     a = _sem_divergencia(cliente, csrf, area)
+    funcao = cliente.get("/api/funcoes").json()[0]["id"]
+    cliente.put(
+        f"/api/ativos/{a['id']}/funcoes",
+        json={
+            "versao": _ficha(cliente, a)["versao"],
+            "funcoes": [funcao],
+            "funcoes_confirmadas": True,
+        },
+        headers=csrf,
+    )
     _aprovar(cliente, csrf, a)
     f = _ficha(cliente, a)
     r = cliente.put(
@@ -281,10 +297,16 @@ def test_outras_rotas_da_camada_1_derrubam(cliente, csrf, area, rota, corpo, mot
 
 def test_responder_derruba_com_a_pergunta(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
+    # Responder o vazio não derruba (§12.2): a resposta muda depois de aprovar.
+    cliente.put(
+        f"/api/ativos/{a['id']}/respostas/o1",
+        json={"valor": "Não", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
     _aprovar(cliente, csrf, a)
     r = cliente.put(
         f"/api/ativos/{a['id']}/respostas/o1",
-        json={"valor": "Sim", "nao_sei": False, "versao": 0},
+        json={"valor": "Sim", "nao_sei": False, "versao": 1},
         headers=csrf,
     )
     assert r.status_code == 200, r.text
@@ -504,7 +526,14 @@ def test_alterar_o_principal_derruba_o_modulo(cliente, csrf, area):
             "quemDentro": "mesmo",
         },
     )
+    f = _ficha(cliente, pai)
+    cliente.put(
+        f"/api/ativos/{pai['id']}/hospedagem",
+        json={"versao": f["versao"], "hospedagens": ["onprem"], "hospedagem_confirmada": True},
+        headers=csrf,
+    )
     assert _aprovar(cliente, csrf, filho).status_code == 200
+    # Mudar onde o principal roda, que já estava dito, derruba o do módulo (§12.2).
     f = _ficha(cliente, pai)
     cliente.put(
         f"/api/ativos/{pai['id']}/hospedagem",
@@ -535,9 +564,7 @@ def test_f5_divergencia_aberta_bloqueia_com_409(cliente, csrf, area):
 
 def test_descontinuado_nao_recebe_selo(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
-    cliente.post(
-        f"/api/ativos/{a['id']}/desativacao", json={"versao": a["versao"]}, headers=csrf
-    )
+    cliente.post(f"/api/ativos/{a['id']}/desativacao", json={"versao": a["versao"]}, headers=csrf)
     r = _aprovar(cliente, csrf, a)
     assert r.status_code == 409
     assert "descontinuado" in r.json()["detalhe"]
@@ -663,9 +690,7 @@ def test_corrigir_resposta_de_quem_sustenta(cliente, csrf, area, sessao):
     )
     assert r.status_code == 200, r.text
     assert "gest-o2" not in [d["id"] for d in r.json()["divergencias"]]
-    o2 = next(
-        p for c in r.json()["camadas"] for p in c["perguntas"] if p["id"] == "o2"
-    )
+    o2 = next(p for c in r.json()["camadas"] for p in c["perguntas"] if p["id"] == "o2")
     assert o2["resposta"] == "Fornecedor do produto"
 
 
@@ -682,6 +707,7 @@ def test_correcao_que_muda_a_classificacao_nao_muda_direto(cliente, csrf, area, 
     assert r.json()["reclassificacao_pendente"]["divergencia_id"] == "tri0"
     t = sessao.scalars(select(Triagem).where(Triagem.ativo_id == a["id"], Triagem.vigente)).one()
     assert t.respostas[0] == "nao"
+
 
 def test_opcao_inexistente_e_422(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)

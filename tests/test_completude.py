@@ -34,6 +34,8 @@ def campo(p: PaisagemDoAtivo, nome: str) -> str:
 def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     s = situacao_dos_campos(COMPLETA)
     assert s.pop("ferramenta_da_automacao") == "na"
+    # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
+    assert s.pop("acesso_suporte") == "opcional"
     assert set(s.values()) == {"ok"}
     assert len(s) == 12
 
@@ -41,18 +43,19 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
 @pytest.mark.parametrize(
     ("ajuste", "nome", "esperado"),
     [
-        ({"descricao": ""}, "o_que_faz", "falta"),
+        # Refinamento de campos, §6.1: o que veio do registro e a CMDB não ficam "Faltando".
+        ({"descricao": ""}, "o_que_faz", "opcional"),
         ({"responsavel_tecnico": None}, "responsavel_tecnico", "falta"),
-        ({"cmdb": None}, "cmdb", "falta"),
+        ({"cmdb": None}, "cmdb", "opcional"),
         ({"cmdb": None, "gestao": "isolada"}, "cmdb", "na"),
         ({"n2": None}, "n2", "falta"),
-        ({"tem_area": False}, "area", "falta"),
-        ({"situacao": "confirmar"}, "situacao", "falta"),
-        ({"funcoes_confirmadas": False}, "funcoes", "proposta"),
-        ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "falta"),
-        ({"hospedagem_confirmada": False}, "onde_roda", "proposta"),
+        ({"tem_area": False}, "area", "opcional"),
+        ({"situacao": "confirmar"}, "situacao", "opcional"),
+        ({"funcoes_confirmadas": False}, "funcoes", "ok"),
+        ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "opcional"),
+        ({"hospedagem_confirmada": False}, "onde_roda", "ok"),
         ({"hospedagem_confirmada": False, "hospedagens": ("confirmar",)}, "onde_roda", "falta"),
-        ({"hospedagem_confirmada": False, "hospedagens": ()}, "onde_roda", "proposta"),
+        ({"hospedagem_confirmada": False, "hospedagens": ()}, "onde_roda", "ok"),
         ({"situacao": None}, "situacao", "ok"),
         ({"responsavel_negocio": None}, "responsavel_negocio", "falta"),
         ({"criticidade": None}, "criticidade", "falta"),
@@ -63,7 +66,7 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
         ({"origens_das_tecnologias": ("proposta", "pessoa")}, "tecnologias", "ok"),
         ({"hospedagens": ("saas",)}, "tecnologias", "na"),
         ({"natureza": "modulo"}, "tecnologias", "na"),
-        ({"natureza": "automacao"}, "ferramenta_da_automacao", "falta"),
+        ({"natureza": "automacao"}, "ferramenta_da_automacao", "opcional"),
         (
             {"natureza": "automacao", "ferramenta_da_automacao": "Outra"},
             "ferramenta_da_automacao",
@@ -75,9 +78,12 @@ def test_situacao_de_cada_campo(ajuste, nome, esperado):
     assert campo(replace(COMPLETA, **ajuste), nome) == esperado
 
 
-def test_decisao_p13_extensao_informa_tecnologias():
-    """P13 de `PENDENCIAS.md`: o protótipo dispensaria a extensão da Aegea; as regras, não."""
-    assert campo(replace(COMPLETA, natureza="extensao"), "tecnologias") == "ok"
+def test_extensao_dados_e_low_code_nao_informam_tecnologias():
+    """Refinamento de campos, §6.1 (substitui a P13): vêm do principal ou da plataforma."""
+    assert campo(replace(COMPLETA, natureza="extensao"), "tecnologias") == "na"
+    assert campo(replace(COMPLETA, natureza="dados"), "tecnologias") == "na"
+    low_code = replace(COMPLETA, natureza="desenvolvida", quem="area")
+    assert campo(low_code, "tecnologias") == "na"
 
 
 def test_fora_da_ti_o_owner_e_proposta_de_responsavel_tecnico():
@@ -91,12 +97,13 @@ def test_completude_total():
 
 
 def test_a_formula_com_proposta_e_pergunta_sem_resposta():
-    p = replace(COMPLETA, funcoes_confirmadas=False, criticidade=None)
-    # 12 campos aplicáveis: 10 ok + 0,5 de proposta + 0; 2 perguntas, 1 respondida.
-    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(11.5 / 14)
+    p = replace(COMPLETA, criticidade_origem="derivada", tolerancia=None, cmdb=None)
+    # Os seis que contam (§6.1): 4 ok + 0,5 da criticidade proposta + 0 da tolerância; a CMDB
+    # vazia não pesa. 2 perguntas, 1 respondida.
+    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(5.5 / 8)
 
 
-def test_nao_sei_conta_como_respondida_e_quem_nao_foi_pedida_nao_soma():
+def test_quem_nao_foi_pedida_nao_soma():
     assert completude(COMPLETA, obrigatorias=("a",), respondidas=("a", "extra")) == 1
 
 

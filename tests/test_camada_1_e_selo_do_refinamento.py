@@ -1,0 +1,230 @@
+"""Camada 1, profundidade, completude e selo (README de refinamento de campos, PR 5)."""
+
+import pytest
+from sqlalchemy import select
+
+from app.banco.tabelas_ativos import Ativo, AtivoEvento
+from app.dominio.completude import (
+    FALTA,
+    OK,
+    OPCIONAL,
+    PaisagemDoAtivo,
+    campos_em_falta,
+    completude,
+    respondida,
+    situacao_dos_campos,
+)
+from app.dominio.profundidade import elevada_pela_criticidade, profundidade_da_triagem
+from app.dominio.respostas import NAO_SEI
+from app.dominio.selo import bloqueio
+from tests import apoio_de_ativos as apoio
+from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
+
+COMPLETA = PaisagemDoAtivo(
+    natureza="desenvolvida",
+    quem="ti",
+    gestao="ti",
+    descricao="Faz",
+    responsavel_tecnico="t",
+    n2="n2",
+    responsavel_negocio="n",
+    criticidade="Alta",
+    tolerancia="4h",
+    hospedagens=("azure",),
+    origens_das_tecnologias=("pessoa",),
+)
+
+
+def _com(**ajuste) -> PaisagemDoAtivo:
+    return PaisagemDoAtivo(**{**COMPLETA.__dict__, **ajuste})
+
+
+# -- domínio -------------------------------------------------------------------------
+
+
+def test_seis_campos_contam_e_os_do_registro_nao():
+    s = situacao_dos_campos(COMPLETA)
+    assert s["cmdb"] == OPCIONAL, "o código na CMDB é opcional, sem Faltando"
+    assert s["acesso_suporte"] == OPCIONAL
+    assert s["area"] == OPCIONAL, "veio do registro: só para edição"
+    assert completude(COMPLETA, obrigatorias=[], respondidas=[]) == 1.0
+
+
+def test_onde_roda_a_confirmar_e_pendencia():
+    p = _com(hospedagens=("confirmar",))
+    assert situacao_dos_campos(p)["onde_roda"] == FALTA
+    assert "onde_roda" in campos_em_falta(p)
+    assert completude(p, obrigatorias=[], respondidas=[]) < 1.0
+
+
+def test_funcoes_salvas_contam_sem_caixa_de_confirmar():
+    assert situacao_dos_campos(_com(tem_funcoes=True))["funcoes"] == OK
+
+
+def test_tecnologias_nao_contam_no_low_code():
+    assert "tecnologias" not in campos_em_falta(_com(quem="area", origens_das_tecnologias=()))
+
+
+def test_nao_sei_nao_conta_como_respondida():
+    assert respondida("Sim")
+    assert not respondida(NAO_SEI)
+    assert not respondida(None)
+    assert completude(COMPLETA, obrigatorias=["o1"], respondidas=[]) < 1.0
+
+
+def test_pergunta_1_sim_e_no_minimo_intermediaria():
+    assert profundidade_da_triagem(["sim", "nao", "nao", "nao"]) == "intermediaria"
+    assert profundidade_da_triagem(["nao", "sim", "nao", "nao"]) == "basica"
+    assert profundidade_da_triagem(["sim", "sim", "sim", "nao"]) == "profunda"
+
+
+@pytest.mark.parametrize(
+    ("profundidade", "criticidade", "esperada"),
+    [
+        ("basica", "Alta", "intermediaria"),
+        ("basica", "Crítica", "intermediaria"),
+        ("basica", "Média", None),
+        ("intermediaria", "Crítica", None),
+        ("profunda", "Alta", None),
+    ],
+)
+def test_criticidade_alta_eleva_a_basica_e_nunca_desce(profundidade, criticidade, esperada):
+    assert elevada_pela_criticidade(profundidade, criticidade) == esperada
+
+
+def test_selo_bloqueia_com_pendencias():
+    comum = {
+        "situacao": "em-uso",
+        "na_fila": False,
+        "reclassificacao_pendente": False,
+        "divergencias_abertas": 0,
+    }
+    assert bloqueio(**comum, pendentes=3) == (
+        "Responda as perguntas obrigatórias desta ficha antes de aprovar (3 pendentes)."
+    )
+    assert bloqueio(**comum, pendentes=0) is None
+
+
+# -- API -------------------------------------------------------------------------------
+
+
+def _registrar(cliente, sessao, **ajustes):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    return apoio.registrar(cliente, csrf, apoio.area(sessao).id, **ajustes), csrf
+
+
+def test_criticidade_alta_sobe_a_basica_para_intermediaria_com_historico(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao, triagem=["nao", "nao", "nao", "nao"])
+    assert f["classificacao"]["profundidade"] == "basica"
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": f["versao"], "criticidade": "Alta"},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["profundidade"] == "intermediaria"
+    eventos = sessao.scalars(select(AtivoEvento.texto).where(AtivoEvento.ativo_id == f["id"])).all()
+    assert "Profundidade elevada para Intermediária pela criticidade Alta" in eventos
+    # Baixar a criticidade não desce a profundidade: só a reclassificação desce.
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": r.json()["versao"], "criticidade": "Baixa"},
+        headers=csrf,
+    )
+    assert r.json()["classificacao"]["profundidade"] == "intermediaria"
+
+
+def test_nao_sei_fica_como_a_confirmar_nas_pendencias(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao, triagem=["nao", "sim", "sim", "nao"])
+    pedida = next(p for p in f["pendencias"] if p["tipo"] == "pergunta")
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/respostas/{pedida['chave']}",
+        json={"valor": None, "nao_sei": True, "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()
+    textos = {p["chave"]: p["texto"] for p in d["pendencias"]}
+    assert textos[pedida["chave"]] == f"A confirmar: {pedida['texto']}"
+    assert d["completude"] == f["completude"], "Não sei vale zero"
+
+
+def test_selo_nao_aprova_com_pendencias(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao, triagem=["nao", "sim", "sim", "nao"])
+    r = cliente.post(f"/api/ativos/{f['id']}/selo", headers=csrf)
+    assert r.status_code == 409
+    assert "Responda as perguntas obrigatórias desta ficha antes de aprovar" in r.json()["detalhe"]
+
+
+def test_preencher_o_vazio_nao_derruba_o_selo_e_mudar_derruba(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao)
+    apoio.deixar_aprovavel(cliente, f["id"], sessao)
+    assert cliente.post(f"/api/ativos/{f['id']}/selo", headers=csrf).status_code == 200
+    ficha = cliente.get(f"/api/ativos/{f['id']}").json()
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": ficha["versao"], "cmdb_codigo": "CI-1"},
+        headers=csrf,
+    )
+    assert r.json()["selo"]["estado"] == "aprovado", "preencher o vazio não derruba"
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": r.json()["versao"], "cmdb_codigo": "CI-2"},
+        headers=csrf,
+    )
+    assert r.json()["selo"]["estado"] == "verificar"
+
+
+def test_como_pedir_acesso_ou_suporte(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao)
+    url = "https://servicos.exemplo.invalid/catalogo/item/42"
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": f["versao"], "acesso_suporte_url": url},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["acesso_suporte_url"] == url
+    ruim = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": r.json()["versao"], "acesso_suporte_url": "javascript:alert(1)"},
+        headers=csrf,
+    )
+    assert ruim.status_code == 422
+
+
+def test_salvar_funcoes_e_onde_roda_confirma(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao)
+    funcoes = cliente.get("/api/funcoes").json()
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/funcoes",
+        json={"versao": f["versao"], "funcoes": [funcoes[0]["id"]], "funcoes_confirmadas": False},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["funcoes_confirmadas"] is True
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/hospedagem",
+        json={
+            "versao": r.json()["versao"],
+            "hospedagens": ["azure"],
+            "hospedagem_confirmada": False,
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["hospedagem_confirmada"] is True
+
+
+def test_comando_eleva_a_base_e_simular_so_lista(cliente, sessao):  # noqa: F811
+    from app.casos_de_uso.elevar_profundidade import elevar_pela_criticidade
+
+    f, _ = _registrar(cliente, sessao, triagem=["nao", "nao", "nao", "nao"])
+    a = sessao.get(Ativo, f["id"])
+    a.criticidade = "Crítica"  # como a carga deixou: sem passar pela edição
+    sessao.flush()
+    assert a.id in [x.id for x in elevar_pela_criticidade(sessao, simular=True)]
+    assert a.profundidade == "basica", "simular não grava"
+    elevar_pela_criticidade(sessao, simular=False)
+    assert a.profundidade == "intermediaria"
+    assert a.id not in [x.id for x in elevar_pela_criticidade(sessao, simular=True)]

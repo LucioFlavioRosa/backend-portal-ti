@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -20,6 +21,7 @@ from app.banco.tabelas_vocabulario import (
     Criticidade,
     Funcao,
     Hospedagem,
+    Profundidade,
     SituacaoAtivo,
     ToleranciaParada,
 )
@@ -40,6 +42,7 @@ from app.dominio.politica import (
     exigir_definir_responsaveis,
     exigir_edicao_da_ficha,
 )
+from app.dominio.profundidade import elevada_pela_criticidade
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -65,6 +68,8 @@ RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
 }
+#: O link de "Como pedir acesso ou suporte": o mesmo que o banco confere.
+LINK = re.compile(r"https?://\S{1,2000}", re.IGNORECASE)
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
@@ -72,6 +77,7 @@ MOTIVO_DA_QUEBRA = {
     "descricao": "O que faz alterado",
     "situacao": "Situação alterada",
     "cmdb_codigo": "Código na CMDB alterado",
+    "acesso_suporte_url": "Como pedir acesso ou suporte alterado",
     "criticidade": "Criticidade alterada",
     "tolerancia": "Tolerância à parada alterada",
     "torre_id": "Torre alterada",
@@ -80,6 +86,24 @@ MOTIVO_DA_QUEBRA = {
     "responsavel_negocio_id": "Responsável de negócio alterado",
 }
 
+
+
+def _elevar_pela_criticidade(sessao: Session, a: Ativo, autor: UsuarioAtual) -> None:
+    """Criticidade Alta ou Crítica na Básica sobe para a Intermediária, com registro no
+    histórico (refinamento de campos, §6.2). Nunca desce sozinha."""
+    nova = elevada_pela_criticidade(a.profundidade, a.criticidade)
+    if nova is None:
+        return
+    a.profundidade = nova
+    rotulo = sessao.get(Profundidade, nova).rotulo
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="profundidade_elevada",
+            texto=f"Profundidade elevada para {rotulo} pela criticidade {a.criticidade}",
+            por=autor.id,
+        )
+    )
 
 
 def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: str) -> None:  # noqa: ANN001
@@ -139,6 +163,8 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     for campo in ("situacao", "cmdb_codigo"):
         if campo in enviados:
             setattr(a, campo, getattr(dados, campo))
+    if "acesso_suporte_url" in enviados:
+        a.acesso_suporte_url = (dados.acesso_suporte_url or "").strip() or None
     # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
     if "criticidade" in enviados and (
         dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
@@ -151,11 +177,13 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     _aplicar_responsabilidade(sessao, a, dados, enviados)
     if "areas" in enviados:
         trocar_areas(sessao, a, dados.areas or [])
+    _elevar_pela_criticidade(sessao, a, autor)
 
     carimbar(a)
     sessao.flush()
-    motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] != getattr(a, c)]
-    if areas_antes is not None and areas_antes != areas_de(sessao, a):
+    # Preencher o que estava vazio não derruba o selo; mudar um valor que existia, sim (§12.2).
+    motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)]
+    if areas_antes and areas_antes != areas_de(sessao, a):
         motivos.append("Área usuária alterada")
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
@@ -197,6 +225,9 @@ def areas_de(sessao: Session, a: Ativo) -> list:
 
 
 def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+    link = (dados.acesso_suporte_url or "").strip()
+    if "acesso_suporte_url" in enviados and link and not LINK.fullmatch(link):
+        raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
     if "descricao" in enviados and len((dados.descricao or "").strip()) < DESCRICAO_MINIMA:
         raise RegraViolada("Descreva o que ele faz, com ao menos 5 caracteres.")
     if "situacao" in enviados:
@@ -279,10 +310,11 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     if conhecidas != desejadas:
         raise RegraViolada("Escolha funções do mapa de processos.")
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
-    if antes != desejadas or a.funcoes_confirmadas != dados.funcoes_confirmadas:
+    if antes and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Funções do mapa de processos alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
-    a.funcoes_confirmadas = dados.funcoes_confirmadas
+    # Sem a caixa "Confirmo as funções" (§6.1 do refinamento): quem salva confirma.
+    a.funcoes_confirmadas = bool(desejadas)
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
@@ -305,11 +337,12 @@ def editar_hospedagem(
     antes = set(
         sessao.scalars(select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id))
     )
-    if antes != desejadas or a.hospedagem_confirmada != dados.hospedagem_confirmada:
+    if antes - {"confirmar"} and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Onde roda alterado"], autor.id)
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
-    a.hospedagem_confirmada = dados.hospedagem_confirmada
+    # Sem a caixa "Confirmo onde ele roda" (§6.1 do refinamento): quem salva confirma.
+    a.hospedagem_confirmada = desejadas != {"confirmar"}
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)

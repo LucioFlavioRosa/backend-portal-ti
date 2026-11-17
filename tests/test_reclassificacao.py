@@ -314,13 +314,17 @@ def test_aprovar_aplica_tudo(cliente, csrf, area, sessao):
 
 def test_aprovar_quebra_o_selo_e_libera_aprovar_de_novo(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
+    apoio.deixar_aprovavel(cliente, a["id"])
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     p = _pedir(cliente, csrf, a, area).json()["reclassificacao_pendente"]
     h = _arquitetura(cliente, sessao)
     f = _decidir(cliente, h, p["id"]).json()
     assert f["selo"]["estado"] == "verificar"
     assert "Classificação alterada" in f["selo"]["motivos"][0]
-    assert f["selo"]["bloqueio"] is None
+    # A ficha nova (Profunda) traz perguntas novas; respondidas, o selo pode ser aprovado de novo.
+    assert f["selo"]["bloqueio"].startswith("Responda as perguntas obrigatórias")
+    apoio.deixar_aprovavel(cliente, a["id"])
+    assert _ficha(cliente, a)["selo"]["bloqueio"] is None
 
 
 def test_recusar_mantem_tudo_e_registra(cliente, csrf, area, sessao):

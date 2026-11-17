@@ -12,10 +12,21 @@ OK = "ok"
 PROPOSTA = "proposta"
 FALTA = "falta"
 NAO_SE_APLICA = "na"
+#: Fora da completude e sem "Faltando" (refinamento de campos, §6.1): a CMDB, como pedir
+#: acesso, e o que veio do registro, que aparece só para edição.
+OPCIONAL = "opcional"
 
 #: Proposta vale meio: alguém ainda precisa confirmar.
 _PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0}
 GESTOES_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
+#: O texto gravado quando a pessoa responde "Não sei" (`dominio.respostas.NAO_SEI`).
+NAO_SEI = "Não sei"
+
+
+def respondida(valor: str | None) -> bool:
+    """"Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
+    continua nas pendências como "A confirmar"."""
+    return bool(valor) and valor != NAO_SEI
 
 
 #: Seis campos contam na completude (refinamento de campos, §6.1), quando aplicáveis.
@@ -48,6 +59,7 @@ CAMPOS_DA_CAMADA_1 = {
     "o_que_faz": ("O que faz", "Responsável técnico"),
     "responsavel_tecnico": ("Responsável técnico", "Gestor da torre"),
     "cmdb": ("Código na CMDB", "Responsável técnico"),
+    "acesso_suporte": ("Como pedir acesso ou suporte", "Responsável técnico"),
     "n2": ("N2 da torre e owner", "Gestor da torre"),
     "area": ("Área usuária", "Gestor da torre"),
     "situacao": ("Status", "Responsável técnico"),
@@ -65,11 +77,14 @@ CAMPOS_DA_CAMADA_1 = {
 class PaisagemDoAtivo:
     natureza: str | None = None
     gestao: str | None = None
+    #: Quem construiu (`respostas_do_registro.quem`): separa o low-code.
+    quem: str | None = None
     descricao: str | None = None
     responsavel_tecnico: str | None = None
     #: O owner do N2 vale como proposta de responsável técnico fora da TI.
     owner: str | None = None
     cmdb: str | None = None
+    acesso_suporte: str | None = None
     n2: str | None = None
     tem_area: bool = False
     situacao: str | None = None
@@ -89,8 +104,8 @@ class PaisagemDoAtivo:
     tipo: str = "sistema"
 
 
-def _tecnologias_nao_se_aplicam(p: PaisagemDoAtivo) -> bool:
-    return not regra_de_tecnologia(p.natureza, p.hospedagens).aplica
+def _contexto(p: PaisagemDoAtivo) -> ContextoDoAtivo:
+    return ContextoDoAtivo(natureza=p.natureza, quem=p.quem, hospedagens=p.hospedagens)
 
 
 def _responsavel_tecnico(p: PaisagemDoAtivo) -> str:
@@ -99,20 +114,11 @@ def _responsavel_tecnico(p: PaisagemDoAtivo) -> str:
     return PROPOSTA if p.gestao in GESTOES_FORA_DA_TI and p.owner else FALTA
 
 
-def _funcoes(p: PaisagemDoAtivo) -> str:
-    if p.funcoes_confirmadas:
-        return OK
-    return PROPOSTA if p.tem_funcoes else FALTA
-
-
-def _onde_roda(p: PaisagemDoAtivo) -> str:
-    if p.hospedagem_confirmada:
-        return OK
-    return FALTA if "confirmar" in p.hospedagens else PROPOSTA
-
-
 def _tecnologias(p: PaisagemDoAtivo) -> str:
-    if _tecnologias_nao_se_aplicam(p):
+    if (
+        "tecnologias" not in campos_aplicaveis_da_camada_1(_contexto(p))
+        or not regra_de_tecnologia(p.natureza, p.hospedagens).aplica
+    ):
         return NAO_SE_APLICA
     ligadas = [o for o in p.origens_das_tecnologias if o != "exemplo"]
     if not ligadas:
@@ -124,19 +130,29 @@ def _preenchido(valor: object) -> str:
     return OK if valor else FALTA
 
 
+def _opcional(valor: object) -> str:
+    return OK if valor else OPCIONAL
+
+
 def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
-    """Os campos de triagem não entram: eles são da classificação."""
-    automacao = p.natureza == "automacao"
+    """Os campos de triagem não entram: eles são da classificação.
+
+    Sem as caixas "Confirmo onde ele roda" e "Confirmo as funções" (§6.1 do refinamento):
+    salvar o campo confirma, e o que veio do registro não fica "Faltando".
+    """
+    componente = p.natureza == "componente"
     return {
-        "o_que_faz": _preenchido(p.descricao),
+        "o_que_faz": _opcional(p.descricao),
         "responsavel_tecnico": _responsavel_tecnico(p),
-        "cmdb": NAO_SE_APLICA if p.gestao == "isolada" else _preenchido(p.cmdb),
+        "cmdb": NAO_SE_APLICA if p.gestao == "isolada" else _opcional(p.cmdb),
+        "acesso_suporte": _opcional(p.acesso_suporte),
         "n2": _preenchido(p.n2),
-        "area": _preenchido(p.tem_area),
-        "situacao": FALTA if p.situacao == "confirmar" else OK,
-        "funcoes": _funcoes(p),
-        "onde_roda": _onde_roda(p),
-        "responsavel_negocio": _preenchido(p.responsavel_negocio),
+        "area": NAO_SE_APLICA if componente else _opcional(p.tem_area),
+        "situacao": OPCIONAL if p.situacao == "confirmar" else OK,
+        "funcoes": NAO_SE_APLICA if componente else _opcional(p.tem_funcoes),
+        # A exceção do que veio do registro: "A confirmar" é pendência.
+        "onde_roda": FALTA if "confirmar" in p.hospedagens else OK,
+        "responsavel_negocio": NAO_SE_APLICA if componente else _preenchido(p.responsavel_negocio),
         "criticidade": (
             PROPOSTA
             if p.criticidade and p.criticidade_origem == "derivada"
@@ -145,18 +161,33 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "tolerancia": _preenchido(p.tolerancia),
         "tecnologias": _tecnologias(p),
         "ferramenta_da_automacao": (
-            _preenchido(p.ferramenta_da_automacao) if automacao else NAO_SE_APLICA
+            _opcional(p.ferramenta_da_automacao) if p.natureza == "automacao" else NAO_SE_APLICA
         ),
     }
+
+
+def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
+    """Os seis aplicáveis, e "onde roda" quando está a confirmar."""
+    contam = [
+        c for c in campos_aplicaveis_da_camada_1(_contexto(p)) if situacoes[c] != NAO_SE_APLICA
+    ]
+    return contam + (["onde_roda"] if situacoes["onde_roda"] == FALTA else [])
+
+
+def campos_em_falta(p: PaisagemDoAtivo) -> list[str]:
+    situacoes = situacao_dos_campos(p)
+    return [c for c in _contados(p, situacoes) if situacoes[c] == FALTA]
 
 
 def completude(
     p: PaisagemDoAtivo, *, obrigatorias: Iterable[str], respondidas: Iterable[str]
 ) -> float:
-    """"Não sei" conta como respondida: `respondidas` são as com valor não vazio."""
+    """`respondidas` são as com valor que não é "Não sei" (`respondida`)."""
     if p.tipo != "sistema":
         return 1.0
-    aplicaveis = [s for s in situacao_dos_campos(p).values() if s != NAO_SE_APLICA]
+    situacoes = situacao_dos_campos(p)
+    campos = [situacoes[c] for c in _contados(p, situacoes)]
     pedidas = set(obrigatorias)
     feitas = pedidas & set(respondidas)
-    return (sum(_PESO[s] for s in aplicaveis) + len(feitas)) / (len(aplicaveis) + len(pedidas))
+    total = len(campos) + len(pedidas)
+    return (sum(_PESO[s] for s in campos) + len(feitas)) / total if total else 1.0

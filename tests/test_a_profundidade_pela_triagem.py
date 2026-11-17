@@ -14,13 +14,16 @@ def test_as_81_combinacoes_dao_a_profundidade_da_tabela():
     for respostas in combinacoes:
         sim = respostas.count("sim")
         esperado = "basica" if sim <= 1 else "intermediaria" if sim == 2 else "profunda"
+        # Processo crítico (pergunta 1) é no mínimo Intermediária (refinamento de campos, §6.2).
+        if esperado == "basica" and respostas[0] == "sim":
+            esperado = "intermediaria"
         assert profundidade_da_triagem(respostas) == esperado, respostas
 
 
 def test_decisao_p1_nao_sei_conta_como_nao():
     """P1 de `PENDENCIAS.md`: se a decisão mudar, muda `contar_sim` e este teste."""
-    assert contar_sim(("sim", "nao_sei", "nao_sei", "nao_sei")) == 1
-    assert profundidade_da_triagem(("sim", "nao_sei", "nao_sei", "nao_sei")) == "basica"
+    assert contar_sim(("nao_sei", "sim", "nao_sei", "nao_sei")) == 1
+    assert profundidade_da_triagem(("nao_sei", "sim", "nao_sei", "nao_sei")) == "basica"
 
 
 def test_quatro_nao_sei_dao_basica():

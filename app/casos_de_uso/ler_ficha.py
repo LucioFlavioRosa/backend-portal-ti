@@ -31,9 +31,10 @@ from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
-    FALTA,
     PaisagemDoAtivo,
+    campos_em_falta,
     completude,
+    respondida,
     situacao_dos_campos,
 )
 from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
@@ -315,10 +316,12 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
         gestao=a.modelo_gestao,
+        quem=(a.respostas_do_registro or {}).get("quem"),
         descricao=a.descricao,
         responsavel_tecnico=str(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
         owner=owner,
         cmdb=a.cmdb_codigo,
+        acesso_suporte=a.acesso_suporte_url,
         n2=a.n2_id,
         tem_area=bool(areas),
         situacao=a.situacao,
@@ -458,6 +461,27 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         sessao, a, triagem, para_divergencias, hospedagens
     )
     pedido = consultar_qualidade.pedido_pendente(sessao, a.id)
+    situacoes = situacao_dos_campos(paisagem)
+    pendencias = [
+        Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
+        for chave in campos_em_falta(paisagem)
+    ]
+    # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
+    respondidas = {pid for pid, r in respostas.items() if respondida(r.valor)}
+    respondidas |= {pid for pid, texto in calculadas.items() if texto}
+    pendencias += [
+        Pendencia(
+            tipo="pergunta",
+            chave=p.id,
+            texto=(
+                f"A confirmar: {p.texto}"
+                if p.id in respostas and respostas[p.id].nao_sei
+                else p.texto
+            ),
+        )
+        for p in pedidas
+        if p.id not in respondidas
+    ]
     selo = consultar_qualidade.selo_do_ativo(
         sessao,
         a,
@@ -470,21 +494,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         abertas_agora=divergencias,
         tecnologias=do_catalogo.tecnologias,
         tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
+        pendentes=len(pendencias),
     )
-
-    situacoes = situacao_dos_campos(paisagem)
-    pendencias = [
-        Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
-        for chave, situacao in situacoes.items()
-        if situacao == FALTA
-    ]
-    respondidas = {pid for pid, r in respostas.items() if r.valor}
-    respondidas |= {pid for pid, texto in calculadas.items() if texto}
-    pendencias += [
-        Pendencia(tipo="pergunta", chave=p.id, texto=p.texto)
-        for p in pedidas
-        if p.id not in respondidas
-    ]
 
     return Ficha(
         id=a.id,
@@ -532,6 +543,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             ferramenta_da_automacao_versao=ferramenta.versao if ferramenta else 0,
             opcoes_da_ferramenta=list(FERRAMENTA_DA_AUTOMACAO.opcoes or ()),
             cmdb_codigo=a.cmdb_codigo,
+            acesso_suporte_url=a.acesso_suporte_url,
             criticidade=a.criticidade,
             criticidade_origem=a.criticidade_origem,
             tolerancia=a.tolerancia,

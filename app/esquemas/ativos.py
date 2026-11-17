@@ -145,6 +145,7 @@ class PaisagemEdicao(BaseModel):
     descricao: str | None = None
     situacao: str | None = None
     cmdb_codigo: str | None = None
+    acesso_suporte_url: str | None = None
     criticidade: str | None = None
     tolerancia: str | None = None
     torre_id: str | None = None
@@ -224,6 +225,7 @@ class PaisagemSaida(BaseModel):
     ferramenta_da_automacao_versao: int = 0
     opcoes_da_ferramenta: list[str] = []
     cmdb_codigo: str | None
+    acesso_suporte_url: str | None = None
     criticidade: str | None
     criticidade_origem: str | None
     tolerancia: str | None

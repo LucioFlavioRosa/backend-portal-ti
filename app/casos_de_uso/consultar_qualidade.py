@@ -236,6 +236,7 @@ def selo_do_ativo(
     abertas_agora: Sequence[DivergenciaSaida],
     tecnologias: Sequence[TecnologiaDaFicha],
     tecnologias_se_aplicam: bool,
+    pendentes: int = 0,
     relogio: Relogio = _SISTEMA,
 ) -> SeloSaida:
     papel = papel_do_aprovador(a.modelo_gestao)
@@ -286,6 +287,7 @@ def selo_do_ativo(
             na_fila=na_fila,
             reclassificacao_pendente=reclassificacao_pendente,
             divergencias_abertas=len(abertas_agora),
+            pendentes=pendentes,
         ),
         pode_aprovar=pode_aprovar_selo(usuario, alvo, a.modelo_gestao),
     )
