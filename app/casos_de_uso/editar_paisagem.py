@@ -37,6 +37,7 @@ from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_fich
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import (
     exigir_definir_responsaveis,
@@ -52,7 +53,9 @@ from app.esquemas.organizacao import PessoaNova
 
 RESPONSAVEL_SEM_EMAIL = (
     "Escolha uma pessoa com e-mail: busque no diretório ou entre as pessoas cadastradas. "
-    "Empresa ou equipe de suporte vai em ""Quem dá suporte"" ou no fornecedor."
+    "Empresa ou equipe de suporte vai em "
+    "Quem dá suporte"
+    " ou no fornecedor."
 )
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
@@ -364,7 +367,10 @@ def desativar(
     conferir_versao(a, versao)
     substituto = sessao.get(Ativo, substituido_por) if substituido_por else None
     if substituido_por and (
-        substituto is None or substituto.id == a.id or substituto.situacao == "desativado"
+        substituto is None
+        or substituto.id == a.id
+        # A base em uso, a mesma que a tela oferece: "a confirmar" não garante uso.
+        or substituto.situacao not in SITUACOES_DA_BASE
     ):
         raise RegraViolada("Escolha como substituto outro ativo, que esteja em uso.")
     motivo = (motivo or "").strip() or None

@@ -110,6 +110,24 @@ def test_substituto_precisa_estar_em_uso_e_ser_outro(cliente, sessao):
     assert r.status_code == 422
 
 
+def test_substituto_a_confirmar_nao_vale(cliente, sessao):
+    """Revisão do Codex: a tela oferece só a base em uso, e o back recusa o resto."""
+    from app.banco.tabelas_ativos import Ativo
+
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    area = apoio.area(sessao).id
+    velho = apoio.registrar(cliente, csrf, area)
+    incerto = apoio.registrar(cliente, csrf, area)
+    sessao.get(Ativo, incerto["id"]).situacao = "confirmar"
+    sessao.flush()
+    r = cliente.post(
+        f"/api/ativos/{velho['id']}/desativacao",
+        json={"versao": velho["versao"], "substituido_por": incerto["id"]},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+
+
 def test_responsavel_precisa_de_email(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     a = apoio.registrar(cliente, csrf, apoio.area(sessao).id)
