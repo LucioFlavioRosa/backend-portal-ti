@@ -186,12 +186,12 @@ def de_quem_herda(sessao: Session, a: Ativo) -> Ativo | None:
         return sessao.get(Ativo, a.pai_id) if a.pai_id else None
     if not herdadas(a.natureza, quem):
         return None
+    # A ligação nasce da plataforma (origem) para quem roda nela (destino).
     plataforma = sessao.scalar(
-        select(Dependencia.destino_id)
+        select(Dependencia.origem_id)
         .where(
-            Dependencia.origem_id == a.id,
+            Dependencia.destino_id == a.id,
             Dependencia.fonte == FONTE_DA_FERRAMENTA,
-            Dependencia.destino_id.is_not(None),
         )
         .order_by(Dependencia.criado_em)
         .limit(1)
@@ -448,8 +448,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     negocio = _pessoa(sessao, a.responsavel_negocio_id)
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
+    # O herdado entra como a resposta do pai, igual à base.
+    para_divergencias = {pid: _valor(r) for pid, r in respostas.items()}
+    para_divergencias |= {pid: _valor(do_pai.get(pid)) for pid in herdadas_aqui}
     divergencias = consultar_qualidade.divergencias_abertas(
-        sessao, a, triagem, {pid: _valor(r) for pid, r in respostas.items()}, hospedagens
+        sessao, a, triagem, para_divergencias, hospedagens
     )
     pedido = consultar_qualidade.pedido_pendente(sessao, a.id)
     selo = consultar_qualidade.selo_do_ativo(

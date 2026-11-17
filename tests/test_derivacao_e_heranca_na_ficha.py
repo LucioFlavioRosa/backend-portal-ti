@@ -140,3 +140,81 @@ def test_a_base_conta_o_herdado_como_a_ficha(cliente, sessao):  # noqa: F811
     assert linha["pendencias"] == len(ficha["pendencias"])
     assert linha["completude"] == round(ficha["completude"] * 100)
     assert sessao.get(Ativo, m["id"]).pai_id is not None
+
+
+# -- revisão do Codex ------------------------------------------------------------------
+
+DADOS = {"campo": "nao", "dentro": "nao", "uso": "d", "quem": "fornecedor"}
+
+
+def _ferramenta(sessao, plataforma, ativo):  # noqa: F811
+    """A ligação que a ferramenta cria: da plataforma para quem roda nela."""
+    from app.banco.tabelas_ativos import Dependencia
+    from app.casos_de_uso.ler_ficha import FONTE_DA_FERRAMENTA
+
+    sessao.add(
+        Dependencia(
+            origem_id=plataforma["id"],
+            destino_id=ativo["id"],
+            tipo="infra",
+            situacao="ativa",
+            fonte=FONTE_DA_FERRAMENTA,
+            declarada_no_ativo=ativo["id"],
+        )
+    )
+    sessao.flush()
+
+
+def test_dados_herda_da_plataforma_e_nao_de_quem_o_consome(cliente, sessao):  # noqa: F811
+    plataforma, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    cliente.put(
+        f"/api/ativos/{plataforma['id']}/respostas/s4",
+        json={"valor": "SSO pelo Microsoft Entra ID", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
+    painel = apoio.registrar(
+        cliente, csrf, apoio.area(sessao).id, respostas_do_registro=DADOS, triagem=INTERMEDIARIA
+    )
+    consumidor = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=INTERMEDIARIA)
+    _ferramenta(sessao, plataforma, painel)
+    _ferramenta(sessao, painel, consumidor)
+    s4 = _perguntas(cliente.get(f"/api/ativos/{painel['id']}").json())["s4"]
+    assert s4["herdada_de_id"] == plataforma["id"]
+    assert s4["resposta"] == "SSO pelo Microsoft Entra ID"
+
+
+def test_a_base_e_a_avaliacao_contam_o_herdado_do_pai(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    cliente.put(
+        f"/api/ativos/{pai['id']}/respostas/o2",
+        json={
+            "valor": "Equipe interna da Aegea",
+            "nao_sei": False,
+            "versao": _perguntas(pai)["o2"]["versao"],
+        },
+        headers=csrf,
+    )
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    from app.casos_de_uso import base_do_inventario
+
+    [linha] = [x for x in base_do_inventario.carregar(sessao) if str(x.id) == m["id"]]
+    assert linha.respondeu("o2"), "o herdado conta como respondido"
+
+
+def test_a_pergunta_3_derivada_nao_vira_resposta_de_pessoa(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(
+        cliente,
+        sessao,
+        respostas_do_registro=FORNECEDOR,
+        modelo_gestao="fornecedor",
+        hospedagens=["saas"],
+        triagem=INTERMEDIARIA,
+    )
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/hospedagem",
+        json={"versao": f["versao"], "hospedagens": ["azure"], "hospedagem_confirmada": True},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    s3 = _perguntas(r.json())["s3"]
+    assert s3["resposta"] is None, "ninguém respondeu a pergunta 3: ela veio do SaaS"

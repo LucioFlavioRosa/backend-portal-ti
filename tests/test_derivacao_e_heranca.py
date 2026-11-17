@@ -155,7 +155,10 @@ def test_saas_marca_a_pergunta_3_como_derivada():
     from app.dominio.derivados import origens_da_triagem
 
     assert origens_da_triagem(["nao", "sim", "sim", "nao"], ["saas"]) == [
-        "declarada", "declarada", "derivada", "declarada",
+        "declarada",
+        "declarada",
+        "derivada",
+        "declarada",
     ]
 
 

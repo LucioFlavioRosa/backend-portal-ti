@@ -71,8 +71,9 @@ def _da_triagem(lista: Sequence[str], indice: int = _TRIAGEM_DE_DADOS_PESSOAIS) 
 
 
 def _resposta_da_triagem(f: FonteDosDerivados, indice: int) -> str | None:
-    """A resposta só vale se alguém a deu: a da carga (`padrao`) não gera derivado."""
-    if _da_triagem(f.origens, indice) in (None, "padrao"):
+    """A resposta só vale se alguém a deu: a da carga (`padrao`) e a marcada pelo SaaS no
+    registro (`derivada`) não geram derivado."""
+    if _da_triagem(f.origens, indice) in (None, "padrao", ORIGEM_DA_PROPOSTA):
         return None
     return _da_triagem(f.triagem, indice)
 

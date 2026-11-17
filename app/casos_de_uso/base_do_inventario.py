@@ -181,6 +181,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)
     trocam: dict[UUID, set] = defaultdict(set)
     ferramenta_de: dict[UUID, list[UUID]] = defaultdict(list)
+    plataforma_de: dict[UUID, UUID] = {}
     for d in sessao.scalars(select(Dependencia).order_by(Dependencia.criado_em, Dependencia.id)):
         for ponta in {d.origem_id, d.destino_id} - {None}:
             ligacoes[ponta].append(
@@ -200,6 +201,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 trocam[d.destino_id].add(d.origem_id)
         if d.fonte == FONTE_DA_FERRAMENTA and d.destino_id:
             ferramenta_de[d.origem_id].append(d.destino_id)
+            # A primeira ligação de ferramenta diz em que plataforma o ativo roda.
+            plataforma_de.setdefault(d.destino_id, d.origem_id)
     funcoes_declaradas = _agrupar(
         sessao.execute(
             select(AtivoImpactoFuncao.ativo_id, Funcao.nome, AtivoImpactoFuncao.grau)
@@ -215,17 +218,30 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     perguntas = catalogo_de_perguntas(sessao)
     por_contexto: dict = {}
 
-    def _herda_de(a: Ativo) -> str | None:
+    def _pai_da_heranca(a: Ativo) -> UUID | None:
         """A mesma regra de `ler_ficha.de_quem_herda`, com o que a base já leu."""
         if a.natureza in NATUREZAS_DENTRO_DO_PAI:
-            return nomes.get(a.pai_id) if a.pai_id else None
+            return a.pai_id
         if not herdadas(a.natureza, (a.respostas_do_registro or {}).get("quem")):
             return None
-        plataformas = ferramenta_de.get(a.id)
-        return nomes.get(plataformas[0]) if plataformas else None
+        return plataforma_de.get(a.id)
+
+    def _respostas_com_herdadas(a: Ativo) -> dict:
+        """O herdado conta como a resposta do pai: Avaliação e divergências leem o mesmo
+        valor que a ficha mostra."""
+        proprias = respostas.get(a.id, {})
+        pai = _pai_da_heranca(a)
+        if pai is None:
+            return proprias
+        do_pai = respostas.get(pai, {})
+        quem = (a.respostas_do_registro or {}).get("quem")
+        return {**proprias, **{p: do_pai.get(p) for p in herdadas(a.natureza, quem)}}
 
     def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
-        ctx = contexto_do_ativo(a, tuple(hospedagens.get(a.id, ())), _herda_de(a))
+        pai = _pai_da_heranca(a)
+        ctx = contexto_do_ativo(
+            a, tuple(hospedagens.get(a.id, ())), nomes.get(pai) if pai else None
+        )
         if ctx not in por_contexto:
             pedidas = frozenset(p.id for p in obrigatorias(perguntas, ctx))
             por_contexto[ctx] = (pedidas, pedidas | {p.id for p in opcionais(perguntas, ctx)})
@@ -235,7 +251,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     for a in ativos:
         hosp = tuple(hospedagens.get(a.id, ()))
         n2 = n2s.get(a.n2_id) if a.n2_id else None
-        resp = respostas.get(a.id, {})
+        resp = _respostas_com_herdadas(a)
         tecnico = pessoas.get(a.responsavel_tecnico_id)
         negocio = pessoas.get(a.responsavel_negocio_id)
         das_excecoes = excecoes.get(a.id, {})
