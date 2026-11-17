@@ -182,10 +182,14 @@ def opcionais(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergu
 def pode_ver(p: Pergunta, papel: str | None) -> bool:
     """A restrita só aparece, para ler e gravar, aos papéis de `restrita_a`; a retirada, a
     ninguém."""
-    if p.destino == "retirada":
+    return visivel(p.destino, p.restrita_a, papel)
+
+
+def visivel(destino: str, restrita_a: Iterable[str] | None, papel: str | None) -> bool:
+    if destino == "retirada":
         return False
-    if p.destino == "restrita":
-        return papel is not None and papel in p.restrita_a
+    if destino == "restrita":
+        return papel is not None and papel in (restrita_a or ())
     return True
 
 

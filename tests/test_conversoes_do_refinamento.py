@@ -225,3 +225,28 @@ def test_as_conversoes_sao_idempotentes_e_deixam_o_anterior_no_historico(conexao
     )
     assert ("o1:valor", "Pessoa de Apoio") in anteriores
     assert ("i5:valor", "Existe, restauração nunca testada") in anteriores
+
+
+def test_mes_invalido_na_i12_nao_derruba_a_migration(conexao):
+    """Revisão do Codex: o padrão aceitava 2026-13 e o `to_date` abortava a migration."""
+    a = _ativo(conexao)
+    _responder(conexao, a, "i5", "Não existe")
+    _responder(conexao, a, "i12", "2026-13", quando="2026-11-01")
+    _converter(conexao)
+    assert _resposta(conexao, a, "i5").valor == "Não"
+
+
+def test_i12_recente_nao_troca_o_nao_sei_da_i5(conexao):
+    a = _ativo(conexao)
+    _responder(conexao, a, "i5", "Não sei", nao_sei=True)
+    _responder(conexao, a, "i12", "2026-06", quando="2026-11-01")
+    _converter(conexao)
+    r = _resposta(conexao, a, "i5")
+    assert (r.valor, r.nao_sei) == ("Não sei", True)
+
+
+def test_valor_que_nao_e_texto_fica_como_esta(conexao):
+    a = _ativo(conexao)
+    _responder(conexao, a, "s9", {"inesperado": True})
+    _converter(conexao)
+    assert _resposta(conexao, a, "s9").valor == '{"inesperado": true}'

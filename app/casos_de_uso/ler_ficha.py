@@ -555,6 +555,8 @@ def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHi
     itens = [
         ItemDoHistorico(tipo=e.tipo, texto=e.texto, por=nome, ocorrido_em=e.ocorrido_em)
         for e, nome in eventos
+        # O evento de evidência diz o nome do arquivo: some junto com a pergunta restrita.
+        if (e.dados or {}).get("pergunta_id") not in escondidas
     ]
     for x, nome in alteracoes:
         item = _item_da_trilha(x, nome, textos)

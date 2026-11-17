@@ -1,8 +1,10 @@
 """Pergunta retirada, restrita e Sim/Não pela API (README de refinamento de campos, PR 2)."""
 
+from uuid import uuid4
+
 from sqlalchemy import select
 
-from app.banco.tabelas_ativos import Ativo, Resposta
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, Evidencia, Resposta
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -186,3 +188,61 @@ def test_critico_na_intermediaria_pede_i5_e_i8(cliente, sessao):  # noqa: F811
     assert perguntas["i5"]["obrigatoria"] and perguntas["i8"]["obrigatoria"]
     respostas = sessao.scalars(select(Resposta).where(Resposta.ativo_id == a["id"])).all()
     assert respostas is not None
+
+
+# -- revisão do Codex ------------------------------------------------------------------
+
+
+def test_o_catalogo_so_traz_a_restrita_para_quem_ve(cliente, sessao):  # noqa: F811
+    apoio.entra_com_papel(cliente, sessao, "leitura")
+    ids = {p["id"] for p in cliente.get("/api/perguntas").json()}
+    assert not ids & {"d4", "o6", "i9", "c2", "i2"}
+    assert "o4" in ids
+    apoio.entra_com_papel(cliente, sessao)
+    ids = {p["id"] for p in cliente.get("/api/perguntas").json()}
+    assert {"d4", "o6", "i9"} <= ids
+    assert not ids & {"c2", "i2"}
+
+
+def _evidencia(sessao, a, pergunta_id):  # noqa: F811
+    e = Evidencia(
+        id=uuid4(),
+        ativo_id=a["id"],
+        pergunta_id=pergunta_id,
+        nome="custo.pdf",
+        caminho_blob=f"teste/{uuid4()}.pdf",
+        tamanho=10,
+        tipo_mime="application/pdf",
+    )
+    sessao.add(e)
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a["id"],
+            tipo="evidencia",
+            texto="Evidência anexada: custo.pdf",
+            dados={"pergunta_id": pergunta_id, "evidencia_id": str(e.id)},
+        )
+    )
+    sessao.flush()
+    return e
+
+
+def test_baixar_evidencia_de_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
+    a, csrf = _profunda(cliente, sessao)
+    e = _evidencia(sessao, a, "o6")
+    _responsavel_da_ficha(cliente, sessao, a, csrf)
+    r = cliente.get(f"/api/ativos/{a['id']}/evidencias/{e.id}")
+    assert r.status_code == 403, r.text
+
+
+def test_historico_esconde_a_evidencia_da_restrita(cliente, sessao):  # noqa: F811
+    a, csrf = _profunda(cliente, sessao)
+    _evidencia(sessao, a, "o6")
+    _evidencia(sessao, a, "o4")
+    _responsavel_da_ficha(cliente, sessao, a, csrf)
+    evidencias = [
+        i
+        for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()
+        if i["tipo"] == "evidencia"
+    ]
+    assert len(evidencias) == 1

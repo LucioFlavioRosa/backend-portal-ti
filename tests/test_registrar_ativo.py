@@ -512,9 +512,9 @@ def test_profundidade_prevista(cliente, sessao):
     assert r["profundidade"] == "profunda"
     assert r["meses_do_selo"] == 6
     assert r["tempo_estimado"]
-    # 9 gerais na Intermediária depois do refinamento de campos (PR 2).
-    assert r["perguntas_previstas"]["intermediaria"] >= 9
-    assert r["perguntas_previstas"]["profunda"] >= r["perguntas_previstas"]["intermediaria"]
+    # As gerais da ficha depois do refinamento de campos (PR 2): sem retirada nem restrita.
+    assert r["perguntas_previstas"]["intermediaria"] == 9
+    assert r["perguntas_previstas"]["profunda"] == 22
     assert r["perguntas_previstas"]["camada_1"] > 0
 
 

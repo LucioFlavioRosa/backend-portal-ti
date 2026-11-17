@@ -64,7 +64,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
-| GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes |
+| GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes. Sem as retiradas e sem as restritas que o papel de quem pede não vê (refinamento de campos, PR 2) |
 | GET | `/api/funcoes` | `le` | as funções do mapa, para escolher na Camada 1: `[{id, nome, bloco, grupo}]`, na ordem do mapa. O mapa com os ativos é `GET /api/capabilities` |
 | GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}], areas: [{id, nome, sinonimos, versao}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
 | POST | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
@@ -135,7 +135,7 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). **Descontinuar é definitivo** (P23): `PATCH .../paisagem` com outra situação num ativo descontinuado é 422 |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo. As respostas de pergunta restrita só aparecem para os papéis de `restrita_a` (refinamento de campos, PR 2) |
 | POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui |
-| GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API |
+| GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API. Evidência de pergunta restrita só para os papéis de `restrita_a` (403); o histórico também esconde o evento dela (refinamento de campos, PR 2) |
 
 \* **edição** é `edita_qualquer_ficha`, ou `edita_ficha_da_torre` com o ativo
 no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.

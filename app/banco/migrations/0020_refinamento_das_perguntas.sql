@@ -123,6 +123,7 @@ update resposta r set
   ),
   versao = r.versao + 1
  where r.pergunta_id in ('o1', 'd5', 'i10', 'i6', 's7', 's9')
+   and jsonb_typeof(r.valor) = 'string'
    and not r.nao_sei
    and btrim(r.valor #>> '{}') <> ''
    and r.valor #>> '{}' not in ('Sim', 'Não', 'Responsabilidade do fornecedor (SaaS)');
@@ -138,20 +139,22 @@ update resposta set
    );
 
 -- i12 com teste nos 12 meses anteriores à data da própria resposta prova a recuperação:
--- a i5 vira Sim (decisão de 16/11/2026), menos quando é do fornecedor.
+-- a i5 vira Sim (decisão de 16/11/2026), menos quando é do fornecedor ou "Não sei". O padrão
+-- só aceita mês válido: com 2026-13, 	o_date abortaria a migration.
 with recente as (
   select ativo_id, origem, derivada_de, respondida_por, respondida_em
     from resposta
    where pergunta_id = 'i12'
      and not nao_sei
-     and valor #>> '{}' ~ '^\d{4}-\d{2}$'
+     and valor #>> '{}' ~ '^\d{4}-(0[1-9]|1[0-2])$'
      and to_date(valor #>> '{}', 'YYYY-MM') between
          (date_trunc('month', respondida_em) - interval '11 months')::date and respondida_em::date
 )
-update resposta i5 set valor = '"Sim"'::jsonb, nao_sei = false, versao = i5.versao + 1
+update resposta i5 set valor = '"Sim"'::jsonb, versao = i5.versao + 1
   from recente
  where i5.ativo_id = recente.ativo_id
    and i5.pergunta_id = 'i5'
+   and not i5.nao_sei
    and i5.valor #>> '{}' not in ('Sim', 'Responsabilidade do fornecedor (SaaS)');
 
 insert into resposta (ativo_id, pergunta_id, valor, nao_sei, origem, derivada_de, respondida_por, respondida_em, versao)
@@ -159,7 +162,7 @@ select i12.ativo_id, 'i5', '"Sim"'::jsonb, false, i12.origem, i12.derivada_de, i
   from resposta i12
  where i12.pergunta_id = 'i12'
    and not i12.nao_sei
-   and i12.valor #>> '{}' ~ '^\d{4}-\d{2}$'
+   and i12.valor #>> '{}' ~ '^\d{4}-(0[1-9]|1[0-2])$'
    and to_date(i12.valor #>> '{}', 'YYYY-MM') between
        (date_trunc('month', i12.respondida_em) - interval '11 months')::date and i12.respondida_em::date
    and not exists (select 1 from resposta i5 where i5.ativo_id = i12.ativo_id and i5.pergunta_id = 'i5');
