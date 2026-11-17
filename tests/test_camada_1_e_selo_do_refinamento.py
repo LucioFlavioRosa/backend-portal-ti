@@ -1,7 +1,7 @@
 """Camada 1, profundidade, completude e selo (README de refinamento de campos, PR 5)."""
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.banco.tabelas_ativos import Ativo, AtivoEvento
 from app.dominio.completude import (
@@ -228,3 +228,52 @@ def test_comando_eleva_a_base_e_simular_so_lista(cliente, sessao):  # noqa: F811
     elevar_pela_criticidade(sessao, simular=False)
     assert a.profundidade == "intermediaria"
     assert a.id not in [x.id for x in elevar_pela_criticidade(sessao, simular=True)]
+
+
+# -- revisão do Codex do PR 5 ----------------------------------------------------------
+
+
+def test_resposta_calculada_nao_esconde_o_nao_sei():
+    from app.dominio.completude import respondidas_da_ficha
+
+    gravadas = {"d1": NAO_SEI, "o1": "Sim"}
+    calculadas = {"d1": "Recebe de: Sistema A", "d2": "Depende de: Sistema B"}
+    assert respondidas_da_ficha(gravadas, calculadas) == {"o1", "d2"}
+
+
+def test_descontinuado_nao_tem_a_profundidade_elevada(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao, triagem=["nao", "nao", "nao", "nao"])
+    r = cliente.post(
+        f"/api/ativos/{f['id']}/desativacao", json={"versao": f["versao"]}, headers=csrf
+    )
+    assert r.status_code == 200, r.text
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": r.json()["versao"], "criticidade": "Alta"},
+        headers=csrf,
+    )
+    assert r.json()["classificacao"]["profundidade"] == "basica"
+
+
+def test_salvar_funcoes_vazias_tambem_confirma(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao)
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/funcoes",
+        json={"versao": f["versao"], "funcoes": [], "funcoes_confirmadas": False},
+        headers=csrf,
+    )
+    assert r.json()["paisagem"]["funcoes_confirmadas"] is True
+
+
+def test_o_banco_recusa_o_link_que_a_api_recusa(sessao):  # noqa: F811
+    from sqlalchemy.exc import IntegrityError
+
+    from tests.test_conversoes_do_refinamento import _ativo
+
+    a = _ativo(sessao.connection())
+    for ruim in ("javascript:alert(1)", "https://" + "x" * 2041):
+        with pytest.raises(IntegrityError), sessao.begin_nested():
+            sessao.execute(
+                text("update ativo set acesso_suporte_url = :u where id = :id"),
+                {"u": ruim, "id": a},
+            )

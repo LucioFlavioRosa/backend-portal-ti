@@ -21,7 +21,6 @@ from app.banco.tabelas_vocabulario import (
     Criticidade,
     Funcao,
     Hospedagem,
-    Profundidade,
     SituacaoAtivo,
     ToleranciaParada,
 )
@@ -33,6 +32,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     quebrar_selo,
     quebrar_selo_dos_dependentes,
 )
+from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, RegraViolada
@@ -42,7 +42,6 @@ from app.dominio.politica import (
     exigir_definir_responsaveis,
     exigir_edicao_da_ficha,
 )
-from app.dominio.profundidade import elevada_pela_criticidade
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -68,8 +67,9 @@ RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
 }
-#: O link de "Como pedir acesso ou suporte": o mesmo que o banco confere.
-LINK = re.compile(r"https?://\S{1,2000}", re.IGNORECASE)
+#: O link de "Como pedir acesso ou suporte": a mesma regra que o banco confere (0022).
+LINK = re.compile(r"https?://\S+", re.IGNORECASE)
+TAMANHO_DO_LINK = 2048
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
@@ -85,25 +85,6 @@ MOTIVO_DA_QUEBRA = {
     "responsavel_tecnico_id": "Responsável técnico alterado",
     "responsavel_negocio_id": "Responsável de negócio alterado",
 }
-
-
-
-def _elevar_pela_criticidade(sessao: Session, a: Ativo, autor: UsuarioAtual) -> None:
-    """Criticidade Alta ou Crítica na Básica sobe para a Intermediária, com registro no
-    histórico (refinamento de campos, §6.2). Nunca desce sozinha."""
-    nova = elevada_pela_criticidade(a.profundidade, a.criticidade)
-    if nova is None:
-        return
-    a.profundidade = nova
-    rotulo = sessao.get(Profundidade, nova).rotulo
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="profundidade_elevada",
-            texto=f"Profundidade elevada para {rotulo} pela criticidade {a.criticidade}",
-            por=autor.id,
-        )
-    )
 
 
 def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: str) -> None:  # noqa: ANN001
@@ -177,7 +158,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     _aplicar_responsabilidade(sessao, a, dados, enviados)
     if "areas" in enviados:
         trocar_areas(sessao, a, dados.areas or [])
-    _elevar_pela_criticidade(sessao, a, autor)
+    elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
     sessao.flush()
@@ -226,7 +207,11 @@ def areas_de(sessao: Session, a: Ativo) -> list:
 
 def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
     link = (dados.acesso_suporte_url or "").strip()
-    if "acesso_suporte_url" in enviados and link and not LINK.fullmatch(link):
+    if (
+        "acesso_suporte_url" in enviados
+        and link
+        and (not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK)
+    ):
         raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
     if "descricao" in enviados and len((dados.descricao or "").strip()) < DESCRICAO_MINIMA:
         raise RegraViolada("Descreva o que ele faz, com ao menos 5 caracteres.")
@@ -314,7 +299,7 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
         quebrar_selo(sessao, a.id, ["Funções do mapa de processos alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
     # Sem a caixa "Confirmo as funções" (§6.1 do refinamento): quem salva confirma.
-    a.funcoes_confirmadas = bool(desejadas)
+    a.funcoes_confirmadas = True
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)

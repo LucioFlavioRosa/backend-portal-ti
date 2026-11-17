@@ -34,7 +34,7 @@ from app.dominio.completude import (
     PaisagemDoAtivo,
     campos_em_falta,
     completude,
-    respondida,
+    respondidas_da_ficha,
     situacao_dos_campos,
 )
 from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
@@ -467,8 +467,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         for chave in campos_em_falta(paisagem)
     ]
     # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
-    respondidas = {pid for pid, r in respostas.items() if respondida(r.valor)}
-    respondidas |= {pid for pid, texto in calculadas.items() if texto}
+    respondidas = respondidas_da_ficha({p: r.valor for p, r in respostas.items()}, calculadas)
     pendencias += [
         Pendencia(
             tipo="pergunta",

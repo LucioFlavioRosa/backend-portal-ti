@@ -55,10 +55,11 @@ from app.dominio.catalogo import (
     situacao_do_ativo,
 )
 from app.dominio.completude import (
+    NAO_SEI,
     PaisagemDoAtivo,
     campos_em_falta,
     completude,
-    respondida,
+    respondidas_da_ficha,
 )
 from app.dominio.dependencias import (
     SEM_DADOS,
@@ -364,8 +365,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         )
         calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
         # "Não sei" não conta como respondida (refinamento de campos, §6.3).
-        respondidas = {p for p, v in resp.items() if respondida(v)}
-        respondidas |= {p for p, texto in calculadas.items() if texto}
+        respondidas = respondidas_da_ficha(resp, calculadas)
         pedidas, aplicaveis = perguntas_de(a)
         faltam = len(campos_em_falta(paisagem))
 
@@ -400,7 +400,11 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 funcoes=tuple(funcoes.get(a.id, ())),
                 funcoes_confirmadas=a.funcoes_confirmadas,
                 areas=tuple(areas.get(a.id, ())),
-                respostas={**resp, **{p: t for p, t in calculadas.items() if t}},
+                # O "Não sei" gravado não some sob o texto calculado: a Avaliação lê como a ficha.
+                respostas={
+                    **resp,
+                    **{p: t for p, t in calculadas.items() if t and resp.get(p) != NAO_SEI},
+                },
                 perguntas_aplicaveis=aplicaveis,
                 tecnologias=tuple(tecnologias),
                 usam_como_ferramenta=tuple(ferramenta_de.get(a.id, ())),

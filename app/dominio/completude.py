@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from app.dominio.catalogo import regra_de_tecnologia
@@ -27,6 +27,17 @@ def respondida(valor: str | None) -> bool:
     """"Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
     continua nas pendências como "A confirmar"."""
     return bool(valor) and valor != NAO_SEI
+
+
+def respondidas_da_ficha(
+    gravadas: Mapping[str, str | None], calculadas: Mapping[str, str | None]
+) -> set[str]:
+    """As respondidas: o valor gravado, ou o calculado das dependências. O "Não sei" gravado
+    vence o calculado: a pessoa disse que não sabe, e a pergunta segue a confirmar."""
+    nao_sei = {p for p, v in gravadas.items() if v == NAO_SEI}
+    return {p for p, v in gravadas.items() if respondida(v)} | {
+        p for p, t in calculadas.items() if t and p not in nao_sei
+    }
 
 
 #: Seis campos contam na completude (refinamento de campos, §6.1), quando aplicáveis.

@@ -794,3 +794,17 @@ def test_pedido_nao_leva_sistemas_que_usam(cliente, csrf, area):
         sistemas_que_usam=[outro["id"]],
     )
     assert r.status_code == 422
+
+
+def test_reclassificar_para_basica_com_criticidade_alta_fica_intermediaria(
+    cliente, csrf, area, sessao
+):
+    """Revisão do Codex do PR 5: a criticidade Alta pede no mínimo a Intermediária (§6.2)."""
+    a = _ativo(cliente, csrf, area)
+    sessao.get(Ativo, a["id"]).criticidade = "Alta"
+    sessao.flush()
+    r = _pedir(cliente, csrf, a, area, triagem=["nao", "nao", "nao", "nao"])
+    assert r.status_code == 201, r.text
+    p = r.json()["reclassificacao_pendente"]
+    f = _decidir(cliente, _arquitetura(cliente, sessao), p["id"]).json()
+    assert f["classificacao"]["profundidade"] == "intermediaria"

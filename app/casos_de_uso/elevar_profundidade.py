@@ -23,6 +23,27 @@ class AtivoElevado:
     criticidade: str
 
 
+def elevar_o_ativo(sessao: Session, a: Ativo, autor_id: UUID | None) -> bool:
+    """Na edição da criticidade e ao reclassificar: a Básica de criticidade Alta ou Crítica
+    sobe, com registro no histórico. Descontinuado fica como está."""
+    nova = elevada_pela_criticidade(a.profundidade, a.criticidade)
+    if nova is None or a.situacao == "desativado":
+        return False
+    a.profundidade = nova
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="profundidade_elevada",
+            texto=(
+                f"Profundidade elevada para {sessao.get(Profundidade, nova).rotulo} "
+                f"pela criticidade {a.criticidade}"
+            ),
+            por=autor_id,
+        )
+    )
+    return True
+
+
 def elevar_pela_criticidade(
     sessao: Session, *, simular: bool, autor_id: UUID | None = None
 ) -> list[AtivoElevado]:
@@ -37,25 +58,13 @@ def elevar_pela_criticidade(
         .order_by(Ativo.nome)
         .with_for_update()
     ).all()
-    elevados = []
-    for a in candidatos:
-        nova = elevada_pela_criticidade(a.profundidade, a.criticidade)
-        if nova is None:
-            continue
-        elevados.append(AtivoElevado(a.id, a.nome, a.criticidade or ""))
-        if simular:
-            continue
-        a.profundidade = nova
-        sessao.add(
-            AtivoEvento(
-                ativo_id=a.id,
-                tipo="profundidade_elevada",
-                texto=(
-                    f"Profundidade elevada para {sessao.get(Profundidade, nova).rotulo} "
-                    f"pela criticidade {a.criticidade}"
-                ),
-                por=autor_id,
-            )
-        )
+    elevados = [
+        AtivoElevado(a.id, a.nome, a.criticidade or "")
+        for a in candidatos
+        if elevada_pela_criticidade(a.profundidade, a.criticidade)
+    ]
+    if not simular:
+        for a in candidatos:
+            elevar_o_ativo(sessao, a, autor_id)
     sessao.flush()
     return elevados
