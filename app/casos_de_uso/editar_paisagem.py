@@ -50,6 +50,10 @@ from app.esquemas.ativos import (
 )
 from app.esquemas.organizacao import PessoaNova
 
+RESPONSAVEL_SEM_EMAIL = (
+    "Escolha uma pessoa com e-mail: busque no diretório ou entre as pessoas cadastradas. "
+    "Empresa ou equipe de suporte vai em ""Quem dá suporte"" ou no fornecedor."
+)
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
     "Se ele voltou a ser usado, registre um ativo novo."
@@ -186,6 +190,10 @@ def _responsaveis_informados(
             continue
         if campo_do_id in dados.model_fields_set:
             raise RegraViolada("Informe o responsável pela lista ou pelo nome, não pelos dois.")
+        # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
+        # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
+        if not (informada.email or "").strip():
+            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
         pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
         if pessoa_id is None:
             a_cadastrar[campo_do_id] = informada
@@ -230,8 +238,13 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
     _exigir_no_dicionario(sessao, Torre, dados.torre_id, "Escolha uma torre cadastrada.")
     for campo in ("responsavel_tecnico_id", "responsavel_negocio_id"):
         pessoa_id = getattr(dados, campo)
-        if pessoa_id is not None and sessao.get(Pessoa, pessoa_id) is None:
+        if pessoa_id is None or campo not in enviados:
+            continue
+        escolhida = sessao.get(Pessoa, pessoa_id)
+        if escolhida is None:
             raise RegraViolada("Escolha uma pessoa cadastrada.")
+        if not escolhida.email and pessoa_id != getattr(a, campo):
+            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
     if "areas" in enviados:
         areas = dados.areas or []
         if not areas:
@@ -334,13 +347,27 @@ def editar_hospedagem(
     return montar_ficha(sessao, a, autor)
 
 
-def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Ficha:
-    """Nada se apaga: a situação muda e o histórico fica."""
+def desativar(
+    sessao: Session,
+    id: UUID,
+    versao: int,
+    autor: UsuarioAtual,
+    *,
+    motivo: str | None = None,
+    substituido_por: UUID | None = None,
+) -> Ficha:
+    """Nada se apaga: a situação muda e o histórico fica, com o motivo e o substituto."""
     a = buscar_ativo(sessao, id, trava=True)
     exigir_definir_responsaveis(autor, a.torre_id)
     if a.situacao == "desativado":
         raise Conflito("Este ativo já está descontinuado.")
     conferir_versao(a, versao)
+    substituto = sessao.get(Ativo, substituido_por) if substituido_por else None
+    if substituido_por and (
+        substituto is None or substituto.id == a.id or substituto.situacao == "desativado"
+    ):
+        raise RegraViolada("Escolha como substituto outro ativo, que esteja em uso.")
+    motivo = (motivo or "").strip() or None
     marcar_autor_na_sessao(sessao, autor.id)
     a.situacao = "desativado"
     quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA["situacao"]], autor.id)
@@ -350,7 +377,14 @@ def desativar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Fi
         AtivoEvento(
             ativo_id=a.id,
             tipo="desativado",
-            texto=f"Ativo descontinuado por {autor.nome}",
+            texto=" ".join(
+                [
+                    f"Ativo descontinuado por {autor.nome}.",
+                    *([f"Motivo: {motivo}."] if motivo else []),
+                    *([f"Substituído por {substituto.nome}."] if substituto else []),
+                ]
+            ),
+            dados={"motivo": motivo, "substituido_por": str(substituto.id) if substituto else None},
             por=autor.id,
         )
     )

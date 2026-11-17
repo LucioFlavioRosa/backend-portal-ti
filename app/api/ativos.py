@@ -36,6 +36,7 @@ from app.casos_de_uso import editar_paisagem as edicao
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import TODAS_AS_SITUACOES, TODAS_AS_TORRES, AtivoNaBase, Recorte
 from app.esquemas.ativos import (
+    DesativacaoEntrada,
     EvidenciaSaida,
     Ficha,
     FuncoesEdicao,
@@ -50,7 +51,6 @@ from app.esquemas.ativos import (
     ProfundidadeSaida,
     RegistroDeAtivo,
     RespostaEdicao,
-    VersaoEntrada,
 )
 from app.esquemas.leituras import AtivoDaBase
 
@@ -160,9 +160,16 @@ def editar_hospedagem(
 
 @rotas.post("/ativos/{id}/desativacao")
 def desativar(
-    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: VersaoEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: DesativacaoEntrada
 ) -> Ficha:
-    return edicao.desativar(sessao, id, dados.versao, usuario)
+    return edicao.desativar(
+        sessao,
+        id,
+        dados.versao,
+        usuario,
+        motivo=dados.motivo,
+        substituido_por=dados.substituido_por,
+    )
 
 
 def _sem_armazenamento(erro: Exception) -> HTTPException:

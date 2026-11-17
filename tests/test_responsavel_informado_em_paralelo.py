@@ -52,11 +52,17 @@ def cenario():
         c.execute(text("delete from usuario where id = :u"), {"u": ids[0]})
 
 
+def _email(nome: str) -> str:
+    return nome.lower().replace(" ", ".") + "@exemplo.invalid"
+
+
 def _salvar(s: Session, usuario_id, ativo_id, nome: str) -> None:
     autor = carregar(s, usuario_id)
     # `carregar` carimba a linha do usuário: aberta, a outra conexão pararia nela.
     s.commit()
-    dados = PaisagemEdicao(versao=1, responsavel_tecnico_informado={"nome": nome})
+    # Com e-mail: o responsável precisa ter (refinamento de campos, PR 8).
+    informado = {"nome": nome, "email": _email(nome)}
+    dados = PaisagemEdicao(versao=1, responsavel_tecnico_informado=informado)
     editar_paisagem(s, ativo_id, dados, autor)
 
 
@@ -84,7 +90,8 @@ def test_quem_nao_define_responsaveis_e_recusado_sem_esperar_a_trava_da_pessoa(c
             try:
                 autor = carregar(s, leitor.id)
                 s.commit()
-                dados = PaisagemEdicao(versao=1, responsavel_negocio_informado={"nome": nome})
+                informado = {"nome": nome, "email": _email(nome)}
+                dados = PaisagemEdicao(versao=1, responsavel_negocio_informado=informado)
                 editar_paisagem(s, a, dados, autor)
                 desfecho["r"] = "gravou"
             except Exception as erro:  # noqa: BLE001

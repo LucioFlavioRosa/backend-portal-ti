@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -461,8 +461,13 @@ def capabilities(
     sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte, impacto: UUID | None = None
 ) -> CapabilitiesSaida:
     visiveis = recorte.aplicar(todos)
+    # Componente técnico fica num bloco à parte, fora da leitura de sobreposição e lacuna
+    # (refinamento de campos, PR 8): "Infraestrutura" inflava o "Suporte corporativo".
+    componentes = [a for a in visiveis if a.natureza == "componente"]
     por_funcao: dict[str, list[UUID]] = defaultdict(list)
     for a in visiveis:
+        if a.natureza == "componente":
+            continue
         for f in a.funcoes:
             por_funcao[f].append(a.id)
     estados = (
@@ -520,6 +525,7 @@ def capabilities(
         funcoes_com_varios=sum(1 for f in todas if len(por_funcao.get(f.id, ())) >= 2),
         total_vinculos=sum(len(v) for v in por_funcao.values()),
         blocos=blocos,
+        componentes=[a.id for a in sorted(componentes, key=lambda x: x.nome)],
     )
 
 
@@ -946,8 +952,16 @@ def avaliacao(todos: Sequence[AtivoNaBase], recorte: Recorte) -> AvaliacaoSaida:
     )
 
 
-def busca(todos: Sequence[AtivoNaBase], recorte: Recorte, q: str, limite: int | None) -> BuscaSaida:
-    """Por nome, descrição, responsável e tecnologia. Quem bate no nome vem antes."""
+def busca(
+    todos: Sequence[AtivoNaBase],
+    recorte: Recorte,
+    q: str,
+    limite: int | None,
+    nomes_das_funcoes: Mapping[str, str] | None = None,
+) -> BuscaSaida:
+    """Por nome, descrição, responsável, tecnologia, área usuária e função do mapa (PR 8 do
+    refinamento: "jurídico" traz os sistemas do jurídico). Quem bate no nome vem antes."""
+    funcoes = nomes_das_funcoes or {}
     termo = nome_normalizado(q)
     if not termo:
         return BuscaSaida(q=q, total=0, resultados=[])
@@ -965,6 +979,8 @@ def busca(todos: Sequence[AtivoNaBase], recorte: Recorte, q: str, limite: int | 
                 a.responsavel_tecnico or "",
                 a.responsavel_negocio or "",
                 *(t.nome for t in a.tecnologias),
+                *a.areas,
+                *(funcoes.get(f, "") for f in a.funcoes),
             )
         ):
             peso = 2

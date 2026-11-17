@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AtivoDaBase(BaseModel):
@@ -140,6 +140,8 @@ class CapabilitiesSaida(BaseModel):
     funcoes_com_varios: int
     total_vinculos: int
     blocos: list[BlocoNoMapa]
+    #: Componentes técnicos: o bloco "Tecnologia (componentes de TI)", à parte do mapa.
+    componentes: list[UUID] = Field(default_factory=list)
 
 
 class AtivoMini(BaseModel):

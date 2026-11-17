@@ -753,6 +753,14 @@ Os números, todos sobre a mesma base:
 
 ### 13.2 Mapa de Capabilities
 
+**Componentes técnicos à parte** (refinamento de campos, PR 8): ficam no bloco "Tecnologia (componentes de TI)" (`componentes` em `GET /api/capabilities`), fora da leitura de sobreposição e lacuna.
+
+**Busca** (PR 8): acha também pela área usuária e pela função do mapa.
+
+**Responsável é uma pessoa com e-mail** (PR 8): responsável técnico e de negócio só se gravam com uma pessoa que tenha e-mail (do diretório ou do cadastro); nome sem e-mail é 422. A carga continua podendo gravar nome sem e-mail.
+
+**Descontinuar** (PR 8): o pedido aceita `motivo` e `substituido_por` (outro ativo em uso), que vão para o evento do histórico. Não há reativação (P23, P44).
+
 Para cada função e bloco do mapa: quantos ativos ativos, e quais. Funções com 0,
 1 ou 2+ sistemas. Com uma simulação ativa, colore o que **para** e o que fica
 **parcial**.

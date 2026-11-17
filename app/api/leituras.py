@@ -11,11 +11,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic_core import to_json
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
-from app.banco.tabelas_vocabulario import SituacaoAtivo
+from app.banco.tabelas_vocabulario import Funcao, SituacaoAtivo
 from app.casos_de_uso import base_do_inventario, ler_telas, manter_organizacao
 from app.casos_de_uso.cache_de_leituras import CacheDeLeituras, Fotografia, cache_para
 from app.configuracao import Configuracao, obter_configuracao
@@ -217,6 +218,6 @@ def busca(
 ) -> BuscaSaida:
     """O texto digitado não vira chave: expulsaria as telas. A base por baixo é a guardada."""
     conferir_situacao(sessao, situacao)
-    return ler_telas.busca(
-        base_guardada(sessao, cache), Recorte(torre=torre, situacao=situacao), q, limite
-    )
+    base = base_guardada(sessao, cache)
+    nomes = {f.id: f.nome for f in sessao.scalars(select(Funcao))}
+    return ler_telas.busca(base, Recorte(torre=torre, situacao=situacao), q, limite, nomes)

@@ -61,10 +61,17 @@ def n2(sessao, torre_id: str) -> N2:
     return registro
 
 
-def pessoa(sessao, *, usuario: Usuario | None = None) -> Pessoa:
+_SEM = object()
+
+
+def pessoa(sessao, *, usuario: Usuario | None = None, email=_SEM) -> Pessoa:
+    """Com e-mail, como o responsável precisa ter (refinamento de campos, PR 8)."""
+    s = sufixo()
+    if email is _SEM:
+        email = usuario.email if usuario else f"pessoa.{s}@exemplo.invalid"
     registro = Pessoa(
-        nome=f"Pessoa {sufixo()}",
-        email=usuario.email if usuario else None,
+        nome=f"Pessoa {s}",
+        email=email,
         usuario_id=usuario.id if usuario else None,
         versao=1,
     )

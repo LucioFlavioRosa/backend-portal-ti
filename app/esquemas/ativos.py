@@ -174,6 +174,13 @@ class VersaoEntrada(BaseModel):
     versao: int
 
 
+class DesativacaoEntrada(VersaoEntrada):
+    """Os dois opcionais (refinamento de campos, PR 8): vão para o histórico."""
+
+    motivo: str | None = Field(default=None, max_length=1000)
+    substituido_por: UUID | None = None
+
+
 class AtivoResumo(BaseModel):
     id: UUID
     nome: str

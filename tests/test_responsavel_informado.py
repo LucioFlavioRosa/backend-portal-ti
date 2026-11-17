@@ -54,56 +54,35 @@ def test_email_de_pessoa_ja_cadastrada_usa_o_cadastro(cliente, sessao, ficha):
     assert _quantas(sessao, email=conta.email) == 1
 
 
-def test_nome_digitado_que_nao_existe_cria_a_pessoa_sem_email(cliente, sessao, ficha):
-    plataforma = apoio.entra_com_papel(cliente, sessao)
-    nome = f"Fulana Digitada {apoio.sufixo()}"
-    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado={"nome": f"  {nome} "})
-    assert r.status_code == 200, r.text
-    criada = sessao.scalars(select(Pessoa).where(Pessoa.nome == nome)).one()
-    assert criada.email is None and criada.usuario_id is None
-    assert r.json()["paisagem"]["responsavel_tecnico_nome"] == nome
-
-
-def test_nome_digitado_de_quem_ja_existe_usa_o_cadastro_sem_acento_nem_caixa(
-    cliente, sessao, ficha
-):
+def test_nome_sem_email_e_recusado_e_nao_cria_pessoa(cliente, sessao, ficha):
+    """Refinamento de campos, PR 8 (substitui o nome livre do PR #30): o responsável é uma
+    pessoa com e-mail. Vale para nome novo, para quem já existe sem e-mail e para homônimos."""
     marca = apoio.sufixo()
-    existente = Pessoa(nome=f"João Conceição {marca}", versao=1)
-    sessao.add(existente)
+    sessao.add(Pessoa(nome=f"Ana Lima {marca}", versao=1))
     sessao.flush()
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    informado = {"nome": f"joao conceicao {marca}"}
-    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado=informado)
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["responsavel_tecnico_id"] == str(existente.id)
+    for nome in (f"Fulana Digitada {marca}", f"ana lima {marca}"):
+        r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado={"nome": nome})
+        assert r.status_code == 422, r.text
+        assert "e-mail" in r.json()["detalhe"]
+    assert _quantas(sessao, nome=f"Fulana Digitada {marca}") == 0
 
 
-def test_o_mesmo_nome_novo_nos_dois_campos_cadastra_uma_pessoa(cliente, sessao, ficha):
+def test_o_mesmo_responsavel_novo_nos_dois_campos_cadastra_uma_pessoa(cliente, sessao, ficha):
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    nome = f"Mesma Pessoa {apoio.sufixo()}"
+    s = apoio.sufixo()
+    nome, email = f"Mesma Pessoa {s}", f"mesma.{s}@exemplo.invalid"
     r = _paisagem(
         cliente,
         plataforma,
         ficha,
-        responsavel_tecnico_informado={"nome": nome},
-        responsavel_negocio_informado={"nome": nome.upper()},
+        responsavel_tecnico_informado={"nome": nome, "email": email},
+        responsavel_negocio_informado={"nome": nome.upper(), "email": email.upper()},
     )
     assert r.status_code == 200, r.text
     p = r.json()["paisagem"]
     assert p["responsavel_tecnico_id"] == p["responsavel_negocio_id"]
-    assert _quantas(sessao, nome=nome) == 1
-
-
-def test_homonimos_pedem_escolher_na_lista(cliente, sessao, ficha):
-    marca = apoio.sufixo()
-    sessao.add_all([Pessoa(nome=f"Ana Lima {marca}", versao=1) for _ in range(2)])
-    sessao.flush()
-    plataforma = apoio.entra_com_papel(cliente, sessao)
-    informado = {"nome": f"Ana Lima {marca}"}
-    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado=informado)
-    assert r.status_code == 422, r.text
-    assert "escolha na lista" in r.json()["detalhe"]
-    assert _quantas(sessao, nome=f"Ana Lima {marca}") == 2
+    assert _quantas(sessao, email=email) == 1
 
 
 def test_id_e_nome_juntos_sao_recusados(cliente, sessao, ficha):
