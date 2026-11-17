@@ -1,5 +1,5 @@
 {
- "_leia": "Extraído do protótipo v55 (template.html) em 05/11/2026. É a fonte dos seeds de pergunta. Pseudonaturezas em so_para_naturezas: ext_aegea = extensão com subtipo aegea; ext_terceiro = extensão com subtipo terceiro; produto = ativo marcado como produto digital no registro. Refinado em 16/11/2026 pelo README de refinamento de campos (PR 2): destino (ficha, restrita, retirada), restrita_a (papéis), nao_se_aplica_a_quem, texto_por_natureza, aceita_evidencia e rotulo_do_complemento.",
+ "_leia": "Extraído do protótipo v55 (template.html) em 05/11/2026. É a fonte dos seeds de pergunta. Pseudonaturezas em so_para_naturezas: ext_aegea = extensão com subtipo aegea; ext_terceiro = extensão com subtipo terceiro; produto = ativo marcado como produto digital no registro. Refinado em 16/11/2026 pelo README de refinamento de campos (PR 2): destino (ficha, restrita, retirada), restrita_a (papéis), nao_se_aplica_a_quem, texto_por_natureza, aceita_evidencia e rotulo_do_complemento. Ajustado em 17/11/2026 pela análise dos campos (simulação de jornadas): t1 restrita; o6 vira o9 (faixa) e o10 (centro de custo); a5 vira a6 e a7; o5 é número.",
  "camada_1_campos": [
   {
    "nome": "O que faz",
@@ -339,8 +339,11 @@
    "dica_por_gestao": null,
    "dica_por_natureza": null,
    "ordem": 7,
-   "destino": "ficha",
-   "restrita_a": null,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -576,14 +579,14 @@
    "id": "o5",
    "camada": 3,
    "secao": "donos",
-   "texto": "Número aproximado de usuários",
+   "texto": "Número aproximado de usuários ativos",
    "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "numero",
    "tipo_dependencia": null,
    "opcoes": null,
    "dica": null,
-   "exemplo": "Ex.: 1.050 usuários ativos",
+   "exemplo": "Ex.: 1050",
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "modulo",
@@ -614,6 +617,73 @@
    "opcoes": null,
    "dica": null,
    "exemplo": "Ex.: R$ 480 mil/ano · CC 4100-TI",
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 16,
+   "destino": "retirada",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
+  },
+  {
+   "id": "o9",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Faixa de custo anual",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Até R$ 100 mil",
+    "De R$ 100 mil a R$ 500 mil",
+    "De R$ 500 mil a R$ 2 milhões",
+    "Acima de R$ 2 milhões"
+   ],
+   "dica": "Somando licença, sustentação e infraestrutura no ano.",
+   "exemplo": null,
+   "so_para_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "modulo"
+   ],
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 16,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
+  },
+  {
+   "id": "o10",
+   "camada": 3,
+   "secao": "donos",
+   "texto": "Centro de custo",
+   "nivel": "profunda",
+   "opcional_na_basica": false,
+   "tipo_resposta": "texto",
+   "tipo_dependencia": null,
+   "opcoes": null,
+   "dica": null,
+   "exemplo": "Ex.: 4100-TI",
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "modulo"
@@ -1308,6 +1378,72 @@
    "dica_por_gestao": null,
    "dica_por_natureza": null,
    "ordem": 37,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
+  },
+  {
+   "id": "a6",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Se ele falhar, quem percebe primeiro?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Alerta automático do monitoramento",
+    "A equipe que cuida da automação",
+    "A área que usa o resultado",
+    "Ninguém, até alguém reclamar"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 37,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
+  },
+  {
+   "id": "a7",
+   "camada": 4,
+   "secao": "impacto",
+   "texto": "Em quanto tempo a falha costuma ser percebida?",
+   "nivel": "intermediaria",
+   "opcional_na_basica": false,
+   "tipo_resposta": "opcoes",
+   "tipo_dependencia": null,
+   "opcoes": [
+    "Em minutos",
+    "Em algumas horas",
+    "No dia seguinte",
+    "Em dias ou mais"
+   ],
+   "dica": null,
+   "exemplo": null,
+   "so_para_naturezas": [
+    "automacao"
+   ],
+   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_gestoes": null,
+   "texto_por_gestao": null,
+   "dica_por_gestao": null,
+   "dica_por_natureza": null,
+   "ordem": 38,
    "destino": "ficha",
    "restrita_a": null,
    "nao_se_aplica_a_quem": null,
@@ -1333,7 +1469,7 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 38,
+   "ordem": 39,
    "destino": "restrita",
    "restrita_a": [
     "plataforma"

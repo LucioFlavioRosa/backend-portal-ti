@@ -305,6 +305,13 @@ A dispensa devolve o **motivo**, em texto.
 - **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") e i10 ("Link
   (opcional)") aceitam um complemento, guardado só com "Sim".
 - **Evidência** só em o3, o4, o8, i4, i5 e i11 (`aceita_evidencia`).
+- **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
+  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. o6 sai e dá
+  lugar a o9 (faixa de custo anual, em opções) e o10 (centro de custo), as duas restritas.
+  a5 sai e dá lugar a a6 (quem percebe primeiro) e a7 (em quanto tempo), em opções. o5
+  é `numero`: grava-se só o inteiro, sem o separador de milhar.
+- **A retirada que era restrita continua restrita** no histórico e nas evidências:
+  `restrita_a` fica guardado, e só quem tem o papel lê o que já foi respondido.
 - A tabela completa das mudanças está na §3.2 do README; o catálogo em
   `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
 

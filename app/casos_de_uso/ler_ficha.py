@@ -48,6 +48,7 @@ from app.dominio.perguntas import (
     Pergunta,
     Variante,
     herdadas,
+    le_o_respondido,
     natureza_casa,
     obrigatorias,
     opcionais,
@@ -645,12 +646,8 @@ def _item_da_trilha(
 def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHistorico]:
     buscar_ativo(sessao, id)
     papel = papel_de(usuario)
-    # A restrita some do histórico de quem não a vê; a retirada continua no histórico.
-    escondidas = {
-        p.id
-        for p in catalogo_de_perguntas(sessao)
-        if p.destino == "restrita" and not pode_ver(p, papel)
-    }
+    # A restrita some do histórico de quem não a vê, mesmo retirada; a retirada aberta fica.
+    escondidas = {p.id for p in catalogo_de_perguntas(sessao) if not le_o_respondido(p, papel)}
     eventos = sessao.execute(
         select(AtivoEvento, Usuario.nome)
         .outerjoin(Usuario, Usuario.id == AtivoEvento.por)

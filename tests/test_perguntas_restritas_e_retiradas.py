@@ -74,33 +74,33 @@ def test_restrita_aparece_para_a_plataforma_e_nao_conta(cliente, sessao):  # noq
     a, _ = _profunda(cliente, sessao)
     ficha = cliente.get(f"/api/ativos/{a['id']}").json()
     perguntas = _perguntas(ficha)
-    assert {"d4", "o6", "s6", "s8", "i9"} <= perguntas.keys()
-    assert perguntas["o6"]["restrita"] is True
-    assert perguntas["o6"]["obrigatoria"] is False
-    assert not {p["chave"] for p in ficha["pendencias"]} & {"d4", "o6", "s6", "s8", "i9"}
+    assert {"d4", "o10", "s6", "s8", "i9"} <= perguntas.keys()
+    assert perguntas["o10"]["restrita"] is True
+    assert perguntas["o10"]["obrigatoria"] is False
+    assert not {p["chave"] for p in ficha["pendencias"]} & {"d4", "o10", "s6", "s8", "i9"}
 
 
 def test_restrita_nao_aparece_para_quem_so_edita_a_propria_ficha(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     perguntas = _perguntas(cliente.get(f"/api/ativos/{a['id']}").json())
-    assert not perguntas.keys() & {"d4", "o6", "s6", "s8", "i9", "t2", "c3", "e3"}
+    assert not perguntas.keys() & {"d4", "o10", "s6", "s8", "i9", "t2", "c3", "e3"}
     assert "o4" in perguntas
 
 
 def test_gravar_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     dono = _responsavel_da_ficha(cliente, sessao, a, csrf)
-    r = _responder(cliente, dono, a, "o6", valor="R$ 10 mil/ano")
+    r = _responder(cliente, dono, a, "o10", valor="CC 4100")
     assert r.status_code == 403, r.text
-    assert sessao.get(Resposta, (a["id"], "o6")) is None
+    assert sessao.get(Resposta, (a["id"], "o10")) is None
 
 
 def test_gravar_restrita_com_o_papel_vale(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
-    r = _responder(cliente, csrf, a, "o6", valor="R$ 10 mil/ano · CC 4100")
+    r = _responder(cliente, csrf, a, "o10", valor="CC 4100-TI")
     assert r.status_code == 200, r.text
-    assert _perguntas(r.json())["o6"]["resposta"] == "R$ 10 mil/ano · CC 4100"
+    assert _perguntas(r.json())["o10"]["resposta"] == "CC 4100-TI"
 
 
 def test_i9_so_a_plataforma(cliente, sessao):  # noqa: F811
@@ -112,13 +112,13 @@ def test_i9_so_a_plataforma(cliente, sessao):  # noqa: F811
 
 def test_historico_esconde_a_restrita_de_quem_nao_ve(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
-    assert _responder(cliente, csrf, a, "o6", valor="R$ 10 mil/ano").status_code == 200
+    assert _responder(cliente, csrf, a, "o10", valor="CC 4100").status_code == 200
     campos = {i.get("campo") for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()}
-    assert "o6" in campos
+    assert "o10" in campos
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     itens = cliente.get(f"/api/ativos/{a['id']}/historico").json()
-    assert "o6" not in {i.get("campo") for i in itens}
-    assert not any("10 mil" in (i.get("valor_novo") or "") for i in itens)
+    assert "o10" not in {i.get("campo") for i in itens}
+    assert not any("4100" in (i.get("valor_novo") or "") for i in itens)
 
 
 def test_evidencia_em_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
@@ -126,7 +126,7 @@ def test_evidencia_em_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
     dono = _responsavel_da_ficha(cliente, sessao, a, csrf)
     r = cliente.post(
         f"/api/ativos/{a['id']}/evidencias",
-        data={"pergunta_id": "o6"},
+        data={"pergunta_id": "o10"},
         files={"arquivo": ("contrato.pdf", b"%PDF-1.7 teste", "application/pdf")},
         headers=dono,
     )
@@ -196,11 +196,11 @@ def test_critico_na_intermediaria_pede_i5_e_i8(cliente, sessao):  # noqa: F811
 def test_o_catalogo_so_traz_a_restrita_para_quem_ve(cliente, sessao):  # noqa: F811
     apoio.entra_com_papel(cliente, sessao, "leitura")
     ids = {p["id"] for p in cliente.get("/api/perguntas").json()}
-    assert not ids & {"d4", "o6", "i9", "c2", "i2"}
+    assert not ids & {"d4", "o10", "i9", "c2", "i2"}
     assert "o4" in ids
     apoio.entra_com_papel(cliente, sessao)
     ids = {p["id"] for p in cliente.get("/api/perguntas").json()}
-    assert {"d4", "o6", "i9"} <= ids
+    assert {"d4", "o10", "i9"} <= ids
     assert not ids & {"c2", "i2"}
 
 
@@ -229,7 +229,7 @@ def _evidencia(sessao, a, pergunta_id):  # noqa: F811
 
 def test_baixar_evidencia_de_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
-    e = _evidencia(sessao, a, "o6")
+    e = _evidencia(sessao, a, "o10")
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     r = cliente.get(f"/api/ativos/{a['id']}/evidencias/{e.id}")
     assert r.status_code == 403, r.text
@@ -237,7 +237,7 @@ def test_baixar_evidencia_de_restrita_sem_o_papel_e_403(cliente, sessao):  # noq
 
 def test_historico_esconde_a_evidencia_da_restrita(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
-    _evidencia(sessao, a, "o6")
+    _evidencia(sessao, a, "o10")
     _evidencia(sessao, a, "o4")
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     evidencias = [
