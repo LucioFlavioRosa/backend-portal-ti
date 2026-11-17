@@ -82,6 +82,18 @@ class Identidade:
     entra_object_id: str
     email: str
     nome: str
+    #: A claim `groups` (o app registra "groups" no token) e se é convidado B2B.
+    grupos: tuple[str, ...] = ()
+    externo: bool = False
+
+
+def grupos_e_externo(claims: dict) -> tuple[tuple[str, ...], bool]:
+    """Convidado B2B: `acct` = 1 (claim opcional) ou `#EXT#` no UPN. Na dúvida, não é
+    convidado só se o token disser; quem decide o papel é `provisionar`."""
+    grupos = tuple(str(g) for g in (claims.get("groups") or ()))
+    upn = str(claims.get("upn") or claims.get("preferred_username") or "")
+    externo = claims.get("acct") == 1 or "#ext#" in upn.lower()
+    return grupos, externo
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,8 +269,11 @@ class ClienteEntraId:
         if not email:
             raise FalhaNoLogin("Token sem e-mail.")
 
+        grupos, externo = grupos_e_externo(claims)
         return Identidade(
             entra_object_id=str(oid),
             email=str(email),
             nome=str(claims.get("name") or email),
+            grupos=grupos,
+            externo=externo,
         )

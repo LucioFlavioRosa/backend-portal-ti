@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Tecnologia
-from app.banco.tabelas_organizacao import N2, LiderDaTi, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTi, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     BlocoDeCapability,
     CamadaArquitetura,
@@ -27,6 +27,7 @@ from app.casos_de_uso import simular_parada
 from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, ORDEM_DA_TORRE, ORDEM_DO_N2
 from app.dominio.avaliacao import cobertura
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
+from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import (
     FORA_DO_PADRAO,
     SEM_SUPORTE_PADRAO,
@@ -67,6 +68,8 @@ from app.esquemas.leituras import (
     ItemRadar,
     LiderNaArvore,
     LinhaDoTempo,
+    MinhaFicha,
+    MinhasFichasSaida,
     N2NaArvore,
     Numero,
     NumerosDoInicio,
@@ -358,12 +361,15 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         ),
     ]
 
-    por_responsavel: dict[str, list[AtivoNaBase]] = defaultdict(list)
+    # Pendência por torre e N2, nunca por pessoa (refinamento de campos, PR 7): a tela é aberta
+    # a todos, e o ranking por nome expunha quem tinha mais itens.
+    por_grupo: dict[str, list[AtivoNaBase]] = defaultdict(list)
     for a in visiveis:
-        if a.responsavel_tecnico:
-            por_responsavel[a.responsavel_tecnico].append(a)
+        if a.pendencias:
+            torre = a.torre_nome or "Sem torre"
+            por_grupo[f"{torre} · {a.n2_nome}" if a.n2_nome else f"{torre} · sem N2"].append(a)
     ranking = sorted(
-        por_responsavel.items(), key=lambda x: (-sum(a.pendencias for a in x[1]), x[0])
+        por_grupo.items(), key=lambda x: (-sum(a.pendencias for a in x[1]), x[0])
     )[:RANKING_DE_FICHAS]
 
     n = len(visiveis)
@@ -410,7 +416,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         sinais=[s for s in sinais if s],
         fichas_a_completar=[
             FichaACompletar(
-                responsavel=nome,
+                grupo=nome,
                 sistemas=_ids(lista),
                 n_sistemas=len(lista),
                 completude=_media(lista),
@@ -421,6 +427,34 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         onde_roda=onde,
         vinculos=sum(len(a.funcoes) for a in visiveis),
     )
+
+
+def minhas_fichas(
+    sessao: Session, base: Sequence[AtivoNaBase], usuario: UsuarioAtual
+) -> MinhasFichasSaida:
+    """As fichas em que a pessoa do usuário responde: cada um vê só a própria lista (PR 7)."""
+    pessoas = set(sessao.scalars(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id)))
+    fichas = []
+    for a in base:
+        if a.situacao == "desativado":
+            continue
+        for papel, pessoa in (
+            ("Responsável técnico", a.responsavel_tecnico_id),
+            ("Responsável de negócio", a.responsavel_negocio_id),
+        ):
+            if pessoa in pessoas:
+                fichas.append(
+                    MinhaFicha(
+                        id=a.id,
+                        nome=a.nome,
+                        papel=papel,
+                        completude=round(a.completude * 100),
+                        pendencias=a.pendencias,
+                    )
+                )
+                break
+    fichas.sort(key=lambda f: (-f.pendencias, f.nome))
+    return MinhasFichasSaida(fichas=fichas)
 
 
 def capabilities(

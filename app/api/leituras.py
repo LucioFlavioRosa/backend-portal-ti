@@ -33,6 +33,7 @@ from app.esquemas.leituras import (
     BuscaSaida,
     CapabilitiesSaida,
     InicioSaida,
+    MinhasFichasSaida,
     OndeRodaSaida,
     PadroesSaida,
     PlataformasSaida,
@@ -110,6 +111,14 @@ def inicio(
     return tela(
         sessao, cache, recorte, "inicio", lambda base: ler_telas.inicio(sessao, base, recorte)
     )
+
+
+@rotas.get("/inicio/minhas-fichas")
+def minhas_fichas(
+    sessao: SessaoDoPedido, usuario: QuemLe, cache: CacheDoPedido
+) -> MinhasFichasSaida:
+    """Por pessoa e fora do cache das telas: cada um vê só a própria lista (PR 7)."""
+    return ler_telas.minhas_fichas(sessao, base_guardada(sessao, cache), usuario)
 
 
 @rotas.get("/capabilities", response_model=CapabilitiesSaida)

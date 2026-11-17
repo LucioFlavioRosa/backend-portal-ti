@@ -418,6 +418,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 selo_dias_para_vencer=estado.dias_para_vencer,
                 suporte=suporte,
                 radar=pior_radar(a.natureza, hosp, para_regra),
+                responsavel_tecnico_id=a.responsavel_tecnico_id,
+                responsavel_negocio_id=a.responsavel_negocio_id,
             )
         )
     return base

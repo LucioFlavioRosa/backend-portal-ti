@@ -146,6 +146,7 @@ MATRIZ: dict[tuple[str, str], str] = {
         ("GET", f"/api/{tela}"): "le_inventario"
         for tela in (
             "inicio",
+            "inicio/minhas-fichas",
             "capabilities",
             "tech-for-business",
             "tech-for-tech/onde-roda",

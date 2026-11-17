@@ -735,6 +735,8 @@ lista vazia de áreas ou funções e resposta vazia ou em "Não sei".
 
 ### 13.1 Início
 
+**Pessoas não viram ranking** (README de refinamento de campos, PR 7): nas telas abertas a todos, pendência e risco aparecem por torre, N2 ou ativo, nunca por pessoa. "Fichas a completar" agrupa por torre e N2 (`grupo`); o nome aparece só como quem responde, sem número ao lado. **Minhas fichas** (`GET /api/inicio/minhas-fichas`) lista, para cada pessoa, só as fichas em que ela é responsável técnica ou de negócio. A Tech for Business não mostra completude nem "sem responsável" por líder ou N2, e as listas de sistemas só mostram a completude a quem edita fichas.
+
 Os números, todos sobre a mesma base:
 
 - sistemas em uso;

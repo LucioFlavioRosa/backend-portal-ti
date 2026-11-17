@@ -84,3 +84,8 @@ Igual ao back-reputacional (`docs/SEGURANCA.md` §10 de lá): o primeiro login
 cria o usuário sem papel. O papel `plataforma` é concedido por um `update`
 manual, documentado em `docs/DEPLOY.md`. A 0004 impede revogar o último
 administrador.
+
+
+## Leitura para quem chega (README de refinamento de campos, PR 7)
+
+Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o papel **Leitura**, com leitura em todas as torres. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem papel, à espera de quem administra acessos. A regra só preenche o vazio: não troca papel já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem papel. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).

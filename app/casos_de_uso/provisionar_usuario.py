@@ -6,9 +6,15 @@ O provisionamento cria a IDENTIDADE e não decide AUTORIZAÇÃO. `papel_id` e
 `usuario_escopo` são concedidos por alguém com `administra_acessos`, pela tela
 de administração de acessos; o login apenas os lê.
 
-Quem chega pela primeira vez nasce sem papel nenhum — autenticado e autorizado a
-nada. É o comportamento correto para convidado B2B: adivinhar permissão para
-quem acabou de chegar de fora é o erro que se quer evitar.
+Quem chega de fora (convidado B2B, pessoa externa) nasce sem papel nenhum —
+autenticado e autorizado a nada: adivinhar permissão para quem acabou de chegar
+de fora é o erro que se quer evitar.
+
+A exceção (README de refinamento de campos, PR 7, item 3): **membro do grupo do
+Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o papel **Leitura**, com
+leitura em todas as torres, no primeiro login. Vale também para quem foi
+pré-cadastrado sem papel; nunca troca um papel já concedido nem reativa conta
+desativada. A data da concessão fica em `papel_concedido_em`, e o login, em `acesso_log`.
 """
 
 from __future__ import annotations
@@ -54,6 +60,8 @@ def provisionar(
     email: str,
     nome: str,
     papel_inicial: Perfil | None = None,
+    membro_do_grupo: bool = False,
+    externo: bool = False,
 ) -> UsuarioAtual:
     """Encontra o usuário pelo `oid` do diretório, ou o cria.
 
@@ -112,6 +120,13 @@ def provisionar(
         # administra saber que há alguém à espera.
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
+
+    # Leitura para quem é do grupo e não é de fora (PR 7 do refinamento): só no vazio.
+    if membro_do_grupo and not externo and registro.ativo and registro.papel_id is None:
+        registro.papel_id = _id_do_papel(sessao, Perfil.LEITURA)
+        registro.acesso_irrestrito = True
+        registro.papel_concedido_em = agora
+        sessao.flush()
 
     _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
