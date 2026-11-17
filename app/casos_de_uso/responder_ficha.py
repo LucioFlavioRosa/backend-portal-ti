@@ -16,7 +16,7 @@ from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
     catalogo_de_perguntas,
-    contexto_do_ativo,
+    contexto_lido,
     fonte_dos_derivados,
     montar_ficha,
     pergunta_que_vale,
@@ -31,7 +31,7 @@ from app.dominio.erros import Conflito
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.perguntas import resolver
 from app.dominio.politica import exigir_edicao_da_ficha
-from app.dominio.respostas import valor_da_resposta
+from app.dominio.respostas import complemento_da_resposta, valor_da_resposta
 from app.esquemas.ativos import Ficha, RespostaEdicao
 
 RESPOSTA_DESATUALIZADA = (
@@ -43,6 +43,7 @@ RESPOSTA_DESATUALIZADA = (
 def esvaziar(r: Resposta, autor_id: UUID | None) -> None:
     """A linha fica, com a versão andando: se recomeçasse, uma gravação antiga passaria."""
     r.valor = ""
+    r.complemento = None
     r.nao_sei = False
     r.origem = "declarada"
     r.derivada_de = None
@@ -65,23 +66,27 @@ def responder(
     a = buscar_ativo(sessao, id, trava=True)
     # De novo com a linha travada: a torre ou o responsável podem ter mudado no intervalo.
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-    ctx = contexto_do_ativo(a)
-    pergunta = pergunta_que_vale(sessao, pergunta_id, ctx)
+    ctx = contexto_lido(sessao, a)
+    pergunta = pergunta_que_vale(sessao, pergunta_id, ctx, autor)
     resolvida = reaproveitar(resolver(pergunta, ctx), fonte_dos_derivados(sessao, a))
     valor = valor_da_resposta(resolvida, dados.valor, nao_sei=dados.nao_sei)
+    complemento = complemento_da_resposta(pergunta, valor, dados.complemento)
 
     atual = sessao.get(Resposta, (a.id, pergunta_id))
     if (atual.versao if atual else 0) != dados.versao:
         raise Conflito(RESPOSTA_DESATUALIZADA)
 
     marcar_autor_na_sessao(sessao, autor.id)
-    if (valor or "") != (atual.valor if atual else ""):
+    if (valor or "") != (atual.valor if atual else "") or (
+        atual and valor and complemento != atual.complemento
+    ):
         quebrar_selo(sessao, a.id, [f"Resposta alterada: {pergunta.texto}"], autor.id)
     if valor is None:
         if atual and atual.valor:
             esvaziar(atual, autor.id)
     elif atual:
         atual.valor = valor
+        atual.complemento = complemento
         atual.nao_sei = dados.nao_sei
         atual.origem = "declarada"
         atual.derivada_de = None
@@ -94,6 +99,7 @@ def responder(
                 ativo_id=a.id,
                 pergunta_id=pergunta_id,
                 valor=valor,
+                complemento=complemento,
                 nao_sei=dados.nao_sei,
                 origem="declarada",
                 respondida_por=autor.id,
@@ -119,7 +125,7 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
             for pid, r in gravadas.items()
         },
         catalogo_de_perguntas(sessao),
-        contexto_do_ativo(a),
+        contexto_lido(sessao, a),
     )
     for pid in plano.apagar:
         esvaziar(gravadas[pid], None)

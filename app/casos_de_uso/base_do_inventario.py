@@ -215,7 +215,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     por_contexto: dict = {}
 
     def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
-        ctx = contexto_do_ativo(a)
+        ctx = contexto_do_ativo(a, tuple(hospedagens.get(a.id, ())))
         if ctx not in por_contexto:
             pedidas = frozenset(p.id for p in obrigatorias(perguntas, ctx))
             por_contexto[ctx] = (pedidas, pedidas | {p.id for p in opcionais(perguntas, ctx)})

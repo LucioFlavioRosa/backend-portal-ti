@@ -156,13 +156,16 @@ def test_perguntas_trazem_camada_nivel_dispensa_e_variante(cliente, sessao):
     perguntas = {p["id"]: p for p in cliente.get("/api/perguntas").json()}
     assert len(perguntas) == 48
     assert not perguntas.keys() & {"a1", "m1", "i3"}
-    o1 = perguntas["o1"]
-    assert o1["camada"] == 3
-    assert o1["nivel"] in {"intermediaria", "profunda"}
-    assert {v["codigo"] for v in o1["variantes"]} == {"fornecedor", "isolada"}
-    assert perguntas["o3"]["dispensas"] == [
-        {"por": "natureza", "codigo": "modulo", "motivo": "módulo: herda da plataforma-pai"}
-    ]
+    i5 = perguntas["i5"]
+    assert i5["camada"] == 4
+    assert i5["nivel"] in {"intermediaria", "profunda"}
+    assert {v["codigo"] for v in i5["variantes"]} == {"fornecedor", "isolada"}
+    assert {"por": "natureza", "codigo": "modulo", "motivo": "módulo: herda da plataforma-pai"} in (
+        perguntas["o3"]["dispensas"]
+    )
+    assert {"por": "quem", "codigo": "ti", "motivo": "construído pelo time de TI da Aegea"} in (
+        perguntas["o3"]["dispensas"]
+    )
     ordens = [p["ordem"] for p in perguntas.values()]
     assert ordens == sorted(ordens)
 

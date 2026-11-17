@@ -17,7 +17,7 @@ from app.banco.tabelas_ativos import AtivoEvento, Evidencia
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
-    contexto_do_ativo,
+    contexto_lido,
     pergunta_que_vale,
 )
 from app.dominio.erros import NaoEncontrado
@@ -45,7 +45,7 @@ def anexar(
 ) -> Evidencia:
     a = buscar_ativo(sessao, id)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-    pergunta_que_vale(sessao, pergunta_id, contexto_do_ativo(a))
+    pergunta_que_vale(sessao, pergunta_id, contexto_lido(sessao, a), autor)
 
     blob.exigir_tipo_aceito(arquivo.tipo)
     blob.exigir_tamanho_aceito(arquivo.tamanho, arquivo.tipo)

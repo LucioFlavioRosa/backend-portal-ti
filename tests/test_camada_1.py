@@ -113,7 +113,7 @@ def test_as_perguntas_vem_resolvidas_para_o_ativo(cliente, sessao):
         triagem=["sim", "sim", "sim", "nao"],
     )
     perguntas = {p["id"]: p for c in f["camadas"] for p in c["perguntas"]}
-    assert perguntas["o1"]["texto"].startswith("Quem mais na área")
+    assert perguntas["i5"]["dica"].startswith("Ferramenta na estação do usuário")
     assert any(c["quem_responde"].startswith("Responsável de negócio") for c in f["camadas"])
     obrigatoria = next(p for p in perguntas.values() if p["obrigatoria"])
     assert obrigatoria["resposta"] is None

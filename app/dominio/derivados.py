@@ -87,14 +87,19 @@ def aplicar(
 ) -> PlanoDeDerivados:
     """O que muda nas respostas. Só toca derivado intacto ou pergunta sem resposta."""
     por_id = {p.id: p for p in catalogo}
+    # Pergunta que saiu da ficha guarda o que tem: o derivado não grava nem apaga nela.
+    fora_da_ficha = {pid for pid, p in por_id.items() if p.destino == "retirada"}
     apagar = {
         pergunta
         for pergunta, g in gravadas.items()
         if g.origem == "derivada"
+        and pergunta not in fora_da_ficha
         and (pergunta not in novos or novos[pergunta].valor != g.valor)
     }
     gravar: dict[str, Derivado] = {}
     for pergunta, derivado in novos.items():
+        if pergunta in fora_da_ficha:
+            continue
         p = por_id.get(pergunta)
         if p is None or not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx):
             # Era derivado de quando a pergunta valia: não sobra numa pergunta que não se aplica.

@@ -226,3 +226,13 @@ def test_pergunta_esvaziada_recebe_o_derivado_de_novo():
     fonte = FonteDosDerivados(hospedagens=("saas",))
     gravadas = {"i11": RespostaGravada("", "declarada")}
     assert "i11" in _aplicar(fonte, gravadas).gravar
+
+
+def test_pergunta_retirada_nao_ganha_nem_perde_derivado():
+    """README de refinamento de campos, PR 2: a c2 saiu da ficha e a resposta dela fica."""
+    ctx = ContextoDoAtivo(natureza="desenvolvida", profundidade="intermediaria", gestao="ti")
+    intacta = {"c2": RespostaGravada("Time interno da Aegea", "derivada", "registro")}
+    plano = aplicar({}, intacta, CATALOGO, ctx)
+    assert "c2" not in plano.apagar
+    novo = derivados(replace(FONTE, quem="ti"))
+    assert "c2" not in aplicar(novo, {}, CATALOGO, ctx).gravar

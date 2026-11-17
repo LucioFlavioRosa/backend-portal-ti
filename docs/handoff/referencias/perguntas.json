@@ -1,5 +1,5 @@
 {
- "_leia": "Extraído do protótipo v55 (template.html) em 05/11/2026. É a fonte dos seeds de pergunta. Pseudonaturezas em so_para_naturezas: ext_aegea = extensão com subtipo aegea; ext_terceiro = extensão com subtipo terceiro; produto = ativo marcado como produto digital no registro.",
+ "_leia": "Extraído do protótipo v55 (template.html) em 05/11/2026. É a fonte dos seeds de pergunta. Pseudonaturezas em so_para_naturezas: ext_aegea = extensão com subtipo aegea; ext_terceiro = extensão com subtipo terceiro; produto = ativo marcado como produto digital no registro. Refinado em 16/11/2026 pelo README de refinamento de campos (PR 2): destino (ficha, restrita, retirada), restrita_a (papéis), nao_se_aplica_a_quem, texto_por_natureza, aceita_evidencia e rotulo_do_complemento.",
  "camada_1_campos": [
   {
    "nome": "O que faz",
@@ -159,14 +159,22 @@
    "dica_por_natureza": {
     "automacao": "Registre os sistemas que o robô lê e aqueles em que ele grava."
    },
-   "ordem": 1
+   "ordem": 1,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": {
+    "dados": "De quais sistemas vêm os dados?"
+   },
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "d2",
    "camada": 2,
    "secao": "dep",
    "texto": "De quais serviços de infraestrutura ele depende para funcionar?",
-   "nivel": "intermediaria",
+   "nivel": "profunda",
    "opcional_na_basica": true,
    "tipo_resposta": "dependencias",
    "tipo_dependencia": "infra",
@@ -182,7 +190,13 @@
     "modulo": "A infraestrutura da plataforma-pai já está na ficha dela: registre só o que for próprio do módulo.",
     "automacao": "Feito no Power Automate? A ligação com a Microsoft Power Platform já vem da ferramenta informada na Camada 1."
    },
-   "ordem": 2
+   "ordem": 2,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "d3",
@@ -197,14 +211,22 @@
    "dica": null,
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "dados"
+   ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": {
     "automacao": "Se o robô parar, o que deixa de acontecer no processo?"
    },
-   "ordem": 3
+   "ordem": 3,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "d4",
@@ -224,18 +246,30 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 4
+   "ordem": 4,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "d5",
    "camada": 2,
    "secao": "dep",
-   "texto": "Ele alimenta algum relatório ou indicador oficial? Qual?",
+   "texto": "Ele alimenta algum indicador regulatório ou oficial?",
    "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não"
+   ],
    "dica": null,
    "exemplo": "Ex.: indicador regulatório de perdas",
    "so_para_naturezas": null,
@@ -244,7 +278,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 5
+   "ordem": 5,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": "Qual?"
   },
   {
    "id": "a2",
@@ -270,7 +310,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 6
+   "ordem": 6,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "t1",
@@ -292,7 +338,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 7
+   "ordem": 7,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "t2",
@@ -318,7 +370,16 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 8
+   "ordem": 8,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "b1",
@@ -340,7 +401,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 9
+   "ordem": 9,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "b2",
@@ -367,30 +434,42 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 10
+   "ordem": 10,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o1",
    "camada": 3,
    "secao": "donos",
-   "texto": "Quem substitui o responsável técnico e consegue operar ou corrigir quando ele não está?",
-   "nivel": "intermediaria",
+   "texto": "Existe pelo menos uma segunda pessoa que opera ou corrige o sistema?",
+   "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não"
+   ],
    "dica": null,
-   "exemplo": "Nome ou “ninguém”",
+   "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
-   "texto_por_gestao": {
-    "fornecedor": "Quem mais na área sabe administrar o sistema e resolver problemas quando o responsável não está?",
-    "isolada": "Quem mais na área sabe usar, configurar e resolver problemas na ferramenta?"
-   },
+   "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 11
+   "ordem": 11,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o2",
@@ -403,6 +482,7 @@
    "tipo_dependencia": null,
    "opcoes": [
     "Equipe interna da Aegea",
+    "Fábrica de software contratada",
     "AMS (sustentação terceirizada)",
     "Fornecedor do produto",
     "Misto: interna + terceiros",
@@ -423,7 +503,13 @@
    "dica_por_natureza": {
     "modulo": "Normalmente o mesmo time que sustenta a plataforma-pai."
    },
-   "ordem": 12
+   "ordem": 12,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o3",
@@ -439,26 +525,37 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo"
+    "modulo",
+    "dados"
    ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 13
+   "ordem": 13,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": [
+    "ti",
+    "area",
+    "livre"
+   ],
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o4",
    "camada": 3,
    "secao": "donos",
-   "texto": "Fornecedor, tipo de contrato e contato para abrir chamados",
+   "texto": "Tipo de contrato",
    "nivel": "profunda",
    "opcional_na_basica": false,
    "tipo_resposta": "texto",
    "tipo_dependencia": null,
    "opcoes": null,
    "dica": null,
-   "exemplo": "Ex.: SaaS por assinatura; suporte 24×7 pelo portal",
+   "exemplo": "Ex.: assinatura anual com suporte 24×7",
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "modulo"
@@ -467,30 +564,43 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 14
+   "ordem": 14,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o5",
    "camada": 3,
    "secao": "donos",
-   "texto": "Quantas pessoas usam e quantas licenças foram contratadas?",
+   "texto": "Número aproximado de usuários",
    "nivel": "profunda",
    "opcional_na_basica": false,
    "tipo_resposta": "texto",
    "tipo_dependencia": null,
    "opcoes": null,
    "dica": null,
-   "exemplo": "Ex.: 1.200 licenças, 1.050 usuários ativos",
+   "exemplo": "Ex.: 1.050 usuários ativos",
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "modulo",
-    "automacao"
+    "automacao",
+    "componente"
    ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 15
+   "ordem": 15,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o6",
@@ -512,7 +622,16 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 16
+   "ordem": 16,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o7",
@@ -534,7 +653,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 17
+   "ordem": 17,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "c1",
@@ -561,7 +686,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 18
+   "ordem": 18,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "c2",
@@ -590,7 +721,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 19
+   "ordem": 19,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "c3",
@@ -617,7 +754,16 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 20
+   "ordem": 20,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "m2",
@@ -643,13 +789,19 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 21
+   "ordem": 21,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "e1",
    "camada": 3,
    "secao": "donos",
-   "texto": "Se uma atualização do sistema principal quebrar esta extensão, quem corrige?",
+   "texto": "Quando o sistema principal é atualizado, quem testa e corrige esta extensão?",
    "nivel": "intermediaria",
    "opcional_na_basica": false,
    "tipo_resposta": "opcoes",
@@ -670,7 +822,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 22
+   "ordem": 22,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "e3",
@@ -692,14 +850,23 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 23
+   "ordem": 23,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "p1",
    "camada": 3,
    "secao": "donos",
    "texto": "Quem é o Product Owner (a pessoa que decide as prioridades do produto)?",
-   "nivel": "intermediaria",
+   "nivel": "profunda",
    "opcional_na_basica": false,
    "tipo_resposta": "texto",
    "tipo_dependencia": null,
@@ -714,7 +881,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 24
+   "ordem": 24,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "p2",
@@ -736,7 +909,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 25
+   "ordem": 25,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "o8",
@@ -751,8 +930,7 @@
     "99,9% ou mais",
     "99,5%",
     "99% ou menos",
-    "Sem SLA contratado",
-    "Não se aplica (interno)"
+    "Sem SLA contratado"
    ],
    "dica": "Percentual do tempo em que o fornecedor se compromete a manter o sistema no ar. Ex.: 99,5% permite cerca de 3,6 horas fora do ar por mês.",
    "exemplo": null,
@@ -768,7 +946,17 @@
     "fornecedor": "Está no contrato assinado pela área. Sem SLA, a Aegea não tem como cobrar a disponibilidade."
    },
    "dica_por_natureza": null,
-   "ordem": 26
+   "ordem": 26,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": [
+    "ti",
+    "area",
+    "livre"
+   ],
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i11",
@@ -792,7 +980,8 @@
    "nao_se_aplica_a_naturezas": [
     "modulo",
     "extensao",
-    "automacao"
+    "automacao",
+    "dados"
    ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
@@ -800,7 +989,13 @@
     "fornecedor": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001)."
    },
    "dica_por_natureza": null,
-   "ordem": 27
+   "ordem": 27,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i2",
@@ -820,27 +1015,42 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 28
+   "ordem": 28,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i10",
    "camada": 4,
    "secao": "impacto",
-   "texto": "Onde está a documentação?",
-   "nivel": "intermediaria",
+   "texto": "Existe documentação?",
+   "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não"
+   ],
    "dica": null,
-   "exemplo": "Link ou “não existe”",
+   "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 29
+   "ordem": 29,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": "Link (opcional)"
   },
   {
    "id": "i4",
@@ -873,21 +1083,26 @@
     "fornecedor": "Responsabilidade do fornecedor: registre a evidência (contrato/SLA, relatório SOC 2 ou ISO 27001)."
    },
    "dica_por_natureza": null,
-   "ordem": 30
+   "ordem": 30,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i5",
    "camada": 4,
    "secao": "impacto",
-   "texto": "Existe cópia de segurança (backup)? A restauração já foi testada?",
+   "texto": "A recuperação foi testada nos últimos 12 meses (backup restaurado ou teste de desastre)?",
    "nivel": "profunda",
    "opcional_na_basica": false,
    "tipo_resposta": "opcoes",
    "tipo_dependencia": null,
    "opcoes": [
-    "Restauração testada nos últimos 12 meses",
-    "Existe, restauração nunca testada",
-    "Não existe",
+    "Sim",
+    "Não",
     "Responsabilidade do fornecedor (SaaS)"
    ],
    "dica": null,
@@ -905,20 +1120,30 @@
     "isolada": "Ferramenta na estação do usuário: os arquivos de trabalho estão no OneDrive/SharePoint ou só no computador?"
    },
    "dica_por_natureza": null,
-   "ordem": 31
+   "ordem": 31,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i6",
    "camada": 4,
    "secao": "impacto",
-   "texto": "Ele é monitorado? Por qual ferramenta, e quem recebe o alerta?",
+   "texto": "Ele é monitorado?",
    "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não",
+    "Responsabilidade do fornecedor (SaaS)"
+   ],
    "dica": null,
-   "exemplo": "Ex.: Zabbix → plantão N2",
+   "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "automacao"
@@ -929,7 +1154,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 32
+   "ordem": 32,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i7",
@@ -953,7 +1184,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 33
+   "ordem": 33,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i8",
@@ -972,12 +1209,20 @@
    "dica": null,
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "componente"
+   ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 34
+   "ordem": 34,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i12",
@@ -1002,7 +1247,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 35
+   "ordem": 35,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "e2",
@@ -1028,7 +1279,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 36
+   "ordem": 36,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "a5",
@@ -1050,7 +1307,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 37
+   "ordem": 37,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i9",
@@ -1070,7 +1333,15 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 38
+   "ordem": 38,
+   "destino": "restrita",
+   "restrita_a": [
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s1",
@@ -1094,7 +1365,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 39
+   "ordem": 39,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s2",
@@ -1120,7 +1397,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 40
+   "ordem": 40,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s3",
@@ -1147,7 +1430,13 @@
    "dica_por_natureza": {
     "automacao_to": "Considere também acesso remoto de fornecedores às unidades."
    },
-   "ordem": 41
+   "ordem": 41,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s4",
@@ -1167,7 +1456,9 @@
    "dica": "SSO = o mesmo login da rede da Aegea (Microsoft). Senha própria = usuário e senha que só valem neste sistema.",
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": null,
+   "nao_se_aplica_a_naturezas": [
+    "componente"
+   ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": {
@@ -1177,7 +1468,13 @@
    "dica_por_natureza": {
     "automacao": "Para robôs, a conta usada é registrada na pergunta própria logo abaixo."
    },
-   "ordem": 42
+   "ordem": 42,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "a4",
@@ -1204,7 +1501,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 43
+   "ordem": 43,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s5",
@@ -1226,7 +1529,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 44
+   "ordem": 44,
+   "destino": "retirada",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s6",
@@ -1246,20 +1555,32 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 45
+   "ordem": 45,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s7",
    "camada": 5,
    "secao": "dados",
-   "texto": "Existem usuários compartilhados, contas de serviço ou chaves de acesso? Onde ficam guardados e quando são trocados?",
+   "texto": "Existem contas de serviço ou chaves de acesso guardadas fora do cofre de senhas?",
    "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não"
+   ],
    "dica": null,
-   "exemplo": "Ex.: 2 contas de serviço no cofre de senhas, troca anual",
+   "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "automacao"
@@ -1268,7 +1589,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 46
+   "ordem": 46,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s8",
@@ -1289,13 +1616,23 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "automacao"
+    "automacao",
+    "componente"
    ],
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 47
+   "ordem": 47,
+   "destino": "restrita",
+   "restrita_a": [
+    "arquitetura",
+    "plataforma"
+   ],
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   },
   {
    "id": "s9",
@@ -1304,11 +1641,14 @@
    "texto": "Existe informação que só está neste sistema?",
    "nivel": "profunda",
    "opcional_na_basica": false,
-   "tipo_resposta": "texto",
+   "tipo_resposta": "sim_nao",
    "tipo_dependencia": null,
-   "opcoes": null,
+   "opcoes": [
+    "Sim",
+    "Não"
+   ],
    "dica": null,
-   "exemplo": "Ex.: histórico de leituras desde 2012",
+   "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
     "automacao"
@@ -1317,7 +1657,13 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 48
+   "ordem": 48,
+   "destino": "ficha",
+   "restrita_a": null,
+   "nao_se_aplica_a_quem": null,
+   "texto_por_natureza": null,
+   "aceita_evidencia": false,
+   "rotulo_do_complemento": null
   }
  ],
  "registro": {

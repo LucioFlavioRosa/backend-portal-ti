@@ -178,7 +178,8 @@ def test_salvar_aparece_nas_duas_pontas(cliente, csrf, area):
 
 
 def test_ligacao_salva_conta_como_resposta_e_tira_a_pendencia(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, triagem=INTERMEDIARIA)
+    # A d2 é da Profunda desde o refinamento de campos (PR 2).
+    a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "nao"])
     b = _ativo(cliente, csrf, area)
     assert "d2" in {p["chave"] for p in a["pendencias"]}
     r = _salvar(cliente, csrf, a, ligacoes=[_infra(b["id"], a["id"])])

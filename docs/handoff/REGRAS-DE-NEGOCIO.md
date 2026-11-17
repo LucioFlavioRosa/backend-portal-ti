@@ -243,6 +243,27 @@ São 48 perguntas, com estes campos em `perguntas.json → perguntas`:
 
 A dispensa devolve o **motivo**, em texto.
 
+**Refinamento de campos (README de 16/11/2026, PR 2):**
+
+- **Destino.** Toda pergunta tem um destino: `ficha` (como acima), `restrita` (sai da
+  ficha; só os papéis de `restrita_a` leem e gravam, e o back confere com 403) ou
+  `retirada` (não se pergunta nem se mostra). Restrita e retirada **nunca** são
+  obrigatórias nem opcionais, e as respostas já gravadas ficam no banco e no histórico.
+  Restritas: d4, o6, s6, s8, t2, c3, e3 (Arquitetura e Plataforma) e i9 (Plataforma).
+  Retiradas: o7, i2, i12, i7, s5, b1, c2, e2. O histórico esconde a restrita de quem
+  não a vê.
+- **Dispensa por quem construiu e por hospedagem.** A ordem é gestão, natureza, quem
+  (`respostas_do_registro.quem`) e hospedagem. o3 e o8 são dispensadas para `quem` em
+  `ti`, `area` e `livre`. A hospedagem dispensa quando é a única do ativo (provisório,
+  P25); nenhuma pergunta usa ainda.
+- **Crítico na Intermediária.** Com profundidade `intermediaria` e criticidade `Alta`
+  ou `Crítica`, `i5` e `i8` passam a ser obrigatórias, salvo dispensa.
+- **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") e i10 ("Link
+  (opcional)") aceitam um complemento, guardado só com "Sim".
+- **Evidência** só em o3, o4, o8, i4, i5 e i11 (`aceita_evidencia`).
+- A tabela completa das mudanças está na §3.2 do README; o catálogo em
+  `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
+
 **Na Básica, `d1`, `d2` e `d3` aparecem como opcionais:** podem ser
 respondidas, alimentam o Impacto e **não** viram pendência.
 
@@ -259,9 +280,9 @@ quando dispensada.
 - `fornecedor` e `isolada`: vira "Responsável de negócio", com o acréscimo
   ", com apoio do fornecedor" no caso de `fornecedor`.
 
-Contagem esperada no v55 (só perguntas sem natureza):
+Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 
-- [ ] Intermediária = **13** gerais; Profunda = **32** gerais. Em automação, 10 perguntas gerais deixam de valer e entram as próprias de robô.
+- [ ] Intermediária = **9** gerais; Profunda = **22** gerais (README de refinamento de campos, §1). Em automação, perguntas gerais deixam de valer e entram as próprias de robô.
 - [ ] Básica não exige nada além da Camada 1, e as três de dependência aparecem como opcionais.
 - [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
 - [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
@@ -275,7 +296,8 @@ completude = ( Σ campos Camada 1 aplicáveis [ok = 1, proposta = 0,5, falta = 0
 ```
 
 Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio:
-"Não sei" conta como respondida.
+"Não sei" conta como respondida (muda no PR 5 do refinamento de campos). Pergunta
+restrita ou retirada não entra na conta.
 
 ---
 
@@ -290,7 +312,7 @@ isso o servidor reaproveita.
 |---|---|---|---|
 | `s1` | "Não" | triagem 2 (dados pessoais) = não **e** origem `declarada` | `registro` |
 | `o2` | "Fornecedor do produto" / "Área de negócio + TI" / "A própria área de negócio" | gestão `fornecedor` / `compartilhada` / `isolada` | `registro` |
-| `c2` | "Time interno da Aegea" / "Fábrica de software contratada" | `quem` = `ti` / `fabrica` | `registro` |
+| `c2` | "Time interno da Aegea" / "Fábrica de software contratada" | `quem` = `ti` / `fabrica` | `registro` — **retirada** no refinamento de campos: o derivado não grava nem apaga mais nela; o PR 3 deriva a `o2` de `quem` |
 | `i11`, `i4`, `i5` | "Responsabilidade do fornecedor (SaaS)" | onde roda é **só** `saas` **e** não foi recusado | `onde_roda` |
 
 **Regras de gravação:**

@@ -133,8 +133,8 @@ def ler(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> Ficha:
 
 
 @rotas.get("/ativos/{id}/historico")
-def historico(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID) -> list[ItemDoHistorico]:
-    return ler_ficha.historico(sessao, id)
+def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoHistorico]:
+    return ler_ficha.historico(sessao, id, usuario)
 
 
 @rotas.patch("/ativos/{id}/paisagem")

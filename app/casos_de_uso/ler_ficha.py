@@ -37,7 +37,7 @@ from app.dominio.completude import (
 )
 from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
 from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
-from app.dominio.erros import NaoEncontrado, RegraViolada
+from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
@@ -48,6 +48,7 @@ from app.dominio.perguntas import (
     natureza_casa,
     obrigatorias,
     opcionais,
+    pode_ver,
     quem_responde,
     resolver,
 )
@@ -102,9 +103,17 @@ def catalogo_de_perguntas(sessao: Session) -> tuple[Pergunta, ...]:
             ordem=p.ordem,
             dispensas=tuple(dispensas.get(p.id, ())),
             variantes=tuple(variantes.get(p.id, ())),
+            destino=p.destino,
+            restrita_a=tuple(p.restrita_a or ()),
+            aceita_evidencia=p.aceita_evidencia,
+            rotulo_do_complemento=p.rotulo_do_complemento,
         )
         for p in sessao.scalars(select(PerguntaRegistro).order_by(PerguntaRegistro.ordem))
     )
+
+
+def papel_de(usuario: UsuarioAtual) -> str | None:
+    return usuario.papel.codigo if usuario.papel else None
 
 
 def buscar_ativo(sessao: Session, id: UUID, *, trava: bool = False) -> Ativo:
@@ -162,14 +171,22 @@ def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
     )
 
 
-def contexto_do_ativo(a: Ativo) -> ContextoDoAtivo:
+def contexto_do_ativo(a: Ativo, hospedagens: tuple[str, ...]) -> ContextoDoAtivo:
+    """Onde ele roda vem de quem chama: a base já leu todas as hospedagens de uma vez."""
     return ContextoDoAtivo(
         natureza=a.natureza,
         profundidade=a.profundidade,
         gestao=a.modelo_gestao,
         subtipo=a.subtipo_extensao,
         produto_digital=a.produto_digital,
+        quem=(a.respostas_do_registro or {}).get("quem"),
+        hospedagens=tuple(hospedagens),
+        criticidade=a.criticidade,
     )
+
+
+def contexto_lido(sessao: Session, a: Ativo) -> ContextoDoAtivo:
+    return contexto_do_ativo(a, _hospedagens_de(sessao, a))
 
 
 def _fonte(
@@ -202,13 +219,20 @@ def fonte_dos_derivados(sessao: Session, a: Ativo) -> FonteDosDerivados:
     return _fonte(a, _triagem_de(sessao, a), _hospedagens_de(sessao, a))
 
 
-def pergunta_que_vale(sessao: Session, pergunta_id: str, ctx: ContextoDoAtivo) -> Pergunta:
+def pergunta_que_vale(
+    sessao: Session, pergunta_id: str, ctx: ContextoDoAtivo, usuario: UsuarioAtual
+) -> Pergunta:
     if pergunta_id == FERRAMENTA_DA_AUTOMACAO.id:
         pergunta = FERRAMENTA_DA_AUTOMACAO
     else:
         pergunta = next((p for p in catalogo_de_perguntas(sessao) if p.id == pergunta_id), None)
     if pergunta is None:
         raise NaoEncontrado("Pergunta não encontrada.")
+    if pergunta.destino == "retirada":
+        raise RegraViolada("Esta pergunta saiu da ficha e não recebe mais respostas.")
+    # A restrita é conferida aqui, no back: esconder na tela não basta.
+    if not pode_ver(pergunta, papel_de(usuario)):
+        raise NaoAutorizado("Esta pergunta é restrita a quem decide sobre ela.")
     if not natureza_casa(pergunta, ctx):
         raise RegraViolada("Esta pergunta não vale para a natureza deste ativo.")
     return pergunta
@@ -273,7 +297,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
     )
-    ctx = contexto_do_ativo(a)
+    ctx = contexto_do_ativo(a, hospedagens)
     catalogo = catalogo_de_perguntas(sessao)
     pedidas = obrigatorias(catalogo, ctx)
     ids_pedidas = {p.id for p in pedidas}
@@ -319,8 +343,13 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
+            complemento=gravada.complemento if tem_valor else None,
+            rotulo_do_complemento=p.rotulo_do_complemento,
+            aceita_evidencia=p.aceita_evidencia,
+            restrita=p.destino == "restrita",
         )
 
+    papel = papel_de(usuario)
     camadas = [
         CamadaDaFichaSaida(
             numero=c.numero,
@@ -329,7 +358,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             quem_responde=quem_responde(c.quem_responde, a.modelo_gestao),
             por_que=c.por_que,
             perguntas=[
-                _pergunta(p) for p in catalogo if p.camada == c.numero and natureza_casa(p, ctx)
+                _pergunta(p)
+                for p in catalogo
+                if p.camada == c.numero and natureza_casa(p, ctx) and pode_ver(p, papel)
             ],
         )
         for c in sessao.scalars(select(CamadaDaFicha).order_by(CamadaDaFicha.numero))
@@ -494,8 +525,15 @@ def _item_da_trilha(
     )
 
 
-def historico(sessao: Session, id: UUID) -> list[ItemDoHistorico]:
+def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHistorico]:
     buscar_ativo(sessao, id)
+    papel = papel_de(usuario)
+    # A restrita some do histórico de quem não a vê; a retirada continua no histórico.
+    escondidas = {
+        p.id
+        for p in catalogo_de_perguntas(sessao)
+        if p.destino == "restrita" and not pode_ver(p, papel)
+    }
     eventos = sessao.execute(
         select(AtivoEvento, Usuario.nome)
         .outerjoin(Usuario, Usuario.id == AtivoEvento.por)
@@ -520,6 +558,6 @@ def historico(sessao: Session, id: UUID) -> list[ItemDoHistorico]:
     ]
     for x, nome in alteracoes:
         item = _item_da_trilha(x, nome, textos)
-        if item:
+        if item and not (item.tipo == "resposta" and item.campo in escondidas):
             itens.append(item)
     return sorted(itens, key=lambda i: i.ocorrido_em, reverse=True)[:TETO_DO_HISTORICO]
