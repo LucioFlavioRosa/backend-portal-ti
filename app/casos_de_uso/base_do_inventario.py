@@ -40,6 +40,8 @@ from app.banco.tabelas_vocabulario import (
 )
 from app.casos_de_uso.consultar_dependencias import lado_da_ligacao, outro_da_ligacao
 from app.casos_de_uso.ler_ficha import (
+    FONTE_DA_FERRAMENTA,
+    NATUREZAS_DENTRO_DO_PAI,
     catalogo_de_perguntas,
     contexto_do_ativo,
     esta_na_fila,
@@ -63,12 +65,11 @@ from app.dominio.dependencias import (
 )
 from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
 from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
-from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, obrigatorias, opcionais
+from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, herdadas, obrigatorias, opcionais
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import FatoDatado, Quebra, avaliar
 
 _SISTEMA = RelogioDoSistema()
-FONTE_DA_FERRAMENTA = f"resposta:{FERRAMENTA_DA_AUTOMACAO.id}"
 
 
 def _agrupar(linhas: Iterable[tuple]) -> dict:
@@ -214,8 +215,17 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     perguntas = catalogo_de_perguntas(sessao)
     por_contexto: dict = {}
 
+    def _herda_de(a: Ativo) -> str | None:
+        """A mesma regra de `ler_ficha.de_quem_herda`, com o que a base já leu."""
+        if a.natureza in NATUREZAS_DENTRO_DO_PAI:
+            return nomes.get(a.pai_id) if a.pai_id else None
+        if not herdadas(a.natureza, (a.respostas_do_registro or {}).get("quem")):
+            return None
+        plataformas = ferramenta_de.get(a.id)
+        return nomes.get(plataformas[0]) if plataformas else None
+
     def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
-        ctx = contexto_do_ativo(a, tuple(hospedagens.get(a.id, ())))
+        ctx = contexto_do_ativo(a, tuple(hospedagens.get(a.id, ())), _herda_de(a))
         if ctx not in por_contexto:
             pedidas = frozenset(p.id for p in obrigatorias(perguntas, ctx))
             por_contexto[ctx] = (pedidas, pedidas | {p.id for p in opcionais(perguntas, ctx)})
@@ -318,6 +328,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None
             ),
             criticidade=a.criticidade,
+            criticidade_origem=a.criticidade_origem,
             tolerancia=a.tolerancia,
             ferramenta_da_automacao=resp.get(FERRAMENTA_DA_AUTOMACAO.id),
             origens_das_tecnologias=tuple(origens),

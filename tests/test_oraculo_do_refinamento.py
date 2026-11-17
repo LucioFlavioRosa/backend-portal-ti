@@ -1,18 +1,13 @@
 """Seção 10 do README de refinamento de campos: as obrigatórias esperadas na Intermediária.
 
-Os casos reais do teste E2E. O esperado é o conjunto final, já com a herança do sistema
-principal e da plataforma (PR 3): obrigatória é o que a pessoa responde mais o que vem
-derivado; o herdado sai. B, C e E dependem da herança e ficam marcados até o PR 3.
+Os casos reais do teste E2E. Obrigatória é o que a pessoa responde mais o que vem derivado;
+o herdado do sistema principal ou da plataforma (`herda_de`, PR 3) sai.
 """
 
 import pytest
 
 from app.dominio.perguntas import ContextoDoAtivo, obrigatorias
 from tests.apoio_de_perguntas import CATALOGO
-
-HERANCA_DO_PR_3 = pytest.mark.xfail(
-    strict=True, reason="a herança do pai e da plataforma entra no PR 3 do refinamento"
-)
 
 #: Nenhum caso pede estas na Intermediária (§10, última frase antes da Básica).
 FORA_DA_INTERMEDIARIA = {"o1", "i2", "i10", "p1", "b1", "t2", "e2", "c2"}
@@ -35,10 +30,10 @@ CASOS = [
             profundidade="intermediaria",
             gestao="ti",
             criticidade="Alta",
+            herda_de="ERP Exemplo",
         ),
         {"d1", "d3", "m2", "s1", "i8"},
         id="B-contas-a-pagar",
-        marks=HERANCA_DO_PR_3,
     ),
     pytest.param(
         ContextoDoAtivo(
@@ -47,10 +42,10 @@ CASOS = [
             profundidade="intermediaria",
             gestao="ti",
             criticidade="Alta",
+            herda_de="ERP Exemplo",
         ),
         {"d1", "d3", "o2", "o3", "e1", "i8", "s1"},
         id="C-captura-de-notas",
-        marks=HERANCA_DO_PR_3,
     ),
     pytest.param(
         ContextoDoAtivo(
@@ -64,10 +59,11 @@ CASOS = [
         id="D-agendamento-de-vistoria",
     ),
     pytest.param(
-        ContextoDoAtivo(natureza="dados", profundidade="intermediaria", gestao="ti"),
+        ContextoDoAtivo(
+            natureza="dados", profundidade="intermediaria", gestao="ti", herda_de="Power BI"
+        ),
         {"d1", "s1", "o2", "s3"},
         id="E-painel-de-inadimplencia",
-        marks=HERANCA_DO_PR_3,
     ),
     pytest.param(
         ContextoDoAtivo(

@@ -18,6 +18,7 @@ from app.banco.tabelas_ativos import (
     AtivoFuncao,
     AtivoHospedagem,
     CamadaDaFicha,
+    Dependencia,
     Evidencia,
     Resposta,
     Triagem,
@@ -45,6 +46,7 @@ from app.dominio.perguntas import (
     Dispensa,
     Pergunta,
     Variante,
+    herdadas,
     natureza_casa,
     obrigatorias,
     opcionais,
@@ -171,7 +173,35 @@ def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
     )
 
 
-def contexto_do_ativo(a: Ativo, hospedagens: tuple[str, ...]) -> ContextoDoAtivo:
+#: A ligação que a ferramenta (a `a3`) cria entre o ativo e a plataforma em que ele roda.
+FONTE_DA_FERRAMENTA = f"resposta:{FERRAMENTA_DA_AUTOMACAO.id}"
+NATUREZAS_DENTRO_DO_PAI = frozenset({"modulo", "extensao"})
+
+
+def de_quem_herda(sessao: Session, a: Ativo) -> Ativo | None:
+    """§4.2 do refinamento: módulo e extensão herdam do sistema principal; dados e low-code,
+    da plataforma ligada pela ferramenta. Sem de quem herdar, nada é herdado."""
+    quem = (a.respostas_do_registro or {}).get("quem")
+    if a.natureza in NATUREZAS_DENTRO_DO_PAI:
+        return sessao.get(Ativo, a.pai_id) if a.pai_id else None
+    if not herdadas(a.natureza, quem):
+        return None
+    plataforma = sessao.scalar(
+        select(Dependencia.destino_id)
+        .where(
+            Dependencia.origem_id == a.id,
+            Dependencia.fonte == FONTE_DA_FERRAMENTA,
+            Dependencia.destino_id.is_not(None),
+        )
+        .order_by(Dependencia.criado_em)
+        .limit(1)
+    )
+    return sessao.get(Ativo, plataforma) if plataforma else None
+
+
+def contexto_do_ativo(
+    a: Ativo, hospedagens: tuple[str, ...], herda_de: str | None = None
+) -> ContextoDoAtivo:
     """Onde ele roda vem de quem chama: a base já leu todas as hospedagens de uma vez."""
     return ContextoDoAtivo(
         natureza=a.natureza,
@@ -182,11 +212,13 @@ def contexto_do_ativo(a: Ativo, hospedagens: tuple[str, ...]) -> ContextoDoAtivo
         quem=(a.respostas_do_registro or {}).get("quem"),
         hospedagens=tuple(hospedagens),
         criticidade=a.criticidade,
+        herda_de=herda_de,
     )
 
 
 def contexto_lido(sessao: Session, a: Ativo) -> ContextoDoAtivo:
-    return contexto_do_ativo(a, _hospedagens_de(sessao, a))
+    pai = de_quem_herda(sessao, a)
+    return contexto_do_ativo(a, _hospedagens_de(sessao, a), pai.nome if pai else None)
 
 
 def _fonte(
@@ -198,6 +230,7 @@ def _fonte(
         gestao=a.modelo_gestao,
         quem=a.respostas_do_registro.get("quem"),
         hospedagens=hospedagens,
+        natureza=a.natureza,
     )
 
 
@@ -292,12 +325,28 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         hospedagens=hospedagens,
         responsavel_negocio=(str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None),
         criticidade=a.criticidade,
+        criticidade_origem=a.criticidade_origem,
         tolerancia=a.tolerancia,
         ferramenta_da_automacao=_valor(ferramenta),
         origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
     )
-    ctx = contexto_do_ativo(a, hospedagens)
+    pai = de_quem_herda(sessao, a)
+    ctx = contexto_do_ativo(a, hospedagens, pai.nome if pai else None)
+    # O herdado é lido do pai agora, nunca copiado: muda junto quando o pai muda.
+    herdadas_aqui = herdadas(a.natureza, ctx.quem) if pai else frozenset()
+    do_pai = (
+        {
+            r.pergunta_id: r
+            for r in sessao.scalars(
+                select(Resposta).where(
+                    Resposta.ativo_id == pai.id, Resposta.pergunta_id.in_(herdadas_aqui)
+                )
+            )
+        }
+        if pai
+        else {}
+    )
     catalogo = catalogo_de_perguntas(sessao)
     pedidas = obrigatorias(catalogo, ctx)
     ids_pedidas = {p.id for p in pedidas}
@@ -308,6 +357,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     fornecedor = a.respostas_do_registro.get("fornecedor")
 
     def _pergunta(p: Pergunta) -> PerguntaDaFicha:
+        if pai and p.id in herdadas_aqui:
+            return _herdada(p)
         gravada = respostas.get(p.id)
         tem_valor = bool(_valor(gravada))
         # "Não sei" é da pessoa; fora isso, d1 a d4 dizem o que as ligações dizem.
@@ -347,6 +398,33 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
             restrita=p.destino == "restrita",
+        )
+
+    def _herdada(p: Pergunta) -> PerguntaDaFicha:
+        """O valor do pai, só para leitura; sem resposta no pai, fica vazio e sem pendência."""
+        r = resolver(p, ctx)
+        do_pai_p = do_pai.get(p.id)
+        tem = bool(_valor(do_pai_p))
+        return PerguntaDaFicha(
+            id=r.id,
+            texto=r.texto,
+            nivel=r.nivel,
+            tipo_resposta=r.tipo_resposta,
+            tipo_dependencia=r.tipo_dependencia,
+            opcoes=list(r.opcoes) if r.opcoes else None,
+            dica=r.dica,
+            exemplo=r.exemplo,
+            obrigatoria=False,
+            opcional=False,
+            motivo_da_dispensa=r.motivo_da_dispensa,
+            resposta=_valor(do_pai_p),
+            nao_sei=bool(tem and do_pai_p.nao_sei),
+            complemento=do_pai_p.complemento if tem else None,
+            rotulo_do_complemento=p.rotulo_do_complemento,
+            aceita_evidencia=False,
+            restrita=p.destino == "restrita",
+            herdada_de_id=pai.id,
+            herdada_de_nome=pai.nome,
         )
 
     papel = papel_de(usuario)

@@ -53,6 +53,8 @@ class PaisagemDoAtivo:
     hospedagens: tuple[str, ...] = ()
     responsavel_negocio: str | None = None
     criticidade: str | None = None
+    #: `derivada` é a proposta que sai da triagem: conta meio (§4.1 do refinamento de campos).
+    criticidade_origem: str | None = None
     tolerancia: str | None = None
     #: `ativo_tecnologia.origem` de cada tecnologia ligada.
     origens_das_tecnologias: tuple[str, ...] = ()
@@ -109,7 +111,11 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "funcoes": _funcoes(p),
         "onde_roda": _onde_roda(p),
         "responsavel_negocio": _preenchido(p.responsavel_negocio),
-        "criticidade": _preenchido(p.criticidade),
+        "criticidade": (
+            PROPOSTA
+            if p.criticidade and p.criticidade_origem == "derivada"
+            else _preenchido(p.criticidade)
+        ),
         "tolerancia": _preenchido(p.tolerancia),
         "tecnologias": _tecnologias(p),
         "ferramenta_da_automacao": (

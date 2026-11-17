@@ -1,0 +1,142 @@
+"""Derivação e herança pela API (README de refinamento de campos, PR 3)."""
+
+from sqlalchemy import select
+
+from app.banco.tabelas_ativos import Ativo, Resposta, Triagem
+from tests import apoio_de_ativos as apoio
+from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
+
+FORNECEDOR = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "fornecedor"}
+INTERMEDIARIA = ["nao", "sim", "sim", "nao"]
+
+
+def _perguntas(ficha) -> dict:
+    return {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
+
+
+def _registrar(cliente, sessao, **ajustes):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    return apoio.registrar(cliente, csrf, apoio.area(sessao).id, **ajustes), csrf
+
+
+def test_saas_deriva_infra_acesso_e_monitoracao(cliente, sessao):  # noqa: F811
+    f, _ = _registrar(
+        cliente,
+        sessao,
+        respostas_do_registro=FORNECEDOR,
+        modelo_gestao="fornecedor",
+        hospedagens=["saas"],
+        triagem=INTERMEDIARIA,
+    )
+    p = _perguntas(f)
+    assert (p["s3"]["resposta"], p["s3"]["derivada_de"]) == ("Pela internet", "onde_roda")
+    assert p["i6"]["resposta"] == "Responsabilidade do fornecedor (SaaS)"
+    d2 = sessao.get(Resposta, (f["id"], "d2"))
+    assert d2.valor == "Não depende de serviços de infraestrutura da Aegea"
+    assert d2.origem == "derivada"
+
+
+def test_saas_com_a_pergunta_3_marcada_registra_a_triagem_como_derivada(cliente, sessao):  # noqa: F811
+    f, _ = _registrar(
+        cliente,
+        sessao,
+        respostas_do_registro=FORNECEDOR,
+        modelo_gestao="fornecedor",
+        hospedagens=["saas"],
+        triagem=INTERMEDIARIA,
+    )
+    t = sessao.scalars(select(Triagem).where(Triagem.ativo_id == f["id"])).one()
+    assert t.origens == ["declarada", "declarada", "derivada", "declarada"]
+
+
+def test_na_aegea_os_dados_ficam_no_brasil(cliente, sessao):  # noqa: F811
+    f, _ = _registrar(cliente, sessao, hospedagens=["azure"], triagem=INTERMEDIARIA)
+    p = _perguntas(f)
+    assert (p["s2"]["resposta"], p["s2"]["derivada_de"]) == ("Brasil", "onde_roda")
+    assert (p["s3"]["resposta"], p["s3"]["derivada_de"]) == ("Internet e rede interna", "registro")
+
+
+def test_processo_critico_propoe_criticidade_alta(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao, triagem=["sim", "sim", "nao", "nao"])
+    assert f["paisagem"]["criticidade"] == "Alta"
+    assert f["paisagem"]["criticidade_origem"] == "derivada"
+    campo = next(c for c in f["camada_1"] if c["chave"] == "criticidade")
+    assert campo["situacao"] == "proposta"
+    r = cliente.patch(
+        f"/api/ativos/{f['id']}/paisagem",
+        json={"versao": f["versao"], "criticidade": "Média"},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["criticidade"] == "Média"
+    assert r.json()["paisagem"]["criticidade_origem"] == "Plataforma"
+
+
+def _modulo_de(cliente, csrf, sessao, pai):  # noqa: F811
+    return apoio.registrar(
+        cliente,
+        csrf,
+        apoio.area(sessao).id,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+            "quem": "fornecedor",
+        },
+        triagem=INTERMEDIARIA,
+    )
+
+
+def test_modulo_le_do_pai_e_nao_tem_pendencia_do_herdado(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    r = cliente.put(
+        f"/api/ativos/{pai['id']}/respostas/s4",
+        json={"valor": "SSO pelo Microsoft Entra ID", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    s4 = _perguntas(m)["s4"]
+    assert s4["resposta"] == "SSO pelo Microsoft Entra ID"
+    assert (s4["herdada_de_id"], s4["herdada_de_nome"]) == (pai["id"], pai["nome"])
+    assert s4["obrigatoria"] is False
+    assert s4["motivo_da_dispensa"] == f"herda de {pai['nome']}"
+    assert sessao.get(Resposta, (m["id"], "s4")) is None, "herança não copia"
+    pendentes = {p["chave"] for p in m["pendencias"]}
+    assert not pendentes & {"o2", "i10", "d2", "s2", "s3", "s4"}
+
+
+def test_mudar_o_pai_muda_o_que_o_modulo_mostra(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    assert _perguntas(m)["s4"]["resposta"] is None
+    cliente.put(
+        f"/api/ativos/{pai['id']}/respostas/s4",
+        json={"valor": "Senha própria do sistema", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
+    depois = cliente.get(f"/api/ativos/{m['id']}").json()
+    assert _perguntas(depois)["s4"]["resposta"] == "Senha própria do sistema"
+
+
+def test_responder_a_herdada_no_modulo_e_422(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    r = cliente.put(
+        f"/api/ativos/{m['id']}/respostas/s4",
+        json={"valor": "SSO pelo Microsoft Entra ID", "nao_sei": False, "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+    assert "herda de" in r.json()["detalhe"]
+
+
+def test_a_base_conta_o_herdado_como_a_ficha(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    ficha = cliente.get(f"/api/ativos/{m['id']}").json()
+    linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == m["id"])
+    assert linha["pendencias"] == len(ficha["pendencias"])
+    assert linha["completude"] == round(ficha["completude"] * 100)
+    assert sessao.get(Ativo, m["id"]).pai_id is not None

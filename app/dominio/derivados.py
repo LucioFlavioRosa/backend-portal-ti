@@ -23,12 +23,17 @@ _SUSTENTACAO_POR_GESTAO = {
     "compartilhada": "Área de negócio + TI",
     "isolada": "A própria área de negócio",
 }
-_QUEM_CONSTRUIU = {
-    "ti": "Time interno da Aegea",
-    "fabrica": "Fábrica de software contratada",
-}
-#: A segunda pergunta da triagem é a de dados pessoais.
+#: A primeira pergunta da triagem é a de processo crítico; a segunda, a de dados pessoais;
+#: a terceira, a de acesso pela internet ou operação por terceiro.
+_TRIAGEM_DE_PROCESSO_CRITICO = 0
 _TRIAGEM_DE_DADOS_PESSOAIS = 1
+_TRIAGEM_DE_INTERNET = 2
+#: Fora do SaaS, o ativo roda na Aegea: os dados ficam no Brasil.
+_HOSPEDAGENS_DA_AEGEA = frozenset({"azure", "onprem", "unidades"})
+SEM_INFRA_DA_AEGEA = "Não depende de serviços de infraestrutura da Aegea"
+CRITICIDADE_PROPOSTA = "Alta"
+#: `ativo.criticidade_origem` da proposta que sai da triagem (conta meio na completude).
+ORIGEM_DA_PROPOSTA = "derivada"
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,7 @@ class FonteDosDerivados:
     quem: str | None = None
     hospedagens: Sequence[str] = ()
     hospedagem_recusada: bool = False
+    natureza: str | None = None
 
 
 @dataclass(frozen=True)
@@ -60,23 +66,79 @@ class PlanoDeDerivados:
     apagar: frozenset[str]
 
 
-def _da_triagem(lista: Sequence[str]) -> str | None:
-    return lista[_TRIAGEM_DE_DADOS_PESSOAIS] if len(lista) > _TRIAGEM_DE_DADOS_PESSOAIS else None
+def _da_triagem(lista: Sequence[str], indice: int = _TRIAGEM_DE_DADOS_PESSOAIS) -> str | None:
+    return lista[indice] if len(lista) > indice else None
+
+
+def _resposta_da_triagem(f: FonteDosDerivados, indice: int) -> str | None:
+    """A resposta só vale se alguém a deu: a da carga (`padrao`) não gera derivado."""
+    if _da_triagem(f.origens, indice) in (None, "padrao"):
+        return None
+    return _da_triagem(f.triagem, indice)
+
+
+def _sustentacao(f: FonteDosDerivados) -> str | None:
+    """A gestão vem antes de quem construiu (provisório, PENDENCIAS P28)."""
+    if f.gestao in _SUSTENTACAO_POR_GESTAO:
+        return _SUSTENTACAO_POR_GESTAO[f.gestao]
+    if f.quem == "fabrica":
+        return "Fábrica de software contratada"
+    if f.quem == "ti" and f.natureza == "desenvolvida":
+        return "Equipe interna da Aegea"
+    return None
 
 
 def derivados(f: FonteDosDerivados) -> dict[str, Derivado]:
-    """Tabela da §6.1. Triagem que veio da carga não gera derivado: ninguém a respondeu."""
+    """Tabela da §6.1 e §4.1 do README de refinamento de campos. Triagem que veio da carga não
+    gera derivado: ninguém a respondeu."""
     saida: dict[str, Derivado] = {}
     if _da_triagem(f.triagem) == "nao" and _da_triagem(f.origens) == "declarada":
         saida["s1"] = Derivado("Não", "registro")
-    if f.gestao in _SUSTENTACAO_POR_GESTAO:
-        saida["o2"] = Derivado(_SUSTENTACAO_POR_GESTAO[f.gestao], "registro")
-    if f.quem in _QUEM_CONSTRUIU:
-        saida["c2"] = Derivado(_QUEM_CONSTRUIU[f.quem], "registro")
-    if tuple(f.hospedagens) == ("saas",) and not f.hospedagem_recusada:
-        for pergunta in ("i11", "i4", "i5"):
+    sustentacao = _sustentacao(f)
+    if sustentacao:
+        saida["o2"] = Derivado(sustentacao, "registro")
+    so_saas = tuple(f.hospedagens) == ("saas",) and not f.hospedagem_recusada
+    if so_saas:
+        for pergunta in ("i11", "i4", "i5", "i6"):
             saida[pergunta] = Derivado(RESPONSABILIDADE_DO_SAAS, "onde_roda")
+        saida["d2"] = Derivado(SEM_INFRA_DA_AEGEA, "onde_roda")
+        saida["s3"] = Derivado("Pela internet", "onde_roda")
+    else:
+        if "saas" not in f.hospedagens and set(f.hospedagens) & _HOSPEDAGENS_DA_AEGEA:
+            saida["s2"] = Derivado("Brasil", "onde_roda")
+        # "Não é SaaS" vale para quem não roda só no SaaS (provisório, PENDENCIAS P29).
+        internet = _resposta_da_triagem(f, _TRIAGEM_DE_INTERNET)
+        if internet == "sim":
+            saida["s3"] = Derivado("Internet e rede interna", "registro")
+        elif internet == "nao":
+            saida["s3"] = Derivado("Rede interna ou VPN/ZTNA", "registro")
     return saida
+
+
+def origens_da_triagem(triagem: Sequence[str], hospedagens: Iterable[str]) -> list[str]:
+    """§4.3: no SaaS a pergunta 3 vem marcada "Sim" no registro. Se continua "Sim", é a
+    derivada; se a pessoa mudou, é declarada."""
+    origens = ["declarada"] * len(triagem)
+    if "saas" in set(hospedagens) and _da_triagem(triagem, _TRIAGEM_DE_INTERNET) == "sim":
+        origens[_TRIAGEM_DE_INTERNET] = ORIGEM_DA_PROPOSTA
+    return origens
+
+
+def criticidade_derivada(
+    triagem: Sequence[str],
+    origens: Sequence[str],
+    atual: str | None,
+    origem_atual: str | None,
+) -> tuple[str | None, str | None]:
+    """Processo crítico na triagem propõe criticidade Alta. A de uma pessoa nunca é trocada;
+    a proposta some quando a triagem deixa de dizer sim."""
+    if atual and origem_atual != ORIGEM_DA_PROPOSTA:
+        return atual, origem_atual
+    critico = (
+        _da_triagem(origens, _TRIAGEM_DE_PROCESSO_CRITICO) not in (None, "padrao")
+        and _da_triagem(triagem, _TRIAGEM_DE_PROCESSO_CRITICO) == "sim"
+    )
+    return (CRITICIDADE_PROPOSTA, ORIGEM_DA_PROPOSTA) if critico else (None, None)
 
 
 def aplicar(

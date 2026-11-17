@@ -96,6 +96,13 @@ class _Evidencia:
     campo: str
 
 
+def _fonte_da_criticidade(f: FatosDaFicha) -> str:
+    # A proposta que sai da triagem (PR 3 do refinamento de campos) não tem quem a declarou.
+    if f.criticidade_origem == "derivada":
+        return "Triagem (proposta)"
+    return f.criticidade_origem or "Ficha"
+
+
 def _faixa_da_tolerancia(horas: int | None) -> int | None:
     if horas is None:
         return None
@@ -105,7 +112,7 @@ def _faixa_da_tolerancia(horas: int | None) -> int | None:
 
 
 def _evidencia_de_processo_critico(f: FatosDaFicha) -> _Evidencia | None:
-    fonte = f.criticidade_origem or "Ficha"
+    fonte = _fonte_da_criticidade(f)
     if f.criticidade in ("Crítica", "Alta"):
         texto = f"a criticidade registrada é {f.criticidade}"
         return _Evidencia("sim", texto, fonte, "criticidade")
@@ -215,7 +222,7 @@ def _criticidade_e_tolerancia(f: FatosDaFicha) -> Divergencia | None:
             f"Criticidade {f.criticidade} significa {_O_QUE_A_FAIXA_DIZ[faixa_c]}, "
             f"mas a tolerância à parada é {f.tolerancia}."
         ),
-        fontes=(f.criticidade_origem or "Ficha", f.tolerancia_origem or "Ficha"),
+        fontes=(_fonte_da_criticidade(f), f.tolerancia_origem or "Ficha"),
         assinatura=f"{f.criticidade}|{f.tolerancia}",
         opcoes=(
             OpcaoDeCorrecao(
