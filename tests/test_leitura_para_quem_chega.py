@@ -84,3 +84,22 @@ def test_as_claims_dizem_o_grupo_e_se_e_convidado():
     assert grupos_e_externo({"acct": 1}) == ((), True)
     assert grupos_e_externo({"upn": "pessoa_exemplo.com#EXT#@aegea.onmicrosoft.com"}) == ((), True)
     assert grupos_e_externo({}) == ((), False)
+
+
+def test_quem_teve_o_papel_revogado_nao_ganha_leitura_de_novo(sessao):
+    """Revisão do Codex do PR 7: a regra vale para quem nunca teve papel concedido."""
+    from datetime import UTC, datetime
+
+    u = _novo(sessao, membro_do_grupo=True, externo=False)
+    registro = sessao.get(Usuario, u.id)
+    registro.papel_id = None  # revogado por quem administra acessos
+    registro.papel_concedido_em = datetime.now(UTC)
+    sessao.flush()
+    provisionar(
+        sessao,
+        entra_object_id=registro.entra_object_id,
+        email=registro.email,
+        nome=registro.nome,
+        membro_do_grupo=True,
+    )
+    assert registro.papel_id is None

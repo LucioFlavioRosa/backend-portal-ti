@@ -121,8 +121,10 @@ def provisionar(
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
 
-    # Leitura para quem é do grupo e não é de fora (PR 7 do refinamento): só no vazio.
-    if membro_do_grupo and not externo and registro.ativo and registro.papel_id is None:
+    # Leitura para quem é do grupo e não é de fora (PR 7 do refinamento): só para quem nunca
+    # teve papel concedido. Quem teve o papel revogado continua sem ele (revisão do Codex).
+    nunca_teve_papel = registro.papel_id is None and registro.papel_concedido_em is None
+    if membro_do_grupo and not externo and registro.ativo and nunca_teve_papel:
         registro.papel_id = _id_do_papel(sessao, Perfil.LEITURA)
         registro.acesso_irrestrito = True
         registro.papel_concedido_em = agora
