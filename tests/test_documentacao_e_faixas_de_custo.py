@@ -81,6 +81,33 @@ def test_responder_de_novo_guarda_o_link_antigo(cliente, sessao):  # noqa: F811
     assert _perguntas(r.json())["i10"]["complemento"] == "https://wiki.exemplo/manual"
 
 
+@pytest.mark.parametrize(
+    "sai",
+    [{"valor": "Não"}, {"valor": "", "nao_sei": True}, {"valor": ""}],
+    ids=["nao", "nao_sei", "limpar"],
+)
+def test_sair_do_sim_e_voltar_guarda_o_link_antigo(cliente, sessao, sai):  # noqa: F811
+    """Sem campo de link, nenhuma transição pode apagar o que já estava gravado."""
+    a, csrf = _profunda(cliente, sessao)
+    sessao.add(
+        Resposta(
+            ativo_id=a["id"],
+            pergunta_id="i10",
+            valor="Sim",
+            complemento="https://wiki.exemplo/manual",
+            origem="carga",
+            versao=1,
+        )
+    )
+    sessao.flush()
+    r = _responder(cliente, csrf, a, "i10", versao=1, **sai)
+    assert r.status_code == 200, r.text
+    assert sessao.get(Resposta, (a["id"], "i10")).complemento == "https://wiki.exemplo/manual"
+    r = _responder(cliente, csrf, a, "i10", valor="Sim", versao=2)
+    assert r.status_code == 200, r.text
+    assert _perguntas(r.json())["i10"]["complemento"] == "https://wiki.exemplo/manual"
+
+
 def test_a_faixa_nova_e_aceita(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     assert _responder(cliente, csrf, a, "o9", valor=FAIXAS[1]).status_code == 200
@@ -112,8 +139,10 @@ def test_faixa_antiga_vira_a_nova(conexao, antes, depois):  # noqa: F811
     a = _ativo(conexao)
     _gravar(conexao, a, "o9", antes)
     conexao.exec_driver_sql(_CONVERSAO)
+    versao = _resposta(conexao, a, "o9").versao
     conexao.exec_driver_sql(_CONVERSAO)  # idempotente
     assert _resposta(conexao, a, "o9").valor == depois
+    assert _resposta(conexao, a, "o9").versao == versao
 
 
 @pytest.mark.parametrize(
@@ -130,5 +159,7 @@ def test_numero_de_usuarios_com_espaco_de_milhar(conexao, antes, depois):  # noq
     a = _ativo(conexao)
     _gravar(conexao, a, "o5", antes)
     conexao.exec_driver_sql(_CONVERSAO)
+    versao = _resposta(conexao, a, "o5").versao
     conexao.exec_driver_sql(_CONVERSAO)
     assert _resposta(conexao, a, "o5").valor == depois
+    assert _resposta(conexao, a, "o5").versao == versao

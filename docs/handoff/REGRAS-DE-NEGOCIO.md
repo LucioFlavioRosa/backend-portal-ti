@@ -306,8 +306,9 @@ A dispensa devolve o **motivo**, em texto.
   guardado só com "Sim".
 - **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
 - **Documentação se anexa, não se linka (17/11/2026, migration 0024).** A i10 perdeu o
-  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento,
-  aparece na ficha só para leitura e é mantido enquanto a resposta não muda.
+  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento:
+  nenhuma resposta o apaga (nem Não, Não sei ou Limpar), e a ficha o mostra, só para leitura,
+  quando a resposta é Sim.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita

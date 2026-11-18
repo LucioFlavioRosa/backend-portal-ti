@@ -42,10 +42,11 @@ RESPOSTA_DESATUALIZADA = (
 )
 
 
-def esvaziar(r: Resposta, autor_id: UUID | None) -> None:
+def esvaziar(r: Resposta, autor_id: UUID | None, *, guardar_complemento: bool = False) -> None:
     """A linha fica, com a versão andando: se recomeçasse, uma gravação antiga passaria."""
     r.valor = ""
-    r.complemento = None
+    if not guardar_complemento:
+        r.complemento = None
     r.nao_sei = False
     r.origem = "declarada"
     r.derivada_de = None
@@ -77,9 +78,10 @@ def responder(
     atual = sessao.get(Resposta, (a.id, pergunta_id))
     if (atual.versao if atual else 0) != dados.versao:
         raise Conflito(RESPOSTA_DESATUALIZADA)
-    # Pergunta que perdeu o complemento (a i10 na 0024): o já informado fica enquanto a
-    # resposta não muda, porque a tela não tem mais campo para reenviá-lo.
-    if not pergunta.rotulo_do_complemento and atual and valor == atual.valor:
+    # Pergunta que perdeu o complemento (a i10 na 0024): a tela não tem mais campo para
+    # reenviá-lo, então nenhuma resposta o apaga. A ficha só o mostra junto do "Sim".
+    sem_campo = not pergunta.rotulo_do_complemento
+    if sem_campo and atual:
         complemento = atual.complemento
 
     marcar_autor_na_sessao(sessao, autor.id)
@@ -89,7 +91,7 @@ def responder(
         quebrar_selo(sessao, a.id, [f"Resposta alterada: {pergunta.texto}"], autor.id)
     if valor is None:
         if atual and atual.valor:
-            esvaziar(atual, autor.id)
+            esvaziar(atual, autor.id, guardar_complemento=sem_campo)
     elif atual:
         atual.valor = valor
         atual.complemento = complemento
