@@ -38,6 +38,7 @@ class Papel(Tabela):
     certifica_ficha: Mapped[bool] = mapped_column(Boolean, default=True)
     administra_acessos: Mapped[bool] = mapped_column(Boolean, default=False)
     administra_dicionarios: Mapped[bool] = mapped_column(Boolean, default=False)
+    mantem_identificadores: Mapped[bool] = mapped_column(Boolean, default=False)
 
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(

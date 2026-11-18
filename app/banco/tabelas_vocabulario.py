@@ -72,6 +72,18 @@ class Profundidade(_Dicionario, Tabela):
     tempo_estimado: Mapped[str | None] = mapped_column(Text)
 
 
+class TipoDeIdentificador(Tabela):
+    """Varreduras na plataforma, V1. O formato fica no dado; o domínio só aplica a regex."""
+
+    __tablename__ = "tipo_de_identificador"
+
+    codigo: Mapped[str] = mapped_column(Text, primary_key=True)
+    rotulo: Mapped[str] = mapped_column(Text)
+    formato: Mapped[str] = mapped_column(Text)
+    exemplo: Mapped[str] = mapped_column(Text)
+    ordem: Mapped[int] = mapped_column(Integer)
+
+
 class TipoTecnologia(_Dicionario, Tabela):
     __tablename__ = "tipo_tecnologia"
 

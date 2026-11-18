@@ -1,0 +1,110 @@
+"""Ler os identificadores técnicos (varreduras na plataforma, V1). Quem chama confere a bandeira."""
+
+from __future__ import annotations
+
+import csv
+import io
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, aliased
+
+from app.banco.tabelas_ativos import Ativo, AtivoIdentificador
+from app.banco.tabelas_vocabulario import TipoDeIdentificador
+from app.esquemas.identificadores import (
+    IdentificadorSaida,
+    LinhaDoMapaDeIdentificadores,
+    OutroAtivo,
+    TipoDeIdentificadorSaida,
+)
+
+
+def outros_ativos(
+    sessao: Session, ativo_id: UUID, tipo: str, valor_normalizado: str
+) -> list[OutroAtivo]:
+    return [
+        OutroAtivo(id=i, nome=n)
+        for i, n in sessao.execute(
+            select(Ativo.id, Ativo.nome)
+            .join(AtivoIdentificador, AtivoIdentificador.ativo_id == Ativo.id)
+            .where(
+                AtivoIdentificador.tipo == tipo,
+                AtivoIdentificador.valor_normalizado == valor_normalizado,
+                AtivoIdentificador.ativo_id != ativo_id,
+            )
+            .order_by(Ativo.nome, Ativo.id)
+        )
+    ]
+
+
+def do_ativo(sessao: Session, ativo_id: UUID) -> list[IdentificadorSaida]:
+    outro = aliased(AtivoIdentificador)
+    linhas = sessao.execute(
+        select(AtivoIdentificador, TipoDeIdentificador.rotulo)
+        .join(TipoDeIdentificador, TipoDeIdentificador.codigo == AtivoIdentificador.tipo)
+        .where(AtivoIdentificador.ativo_id == ativo_id)
+        .order_by(TipoDeIdentificador.ordem, AtivoIdentificador.criado_em)
+    ).all()
+    compartilhados: dict[tuple[str, str], list[OutroAtivo]] = {}
+    if linhas:
+        chaves = {(i.tipo, i.valor_normalizado) for i, _ in linhas}
+        for tipo, normalizado, aid, nome in sessao.execute(
+            select(outro.tipo, outro.valor_normalizado, Ativo.id, Ativo.nome)
+            .join(Ativo, Ativo.id == outro.ativo_id)
+            .where(
+                outro.ativo_id != ativo_id,
+                outro.tipo.in_({t for t, _ in chaves}),
+                outro.valor_normalizado.in_({v for _, v in chaves}),
+            )
+            .order_by(Ativo.nome, Ativo.id)
+        ):
+            if (tipo, normalizado) in chaves:
+                compartilhados.setdefault((tipo, normalizado), []).append(
+                    OutroAtivo(id=aid, nome=nome)
+                )
+    return [
+        IdentificadorSaida(
+            id=i.id,
+            tipo=i.tipo,
+            rotulo=rotulo,
+            valor=i.valor,
+            observacao=i.observacao,
+            criado_em=i.criado_em,
+            outros_ativos=compartilhados.get((i.tipo, i.valor_normalizado), []),
+        )
+        for i, rotulo in linhas
+    ]
+
+
+def tipos(sessao: Session) -> list[TipoDeIdentificadorSaida]:
+    return [
+        TipoDeIdentificadorSaida(codigo=t.codigo, rotulo=t.rotulo, exemplo=t.exemplo)
+        for t in sessao.scalars(select(TipoDeIdentificador).order_by(TipoDeIdentificador.ordem))
+    ]
+
+
+def mapa(sessao: Session, tipo: str | None = None) -> list[LinhaDoMapaDeIdentificadores]:
+    consulta = (
+        select(
+            Ativo.id, Ativo.codigo, Ativo.nome, AtivoIdentificador.tipo, AtivoIdentificador.valor
+        )
+        .select_from(AtivoIdentificador)
+        .join(Ativo, Ativo.id == AtivoIdentificador.ativo_id)
+        .order_by(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado, Ativo.nome)
+    )
+    if tipo:
+        consulta = consulta.where(AtivoIdentificador.tipo == tipo)
+    return [
+        LinhaDoMapaDeIdentificadores(ativo_id=i, codigo=c, nome=n, tipo=t, valor=v)
+        for i, c, n, t, v in sessao.execute(consulta)
+    ]
+
+
+def mapa_em_csv(linhas: list[LinhaDoMapaDeIdentificadores]) -> bytes:
+    """`;` e UTF-8 com BOM: abre direto no Excel em português."""
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
+    escritor.writerow(["ativo_id", "codigo", "nome", "tipo", "valor"])
+    for x in linhas:
+        escritor.writerow([x.ativo_id, x.codigo, x.nome, x.tipo, x.valor])
+    return saida.getvalue().encode("utf-8-sig")

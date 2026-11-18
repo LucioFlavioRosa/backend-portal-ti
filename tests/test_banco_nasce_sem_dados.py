@@ -15,6 +15,7 @@ COM_DEFINICOES = {
     "bloco_de_capability", "funcao",
     "pergunta", "pergunta_dispensa", "pergunta_variante", "camada_da_ficha",
     "provedor_por_resposta",
+    "tipo_de_identificador",
 }
 BANCO_VAZIO = "painel_tecnologia_vazio"
 

@@ -924,3 +924,38 @@ gente:
 - "Divergência resolvida com justificativa".
 
 A tela da ficha mostra os dois, do mais novo para o mais antigo.
+
+## 15. Varreduras na plataforma
+
+As varreduras (Databricks, Azure, Entra ID, Illumio) trazem informação sobre os ativos. Ela
+entra como apoio, nunca como resposta de gente.
+
+### 15.1 Identificadores técnicos (V1)
+
+Os nomes pelos quais o ativo aparece nas ferramentas, para a próxima varredura casar pelo
+identificador e não pelo nome. Opcional: não entra em completude, pendência, divergência,
+selo nem Avaliação, e não muda a `versao` do ativo.
+
+| Tipo | Rótulo | Formato | Exemplo |
+|---|---|---|---|
+| `azure_grupo_de_recursos` | Azure · grupo de recursos | `^[-\w._()]{1,90}$` | `rg-analytics-bi-prd` |
+| `azure_tag_aplicacao` | Azure · valor da tag de aplicação | 1 a 256 caracteres | `SCAE` |
+| `entra_app_id` | Entra ID · ID do aplicativo (appId) | GUID | `7f257308-e006-4eaf-8fc6-f40b40cfb18c` |
+| `databricks_catalogo` | Databricks · catálogo | `^[a-z0-9_]{1,255}$` | `aegea_projuris` |
+| `databricks_schema` | Databricks · catálogo.schema | `^[a-z0-9_]+\.[a-z0-9_]+$` | `comercial.bronze_scae` |
+| `illumio_rotulo_app` | Illumio · rótulo de aplicação | 1 a 255 caracteres | `AEAGEA-PRD-DBW-BI` |
+| `outro` | Outro | 1 a 300 caracteres, com observação | — |
+
+- **Quem:** só `mantem_identificadores` (Arquitetura e Plataforma), **sem recorte de torre**.
+  Quem não tem a bandeira não vê nem sabe que existe: a ficha não traz a chave
+  `identificadores`.
+- **Formato:** o valor, sem espaços nas pontas, tem de bater com o `formato` do tipo; senão,
+  422 "Use o formato de <rótulo>, como <exemplo>." (P53). O tipo `outro` exige observação.
+  Tipo novo entra por migration, no dicionário `tipo_de_identificador`.
+- **Comparação:** sobre o valor normalizado (sem espaços nas pontas e em minúsculas).
+  Repetido no mesmo ativo → 409 "Este identificador já está no ativo.". Já ligado a outro
+  ativo (grupo de recursos compartilhado) grava, e a resposta traz o aviso com os outros.
+- **Histórico:** adicionar e remover entram em `ativo_evento` **sem o valor**:
+  "Identificador técnico adicionado (Entra ID)". A tabela não tem gatilho de auditoria, que
+  gravaria o valor num histórico que quem só lê também vê.
+- **Correção:** não há edição; remove-se e adiciona-se de novo.

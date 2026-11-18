@@ -32,6 +32,12 @@ A ligação entre um ativo e as tecnologias em que ele roda (banco, sistema
 operacional, runtime, release do produto). Não se aplica a ativo só em SaaS,
 nem a módulo, que herda as do sistema principal.
 
+**Identificador técnico**:
+Um nome pelo qual o ativo aparece numa ferramenta: o grupo de recursos do Azure, o ID do
+aplicativo no Entra ID, o catálogo do Databricks, o rótulo do Illumio. Serve para a varredura
+casar o ativo sem depender do nome. Opcional, e só Arquitetura e Plataforma veem.
+_Evite_: tag, ID (sozinho), chave
+
 ## A classificação
 
 **Natureza**:

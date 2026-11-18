@@ -51,6 +51,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0027_proposta_de_radar_sem_manter_no_estendido.sql` | propostas "manter" de versão só em estendido viram "evitar"; a legenda do Proibido diz o que de fato bloqueia (ajustes pós-teste, C2) |
 | `0028_historico_da_tecnologia.sql` | `tecnologia_evento` (só select e insert): o que acontece com a tecnologia fora de um ativo, como a exclusão do catálogo (ajustes pós-teste, C3) |
 | `0029_glossario_sem_codigos_do_levantamento.sql` | dois termos do glossário em linguagem comum, sem Q2, Q4, Q6, Q7 nem colchetes; os códigos das linhas ficam (ajustes pós-teste, D5) |
+| `0030_identificadores_tecnicos.sql` | `tipo_de_identificador` (dicionário, 7 tipos com formato e exemplo), `ativo_identificador` (select, insert e delete; sem gatilho de auditoria) e a bandeira `papel.mantem_identificadores` (Arquitetura e Plataforma) (varreduras, V1) |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -421,3 +422,17 @@ Nas trilhas (`ativo_auditoria`, `usuario_auditoria`), `painel_app` só tem
 | estado e motivos do selo | **calculado** sobre `selo_aprovacao` + `selo_quebra` + catálogo + exceções |
 | situação de suporte | **calculado** sobre as datas de `tecnologia` |
 | histórico | `ativo_evento` ∪ `ativo_auditoria` |
+
+### Identificadores técnicos (0030, varreduras V1)
+
+```sql
+tipo_de_identificador (codigo pk, rotulo, formato, exemplo, ordem)      -- dicionário; só select
+ativo_identificador (
+  id uuid pk, ativo_id → ativo, tipo → tipo_de_identificador,
+  valor text not null,                -- como a pessoa informou, sem espaços nas pontas
+  valor_normalizado text not null,    -- trim + minúsculas: é a chave de comparação
+  observacao text, criado_por → usuario, criado_em,
+  unique (ativo_id, tipo, valor_normalizado)
+)                                      -- select, insert e delete; SEM gatilho de auditoria
+papel.mantem_identificadores boolean   -- Arquitetura e Plataforma
+```

@@ -151,6 +151,22 @@ class AtivoAuditoria(Tabela):
     )
 
 
+class AtivoIdentificador(Tabela):
+    """Um nome do ativo numa ferramenta (V1 das varreduras). Sem auditoria: o valor não vai ao
+    histórico."""
+
+    __tablename__ = "ativo_identificador"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
+    valor: Mapped[str] = mapped_column(Text)
+    valor_normalizado: Mapped[str] = mapped_column(Text)
+    observacao: Mapped[str | None] = mapped_column(Text)
+    criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AtivoEvento(Tabela):
     __tablename__ = "ativo_evento"
 
