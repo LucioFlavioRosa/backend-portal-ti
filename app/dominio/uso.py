@@ -15,6 +15,8 @@ from app.dominio.erros import RegraViolada
 DIAS_DA_MEDICAO_ANTIGA = 180
 #: Só a medição até aqui abre a divergência `uso-situacao`.
 DIAS_PARA_DIVERGIR = 120
+#: As contagens são `int` no banco (32 bits).
+MAIOR_CONTAGEM = 2_147_483_647
 
 INCOERENTE = "Ele teve acessos nos últimos 30 dias, então não está sem uso há 90 dias."
 NO_FUTURO = "A data da medição não pode estar no futuro."

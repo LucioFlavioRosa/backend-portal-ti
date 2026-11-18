@@ -172,3 +172,17 @@ def test_quem_nao_edita_nao_grava_o_uso(cliente, csrf, area, sessao):
     alheio = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False))
     assert _uso(cliente, alheio, a).status_code == 403
 
+
+
+def test_contagem_acima_do_limite_e_422(cliente, csrf, area):
+    """Revisão do V3: a coluna é inteiro de 32 bits."""
+    a = _ativo(cliente, csrf, area)
+    assert _uso(cliente, csrf, a, pessoas_que_usam=2_147_483_648).status_code == 422
+
+
+def test_inicio_lista_quem_esta_sem_uso(cliente, csrf, area):
+    parado = _ativo(cliente, csrf, area)
+    _uso(cliente, csrf, parado, sem_uso_90d=True)
+    sinais = cliente.get("/api/inicio").json()["sinais"]
+    [s] = [s for s in sinais if s["chave"] == "sem_uso_90d"]
+    assert parado["id"] in s["ids"]

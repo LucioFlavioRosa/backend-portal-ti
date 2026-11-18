@@ -300,6 +300,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         return Sinal(chave=chave, n=n, titulo=titulo, texto=texto, ids=ids) if n else None
 
     com_sugestao = [a for a in visiveis if a.a_confirmar]
+    sem_uso = [a for a in visiveis if a.sem_uso_90d]
     sinais = [
         sinal(
             "selo_verificar",
@@ -346,6 +347,14 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             if len(com_sugestao) > 1
             else "ficha com sugestões da varredura para confirmar",
             "Vieram das varreduras e esperam uma pessoa confirmar, corrigir ou descartar.",
+        ),
+        sinal(
+            "sem_uso_90d",
+            sem_uso,
+            "sistemas sem uso há mais de 90 dias"
+            if len(sem_uso) > 1
+            else "sistema sem uso há mais de 90 dias",
+            "Pela medição de uso mais recente.",
         ),
         sinal(
             "divergencia",

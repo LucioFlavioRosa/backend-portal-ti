@@ -192,7 +192,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | Arquivo | O que prova |
 |---|---|
 | `test_regras_do_uso.py` | domínio sem banco: oráculo 14 (acessos e sem uso → 422), data no futuro, 17 (varredura mais velha não substitui a declarada; a pessoa sempre grava), 16 (antiga só a partir de 180 dias; sem divergência com 150), 15 (em produção sem uso → `uso-situacao` com a correção para substituição); descontinuado com acessos sem correção; assinatura muda com a medição |
-| `test_uso_medido.py` | pela API: uso nulo sem medição; gravar é `declarada` com hoje e não mexe na versão nem na completude; 14 → 422; futuro → 422; versão antiga → 409; 15 com a correção aplicada; 16 (150 dias sem divergência, 181 antiga); 17 pela varredura (`igual`, `substituiu`); varredura incoerente recusada; antes → depois na auditoria; filtro `sem_uso_90d`; quem não edita → 403 |
+| `test_uso_medido.py` | pela API: uso nulo sem medição; gravar é `declarada` com hoje e não mexe na versão nem na completude; 14 → 422; futuro → 422; versão antiga → 409; 15 com a correção aplicada; 16 (150 dias sem divergência, 181 antiga); 17 pela varredura (`igual`, `substituiu`); varredura incoerente recusada; antes → depois na auditoria; filtro `sem_uso_90d`; quem não edita → 403; contagem acima do limite → 422; o sinal `sem_uso_90d` no Início |
 | `test_permissoes_por_rota.py` | `PUT /uso` pede edição |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo

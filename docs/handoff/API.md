@@ -262,7 +262,8 @@ REGRAS §15.3.
 
 A ficha traz `uso: {pessoas_que_usam, acessos_30d, sem_uso_90d, medido_em, origem, fonte,
 antiga, versao}` ou `null`. `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
-e cada linha traz `sem_uso_90d`. A divergência `uso-situacao` corrige pela opção `substituicao`.
+e cada linha traz `sem_uso_90d`; `GET /api/inicio` traz o sinal `sem_uso_90d` (P67). A divergência
+`uso-situacao` corrige pela opção `substituicao`. As contagens vão até 2.147.483.647.
 
 ## Leituras
 
