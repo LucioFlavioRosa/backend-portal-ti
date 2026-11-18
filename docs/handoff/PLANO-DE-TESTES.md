@@ -133,6 +133,13 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_produto_digital_em_uma_pergunta.py` | a 0021: as três "sim" viram `produto = sim`, com algum "não" viram `nao`, incompletas e já convertidas ficam; as antigas continuam gravadas |
 | front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; situação no primeiro passo; passos e campos que somem no componente, no módulo e em quem tem ferramenta |
 
+### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
+
+| Arquivo | O que prova |
+|---|---|
+| `test_camada_1_e_selo_do_refinamento.py` | os seis campos e os opcionais; onde roda "a confirmar" como pendência; "Não sei" vale zero e vira "A confirmar"; pergunta 1 = sim é no mínimo Intermediária; criticidade Alta/Crítica sobe a Básica, com histórico, e não desce; o comando com `--simular`; o selo recusa com pendências; preencher o vazio não derruba o selo e mudar derruba; o link de acesso ou suporte; salvar funções e onde roda confirma |
+| `test_completude.py`, `test_a_profundidade_pela_triagem.py`, `test_selo.py` | as tabelas antigas com a regra nova; `apoio.deixar_aprovavel` completa a ficha antes de aprovar |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

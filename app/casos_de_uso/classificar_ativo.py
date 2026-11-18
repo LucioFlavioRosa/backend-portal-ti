@@ -26,6 +26,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     quebrar_selo_dos_dependentes,
 )
 from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas, trocar_hospedagens
+from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -122,6 +123,8 @@ def _aplicar(
     a.modelo_gestao = gestao
     a.gestao_confirmada = True
     a.profundidade = profundidade
+    # A criticidade Alta ou Crítica pede no mínimo a Intermediária também aqui (§6.2).
+    elevar_o_ativo(sessao, a, decidida_por)
     a.camada_arquitetura = camada
     a.classificacao_origem = origem
     trocar_areas(sessao, a, areas)

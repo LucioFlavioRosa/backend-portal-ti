@@ -21,6 +21,7 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
     pergunta_que_vale,
 )
+from app.dominio.completude import respondida
 from app.dominio.derivados import (
     RespostaGravada,
     aplicar,
@@ -78,9 +79,9 @@ def responder(
         raise Conflito(RESPOSTA_DESATUALIZADA)
 
     marcar_autor_na_sessao(sessao, autor.id)
-    if (valor or "") != (atual.valor if atual else "") or (
-        atual and valor and complemento != atual.complemento
-    ):
+    # Responder o que estava vazio, ou em "Não sei", não derruba o selo (§12.2).
+    tinha = atual is not None and respondida(atual.valor)
+    if tinha and ((valor or "") != atual.valor or (valor and complemento != atual.complemento)):
         quebrar_selo(sessao, a.id, [f"Resposta alterada: {pergunta.texto}"], autor.id)
     if valor is None:
         if atual and atual.valor:

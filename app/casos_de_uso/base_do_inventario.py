@@ -54,7 +54,13 @@ from app.dominio.catalogo import (
     situacao_de_suporte,
     situacao_do_ativo,
 )
-from app.dominio.completude import FALTA, PaisagemDoAtivo, completude, situacao_dos_campos
+from app.dominio.completude import (
+    NAO_SEI,
+    PaisagemDoAtivo,
+    campos_em_falta,
+    completude,
+    respondidas_da_ficha,
+)
 from app.dominio.dependencias import (
     SEM_DADOS,
     SEM_IMPACTO,
@@ -329,10 +335,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         paisagem = PaisagemDoAtivo(
             natureza=a.natureza,
             gestao=a.modelo_gestao,
+            quem=(a.respostas_do_registro or {}).get("quem"),
             descricao=a.descricao,
             responsavel_tecnico=str(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
             owner=n2.owner if n2 else None,
             cmdb=a.cmdb_codigo,
+            acesso_suporte=a.acesso_suporte_url,
             n2=a.n2_id,
             tem_area=bool(areas.get(a.id)),
             situacao=a.situacao,
@@ -356,9 +364,10 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             sem_impacto=resp.get("d3") == SEM_IMPACTO,
         )
         calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
-        respondidas = set(resp) | {p for p, texto in calculadas.items() if texto}
+        # "Não sei" não conta como respondida (refinamento de campos, §6.3).
+        respondidas = respondidas_da_ficha(resp, calculadas)
         pedidas, aplicaveis = perguntas_de(a)
-        faltam = sum(1 for s in situacao_dos_campos(paisagem).values() if s == FALTA)
+        faltam = len(campos_em_falta(paisagem))
 
         base.append(
             AtivoNaBase(
@@ -391,7 +400,11 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 funcoes=tuple(funcoes.get(a.id, ())),
                 funcoes_confirmadas=a.funcoes_confirmadas,
                 areas=tuple(areas.get(a.id, ())),
-                respostas={**resp, **{p: t for p, t in calculadas.items() if t}},
+                # O "Não sei" gravado não some sob o texto calculado: a Avaliação lê como a ficha.
+                respostas={
+                    **resp,
+                    **{p: t for p, t in calculadas.items() if t and resp.get(p) != NAO_SEI},
+                },
                 perguntas_aplicaveis=aplicaveis,
                 tecnologias=tuple(tecnologias),
                 usam_como_ferramenta=tuple(ferramenta_de.get(a.id, ())),

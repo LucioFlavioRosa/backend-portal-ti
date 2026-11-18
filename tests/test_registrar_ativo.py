@@ -299,7 +299,8 @@ def test_o_servidor_recalcula_a_natureza_e_grava_triagem_e_evento(cliente, sessa
     )
     assert ficha["classificacao"]["natureza"] == "automacao", "ignora o que o front mandou"
     assert ficha["camada_arquitetura"] == "integ"
-    assert ficha["classificacao"]["profundidade"] == "basica"
+    # A pergunta 1 em "sim" leva no mínimo à Intermediária (refinamento de campos, §6.2).
+    assert ficha["classificacao"]["profundidade"] == "intermediaria"
     assert ficha["na_fila"] is False
 
     ativo = sessao.get(Ativo, ficha["id"])

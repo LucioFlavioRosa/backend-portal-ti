@@ -94,7 +94,8 @@ def test_a_ficha_ja_vem_na_forma_final_com_o_que_ainda_nao_existe_vazio(cliente,
 
     assert [c["numero"] for c in f["camadas"]] == [2, 3, 4, 5]
     assert {c["chave"] for c in f["camada_1"]} >= {"o_que_faz", "responsavel_tecnico", "onde_roda"}
-    assert all(c["situacao"] in {"ok", "proposta", "falta", "na"} for c in f["camada_1"])
+    situacoes = {"ok", "proposta", "falta", "na", "opcional"}
+    assert all(c["situacao"] in situacoes for c in f["camada_1"])
     assert all(c["quem_responde"] for c in f["camada_1"])
 
     triagem = f["triagem"]
@@ -120,7 +121,11 @@ def test_as_perguntas_vem_resolvidas_para_o_ativo(cliente, sessao):
     assert any(p["motivo_da_dispensa"] for p in perguntas.values())
 
 
-def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao, ficha):
+def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    # Sem processo crítico: com a pergunta 1 em "sim", a ficha já seria Intermediária (§6.2).
+    basica = ["nao", "sim", "nao", "nao"]
+    ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=basica)
     perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
     assert ficha["classificacao"]["profundidade"] == "basica"
     assert perguntas["d1"]["opcional"] is True

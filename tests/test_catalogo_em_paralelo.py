@@ -9,7 +9,13 @@ import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoTecnologia, SeloQuebra, Tecnologia
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoHospedagem,
+    AtivoTecnologia,
+    SeloQuebra,
+    Tecnologia,
+)
 from app.casos_de_uso import manter_catalogo, manter_qualidade
 from app.casos_de_uso.provisionar_usuario import carregar
 from app.dominio.erros import Conflito
@@ -67,6 +73,7 @@ def cenario():
             "excecao_de_tecnologia",
             "selo_quebra",
             "selo_aprovacao",
+            "ativo_hospedagem",
         ):
             c.execute(text(f"delete from {tabela} where ativo_id = :a"), {"a": ids[1]})
         c.execute(text("delete from ativo where id = :a"), {"a": ids[1]})
@@ -221,6 +228,14 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
     with Session(bind=_engine) as s:
         a = s.get(Ativo, ativo_id)
         a.natureza, a.modelo_gestao, a.profundidade = "produto_mercado", "ti", "basica"
+        # Os seis campos da Camada 1: sem eles o selo não aprova (refinamento de campos, §6.4).
+        torre = apoio.torre(s)
+        a.torre_id, a.n2_id = torre.id, apoio.n2(s, torre.id).id
+        a.responsavel_tecnico_id = apoio.pessoa(s).id
+        a.responsavel_negocio_id = apoio.pessoa(s).id
+        a.criticidade, a.tolerancia = "Média", "1 dia útil"
+        s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
+        a.hospedagem_confirmada = True
         s.add(
             AtivoTecnologia(
                 ativo_id=ativo_id,
@@ -234,7 +249,13 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
     aprovando = Session(bind=_engine, expire_on_commit=False)
     quem = carregar(aprovando, usuario_id)
     aprovando.commit()
-    manter_qualidade.aprovar_selo(aprovando, ativo_id, quem)
+    try:
+        manter_qualidade.aprovar_selo(aprovando, ativo_id, quem)
+    except Exception:
+        # Sem isto, a trava do ativo ficaria presa e a limpeza da fixture esperaria para sempre.
+        aprovando.rollback()
+        aprovando.close()
+        raise
     quebrou: list[str] = []
 
     def mudar_a_data():

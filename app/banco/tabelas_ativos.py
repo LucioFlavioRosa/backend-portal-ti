@@ -60,6 +60,7 @@ class Ativo(Tabela):
     responsavel_tecnico_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
     responsavel_negocio_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
     cmdb_codigo: Mapped[str | None] = mapped_column(Text)
+    acesso_suporte_url: Mapped[str | None] = mapped_column(Text)
     criticidade: Mapped[str | None] = mapped_column(Text, ForeignKey("criticidade.codigo"))
     criticidade_origem: Mapped[str | None] = mapped_column(Text)
     tolerancia: Mapped[str | None] = mapped_column(Text, ForeignKey("tolerancia_parada.codigo"))

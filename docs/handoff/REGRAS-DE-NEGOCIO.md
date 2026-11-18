@@ -199,6 +199,16 @@ Quatro respostas (`sim`, `nao`, `nao_sei`). A profundidade conta os "sim":
 | 2 | `intermediaria` |
 | 3 ou 4 | `profunda` |
 
+**Profundidade mínima** (README de refinamento de campos, PR 5, §6.2):
+
+- pergunta 1 (processo crítico) = `sim` → no mínimo `intermediaria`;
+- criticidade `Alta` ou `Crítica` numa ficha `basica` → sobe **sozinha** para
+  `intermediaria` ao salvar a criticidade, com o evento "Profundidade elevada para
+  Intermediária pela criticidade Alta" no histórico. **Nunca desce sozinha**: para
+  descer, só por reclassificação. Para a base que já existia:
+  `python -m app.comandos.elevar_profundidade_pela_criticidade --simular` lista, e
+  sem a opção aplica (o mesmo evento em cada ficha).
+
 **"Não sei" conta como "não".** O protótipo funciona assim, e isso pode
 subestimar a profundidade. Está em `PENDENCIAS.md`: implemente atrás de uma
 função única (`profundidade.contar_sim`), para a decisão mudar em um lugar só.
@@ -213,8 +223,8 @@ Cada resposta guarda a **origem**:
 Toda triagem nova é **versionada**: a anterior vai para o histórico, nunca é
 sobrescrita.
 
-- [ ] As 81 combinações de sim/não/não sei dão a profundidade da tabela.
-- [ ] 1 sim + 3 "não sei" → básica; 4 "não sei" → básica.
+- [ ] As 81 combinações de sim/não/não sei dão a profundidade da tabela, com o mínimo da pergunta 1.
+- [ ] 1 sim fora da pergunta 1 + 3 "não sei" → básica; 4 "não sei" → básica.
 
 ---
 
@@ -222,22 +232,32 @@ sobrescrita.
 
 ### 5.1 Camada 1 — Paisagem (campos do ativo)
 
-Os campos, quem responde e quando cada um está `ok`, `proposta`, `falta` ou
-`na` estão em `perguntas.json → camada_1_campos`. São eles:
+**Contam na completude seis campos, quando aplicáveis** (README de refinamento de
+campos, PR 5, §6.1):
 
-- o que faz;
-- responsável técnico;
-- código na CMDB (`na` para `isolada`);
-- N2 e owner;
-- área usuária;
-- situação;
-- funções do mapa de processos (`proposta` enquanto não confirmadas);
-- onde roda (`proposta` enquanto não confirmado; `falta` se inclui `confirmar`);
-- responsável de negócio;
-- criticidade;
-- tolerância à parada;
-- tecnologias de base (`na` se só SaaS ou módulo);
-- ferramenta da automação (só `automacao`, resposta `a3`).
+| Campo | Aplica-se |
+|---|---|
+| Responsável técnico | sempre (no gerido pelo negócio, é o ponto focal na TI) |
+| Responsável de negócio | menos componente |
+| N2 da torre | sempre |
+| Criticidade | sempre; a proposta da triagem (`derivada`) vale 0,5 |
+| Tolerância à parada | sempre |
+| Tecnologias de base | fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
+
+**Opcionais**, fora da completude e com a situação `opcional` (sem "Faltando"):
+código na CMDB (`na` para `isolada`) e **como pedir acesso ou suporte**
+(`ativo.acesso_suporte_url`, link `http(s)` do item no catálogo de serviços; outro
+formato → 422).
+
+O que **veio do registro** (o que faz, áreas, situação, funções, ferramenta da
+automação) aparece só para edição: `ok` se preenchido, `opcional` se vazio, e **não
+conta**. A exceção é **onde roda**: `confirmar` é `falta` e vira pendência; qualquer
+outra resposta é `ok`.
+
+**Sem as caixas "Confirmo onde ele roda" e "Confirmo as funções":** salvar as funções
+grava `funcoes_confirmadas = true` (o indicador "Funções do mapa confirmadas pelo
+responsável" continua), e salvar onde roda grava `hospedagem_confirmada = true`. O
+que o registro propôs continua `false` até alguém salvar.
 
 Os quatro campos de triagem (natureza, plataforma-pai, gestão, triagem) **não
 contam** na completude: eles são da classificação.
@@ -314,14 +334,16 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 ### 5.3 Completude [`completude`]
 
 ```
-completude = ( Σ campos Camada 1 aplicáveis [ok = 1, proposta = 0,5, falta = 0]
+completude = ( Σ dos seis campos aplicáveis (+ onde roda "a confirmar")
+               [ok = 1, proposta = 0,5, falta = 0]
              + nº de perguntas obrigatórias respondidas )
-           / ( nº de campos Camada 1 aplicáveis + nº de perguntas obrigatórias )
+           / ( nº desses campos + nº de perguntas obrigatórias )
 ```
 
-Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio:
-"Não sei" conta como respondida (muda no PR 5 do refinamento de campos). Pergunta
-restrita ou retirada não entra na conta.
+Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio e que não
+é **"Não sei"** (refinamento de campos, PR 5, §6.3): "Não sei" vale 0 e continua nas
+pendências com o texto "A confirmar: <pergunta>". Na triagem, "não sei" segue
+contando como "não" (§4). Pergunta restrita ou retirada não entra na conta.
 
 ---
 
@@ -666,6 +688,7 @@ Pode aprovar o **aprovador** do ativo (§3), ou quem tem
 | na fila | "A classificação ainda está na fila da Peers: conclua a classificação antes de aprovar." |
 | reclassificação pendente | "Há um pedido de reclassificação aguardando a Arquitetura: aprove depois da decisão." |
 | divergência aberta | "Resolva as divergências antes de aprovar." |
+| campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Responda as perguntas obrigatórias desta ficha antes de aprovar (N pendentes)." |
 
 A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
 apaga as quebras anteriores: só as posteriores a ela contam.
@@ -687,9 +710,11 @@ apaga as quebras anteriores: só as posteriores a ela contam.
 A leitura devolve `estado`, `motivos[]`, `vence_em`, `dias_para_vencer` e o
 aprovador (nome e papel). O front destaca o selo a 30 dias do vencimento.
 
-**Toda edição** da Camada 1 e das respostas, depois de uma aprovação, grava uma
-quebra com o nome do campo ("Responsável técnico alterado"). A quebra é
-**fato gravado**, não cálculo.
+**A mudança de um valor que já existia** na Camada 1 e nas respostas, depois de uma
+aprovação, grava uma quebra com o nome do campo ("Responsável técnico alterado"). A
+quebra é **fato gravado**, não cálculo. **Preencher o que estava vazio não derruba o
+selo** (refinamento de campos, PR 5, §6.4): campo sem valor, onde roda "a confirmar",
+lista vazia de áreas ou funções e resposta vazia ou em "Não sei".
 
 - [ ] Aprovar dá o selo; editar a ficha depois o derruba para "verificação necessária".
 - [ ] Com divergência ou pedido pendente, aprovar devolve 409 com a mensagem da tabela.

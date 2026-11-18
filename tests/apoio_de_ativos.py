@@ -97,3 +97,79 @@ def registrar(cliente, csrf, area_id, **ajustes) -> dict:
     resposta = cliente.post("/api/ativos", json=corpo_do_registro(area_id, **ajustes), headers=csrf)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()
+
+
+#: Tolerância coerente com cada criticidade, para não abrir a divergência `crit-tol`.
+_TOLERANCIA_DA_CRITICIDADE = {
+    "Crítica": "Até 4 h úteis",
+    "Alta": "Até 4 h úteis",
+    "Média": "1 dia útil",
+    "Baixa": "2 dias úteis",
+}
+
+
+def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
+    """Sem pendências, para o selo poder ser aprovado (refinamento de campos, §6.4).
+
+    Preenche, direto no banco, só o que falta: os seis campos da Camada 1 (ligando uma
+    tecnologia, se ela se aplica), onde roda "A confirmar" vira Azure, e as obrigatórias
+    ganham a primeira opção. Sem `sessao`, usa a do cliente de teste.
+    """
+    from app.banco.sessao import obter_sessao
+    from app.banco.tabelas_ativos import (
+        Ativo,
+        AtivoHospedagem,
+        AtivoTecnologia,
+        Resposta,
+        Tecnologia,
+    )
+    from app.casos_de_uso.ler_ficha import catalogo_de_perguntas
+    from main import app
+
+    sessao = sessao or app.dependency_overrides[obter_sessao]()
+    a = sessao.get(Ativo, ativo_id)
+    if a.torre_id is None:
+        a.torre_id = torre(sessao).id
+    a.n2_id = a.n2_id or n2(sessao, a.torre_id).id
+    a.responsavel_tecnico_id = a.responsavel_tecnico_id or pessoa(sessao).id
+    if a.natureza != "componente":
+        a.responsavel_negocio_id = a.responsavel_negocio_id or pessoa(sessao).id
+    a.criticidade = a.criticidade or "Média"
+    a.criticidade_origem = "Plataforma"
+    a.tolerancia = a.tolerancia or _TOLERANCIA_DA_CRITICIDADE[a.criticidade]
+    a.tolerancia_origem = a.tolerancia_origem or "Plataforma"
+    confirmar = sessao.get(AtivoHospedagem, (a.id, "confirmar"))
+    if confirmar is not None:
+        sessao.delete(confirmar)
+        sessao.flush()
+        sessao.add(AtivoHospedagem(ativo_id=a.id, hospedagem="azure"))
+    sessao.flush()
+    pendencias = cliente.get(f"/api/ativos/{ativo_id}").json()["pendencias"]
+    if any(p["chave"] == "tecnologias" for p in pendencias):
+        s = sufixo()
+        t = Tecnologia(
+            tipo="banco",
+            produto=f"Banco {s}",
+            versao="1",
+            chave_normalizada=f"banco {s}|1",
+            fonte_da_data="página do fabricante",
+        )
+        sessao.add(t)
+        sessao.flush()
+        sessao.add(AtivoTecnologia(ativo_id=a.id, tecnologia_id=t.id, origem="pessoa"))
+    catalogo = {p.id: p for p in catalogo_de_perguntas(sessao)}
+    for p in pendencias:
+        if p["tipo"] != "pergunta":
+            continue
+        q = catalogo[p["chave"]]
+        sessao.merge(
+            Resposta(
+                ativo_id=a.id,
+                pergunta_id=q.id,
+                valor=(q.opcoes or ("Respondido no teste",))[0],
+                nao_sei=False,
+                origem="declarada",
+                versao=1,
+            )
+        )
+    sessao.flush()

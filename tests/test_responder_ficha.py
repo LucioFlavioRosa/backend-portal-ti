@@ -152,13 +152,15 @@ def test_responder_grava_com_origem_declarada_e_atualiza_a_ficha(cliente, sessao
     assert "o4" not in {x["chave"] for x in nova["pendencias"]}
 
 
-def test_nao_sei_conta_como_respondida(cliente, sessao, ficha):
+def test_nao_sei_fica_a_confirmar_nas_pendencias(cliente, sessao, ficha):
+    """Refinamento de campos, §6.3: "Não sei" deixa de contar como respondida."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     nova = _responder(cliente, csrf, ficha["id"], "o4", nao_sei=True).json()
     p = _pergunta(nova, "o4")
     assert p["nao_sei"] is True
     assert p["resposta"] == NAO_SEI
-    assert "o4" not in {x["chave"] for x in nova["pendencias"]}
+    pendencias = {x["chave"]: x["texto"] for x in nova["pendencias"]}
+    assert pendencias["o4"].startswith("A confirmar: ")
 
 
 def test_a_resposta_nao_mexe_na_versao_do_ativo(cliente, sessao, ficha):
@@ -256,7 +258,7 @@ def test_ferramenta_da_automacao_alimenta_a_camada_1(cliente, sessao):
     )
     assert ficha["classificacao"]["natureza"] == "automacao"
     campos = {c["chave"]: c["situacao"] for c in ficha["camada_1"]}
-    assert campos["ferramenta_da_automacao"] == "falta"
+    assert campos["ferramenta_da_automacao"] == "opcional"
     nova = _responder(cliente, csrf, ficha["id"], "a3", valor="UiPath").json()
     campos = {c["chave"]: c["situacao"] for c in nova["camada_1"]}
     assert campos["ferramenta_da_automacao"] == "ok"
