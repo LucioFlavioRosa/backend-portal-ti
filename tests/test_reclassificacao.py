@@ -812,3 +812,13 @@ def test_reclassificar_para_basica_com_criticidade_alta_fica_intermediaria(
     p = r.json()["reclassificacao_pendente"]
     f = _decidir(cliente, _arquitetura(cliente, sessao), p["id"]).json()
     assert f["classificacao"]["profundidade"] == "intermediaria"
+
+
+def test_c1_quem_nao_decide_ve_so_os_proprios_pedidos(cliente, csrf, area, sessao):
+    """Revisão do Codex: a caixa da Arquitetura não sai pela API para quem só lê."""
+    _, p = _pedido(cliente, csrf, area)
+    leitura = apoio.entra_com_papel(cliente, sessao, "leitura")
+    assert leitura
+    lista = cliente.get("/api/reclassificacoes", params={"situacao": "pendente"}).json()
+    ids = {x["id"] for x in lista}
+    assert p["id"] not in ids

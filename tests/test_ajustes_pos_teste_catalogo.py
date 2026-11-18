@@ -159,6 +159,8 @@ def test_c3_ligacao_com_ativo_descontinuado_tambem_impede_excluir(cliente, csrf,
     sessao.flush()
     item = next(x for x in cliente.get("/api/tecnologias").json() if x["id"] == t["id"])
     assert (item["n_ativos"], item["pode_excluir"]) == (0, False)
+    # O detalhe diz o mesmo que a lista (revisão do Codex).
+    assert cliente.get(f"/api/tecnologias/{t['id']}").json()["pode_excluir"] is False
     assert _excluir(cliente, csrf, t).status_code == 409
 
 

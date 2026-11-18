@@ -812,7 +812,7 @@ Os números, todos sobre a mesma base:
 - reclassificações pendentes: quem decide vê todos os pendentes, e o que não pode decidir vem
   sem os botões, com "Aguardando outra pessoa da Arquitetura: quem pede não decide o próprio
   pedido" (o próprio pedido) ou "Fora das torres em que você decide." (P51). Quem não decide
-  vê só os próprios pedidos; sem nenhum, o cartão não aparece. "Nenhum pedido aguardando" só
+  vê só os próprios pedidos, também na API; sem nenhum, o cartão não aparece. "Nenhum pedido aguardando" só
   com a lista vazia (ajustes pós-teste, C1);
 - tecnologias sem suporte em ativo crítico;
 - completude média.

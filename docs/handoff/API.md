@@ -181,7 +181,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
 | POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
 | POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | pedido: respostas do registro, gestão, áreas, triagem e justificativa (10+). 409 se já houver um pendente |
-| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois. Cada pedido traz `pode_decidir` e `pedido_por_mim` (o pedido é de quem lê: a tela explica por que não decide) |
+| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois. Cada pedido traz `pode_decidir` e `pedido_por_mim` (o pedido é de quem lê: a tela explica por que não decide). Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
 | POST | `/api/reclassificacoes/{pid}/decisao` | `decide_reclassificacao` | `{aprovar: bool, motivo?}`. Aprovar aplica §10 das regras. 409 se quem decide é quem pediu |
 
 ## Divergências e selo

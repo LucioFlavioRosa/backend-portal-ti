@@ -154,7 +154,7 @@ def detalhe(sessao: Session, id: UUID, relogio: Relogio = _SISTEMA) -> Tecnologi
     }
     em_uso = sum(1 for x in linhas if x.situacao != "desativado")
     return TecnologiaDetalhe(
-        **saida(t, em_uso, relogio).model_dump(),
+        **saida(t, em_uso, relogio, vinculos=len(linhas)).model_dump(),
         ativos=[
             AtivoQueUsa(
                 id=x.id,
