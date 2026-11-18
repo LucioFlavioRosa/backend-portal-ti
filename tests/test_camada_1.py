@@ -1,5 +1,6 @@
 """A ficha, a Camada 1 e a trilha pela API: F9, matriz de permissões e auditoria."""
 
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_ativos import AtivoAuditoria, AtivoEvento
+from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, AtivoEvento
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -390,6 +391,32 @@ def test_desativar_guarda_o_historico_e_nao_repete(cliente, sessao, ficha):
     assert "desativado" in tipos
 
 
+def test_a_ficha_descontinuada_diz_desde_quando(cliente, sessao, ficha):
+    """README de refinamento de campos, B12: a data sai do histórico, sem coluna nova."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["descontinuado_em"] is None
+    url = f"/api/ativos/{ficha['id']}/desativacao"
+    r = cliente.post(url, json={"versao": ficha["versao"]}, headers=csrf)
+    assert r.status_code == 200, r.text
+    evento = sessao.scalars(
+        select(AtivoEvento).where(
+            AtivoEvento.ativo_id == ficha["id"], AtivoEvento.tipo == "desativado"
+        )
+    ).one()
+    quando = r.json()["paisagem"]["descontinuado_em"]
+    assert quando is not None
+    assert datetime.fromisoformat(quando) == evento.ocorrido_em
+
+
+def test_descontinuado_sem_o_evento_vem_sem_data(cliente, sessao, ficha):
+    """Ativo que chegou descontinuado (carga) não tem o evento: a ficha não inventa a data."""
+    sessao.get(Ativo, ficha["id"]).situacao = "desativado"
+    sessao.flush()
+    paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
+    assert paisagem["situacao"] == "desativado"
+    assert paisagem["descontinuado_em"] is None
+
+
 def test_desativar_exige_define_responsaveis(cliente, sessao, ficha):
     u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
@@ -598,7 +625,7 @@ def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
     parada = _descontinuada(cliente, plataforma, com_dono)
     csrf = apoio.entra(cliente, u)
     r = _paisagem(cliente, csrf, parada, situacao="em-uso")
-    assert r.status_code == 403, r.text
+    assert r.status_code == 422, r.text
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"
 
 
@@ -615,9 +642,12 @@ def test_quem_so_edita_ainda_edita_os_outros_campos_do_descontinuado(cliente, se
     assert r.status_code == 200, r.text
 
 
-def test_quem_define_responsaveis_reativa(cliente, sessao, ficha):
+@pytest.mark.parametrize("situacao", ["em-uso", "implementacao"])
+def test_descontinuar_e_definitivo_nem_a_plataforma_reativa(cliente, sessao, ficha, situacao):
+    """Decisão do dono do produto (16/11/2026), PENDENCIAS P23: ativo descontinuado não volta."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     parada = _descontinuada(cliente, csrf, ficha)
-    r = _paisagem(cliente, csrf, parada, situacao="em-uso")
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["situacao"] == "em-uso"
+    r = _paisagem(cliente, csrf, parada, situacao=situacao)
+    assert r.status_code == 422, r.text
+    assert "não volta" in r.json()["detalhe"]
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"

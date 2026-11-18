@@ -48,6 +48,11 @@ from app.esquemas.ativos import (
 )
 from app.esquemas.organizacao import PessoaNova
 
+ATIVO_DESCONTINUADO_NAO_VOLTA = (
+    "Ativo descontinuado não volta a ficar ativo. "
+    "Se ele voltou a ser usado, registre um ativo novo."
+)
+
 #: Quem pode mudar estes é `define_responsaveis`, não quem só edita a ficha.
 CAMPOS_DE_RESPONSABILIDADE = (
     "torre_id",
@@ -120,9 +125,9 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
                 por_chave[k] = achar_ou_cadastrar_pessoa.cadastrar(sessao, pessoa, autor)
             novos[campo] = por_chave[k]
         dados = dados.model_copy(update=novos)
-    # Reativar pede o mesmo que desativar (P15).
+    # Descontinuar é definitivo (P23, que substitui a P15): ninguém reativa.
     if "situacao" in enviados and a.situacao == "desativado" and dados.situacao != a.situacao:
-        exigir_definir_responsaveis(autor, a.torre_id)
+        raise RegraViolada(ATIVO_DESCONTINUADO_NAO_VOLTA)
 
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)

@@ -151,7 +151,8 @@ def _abertas(
             )
         )
     }
-    # O pedido resolve enquanto vale: recusado, a divergência reabre sem apagar nada.
+    # §8.5: só o pedido aprovado resolve. Pendente, a divergência segue aberta e
+    # aguardando a Arquitetura; recusado, ela continua aberta.
     resolvidas |= {
         (d, assinatura)
         for d, assinatura in sessao.execute(
@@ -160,7 +161,7 @@ def _abertas(
                 PedidoDeReclassificacao.divergencia_assinatura,
             ).where(
                 PedidoDeReclassificacao.ativo_id == a.id,
-                PedidoDeReclassificacao.situacao != "recusado",
+                PedidoDeReclassificacao.situacao == "aprovado",
                 PedidoDeReclassificacao.divergencia_id.is_not(None),
             )
         )
@@ -175,6 +176,12 @@ def divergencias_abertas(
     respostas: Mapping[str, str | None],
     hospedagens: Sequence[str],
 ) -> list[DivergenciaSaida]:
+    pedido = pedido_pendente(sessao, a.id)
+    aguarda = (
+        (pedido.divergencia_id, pedido.divergencia_assinatura)
+        if pedido and pedido.divergencia_id
+        else None
+    )
     return [
         DivergenciaSaida(
             id=d.id,
@@ -187,6 +194,7 @@ def divergencias_abertas(
                 OpcaoDeCorrecaoSaida(id=o.id, tipo=o.tipo, rotulo=o.rotulo, patch=dict(o.patch))
                 for o in d.opcoes
             ],
+            aguardando_reclassificacao=aguarda == (d.id, d.assinatura),
         )
         for d in _abertas(sessao, a, triagem, respostas, hospedagens)
     ]

@@ -62,6 +62,8 @@ class FunilSaida(BaseModel):
     porque: str | None
     falta: str | None
     confirmar: str | None
+    #: Todas as respostas "não sei", na ordem da tela.
+    desconhecidas: list[str]
     descartadas_pela_ultima: DescartadasSaida | None
     pede_produto_digital: bool
 
@@ -212,6 +214,8 @@ class PaisagemSaida(BaseModel):
     hospedagem_confirmada: bool
     funcoes: list[str]
     funcoes_confirmadas: bool
+    #: Quando foi descontinuado; nulo em ativo em uso.
+    descontinuado_em: datetime | None = None
 
 
 class CampoDaCamada1(BaseModel):
