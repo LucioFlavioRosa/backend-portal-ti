@@ -362,7 +362,12 @@ def test_robo_com_plataforma_herda_pais_e_login_e_sem_plataforma_pergunta(
     csrf = _entrar(cliente, sessao)
     plataforma = apoio.registrar(cliente, csrf, apoio.area(sessao).id, hospedagens=["saas"])
     com = _post(
-        cliente, csrf, sessao, respostas_do_registro=ROBO, ferramenta_id=plataforma["id"], produto={}
+        cliente,
+        csrf,
+        sessao,
+        respostas_do_registro=ROBO,
+        ferramenta_id=plataforma["id"],
+        produto={},
     )
     sem = _post(cliente, csrf, sessao, respostas_do_registro=ROBO, produto={})
     assert com.status_code == 201 and sem.status_code == 201, (com.text, sem.text)
@@ -377,7 +382,9 @@ def test_robo_com_plataforma_herda_pais_e_login_e_sem_plataforma_pergunta(
 def test_painel_sem_plataforma_grava_onde_roda(cliente, sessao):  # noqa: F811
     """Ajustes pós-teste, B5: sem ferramenta não há de quem herdar, e a pessoa diz onde roda."""
     csrf = _entrar(cliente, sessao)
-    r = _post(cliente, csrf, sessao, respostas_do_registro=DADOS, produto={}, hospedagens=["azure"])
+    r = _post(
+        cliente, csrf, sessao, respostas_do_registro=DADOS, produto={}, hospedagens=["azure"]
+    )
     assert r.status_code == 201, r.text
     assert r.json()["paisagem"]["hospedagens"] == ["azure"]
     assert r.json()["paisagem"]["hospedagem_confirmada"] is True

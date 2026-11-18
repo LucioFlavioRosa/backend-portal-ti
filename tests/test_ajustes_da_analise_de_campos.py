@@ -169,7 +169,8 @@ def test_o_custo_antigo_segue_escondido_no_historico(cliente, sessao):  # noqa: 
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     itens = cliente.get(f"/api/ativos/{a['id']}/historico").json()
     assert "o6" not in {i.get("campo") for i in itens}
-    assert not any("480" in (i.get("valor_novo") or "") for i in itens)
+    # "R$ 480": o nome do ativo tem sufixo aleatório, que às vezes contém "480".
+    assert not any("R$ 480" in (i.get("valor_novo") or "") for i in itens)
 
 
 def test_evidencia_do_custo_antigo_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
