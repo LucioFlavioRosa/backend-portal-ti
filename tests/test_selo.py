@@ -209,7 +209,7 @@ def test_ficha_nasce_sem_selo(cliente, csrf, area):
     assert selo["estado"] == "nunca"
     assert selo["pode_aprovar"] is True
     # Ficha nova tem pendências: o selo espera (refinamento de campos, §6.4).
-    assert selo["bloqueio"].startswith("Responda as perguntas obrigatórias desta ficha")
+    assert selo["bloqueio"].endswith("obrigatórias pendentes")
     assert selo["aprovador"]["papel"] == "responsável técnico"
 
 

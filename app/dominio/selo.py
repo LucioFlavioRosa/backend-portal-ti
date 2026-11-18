@@ -62,10 +62,9 @@ def bloqueio(
         return "Bloqueado: divergências abertas"
     # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.
     if pendentes:
-        return (
-            "Responda as perguntas obrigatórias desta ficha antes de aprovar "
-            f"({pendentes} pendentes)."
-        )
+        if pendentes == 1:
+            return "Bloqueado: 1 pergunta obrigatória pendente"
+        return f"Bloqueado: {pendentes} perguntas obrigatórias pendentes"
     return None
 
 

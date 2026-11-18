@@ -701,11 +701,11 @@ Pode aprovar o **aprovador** do ativo (§3), ou quem tem
 
 | Bloqueio | Mensagem |
 |---|---|
-| situação `desativado` | "Sistema descontinuado: não recebe selo." |
-| na fila | "A classificação ainda está na fila da Peers: conclua a classificação antes de aprovar." |
-| reclassificação pendente | "Há um pedido de reclassificação aguardando a Arquitetura: aprove depois da decisão." |
-| divergência aberta | "Resolva as divergências antes de aprovar." |
-| campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Responda as perguntas obrigatórias desta ficha antes de aprovar (N pendentes)." |
+| situação `desativado` | "Bloqueado: sistema descontinuado" |
+| na fila | "Bloqueado: classificação na fila da Peers" |
+| reclassificação pendente | "Bloqueado: reclassificação pendente na Arquitetura" |
+| divergência aberta | "Bloqueado: divergências abertas" |
+| campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 
 A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
 apaga as quebras anteriores: só as posteriores a ela contam.
