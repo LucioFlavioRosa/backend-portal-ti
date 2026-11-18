@@ -299,6 +299,12 @@ def callback(
                 entra_object_id=identidade.entra_object_id,
                 email=identidade.email,
                 nome=identidade.nome,
+                # Leitura para quem é do grupo do portal e não é de fora (PR 7).
+                membro_do_grupo=bool(
+                    configuracao.entra_grupo_id
+                    and configuracao.entra_grupo_id in identidade.grupos
+                ),
+                externo=identidade.externo,
             )
         except NaoAutorizado as erro:
             raise _RecusaDoLogin(EMAIL_EM_CONFLITO) from erro

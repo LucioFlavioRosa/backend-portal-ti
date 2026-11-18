@@ -80,7 +80,8 @@ class Sinal(BaseModel):
 
 
 class FichaACompletar(BaseModel):
-    responsavel: str
+    #: Torre e N2: pendência por grupo, nunca por pessoa (refinamento de campos, PR 7).
+    grupo: str
     sistemas: list[UUID]
     n_sistemas: int
     completude: int
@@ -417,3 +418,16 @@ class BuscaSaida(BaseModel):
     q: str
     total: int
     resultados: list[ResultadoDaBusca]
+
+
+class MinhaFicha(BaseModel):
+    id: UUID
+    nome: str
+    #: Responsável técnico ou de negócio.
+    papel: str
+    completude: int
+    pendencias: int
+
+
+class MinhasFichasSaida(BaseModel):
+    fichas: list[MinhaFicha]

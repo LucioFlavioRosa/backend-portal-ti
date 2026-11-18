@@ -79,6 +79,9 @@ class AtivoNaBase:
     selo_dias_para_vencer: int | None
     suporte: str
     radar: str | None
+    #: Para "Minhas fichas" (refinamento de campos, PR 7): a tela compara a pessoa, não o nome.
+    responsavel_tecnico_id: UUID | None = None
+    responsavel_negocio_id: UUID | None = None
 
     @property
     def critico(self) -> bool:
