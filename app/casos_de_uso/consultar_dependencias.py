@@ -6,14 +6,17 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia
 from app.banco.tabelas_vocabulario import Funcao
 from app.dominio.dependencias import Ligacao, Marcas
+from app.dominio.impacto import DENTRO
 from app.esquemas.ativos import DependenciasSaida, FuncaoAfetadaSaida, LigacaoSaida
 
 PREFIXO_DA_FICHA = "ficha:"
+#: A ligação de quem roda dentro do pai sai do `pai_id`, gravado no registro: não se edita na ficha.
+FONTE_DE_QUEM_RODA_DENTRO = "registro:dentro"
 
 
 def nomes_dos_ativos(sessao: Session, linhas: list[Dependencia]) -> dict[UUID, str]:
@@ -46,6 +49,54 @@ def saida_da_ligacao(
         declarada_no_ativo=d.declarada_no_ativo,
         declarada_nome=nomes.get(d.declarada_no_ativo, ""),
         editavel=d.declarada_no_ativo == ativo_id and d.fonte.startswith(PREFIXO_DA_FICHA),
+    )
+
+
+@dataclass(frozen=True)
+class RodaDentro:
+    pai_id: UUID
+    pai_nome: str
+    filho_id: UUID
+    filho_nome: str
+
+
+def quem_roda_dentro(sessao: Session, ativo_id: UUID | None = None) -> list[RodaDentro]:
+    """Módulos e extensões em uso e o pai de cada um; com `ativo_id`, só os que o tocam.
+
+    O descontinuado não roda mais: não para junto nem aparece na ficha (ajustes pós-teste, A1).
+    """
+    pai = aliased(Ativo)
+    consulta = (
+        select(pai.id, pai.nome, Ativo.id, Ativo.nome)
+        .join(pai, pai.id == Ativo.pai_id)
+        .where(Ativo.situacao != "desativado")
+        .order_by(Ativo.nome, Ativo.id)
+    )
+    if ativo_id is not None:
+        consulta = consulta.where(or_(Ativo.id == ativo_id, Ativo.pai_id == ativo_id))
+    return [RodaDentro(*linha) for linha in sessao.execute(consulta)]
+
+
+def saida_de_quem_roda_dentro(x: RodaDentro) -> LigacaoSaida:
+    return LigacaoSaida(
+        id=x.filho_id,
+        tipo=DENTRO,
+        origem_id=x.pai_id,
+        origem_nome=x.pai_nome,
+        destino_id=x.filho_id,
+        destino_nome=x.filho_nome,
+        destino_externo=None,
+        sentido_externo=None,
+        grau=None,
+        fluxo=None,
+        meio=None,
+        frequencia=None,
+        mantido_por=None,
+        situacao="ativa",
+        observacao=f"roda dentro de {x.pai_nome}",
+        fonte=FONTE_DE_QUEM_RODA_DENTRO,
+        declarada_no_ativo=x.filho_id,
+        declarada_nome=x.filho_nome,
     )
 
 
@@ -102,6 +153,11 @@ def dependencias_do_ativo(sessao: Session, ativo_id: UUID, marcas: Marcas) -> De
                 detalhada=bool(d.meio and d.frequencia and d.mantido_por),
             )
         )
+
+    # Fora de `ligacoes`: rodar dentro vem do registro e não responde d1 a d4.
+    for x in quem_roda_dentro(sessao, ativo_id):
+        grupo = "derruba" if x.pai_id == ativo_id else "depende_de"
+        grupos[grupo].append(saida_de_quem_roda_dentro(x))
 
     funcoes = list(
         sessao.execute(

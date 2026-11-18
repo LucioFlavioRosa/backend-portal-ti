@@ -15,9 +15,15 @@ from app.banco.tabelas_ativos import (
     Resposta,
 )
 from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao, SituacaoAtivo
-from app.casos_de_uso.consultar_dependencias import nomes_dos_ativos, saida_da_ligacao
+from app.casos_de_uso.consultar_dependencias import (
+    RodaDentro,
+    nomes_dos_ativos,
+    quem_roda_dentro,
+    saida_da_ligacao,
+    saida_de_quem_roda_dentro,
+)
 from app.casos_de_uso.ler_ficha import buscar_ativo
-from app.dominio.impacto import Afetado, Aresta, FuncaoDeclarada, simular
+from app.dominio.impacto import DENTRO, Afetado, Aresta, FuncaoDeclarada, simular
 from app.esquemas.ativos import (
     AfetadoSaida,
     CoberturaSaida,
@@ -60,6 +66,9 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
     arestas = [
         Aresta(str(d.origem_id), str(d.destino_id), d.tipo, d.grau, detalhe=d) for d in linhas
     ]
+    arestas += [
+        Aresta(str(x.pai_id), str(x.filho_id), DENTRO, detalhe=x) for x in quem_roda_dentro(sessao)
+    ]
 
     funcoes: dict[str, list[str]] = {}
     for funcao, a in sessao.execute(
@@ -88,7 +97,12 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
     }
 
     def via(lista: tuple[Aresta, ...]) -> list[LigacaoSaida]:
-        return [saida_da_ligacao(a.detalhe, nomes) for a in lista]
+        return [
+            saida_de_quem_roda_dentro(a.detalhe)
+            if isinstance(a.detalhe, RodaDentro)
+            else saida_da_ligacao(a.detalhe, nomes)
+            for a in lista
+        ]
 
     def afetado(i: str, nivel: int, caminho: tuple[Aresta, ...]) -> AfetadoSaida:
         linha = dados[UUID(i)]

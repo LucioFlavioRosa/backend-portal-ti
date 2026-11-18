@@ -9,7 +9,10 @@ from dataclasses import dataclass, field
 PARA = "para"
 DEGRADA = "degrada"
 PARCIAL = "parcial"
-_DERRUBAM = frozenset({"infra", "para"})
+#: Módulo e extensão rodam dentro do pai (`pai_id`): não há linha em `dependencia`, e sempre param.
+DENTRO = "dentro"
+_DERRUBAM = frozenset({"infra", "para", DENTRO})
+_SEMPRE_DERRUBAM = frozenset({"infra", DENTRO})
 
 
 @dataclass(frozen=True)
@@ -23,8 +26,8 @@ class Aresta:
 
     @property
     def grau_efetivo(self) -> str:
-        """`infra` sempre derruba; `para` respeita o que a pessoa declarou."""
-        return PARA if self.tipo == "infra" else (self.grau or PARA)
+        """`infra` e `dentro` sempre derrubam; `para` respeita o que a pessoa declarou."""
+        return PARA if self.tipo in _SEMPRE_DERRUBAM else (self.grau or PARA)
 
 
 @dataclass(frozen=True)

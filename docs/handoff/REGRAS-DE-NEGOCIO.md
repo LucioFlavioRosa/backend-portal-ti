@@ -392,6 +392,11 @@ isso o servidor reaproveita.
 
 A `c2` saiu da ficha (PR 2) e deixou de ser derivada. No registro, a pergunta 3 da
 triagem vem "Sim" quando ele roda no SaaS; se continua "Sim", a origem é `derivada`.
+Vale também para o onde roda **herdado** (ajustes pós-teste, A2): do sistema
+principal, para quem roda dentro dele, ou da plataforma informada em "Ferramenta".
+O texto de apoio diz de onde veio ("Marcada porque ele roda na <plataforma>
+(SaaS)"). A triagem já gravada não é reescrita: quem respondeu "Não" continua
+com a divergência da §8.1.
 
 **Regras de gravação:**
 
@@ -479,10 +484,10 @@ O mapa `resposta → ativo provedor` é tabela, não constante.
 
 A entrada é um ativo. O cálculo:
 
-1. Busca em largura pelas ligações `infra` e `para` que saem do ativo; anota o
-   **nível** (1, 2, …) e o **caminho** (`via`).
-2. `infra` sempre derruba (`para`). `para` respeita o `grau`; só o que **para**
-   propaga.
+1. Busca em largura pelas ligações `infra`, `para` e `dentro` que saem do ativo;
+   anota o **nível** (1, 2, …) e o **caminho** (`via`).
+2. `infra` e `dentro` sempre derrubam (`para`). `para` respeita o `grau`; só o
+   que **para** propaga.
 3. **Possivelmente afetados:** os destinos de ligações `dados` que saem de algo
    que parou e que ainda não estão no conjunto.
 4. **Funções:** para cada função do mapa, se algum ativo dela caiu, ela
@@ -490,7 +495,17 @@ A entrada é um ativo. O cálculo:
    quando só parte parou. Funções declaradas no `d3` do ativo caído entram com o
    grau declarado.
 
+**Quem roda dentro** (ajustes pós-teste, A1): todo ativo com `pai_id` igual ao
+ativo simulado (módulo, extensão) **para junto**, nível 1, com o caminho "roda
+dentro de <pai>". Vale em cadeia: o neto para quando o avô para. A ligação
+`dentro` não tem linha em `dependencia`: sai do `pai_id`, não se edita na ficha
+e não responde d1 a d4. A ficha do pai mostra o filho em "É dependência de" (e
+em "Se parar, afeta"); a do filho mostra o pai em "Depende de". O filho
+descontinuado não entra, e a "parte de" uma solução (`parte_de_id`) também não
+(P47).
+
 - [ ] Toda ligação `infra` aparece na simulação.
+- [ ] Módulo e extensão param junto com o pai, inclusive em cadeia.
 - [ ] A simulação roda para todos os ativos sem erro e sem laço infinito (grafo com ciclo).
 - [ ] Na Básica, `d2` = Entra ID entra no Impacto e não vira pendência.
 
