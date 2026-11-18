@@ -45,7 +45,7 @@ def gerais(profundidade: str) -> int:
 
 
 def test_j9_as_perguntas_removidas_nao_existem():
-    assert len(CATALOGO) == 48
+    assert len(CATALOGO) == 52  # 48 do v54, mais o9, o10, a6 e a7 (análise dos campos)
     assert not POR_ID.keys() & {"a1", "m1", "i3"}
 
 
@@ -99,7 +99,7 @@ def test_em_automacao_dez_gerais_deixam_de_valer_e_entram_as_de_robo():
     assert {"i6", "s7"} <= set(dispensadas)
     ids = {p.id for p in obrigatorias(CATALOGO, ctx)}
     assert not ids & set(dispensadas)
-    assert {"a2", "a4", "a5"} <= ids
+    assert {"a2", "a4", "a6", "a7"} <= ids
 
 
 def test_modulo_herda_contrato_e_o_motivo_diz_isso():

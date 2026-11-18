@@ -302,9 +302,22 @@ A dispensa devolve o **motivo**, em texto.
   P25); nenhuma pergunta usa ainda.
 - **Crítico na Intermediária.** Com profundidade `intermediaria` e criticidade `Alta`
   ou `Crítica`, `i5` e `i8` passam a ser obrigatórias, salvo dispensa.
-- **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") e i10 ("Link
-  (opcional)") aceitam um complemento, guardado só com "Sim".
-- **Evidência** só em o3, o4, o8, i4, i5 e i11 (`aceita_evidencia`).
+- **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") aceita um complemento,
+  guardado só com "Sim".
+- **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
+- **Documentação se anexa, não se linka (17/11/2026, migration 0024).** A i10 perdeu o
+  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento:
+  nenhuma resposta o apaga (nem Não, Não sei ou Limpar), e a ficha o mostra, só para leitura,
+  quando a resposta é Sim.
+- **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
+  acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
+- **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
+  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. o6 sai e dá
+  lugar a o9 (faixa de custo anual, em opções) e o10 (centro de custo), as duas restritas.
+  a5 sai e dá lugar a a6 (quem percebe primeiro) e a7 (em quanto tempo), em opções. o5
+  é `numero`: grava-se só o inteiro, sem o separador de milhar.
+- **A retirada que era restrita continua restrita** no histórico e nas evidências:
+  `restrita_a` fica guardado, e só quem tem o papel lê o que já foi respondido.
 - A tabela completa das mudanças está na §3.2 do README; o catálogo em
   `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
 

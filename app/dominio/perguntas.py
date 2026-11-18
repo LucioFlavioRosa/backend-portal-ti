@@ -107,6 +107,7 @@ FERRAMENTA_DA_AUTOMACAO = Pergunta(
     variantes=(),
 )
 
+
 def natureza_casa(p: Pergunta, ctx: ContextoDoAtivo) -> bool:
     """`ext_aegea`, `ext_terceiro` e `produto` são pseudonaturezas de `so_para_naturezas`."""
     if not p.so_para_naturezas:
@@ -204,6 +205,11 @@ def pode_ver(p: Pergunta, papel: str | None) -> bool:
     """A restrita só aparece, para ler e gravar, aos papéis de `restrita_a`; a retirada, a
     ninguém."""
     return visivel(p.destino, p.restrita_a, papel)
+
+
+def le_o_respondido(p: Pergunta, papel: str | None) -> bool:
+    """Histórico e evidências: a restrição vale mesmo depois de a pergunta ser retirada."""
+    return not p.restrita_a or (papel is not None and papel in p.restrita_a)
 
 
 def visivel(destino: str, restrita_a: Iterable[str] | None, papel: str | None) -> bool:

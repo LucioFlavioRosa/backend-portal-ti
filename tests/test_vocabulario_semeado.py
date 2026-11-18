@@ -180,9 +180,10 @@ def test_mapa_bate_com_a_referencia():
 # -- perguntas (J9) -----------------------------------------------------------
 
 
-def test_sao_48_perguntas_sem_as_que_o_v54_removeu():
+def test_sao_52_perguntas_sem_as_que_o_v54_removeu():
+    """48 do v54, mais o9, o10, a6 e a7 da análise dos campos (17/11/2026)."""
     ids = {linha.id for linha in linhas("select id from pergunta")}
-    assert len(ids) == 48
+    assert len(ids) == 52
     assert not ids & {"a1", "m1", "i3"}
 
 

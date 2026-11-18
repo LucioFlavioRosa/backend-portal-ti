@@ -24,7 +24,7 @@ from app.casos_de_uso.ler_ficha import (
 )
 from app.dominio.erros import NaoAutorizado, NaoEncontrado
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.perguntas import pode_ver
+from app.dominio.perguntas import le_o_respondido
 from app.dominio.politica import exigir_edicao_da_ficha
 
 NOME_MAXIMO = 200
@@ -109,6 +109,6 @@ def baixar(
     pergunta = next(
         (p for p in catalogo_de_perguntas(sessao) if p.id == evidencia.pergunta_id), None
     )
-    if pergunta and pergunta.destino == "restrita" and not pode_ver(pergunta, papel_de(usuario)):
+    if pergunta and not le_o_respondido(pergunta, papel_de(usuario)):
         raise NaoAutorizado("Esta evidência é de uma pergunta restrita a quem decide sobre ela.")
     return evidencia, blob.abrir(evidencia.caminho_blob)
