@@ -21,7 +21,7 @@ from app.banco.tabelas_ativos import (
     TecnologiaEvento,
 )
 from app.banco.tabelas_vocabulario import Radar, TipoTecnologia
-from app.casos_de_uso import consultar_catalogo
+from app.casos_de_uso import consultar_catalogo, consultar_varredura
 from app.casos_de_uso.edicao_de_ativo import (
     carimbar,
     para_editar,
@@ -29,6 +29,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     quebrar_selo_dos_dependentes,
 )
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.sugestoes_da_varredura import ALVO_TECNOLOGIA, registrar_descarte
 from app.dominio.catalogo import (
     FONTE_DA_PROPOSTA,
     chave_normalizada,
@@ -316,8 +317,15 @@ def ligar_ao_ativo(
         )
     }
     a = para_editar(sessao, id, autor, dados.versao)
-    hospedagens = tuple(
-        sessao.scalars(select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id))
+    # Onde roda sugerido pela varredura ainda não vale para a regra (achado da revisão do V2).
+    hospedagens = (
+        ("confirmar",)
+        if consultar_varredura.hospedagem_da_varredura(a)
+        else tuple(
+            sessao.scalars(
+                select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id)
+            )
+        )
     )
     regra = regra_de_tecnologia(a.natureza, hospedagens)
     if not regra.aplica:
@@ -351,6 +359,16 @@ def ligar_ao_ativo(
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
     for tid, x in atuais.items():
         if tid not in desejadas:
+            if x.origem == "varredura":
+                # Tirar a sugestão pelo editor é descartá-la: ela não volta na rodada seguinte.
+                registrar_descarte(
+                    sessao,
+                    a.id,
+                    ALVO_TECNOLOGIA,
+                    sessao.get(Tecnologia, tid).chave_normalizada,
+                    x.varredura_fonte,
+                    autor.id,
+                )
             sessao.delete(x)
     sessao.add_all(
         AtivoTecnologia(ativo_id=a.id, tecnologia_id=tid, origem="pessoa", ligada_por=autor.id)

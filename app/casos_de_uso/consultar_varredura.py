@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -52,7 +52,10 @@ def _do_ativo(ativo_id: UUID):  # noqa: ANN202
     return or_(Dependencia.origem_id == ativo_id, Dependencia.destino_id == ativo_id)
 
 
-def itens_pendentes(sessao: Session, a: Ativo) -> list[ItemDaVarredura]:
+def itens_pendentes(
+    sessao: Session, a: Ativo, visiveis: Collection[str] | None = None
+) -> list[ItemDaVarredura]:
+    """Com `visiveis`, só as respostas das perguntas que a pessoa vê (a restrita, P56)."""
     itens = [
         ItemDaVarredura(alvo="resposta", ref=pid)
         for pid in sessao.scalars(
@@ -60,6 +63,7 @@ def itens_pendentes(sessao: Session, a: Ativo) -> list[ItemDaVarredura]:
             .where(Resposta.ativo_id == a.id, Resposta.origem == ORIGEM)
             .order_by(Resposta.pergunta_id)
         )
+        if visiveis is None or pid in visiveis
     ]
     if hospedagem_da_varredura(a):
         itens.append(ItemDaVarredura(alvo="hospedagem", ref="hospedagem"))
@@ -80,9 +84,11 @@ def itens_pendentes(sessao: Session, a: Ativo) -> list[ItemDaVarredura]:
     return itens
 
 
-def a_confirmar(sessao: Session, a: Ativo) -> AConfirmarSaida:
+def a_confirmar(
+    sessao: Session, a: Ativo, visiveis: Collection[str] | None = None
+) -> AConfirmarSaida:
     contagem = {"resposta": 0, "hospedagem": 0, "tecnologia": 0, "dependencia": 0}
-    for item in itens_pendentes(sessao, a):
+    for item in itens_pendentes(sessao, a, visiveis):
         contagem[item.alvo] += 1
     return AConfirmarSaida(
         respostas=contagem["resposta"],

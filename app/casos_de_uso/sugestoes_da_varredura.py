@@ -3,7 +3,8 @@
 `sugerir_*` é o caminho do importador (V4): nunca grava `declarada`, nunca sobrescreve o que uma
 pessoa disse (a sugestão diferente vai para `sugestao_em_conflito` e abre a divergência), respeita
 o que foi descartado e deixa a coleta mais nova valer. Não quebra o selo, não gera derivado nem
-ligação: nada confirmado mudou.
+ligação: nada confirmado mudou. Muda a `versao` do ativo, para a confirmação de uma ficha lida
+antes da troca dar 409.
 """
 
 from __future__ import annotations
@@ -27,10 +28,11 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
 )
 from app.banco.tabelas_vocabulario import Hospedagem
+from app.casos_de_uso.edicao_de_ativo import carimbar
 from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, contexto_lido
 from app.dominio.erros import RegraViolada
 from app.dominio.perguntas import motivo_da_dispensa, natureza_casa, resolver
-from app.dominio.respostas import valor_da_resposta
+from app.dominio.respostas import NAO_SEI, valor_da_resposta
 from app.dominio.varredura import (
     ORIGEM,
     Atual,
@@ -78,6 +80,21 @@ def _guardar_conflito(sessao: Session, ativo_id: UUID, alvo: str, s: Sugestao) -
     return Resultado.DIVERGENCIA
 
 
+def registrar_descarte(
+    sessao: Session, ativo_id: UUID, alvo: str, valor: str, fonte: str | None, autor_id: UUID
+) -> None:
+    if sessao.get(SugestaoDescartada, (ativo_id, alvo, normalizar(valor))) is None:
+        sessao.add(
+            SugestaoDescartada(
+                ativo_id=ativo_id,
+                alvo=alvo,
+                valor_normalizado=normalizar(valor),
+                fonte=fonte or "",
+                descartada_por=autor_id,
+            )
+        )
+
+
 # -- resposta --------------------------------------------------------------------------------
 
 
@@ -104,7 +121,8 @@ def sugerir_resposta(
     r = sessao.get(Resposta, (a.id, pergunta_id))
     atual = (
         Atual(
-            valor=None if r.nao_sei else r.valor,
+            # "Não sei" é resposta de uma pessoa: a varredura não o sobrescreve, diverge.
+            valor=NAO_SEI if r.nao_sei else r.valor,
             origem=r.origem,
             fonte=r.varredura_fonte,
             em=r.varredura_em,
@@ -136,6 +154,7 @@ def sugerir_resposta(
         r.varredura_fonte, r.varredura_em, r.varredura_evidencia = s.fonte, s.em, s.evidencia
         r.respondida_em = datetime.now(UTC)
         r.versao += 1
+    carimbar(a)
     sessao.flush()
     return resultado
 
@@ -185,6 +204,7 @@ def sugerir_hospedagem(sessao: Session, a: Ativo, codigos: list[str], s: Sugesta
     sessao.add_all(AtivoHospedagem(ativo_id=a.id, hospedagem=h) for h in desejadas)
     a.hospedagem_confirmada = False
     a.hospedagem_varredura_fonte, a.hospedagem_varredura_em = s.fonte, s.em
+    carimbar(a)
     sessao.flush()
     return resultado
 
@@ -203,6 +223,7 @@ def sugerir_tecnologia(sessao: Session, a: Ativo, t: Tecnologia, s: Sugestao) ->
         if ligada.varredura_em is not None and s.em <= ligada.varredura_em:
             return Resultado.IGUAL
         ligada.varredura_fonte, ligada.varredura_em = s.fonte, s.em
+        carimbar(a)
         sessao.flush()
         return Resultado.SUBSTITUIU
     sessao.add(
@@ -214,6 +235,7 @@ def sugerir_tecnologia(sessao: Session, a: Ativo, t: Tecnologia, s: Sugestao) ->
             varredura_em=s.em,
         )
     )
+    carimbar(a)
     sessao.flush()
     return Resultado.SUGERIDA
 
@@ -254,7 +276,8 @@ def sugerir_dependencia(
     sessao: Session, a: Ativo, d: DependenciaSugerida, s: Sugestao
 ) -> Resultado:
     """A mesma ligação já declarada é igual; a da varredura entra `a_confirmar`."""
-    if _descartada(sessao, a.id, ALVO_DEPENDENCIA, d.chave()):
+    # O descarte é pela origem da ligação: vale venha de qual ponta vier.
+    if _descartada(sessao, d.origem_id, ALVO_DEPENDENCIA, d.chave()):
         return Resultado.JA_DESCARTADA
     existente = _mesma_ligacao(sessao, d)
     if existente is not None and not existente.a_confirmar:
@@ -264,6 +287,7 @@ def sugerir_dependencia(
             return Resultado.IGUAL
         existente.fonte = f"varredura:{s.fonte}"
         existente.varredura_em, existente.varredura_evidencia = s.em, s.evidencia
+        carimbar(a)
         sessao.flush()
         return Resultado.SUBSTITUIU
     sessao.add(
@@ -282,6 +306,7 @@ def sugerir_dependencia(
             varredura_evidencia=s.evidencia,
         )
     )
+    carimbar(a)
     sessao.flush()
     return Resultado.SUGERIDA
 

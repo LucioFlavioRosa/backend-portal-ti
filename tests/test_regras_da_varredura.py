@@ -49,6 +49,8 @@ def test_varredura_sobre_varredura_a_mais_nova_vence():
     assert decidir(mesma, _sug(), descartada=False) is Resultado.IGUAL
     mais_nova = Atual(valor="Brasil", origem="varredura", fonte="azure", em=DEZ)
     assert decidir(mais_nova, _sug(em=QUATRO), descartada=False) is Resultado.IGUAL
+    # Empate na data não é coleta mais nova: fica a que já estava (achado da revisão).
+    assert decidir(mais_nova, _sug(), descartada=False) is Resultado.IGUAL
 
 
 def test_textos():

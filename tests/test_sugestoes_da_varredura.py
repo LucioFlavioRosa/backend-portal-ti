@@ -463,3 +463,143 @@ def test_confirmar_o_que_nao_e_sugestao_e_422(cliente, csrf, area, sessao):
     _responder(cliente, csrf, a["id"], "s2", "Brasil")
     r = _confirmar(cliente, csrf, _ficha(cliente, a["id"]), ("resposta", "s2"))
     assert r.status_code == 422
+
+
+# -- revisão do Codex ------------------------------------------------------------------------
+
+
+def _com_responsavel(cliente, csrf, sessao, a):
+    """Um Responsável que edita a ficha (é o técnico) mas não vê as restritas."""
+    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+    ficha = _ficha(cliente, a["id"])
+    r = cliente.patch(
+        f"/api/ativos/{a['id']}/paisagem",
+        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(pessoa.id)},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    return u
+
+
+def test_restrita_so_para_quem_ve(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "sim"])
+    ativo = sessao.get(Ativo, a["id"])
+    restrita = next(
+        p
+        for c in _ficha(cliente, a["id"])["camadas"]
+        for p in c["perguntas"]
+        if p["restrita"] and p["tipo_resposta"] == "opcoes" and not p["motivo_da_dispensa"]
+    )
+    pid = restrita["id"]
+    sv.sugerir_resposta(sessao, ativo, pid, restrita["opcoes"][0], _sug())
+    u = _com_responsavel(cliente, csrf, sessao, a)
+    responsavel = apoio.entra(cliente, u)
+
+    ficha = _ficha(cliente, a["id"])
+    assert ficha["a_confirmar"]["total"] == 0, "não sabe que a sugestão existe"
+    assert _confirmar(cliente, responsavel, ficha, ("resposta", pid)).status_code == 422
+    assert _confirmar(cliente, responsavel, ficha, todos=True).status_code == 422
+    assert sessao.get(Resposta, (a["id"], pid)).origem == "varredura"
+
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha(cliente, a["id"])
+    assert ficha["a_confirmar"]["total"] == 1
+    assert _confirmar(cliente, plataforma, ficha, ("resposta", pid)).status_code == 200
+
+    apoio.entra(cliente, u)
+    historico = cliente.get(f"/api/ativos/{a['id']}/historico").json()
+    assert not any("Confirmado (varredura" in h["texto"] for h in historico)
+
+
+def test_sugestao_trocada_depois_da_leitura_e_409(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    ativo = sessao.get(Ativo, a["id"])
+    sv.sugerir_resposta(sessao, ativo, "s2", "Exterior", _sug(em=QUATRO))
+    lida = _ficha(cliente, a["id"])
+    sv.sugerir_resposta(sessao, ativo, "s2", "Brasil", _sug())
+    assert _confirmar(cliente, csrf, lida, ("resposta", "s2")).status_code == 409
+
+
+def test_nao_sei_de_uma_pessoa_nao_e_sobrescrito(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    r = cliente.put(
+        f"/api/ativos/{a['id']}/respostas/s2",
+        json={"valor": None, "nao_sei": True, "versao": 0},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    resultado = sv.sugerir_resposta(sessao, sessao.get(Ativo, a["id"]), "s2", "Exterior", _sug())
+    assert resultado is Resultado.DIVERGENCIA
+    gravada = sessao.get(Resposta, (a["id"], "s2"))
+    assert (gravada.nao_sei, gravada.origem) == (True, "declarada")
+
+
+def test_confirmar_sso_promove_a_aresta_pendente_da_varredura(cliente, csrf, area, sessao):
+    entra = _provedor(cliente, csrf, area, "Microsoft Entra ID")
+    a = _ativo(cliente, csrf, area)
+    ativo = sessao.get(Ativo, a["id"])
+    sv.sugerir_dependencia(
+        sessao, ativo, sv.DependenciaSugerida("infra", entra["id"], a["id"]), _sug(fonte="entra")
+    )
+    sv.sugerir_resposta(sessao, ativo, "s4", "SSO pelo Microsoft Entra ID", _sug(fonte="entra"))
+    r = _confirmar(cliente, csrf, _ficha(cliente, a["id"]), ("resposta", "s4"))
+    assert r.status_code == 200, r.text
+    [ligacao] = r.json()["dependencias"]["depende_de"]
+    assert (ligacao["origem_id"], ligacao["a_confirmar"]) == (entra["id"], False)
+    assert ligacao["fonte"] == "resposta:s4"
+
+
+def test_hospedagem_sugerida_nao_muda_o_suporte(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    antes = _ficha(cliente, a["id"])["suporte"]
+    sv.sugerir_hospedagem(sessao, sessao.get(Ativo, a["id"]), ["saas"], _sug())
+    assert _ficha(cliente, a["id"])["suporte"] == antes
+
+
+def test_descartar_pela_outra_ponta_vale_para_a_dependencia(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    d = sv.DependenciaSugerida("dados", a["id"], b["id"])
+    sv.sugerir_dependencia(sessao, sessao.get(Ativo, a["id"]), d, _sug())
+    ficha_b = _ficha(cliente, b["id"])
+    [recebe] = ficha_b["dependencias"]["recebe"]
+    assert _descartar(cliente, csrf, ficha_b, ("dependencia", recebe["id"])).status_code == 200
+    resultado = sv.sugerir_dependencia(sessao, sessao.get(Ativo, a["id"]), d, _sug(em=ONZE))
+    assert resultado is Resultado.JA_DESCARTADA
+
+
+def test_tirar_a_tecnologia_sugerida_pelo_editor_e_descartar(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    ativo = sessao.get(Ativo, a["id"])
+    t = _tecnologia(sessao)
+    sv.sugerir_tecnologia(sessao, ativo, t, _sug())
+    ficha = _ficha(cliente, a["id"])
+    r = cliente.put(
+        f"/api/ativos/{a['id']}/tecnologias",
+        json={"versao": ficha["versao"], "tecnologias": []},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert sv.sugerir_tecnologia(sessao, ativo, t, _sug(em=ONZE)) is Resultado.JA_DESCARTADA
+
+
+def test_sugestao_em_obrigatoria_aparece_em_faltando(cliente, csrf, area, sessao):
+    """Cenário 6 numa pergunta obrigatória (a `s2` é opcional neste ativo)."""
+    a = _ativo(cliente, csrf, area)
+    ficha = _ficha(cliente, a["id"])
+    p = next(
+        p
+        for c in ficha["camadas"]
+        for p in c["perguntas"]
+        if p["obrigatoria"]
+        and not p["resposta"]
+        and p["tipo_resposta"] == "opcoes"
+        and not p["motivo_da_dispensa"]
+        and not p["restrita"]
+    )
+    sv.sugerir_resposta(sessao, sessao.get(Ativo, a["id"]), p["id"], p["opcoes"][0], _sug())
+    depois = _ficha(cliente, a["id"])
+    [pendencia] = [x for x in depois["pendencias"] if x["chave"] == p["id"]]
+    assert pendencia["texto"] == f"Confirmar o que veio da varredura: {p['texto']}"
+    assert depois["completude"] == ficha["completude"]

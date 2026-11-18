@@ -165,10 +165,10 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "funcoes": NAO_SE_APLICA if componente else _opcional(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.
         "onde_roda": (
-            FALTA
-            if "confirmar" in p.hospedagens
-            else PROPOSTA
+            PROPOSTA
             if p.hospedagem_da_varredura
+            else FALTA
+            if "confirmar" in p.hospedagens
             else OK
         ),
         "responsavel_negocio": NAO_SE_APLICA if componente else _preenchido(p.responsavel_negocio),

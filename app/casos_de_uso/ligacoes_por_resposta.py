@@ -114,13 +114,20 @@ def _ligar(
     # Alguém já declarou a mesma ligação à mão: ela fica, e não some quando a resposta mudar.
     # E uma resposta liga a um provedor só.
     ja_existe = sessao.scalar(
-        select(Dependencia.id).where(
+        select(Dependencia).where(
             Dependencia.destino_id == ativo_id,
             ((Dependencia.origem_id == provedor.id) & (Dependencia.tipo == "infra"))
             | (Dependencia.fonte == fonte),
         )
     )
-    if ja_existe:
+    if ja_existe is not None:
+        if ja_existe.a_confirmar and ja_existe.origem_id == provedor.id:
+            # A sugestão da varredura era esta mesma ligação: a resposta confirmada a assume.
+            ja_existe.a_confirmar = False
+            ja_existe.fonte = fonte
+            ja_existe.declarada_no_ativo = ativo_id
+            ja_existe.observacao = ja_existe.observacao or mapa.observacao
+            ja_existe.varredura_em = ja_existe.varredura_evidencia = None
         return
     inserir(
         sessao,

@@ -82,10 +82,8 @@ def decidir(atual: Atual | None, sugestao: Sugestao, *, descartada: bool) -> Res
     mesmo_valor = normalizar(atual.valor) == normalizar(sugestao.valor)
     if atual.origem != ORIGEM:
         return Resultado.IGUAL if mesmo_valor else Resultado.DIVERGENCIA
-    # Varredura sobre varredura: a coleta mais nova substitui a anterior.
-    if atual.em is not None and sugestao.em < atual.em:
-        return Resultado.IGUAL
-    if mesmo_valor and atual.fonte == sugestao.fonte and atual.em == sugestao.em:
+    # Varredura sobre varredura: só a coleta mais nova substitui; empate fica (fonte: P66).
+    if atual.em is not None and sugestao.em <= atual.em:
         return Resultado.IGUAL
     return Resultado.SUBSTITUIU
 

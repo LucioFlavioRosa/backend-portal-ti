@@ -308,7 +308,12 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             .order_by(AtivoArea.principal.desc(), Area.nome)
         )
     )
-    hospedagens = _hospedagens_de(sessao, a)
+    # Onde roda sugerido pela varredura aparece na ficha, mas não vale para regra nenhuma
+    # (suporte, perguntas que se aplicam, divergências) até uma pessoa confirmar.
+    hospedagens_na_tela = _hospedagens_de(sessao, a)
+    hospedagens = (
+        ("confirmar",) if consultar_varredura.hospedagem_da_varredura(a) else hospedagens_na_tela
+    )
     funcoes = list(
         sessao.scalars(
             select(AtivoFuncao.funcao_id)
@@ -584,7 +589,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
                 AreaDoAtivo(id=vinculo.area_id, nome=nome, principal=vinculo.principal)
                 for vinculo, nome in areas
             ],
-            hospedagens=list(hospedagens),
+            hospedagens=list(hospedagens_na_tela),
             hospedagem_confirmada=a.hospedagem_confirmada,
             hospedagem_varredura=consultar_varredura.da_hospedagem(a),
             funcoes=funcoes,
@@ -618,7 +623,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             if usuario.pode("mantem_identificadores")
             else None
         ),
-        a_confirmar=consultar_varredura.a_confirmar(sessao, a),
+        a_confirmar=consultar_varredura.a_confirmar(
+            sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
+        ),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[
             _resumo(p)

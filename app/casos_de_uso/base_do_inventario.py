@@ -131,11 +131,14 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     # A sugestão da varredura não conta como resposta (§15.2): só entra na conta do que espera
     # confirmação. As contas saem das consultas que a base já faz (`test_uma_base_so`).
     a_confirmar: dict[UUID, int] = defaultdict(int)
+    perguntas = catalogo_de_perguntas(sessao)
+    # A base é a mesma para todos: a sugestão em pergunta restrita fica fora da conta (P56).
+    para_todos = {p.id for p in perguntas if p.destino == "ficha"}
     for ativo_id, pergunta, valor, origem in sessao.execute(
         select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor, Resposta.origem)
     ):
         if origem == ORIGEM_DA_VARREDURA:
-            a_confirmar[ativo_id] += 1
+            a_confirmar[ativo_id] += pergunta in para_todos
         elif valor:
             respostas[ativo_id][pergunta] = valor
 
@@ -195,7 +198,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     em_conflito: dict[UUID, list[SugestaoEmConflito]] = defaultdict(list)
     for s in sessao.scalars(select(SugestaoEmConflito)):
         em_conflito[s.ativo_id].append(s)
-    perguntas = catalogo_de_perguntas(sessao)
     assuntos = consultar_varredura.assuntos_do_catalogo(perguntas)
 
     ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)
@@ -273,7 +275,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
 
     base = []
     for a in ativos:
-        hosp = tuple(hospedagens.get(a.id, ()))
+        # A sugestão da varredura não vale para regra nenhuma (suporte, radar, mapa).
+        hosp = (
+            ("confirmar",)
+            if consultar_varredura.hospedagem_da_varredura(a)
+            else tuple(hospedagens.get(a.id, ()))
+        )
         n2 = n2s.get(a.n2_id) if a.n2_id else None
         resp = _respostas_com_herdadas(a)
         tecnico = pessoas.get(a.responsavel_tecnico_id)

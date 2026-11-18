@@ -986,7 +986,9 @@ por migration.
    assinatura leva alvo, fonte e valor: resolvida, não reabre com a mesma sugestão; outro valor
    reabre. Tecnologia e dependência a mais não contradizem a ficha: só acrescentam.
 2. **Varredura sobre varredura:** a coleta mais nova substitui a anterior no mesmo alvo; a
-   mais antiga não muda nada.
+   mais antiga, ou da mesma data, não muda nada (fonte diferente: P66). Gravar ou trocar uma
+   sugestão muda a `versao` do ativo: a confirmação de uma ficha lida antes dá 409.
+   `Não sei` é resposta de uma pessoa: a sugestão diferente abre a divergência.
 3. **Descartada não volta:** a sugestão que bate com `sugestao_descartada` (mesmo alvo e valor
    normalizado) é ignorada (`ja_descartada`).
 4. **Completude:** resposta `varredura` não conta como respondida e, se obrigatória, aparece em
@@ -998,12 +1000,15 @@ por migration.
 6. **Dependência `a_confirmar`:** aparece na ficha e no grafo, tracejada, com o selo "a
    confirmar". Não responde d1 a d4, não conta em "Dependências registradas", nas marcas
    `sem_*`, nos parceiros de dados nem na cobertura. Na simulação de parada nunca derruba:
-   entra em `possiveis`. O `PUT /dependencias` não a toca.
+   entra em `possiveis`. O `PUT /dependencias` não a toca. Se a resposta confirmada (a `s4`)
+   aponta a mesma ligação, a sugestão vira a ligação da resposta.
 7. **Selo:** gravar a sugestão não quebra o selo. Confirmar com o mesmo valor também não.
    Corrigir com outro valor quebra, como qualquer resposta.
 8. **Indicadores** (Avaliação, Início, suporte do ativo) só leem o confirmado.
-9. **Pergunta `retirada`:** a varredura não grava. **`restrita`:** grava, e só `restrita_a`
-   vê. O valor sugerido passa pelas mesmas opções da pergunta (P59).
+9. **Pergunta `retirada`:** a varredura não grava, e a sugestão pendente não se confirma.
+   **`restrita`:** grava, e só `restrita_a` vê, conta, confirma ou descarta; a contagem da base,
+   que é a mesma para todos, não a inclui. O valor sugerido passa pelas mesmas opções da pergunta
+   (P59).
 
 **Ações na ficha** (quem tem edição no ativo, com a `versao` do ativo; desatualizada → 409):
 
@@ -1012,6 +1017,7 @@ por migration.
   conforme o tipo) e `declarada_no_ativo` = este ativo. Gera derivados e ligações. Histórico:
   "Confirmado (varredura Entra ID de 10/11/2026)".
 - **Corrigir:** é a edição normal; o valor novo grava `declarada`.
-- **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55). Histórico: "Sugestão da
-  varredura descartada".
+- **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55); o descarte da dependência
+  vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também
+  é descartar. Histórico: "Sugestão da varredura descartada".
 - **Confirmar todas:** todas as sugestões pendentes do ativo numa operação.

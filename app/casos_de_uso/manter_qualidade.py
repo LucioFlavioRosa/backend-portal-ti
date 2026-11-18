@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, DivergenciaResolvida, Resposta, SeloAprovacao
-from app.casos_de_uso import classificar_ativo
+from app.casos_de_uso import classificar_ativo, ligacoes_por_resposta
 from app.casos_de_uso.editar_paisagem import editar_hospedagem, editar_paisagem
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import responder
@@ -73,6 +73,15 @@ def corrigir(
     sessao: Session, id: UUID, did: str, dados: CorrecaoEntrada, autor: UsuarioAtual
 ) -> Ficha:
     """A correção passa pelas mesmas portas de uma edição: quebra o selo e valida igual."""
+    # A resposta que aponta um provedor (a `s4` da varredura) trava o provedor antes do ativo,
+    # como o PUT de respostas: na ordem inversa, os dois se esperam. Lida sem trava; a correção
+    # é conferida de novo, com o ativo travado.
+    previa = _aberta(montar_ficha(sessao, buscar_ativo(sessao, id), autor), did)
+    for o in previa.opcoes_de_correcao:
+        if o.id == dados.opcao and o.tipo == "resposta":
+            ligacoes_por_resposta.travar_antes_de_responder(
+                sessao, str(o.patch["pergunta_id"]), str(o.patch["valor"])
+            )
     a = buscar_ativo(sessao, id, trava=True)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     d = _aberta(montar_ficha(sessao, a, autor), did)

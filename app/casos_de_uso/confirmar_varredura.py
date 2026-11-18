@@ -4,6 +4,7 @@ Confirmar é de uma pessoa com edição no ativo: a resposta vira `declarada` co
 hospedagem fica confirmada, a tecnologia vira `pessoa` e a dependência sai de `a_confirmar`. Gera
 derivados e ligações. Confirmar o mesmo valor não quebra o selo: nada confirmado mudou de valor.
 Descartar guarda o que foi descartado, para a rodada seguinte não trazer de novo.
+A pergunta restrita só aparece, e só se confirma, para quem a vê.
 """
 
 from __future__ import annotations
@@ -22,12 +23,17 @@ from app.banco.tabelas_ativos import (
     AtivoTecnologia,
     Dependencia,
     Resposta,
-    SugestaoDescartada,
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_varredura import itens_pendentes
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import (
+    alvo_da_edicao,
+    buscar_ativo,
+    catalogo_de_perguntas,
+    montar_ficha,
+    papel_de,
+)
 from app.casos_de_uso.responder_ficha import esvaziar, limpar_varredura, reaplicar_derivados
 from app.casos_de_uso.sugestoes_da_varredura import (
     ALVO_DEPENDENCIA,
@@ -36,11 +42,13 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     FONTE_DA_FICHA_POR_TIPO,
     DependenciaSugerida,
     alvo_da_resposta,
+    registrar_descarte,
 )
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.perguntas import pode_ver
 from app.dominio.politica import exigir_edicao_da_ficha
-from app.dominio.varredura import ORIGEM, normalizar, texto_do_confirmado
+from app.dominio.varredura import ORIGEM, texto_do_confirmado
 from app.esquemas.ativos import Ficha
 from app.esquemas.varredura import ItemDaVarredura
 
@@ -49,6 +57,28 @@ DESATUALIZADA = (
 )
 SEM_SUGESTAO = "Este item não tem sugestão da varredura para confirmar."
 DESCARTADA = "Sugestão da varredura descartada"
+
+
+def perguntas_visiveis(sessao: Session, autor: UsuarioAtual) -> frozenset[str]:
+    """As que esta pessoa vê: a restrita só para `restrita_a`; a retirada, para ninguém."""
+    papel = papel_de(autor)
+    return frozenset(p.id for p in catalogo_de_perguntas(sessao) if pode_ver(p, papel))
+
+
+def _travar_provedores(sessao: Session, id: UUID, itens: list[ItemDaVarredura] | None) -> None:
+    """Provedor antes do ativo, como no PUT de respostas: na ordem inversa, os dois se esperam.
+
+    Lê sem trava; a versão do ativo, conferida depois com ele travado, pega o que mudou.
+    """
+    consulta = select(Resposta.pergunta_id, Resposta.valor).where(
+        Resposta.ativo_id == id, Resposta.origem == ORIGEM
+    )
+    if itens is not None:
+        consulta = consulta.where(
+            Resposta.pergunta_id.in_([i.ref for i in itens if i.alvo == "resposta"])
+        )
+    for pid, valor in sorted(sessao.execute(consulta)):
+        ligacoes_por_resposta.travar_antes_de_responder(sessao, pid, valor)
 
 
 def _para_editar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Ativo:
@@ -65,9 +95,17 @@ def _evento(sessao: Session, a: Ativo, texto: str, autor: UsuarioAtual, **dados:
     sessao.add(AtivoEvento(ativo_id=a.id, tipo="varredura", texto=texto, dados=dados, por=autor.id))
 
 
+def _resposta(sessao: Session, a: Ativo, ref: str, visiveis: frozenset[str]) -> Resposta:
+    r = sessao.get(Resposta, (a.id, ref)) if ref in visiveis else None
+    if r is None or r.origem != ORIGEM:
+        raise RegraViolada(SEM_SUGESTAO)
+    return r
+
+
 def _dependencia(sessao: Session, a: Ativo, ref: str) -> Dependencia:
+    """Travada e relida: as duas pontas veem a mesma sugestão e só uma decide."""
     try:
-        d = sessao.get(Dependencia, UUID(ref))
+        d = sessao.get(Dependencia, UUID(ref), with_for_update=True, populate_existing=True)
     except ValueError:
         d = None
     if d is None or not d.a_confirmar or a.id not in (d.origem_id, d.destino_id):
@@ -85,21 +123,30 @@ def _tecnologia(sessao: Session, a: Ativo, ref: str) -> AtivoTecnologia:
     return ligada
 
 
+def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
+    """Ordem estável: as travas das dependências, num lote, saem sempre na mesma sequência."""
+    return sorted(itens, key=lambda i: (i.alvo, i.ref))
+
+
 def _confirmar_um(
-    sessao: Session, a: Ativo, item: ItemDaVarredura, autor: UsuarioAtual
+    sessao: Session,
+    a: Ativo,
+    item: ItemDaVarredura,
+    autor: UsuarioAtual,
+    visiveis: frozenset[str],
 ) -> str | None:
     """Devolve a pergunta confirmada, para as ligações por resposta."""
     agora = datetime.now(UTC)
     if item.alvo == "resposta":
-        r = sessao.get(Resposta, (a.id, item.ref))
-        if r is None or r.origem != ORIGEM:
-            raise RegraViolada(SEM_SUGESTAO)
+        r = _resposta(sessao, a, item.ref, visiveis)
         _evento(
             sessao,
             a,
             texto_do_confirmado(r.varredura_fonte, r.varredura_em),
             autor,
             alvo=alvo_da_resposta(item.ref),
+            # O histórico esconde, pela pergunta, o evento de quem não vê a restrita.
+            pergunta_id=item.ref,
         )
         r.origem, r.respondida_por, r.respondida_em = "declarada", autor.id, agora
         limpar_varredura(r)
@@ -151,11 +198,14 @@ def confirmar(
     *,
     todos: bool = False,
 ) -> Ficha:
+    _travar_provedores(sessao, id, None if todos else list(itens or []))
     a = _para_editar(sessao, id, versao, autor)
-    escolhidos = itens_pendentes(sessao, a) if todos else list(itens or [])
+    visiveis = perguntas_visiveis(sessao, autor)
+    escolhidos = itens_pendentes(sessao, a, visiveis) if todos else list(itens or [])
     if not escolhidos:
         raise RegraViolada("Não há sugestão da varredura para confirmar.")
-    perguntas = [p for p in (_confirmar_um(sessao, a, i, autor) for i in escolhidos) if p]
+    confirmadas = (_confirmar_um(sessao, a, i, autor, visiveis) for i in _em_ordem(escolhidos))
+    perguntas = [p for p in confirmadas if p]
     a.versao += 1
     sessao.flush()
     for pid in perguntas:
@@ -166,12 +216,30 @@ def confirmar(
     return montar_ficha(sessao, a, autor)
 
 
-def _descartar_um(sessao: Session, a: Ativo, item: ItemDaVarredura, autor: UsuarioAtual) -> None:
+def chave_do_descarte(d: Dependencia) -> tuple[UUID, str]:
+    """O ativo e o valor do descarte da dependência: os mesmos, venha de qual ponta vier."""
+    sugerida = DependenciaSugerida(
+        tipo=d.tipo,
+        origem_id=d.origem_id,
+        destino_id=d.destino_id,
+        destino_externo=d.destino_externo,
+        sentido_externo=d.sentido_externo,
+    )
+    return d.origem_id, sugerida.chave()
+
+
+def _descartar_um(
+    sessao: Session,
+    a: Ativo,
+    item: ItemDaVarredura,
+    autor: UsuarioAtual,
+    visiveis: frozenset[str],
+) -> None:
+    dono, extra = a.id, {}
     if item.alvo == "resposta":
-        r = sessao.get(Resposta, (a.id, item.ref))
-        if r is None or r.origem != ORIGEM:
-            raise RegraViolada(SEM_SUGESTAO)
+        r = _resposta(sessao, a, item.ref, visiveis)
         alvo, valor, fonte = alvo_da_resposta(item.ref), r.valor, r.varredura_fonte
+        extra = {"pergunta_id": item.ref}
         # A resposta não se apaga: fica vazia, com a versão andando.
         esvaziar(r, autor.id)
     elif item.alvo == "hospedagem":
@@ -196,27 +264,12 @@ def _descartar_um(sessao: Session, a: Ativo, item: ItemDaVarredura, autor: Usuar
     elif item.alvo == "dependencia":
         d = _dependencia(sessao, a, item.ref)
         alvo, fonte = ALVO_DEPENDENCIA, d.fonte.removeprefix("varredura:")
-        valor = DependenciaSugerida(
-            tipo=d.tipo,
-            origem_id=d.origem_id,
-            destino_id=d.destino_id,
-            destino_externo=d.destino_externo,
-            sentido_externo=d.sentido_externo,
-        ).chave()
+        dono, valor = chave_do_descarte(d)
         sessao.delete(d)
     else:
         raise RegraViolada("Escolha resposta, hospedagem, tecnologia ou dependência.")
-    if sessao.get(SugestaoDescartada, (a.id, alvo, normalizar(valor))) is None:
-        sessao.add(
-            SugestaoDescartada(
-                ativo_id=a.id,
-                alvo=alvo,
-                valor_normalizado=normalizar(valor),
-                fonte=fonte or "",
-                descartada_por=autor.id,
-            )
-        )
-    _evento(sessao, a, DESCARTADA, autor, alvo=alvo)
+    registrar_descarte(sessao, dono, alvo, valor, fonte, autor.id)
+    _evento(sessao, a, DESCARTADA, autor, alvo=alvo, **extra)
 
 
 def descartar(
@@ -225,8 +278,9 @@ def descartar(
     a = _para_editar(sessao, id, versao, autor)
     if not itens:
         raise RegraViolada("Escolha o que descartar.")
-    for item in itens:
-        _descartar_um(sessao, a, item, autor)
+    visiveis = perguntas_visiveis(sessao, autor)
+    for item in _em_ordem(itens):
+        _descartar_um(sessao, a, item, autor, visiveis)
     a.versao += 1
     sessao.flush()
     reaplicar_derivados(sessao, a)
