@@ -98,6 +98,23 @@ Corpo do `POST /api/ativos`:
   "hospedagens": ["azure"], "ferramenta_id": "<opcional>", "sistemas_que_usam": [] }
 ```
 
+Ajustes pós-teste, PR B (REGRAS §2, §3, §6.1.1 e §13.2):
+
+- `t1` volta para a ficha (0025): sai de `restrita` e vem em `GET /api/perguntas` e na ficha
+  para todos; na Intermediária da TO é `obrigatoria: true`.
+- Automação com `ferramenta_id` herda `s2` e `s4` da plataforma, como dados e low-code: na
+  ficha, `herdada_de_id`/`herdada_de_nome` da plataforma e `motivo_da_dispensa` "herda de
+  <nome>"; responder nelas é 422. Sem `ferramenta_id`, as duas são perguntadas.
+- Dados, low-code e automação **sem** `ferramenta_id` mandam `hospedagens` (onde roda), que
+  vale como nos demais; com `ferramenta_id`, `hospedagens` continua 422.
+- `respostas_do_registro.fornecedor` vale também na TO (`campo` = `sinais`/`supervisorio`) e
+  nos dados (`uso` = `d`), que pulam "quem construiu". A `o4` o reaproveita na dica.
+
+```json
+{ "respostas_do_registro": {"campo": "supervisorio", "fornecedor": "Fabricante X"},
+  "hospedagens": ["ot"], "ferramenta_id": null }
+```
+
 Refinamento de campos, PR 7: `GET /api/inicio` devolve `fichas_a_completar[].grupo` ("Torre · N2") no lugar do nome do responsável. `GET /api/inicio/minhas-fichas` (`le_inventario`) → `{fichas: [{id, nome, papel, completude, pendencias}]}`, só as fichas da pessoa ligada ao usuário, fora do cache das telas.
 
 Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{id, nome, natureza}` da plataforma ligada pela ferramenta, ou nulo) e `partes` (módulos, extensões e partes de solução em uso que rodam dentro dele). A opção "Responsabilidade do fornecedor (SaaS)" só vem nas perguntas de quem roda no SaaS; fora dele, responder com ela é 422.
