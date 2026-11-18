@@ -265,6 +265,12 @@ antiga, versao}` ou `null`. `GET /api/ativos?sem_uso_90d=true` filtra pela medi�
 e cada linha traz `sem_uso_90d`; `GET /api/inicio` traz o sinal `sem_uso_90d` (P67). A divergência
 `uso-situacao` corrige pela opção `substituicao`. As contagens vão até 2.147.483.647.
 
+## Importador da varredura (varreduras, V4)
+
+Não é rota: é o comando `python -m app.comandos.importar_varredura --arquivo <csv> [--aplicar]`
+(REGRAS §15.4). Sai com 2 se o arquivo não abre ou o cabeçalho está errado; as linhas
+inválidas não param o arquivo, saem `rejeitada` no relatório.
+
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

@@ -195,6 +195,13 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_uso_medido.py` | pela API: uso nulo sem medição; gravar é `declarada` com hoje e não mexe na versão nem na completude; 14 → 422; futuro → 422; versão antiga → 409; 15 com a correção aplicada; 16 (150 dias sem divergência, 181 antiga); 17 pela varredura (`igual`, `substituiu`); varredura incoerente recusada; antes → depois na auditoria; filtro `sem_uso_90d`; quem não edita → 403; contagem acima do limite → 422; o sinal `sem_uso_90d` no Início |
 | `test_permissoes_por_rota.py` | `PUT /uso` pede edição |
 
+### 3.9 Varreduras na plataforma, V4 — importador
+
+| Arquivo | O que prova |
+|---|---|
+| `test_regras_do_importador.py` | domínio sem banco: oráculo 18 (e-mail, IP e segredo recusados; GUID, versão e contagem passam; mais de 200 caracteres), a dependência `dados` envia e recebe, `infra` só recebe, `para` e fluxo fora da lista recusados, o JSON do uso, a data AAAA-MM-DD |
+| `test_importar_varredura.py` | cabeçalho errado recusa o arquivo; 18 (só a linha cai, a evidência não volta no relatório); 19 (o mesmo arquivo duas vezes: na segunda, só `igual` e a mesma `divergencia_aberta`, e nenhuma escrita; um evento por ativo e rodada); 20 (identificador compartilhado → "informe o código"); identificador de um ativo só resolve; tecnologia fora do catálogo; uso incoerente; motivos de linhas inválidas; simular não grava; um ativo com erro não impede os outros; relatório com uma linha por entrada e sem fórmula; o comando sai com 2 sem arquivo ou com cabeçalho errado |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |
