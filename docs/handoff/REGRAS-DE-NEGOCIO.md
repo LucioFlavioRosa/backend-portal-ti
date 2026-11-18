@@ -331,6 +331,10 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 - [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
 - [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
 
+**Opção só do SaaS** (refinamento de campos, PR 6): "Responsabilidade do fornecedor (SaaS)" só aparece, e só é aceita, quando onde roda inclui `saas`.
+
+**Cartão de leitura** (PR 6): é a visão padrão de quem não pode editar a ficha. Mostra o que faz, situação, áreas e funções, responsáveis, torre e N2, onde roda, criticidade, como pedir acesso ou suporte, integrações (recebe de / envia para), tecnologias com a situação de suporte, e a plataforma-pai, os módulos e as extensões. Não mostra completude, "Faltando", divergências, botões de ajuste, histórico nem perguntas restritas.
+
 ### 5.3 Completude [`completude`]
 
 ```

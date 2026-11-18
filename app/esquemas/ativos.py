@@ -430,6 +430,14 @@ class PermissoesDaFicha(BaseModel):
     concluir_classificacao: bool
 
 
+class AtivoLigado(BaseModel):
+    """A plataforma ou uma parte do ativo, no cartão de leitura."""
+
+    id: UUID
+    nome: str
+    natureza: str | None
+
+
 class Ficha(BaseModel):
     id: UUID
     codigo: str
@@ -457,6 +465,10 @@ class Ficha(BaseModel):
     #: Em bytes. A tela confere antes de enviar; os limites são configuração do ambiente.
     tamanho_maximo_da_evidencia: int
     tamanho_maximo_da_planilha: int
+    #: Para o cartão de leitura (refinamento de campos, §7, item 6): a plataforma em que roda
+    #: (pela ferramenta) e os módulos, extensões e partes que rodam dentro dele, em uso.
+    plataforma: AtivoLigado | None = None
+    partes: list[AtivoLigado] = Field(default_factory=list)
 
 
 class ItemDoHistorico(BaseModel):

@@ -98,6 +98,8 @@ Corpo do `POST /api/ativos`:
   "hospedagens": ["azure"], "ferramenta_id": "<opcional>", "sistemas_que_usam": [] }
 ```
 
+Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{id, nome, natureza}` da plataforma ligada pela ferramenta, ou nulo) e `partes` (módulos, extensões e partes de solução em uso que rodam dentro dele). A opção "Responsabilidade do fornecedor (SaaS)" só vem nas perguntas de quem roda no SaaS; fora dele, responder com ela é 422.
+
 Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id}/paisagem` aceita `acesso_suporte_url` (link http(s) do catálogo de serviços; outro formato é 422), e a ficha devolve `paisagem.acesso_suporte_url`. A situação de um campo da `camada_1` pode ser `opcional`. `PUT /funcoes` e `PUT /hospedagem` confirmam ao salvar (o `*_confirmada` mandado é ignorado). A pendência de pergunta em "Não sei" tem o texto "A confirmar: <pergunta>", e `selo.bloqueio` cita as pendências.
 
 Refinamento de campos, PR 4 (REGRAS §1 e §3): `situacao` é obrigatória (`em-uso`, `implementacao`

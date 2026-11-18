@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.armazenamento import blob
@@ -66,6 +66,7 @@ from app.dominio.politica import (
 )
 from app.esquemas.ativos import (
     AreaDoAtivo,
+    AtivoLigado,
     CamadaDaFichaSaida,
     CampoDaCamada1,
     ClassificacaoSaida,
@@ -190,6 +191,15 @@ def de_quem_herda(sessao: Session, a: Ativo) -> Ativo | None:
         return sessao.get(Ativo, a.pai_id) if a.pai_id else None
     if not herdadas(a.natureza, quem):
         return None
+    return plataforma_do_ativo(sessao, a)
+
+
+def _resumo(a: Ativo | None) -> AtivoLigado | None:
+    return AtivoLigado(id=a.id, nome=a.nome, natureza=a.natureza) if a else None
+
+
+def plataforma_do_ativo(sessao: Session, a: Ativo) -> Ativo | None:
+    """A plataforma ligada pela ferramenta (a `a3` ou a do registro), herde ou não dela."""
     # A ligação nasce da plataforma (origem) para quem roda nela (destino).
     plataforma = sessao.scalar(
         select(Dependencia.origem_id)
@@ -579,6 +589,18 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
+        plataforma=_resumo(plataforma_do_ativo(sessao, a)),
+        partes=[
+            _resumo(p)
+            for p in sessao.scalars(
+                select(Ativo)
+                .where(
+                    or_(Ativo.pai_id == a.id, Ativo.parte_de_id == a.id),
+                    Ativo.situacao != "desativado",
+                )
+                .order_by(Ativo.nome)
+            )
+        ],
         dependencias=grafo.saida,
         tecnologias=do_catalogo.tecnologias,
         excecoes_sem_ligacao=do_catalogo.excecoes_sem_ligacao,

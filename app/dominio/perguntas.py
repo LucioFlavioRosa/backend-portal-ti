@@ -214,6 +214,17 @@ def visivel(destino: str, restrita_a: Iterable[str] | None, papel: str | None) -
     return True
 
 
+#: Só tem sentido quando ele roda no SaaS (refinamento de campos, §7, item 4).
+OPCAO_SO_NO_SAAS = "Responsabilidade do fornecedor (SaaS)"
+
+
+def _opcoes(p: Pergunta, ctx: ContextoDoAtivo) -> tuple[str, ...] | None:
+    """Fora do SaaS a opção do fornecedor some da tela e a resposta com ela é recusada."""
+    if p.opcoes is None or "saas" in ctx.hospedagens:
+        return p.opcoes
+    return tuple(o for o in p.opcoes if o != OPCAO_SO_NO_SAAS)
+
+
 def resolver(p: Pergunta, ctx: ContextoDoAtivo) -> PerguntaResolvida:
     """A pergunta como este ativo a vê. A dica da gestão vence a da natureza."""
     da_gestao = _variante(p, "gestao", ctx.gestao)
@@ -230,7 +241,7 @@ def resolver(p: Pergunta, ctx: ContextoDoAtivo) -> PerguntaResolvida:
         nivel=p.nivel,
         tipo_resposta=p.tipo_resposta,
         tipo_dependencia=p.tipo_dependencia,
-        opcoes=p.opcoes,
+        opcoes=_opcoes(p, ctx),
         dica=(
             (da_gestao.dica if da_gestao else None)
             or (da_natureza.dica if da_natureza else None)
