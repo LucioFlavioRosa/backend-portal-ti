@@ -1087,8 +1087,11 @@ a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
   listas, número que não é inteiro ≥ 0, data fora de AAAA-MM-DD, e-mail ou IP no `nome` ou no
   `detalhe`, objeto repetido na mesma ligação (fica a primeira linha, P68). Mais de 50 mil linhas
   recusa o arquivo.
-- **Transação por ativo**; **relatório** sempre, uma linha por ativo (`gravado`, `igual`,
-  `ignorado_mais_antigo`, `rejeitado`) e uma por linha rejeitada.
+- **Transação por ativo:** aplicando, o commit vem depois de cada ativo; simulando, só se lê e se
+  compara, sem escrita nenhuma. **Relatório** sempre, inclusive com o arquivo recusado: uma linha
+  por ativo (`gravado`, `igual`, `ignorado_mais_antigo`, `rejeitado`, também quando todas as
+  linhas dele caíram) e uma por linha rejeitada, só com o número, o motivo e o que passou pela
+  validação; o que a linha trouxe de errado não volta no relatório.
 - **Histórico:** um evento por ativo e por importação que gravou: "Detalhes do Databricks
   atualizados (coleta de 04/11/2026: 2 schemas, 19 tabelas)".
 - **Leitura:** quem lê a ficha vê os detalhes. O ativo vê as ligações em que é qualquer uma das

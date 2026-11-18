@@ -60,6 +60,7 @@ def test_le_a_linha_do_conciliador():
         ("acessos_90d", "-1", "acessos_90d"),
         ("acessos_90d", "1.5", "acessos_90d"),
         ("acessos_90d", "2147483648", "acessos_90d"),
+        ("acessos_90d", "²", "acessos_90d"),
         ("coletado_em", "04/11/2026", "AAAA-MM-DD"),
         ("atualizado_ou_executado_em", "ontem", "AAAA-MM-DD"),
         ("ativo", "", "ativo"),
@@ -78,6 +79,8 @@ def test_valores_fora_da_regra(campo, valor, trecho):
         ("detalhe", "dono: fulano.silva@empresa.com.br"),
         ("nome", "servidor_10.12.0.4"),
         ("detalhe", "origem 10.12.0.4"),
+        ("detalhe", "Servidor 192.0.2.10."),
+        ("nome", "host.10.0.0.1"),
     ],
 )
 def test_email_ou_ip_rejeita_a_linha(campo, valor):

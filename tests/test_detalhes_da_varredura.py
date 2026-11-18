@@ -118,23 +118,37 @@ def test_coleta_nova_substitui_a_anterior_inteira(pontas, sessao):
     ]
     r = _rodar(sessao, *nova)
     assert _por_ativo(r) == {sistema["codigo"]: ("gravado", "")}
-    nomes = set(sessao.scalars(select(DetalheDaVarredura.nome).where(DetalheDaVarredura.ativo_id == sistema["id"])))
+    nomes = set(
+        sessao.scalars(
+            select(DetalheDaVarredura.nome).where(DetalheDaVarredura.ativo_id == sistema["id"])
+        )
+    )
     assert "bronze.x.t01" not in nomes, "nada da coleta anterior sobra"
-    datas = set(sessao.scalars(select(DetalheDaVarredura.coletado_em).where(DetalheDaVarredura.ativo_id == sistema["id"])))
+    datas = set(
+        sessao.scalars(
+            select(DetalheDaVarredura.coletado_em).where(
+                DetalheDaVarredura.ativo_id == sistema["id"]
+            )
+        )
+    )
     assert {d.isoformat() for d in datas} == {"2026-11-20"}
     textos = sessao.scalars(
         select(AtivoEvento.texto).where(
             AtivoEvento.ativo_id == sistema["id"], AtivoEvento.tipo == "detalhes_da_varredura"
         )
     ).all()
-    assert "Detalhes do Databricks atualizados (coleta de 20/11/2026: 2 schemas, 18 tabelas)" in textos
+    assert (
+        "Detalhes do Databricks atualizados (coleta de 20/11/2026: 2 schemas, 18 tabelas)" in textos
+    )
 
 
 def test_coleta_mais_antiga_e_ignorada(pontas, sessao):
     """Cenário 4."""
     sistema, plataforma = pontas
     _rodar(sessao, *_linhas_do_sistema(sistema, plataforma))
-    antiga = [x.replace("2026-11-04", "2026-11-01") for x in _linhas_do_sistema(sistema, plataforma)][:3]
+    antiga = [
+        x.replace("2026-11-04", "2026-11-01") for x in _linhas_do_sistema(sistema, plataforma)
+    ][:3]
     r = _rodar(sessao, *antiga)
     [(resultado, motivo)] = _por_ativo(r).values()
     assert resultado == "ignorado_mais_antigo" and "04/11/2026" in motivo
@@ -204,7 +218,11 @@ def test_resumo_do_sistema(cliente, pontas, sessao):
     [lig] = r["ligacoes"]
     assert r["coletado_em"] == "2026-11-04"
     assert lig["outro"]["id"] == plataforma["id"]
-    assert (lig["contagens"]["catalogo"], lig["contagens"]["schema"], lig["contagens"]["tabela"]) == (2, 2, 19)
+    assert (
+        lig["contagens"]["catalogo"],
+        lig["contagens"]["schema"],
+        lig["contagens"]["tabela"],
+    ) == (2, 2, 19)
     ficha = cliente.get(f"/api/ativos/{sistema['id']}").json()
     assert ficha["detalhes_da_varredura"]["databricks"] == {
         "coletado_em": "2026-11-04",
@@ -213,7 +231,9 @@ def test_resumo_do_sistema(cliente, pontas, sessao):
     }
 
 
-def test_resumo_da_plataforma_traz_as_ligacoes_em_que_ela_e_ponta(cliente, csrf, area, pontas, sessao):
+def test_resumo_da_plataforma_traz_as_ligacoes_em_que_ela_e_ponta(
+    cliente, csrf, area, pontas, sessao
+):
     """Cenário 8: no Databricks aparecem todas as ligações (29 no arquivo real)."""
     sistema, plataforma = pontas
     outro = _ativo(cliente, csrf, area)
@@ -224,7 +244,12 @@ def test_resumo_da_plataforma_traz_as_ligacoes_em_que_ela_e_ponta(cliente, csrf,
     )
     r = _resumo(cliente, plataforma["id"])
     assert sorted(x["outro"]["id"] for x in r["ligacoes"]) == sorted([sistema["id"], outro["id"]])
-    assert cliente.get(f"/api/ativos/{plataforma['id']}").json()["detalhes_da_varredura"]["databricks"]["ligacoes"] == 2
+    assert (
+        cliente.get(f"/api/ativos/{plataforma['id']}").json()["detalhes_da_varredura"][
+            "databricks"
+        ]["ligacoes"]
+        == 2
+    )
 
 
 def test_objetos_do_schema_pela_ordem_de_acessos(cliente, pontas, sessao):
@@ -233,7 +258,12 @@ def test_objetos_do_schema_pela_ordem_de_acessos(cliente, pontas, sessao):
     _rodar(sessao, *_linhas_do_sistema(sistema, plataforma))
     r = cliente.get(
         f"/api/ativos/{sistema['id']}/detalhes-da-varredura/objetos",
-        params={"fonte": "databricks", "schema": "bronze.x", "objeto": "tabela", "ordem": "acessos"},
+        params={
+            "fonte": "databricks",
+            "schema": "bronze.x",
+            "objeto": "tabela",
+            "ordem": "acessos",
+        },
     )
     assert r.status_code == 200, r.text
     corpo = r.json()
@@ -252,7 +282,8 @@ def test_busca_sem_acento_ambiente_e_pagina(cliente, pontas, sessao):
     s, p = sistema["codigo"], plataforma["codigo"]
     lig = f"{sistema['nome']} → Plataforma"
     linhas = [
-        f"{s};{p};{lig};tabela;a.b;a.b.Situação_{i:03d};prd;;;;;;;;databricks;2026-11-04" for i in range(120)
+        f"{s};{p};{lig};tabela;a.b;a.b.Situação_{i:03d};prd;;;;;;;;databricks;2026-11-04"
+        for i in range(120)
     ]
     linhas += [
         f"{s};{p};{lig};tabela;a.b;a.b.qas_{i};qas;;;;;;;;databricks;2026-11-04" for i in range(3)
@@ -295,7 +326,10 @@ def test_sem_le_inventario_e_403(cliente, pontas, sessao):
     sistema, _ = pontas
     apoio.entra(cliente, apoio.usuario_com_papel(sessao, None))
     for sufixo in ("", "/objetos", "/objetos.csv"):
-        assert cliente.get(f"/api/ativos/{sistema['id']}/detalhes-da-varredura{sufixo}").status_code == 403
+        assert (
+            cliente.get(f"/api/ativos/{sistema['id']}/detalhes-da-varredura{sufixo}").status_code
+            == 403
+        )
 
 
 def test_detalhes_nao_mexem_no_selo_nem_na_completude(cliente, csrf, pontas, sessao):
@@ -318,3 +352,79 @@ def test_comando_sem_arquivo_sai_com_2(tmp_path):
     from app.comandos.importar_detalhes_da_varredura import main
 
     assert main(["--arquivo", str(tmp_path / "nao-existe.csv")]) == 2
+
+
+# -- revisão do Codex --------------------------------------------------------------------
+
+
+def test_duas_datas_mesmo_com_objeto_repetido_rejeitam_o_ativo(pontas, sessao):
+    sistema, plataforma = pontas
+    linhas = _linhas_do_sistema(sistema, plataforma)[:4]
+    linhas.append(linhas[3].replace("2026-11-04", "2026-11-05"))
+    r = _rodar(sessao, *linhas)
+    [(resultado, _)] = _por_ativo(r).values()
+    assert resultado == "rejeitado"
+    assert _gravados(sessao, sistema["id"]) == 0
+
+
+def test_relatorio_nao_repete_o_que_a_linha_trouxe(pontas, sessao):
+    sistema, plataforma = pontas
+    r = _rodar(
+        sessao,
+        f"{sistema['codigo']};fulano@empresa.com.br;X → Y;schema;a.b;a.b;prd;;;;;;;;databricks;2026-11-04",
+        f"codigo-que-nao-existe;{plataforma['codigo']};X → Y;schema;a.b;a.b;prd;;;;;;;;databricks;2026-11-04",
+    )
+    texto = relatorio_em_csv(r).decode("utf-8-sig")
+    assert "fulano" not in texto and "codigo-que-nao-existe" not in texto
+
+
+def test_ativo_com_todas_as_linhas_rejeitadas_aparece_consolidado(pontas, sessao):
+    sistema, plataforma = pontas
+    linhas = [
+        x.replace("MANAGED · DELTA", "dono a@b.com.br")
+        for x in _linhas_do_sistema(sistema, plataforma)[4:6]
+    ]
+    r = _rodar(sessao, *linhas)
+    assert _por_ativo(r)[sistema["codigo"]][0] == "rejeitado"
+
+
+def test_simular_nao_escreve_nada(pontas, sessao):
+    """Revisão: a simulação só lê e compara; sem DELETE, INSERT nem evento."""
+    from sqlalchemy import event
+
+    sistema, plataforma = pontas
+    escritas = []
+
+    def anotar(_c, _cursor, sql, *_):
+        if sql.lstrip().upper().startswith(("INSERT", "DELETE", "UPDATE")):
+            escritas.append(sql)
+
+    conexao = sessao.connection()
+    event.listen(conexao, "before_cursor_execute", anotar)
+    try:
+        _rodar(sessao, *_linhas_do_sistema(sistema, plataforma), aplicar=False)
+    finally:
+        event.remove(conexao, "before_cursor_execute", anotar)
+    assert escritas == []
+
+
+def test_aplicar_confirma_cada_ativo(pontas, sessao):
+    sistema, plataforma = pontas
+    confirmados = []
+    importar(
+        sessao,
+        ler_csv(_csv(*_linhas_do_sistema(sistema, plataforma))),
+        aplicar=True,
+        confirmar=lambda: confirmados.append(1),
+    )
+    assert confirmados == [1]
+
+
+def test_comando_com_cabecalho_errado_ainda_escreve_o_relatorio(tmp_path):
+    from app.comandos.importar_detalhes_da_varredura import main
+
+    ruim = tmp_path / "ruim.csv"
+    ruim.write_bytes("ativo;nome\nx;y\n".encode("utf-8-sig"))
+    assert main(["--arquivo", str(ruim)]) == 2
+    relatorio = (tmp_path / "relatorio_ruim.csv").read_text(encoding="utf-8-sig")
+    assert "arquivo" in relatorio and "rejeitado" in relatorio

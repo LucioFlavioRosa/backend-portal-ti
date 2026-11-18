@@ -84,7 +84,8 @@ def _inteiro(texto: str, campo: str) -> int | None:
     texto = (texto or "").strip()
     if not texto:
         return None
-    if not texto.isdigit() or int(texto) > _MAIOR_INTEIRO:
+    # `isdigit` aceita `²`, que o `int` recusa: só algarismos ASCII.
+    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > _MAIOR_INTEIRO:
         raise RegraViolada(f"`{campo}` é um inteiro de 0 a {_MAIOR_INTEIRO}.")
     return int(texto)
 
