@@ -16,6 +16,7 @@ from app.banco.tabelas_ativos import (
     AtivoEvento,
     AtivoFuncao,
     AtivoHospedagem,
+    Dependencia,
     Triagem,
 )
 from app.banco.tabelas_organizacao import Area, Torre
@@ -29,20 +30,28 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, montar_ficha
+from app.casos_de_uso.ler_ficha import (
+    FONTE_DA_FERRAMENTA_DO_REGISTRO,
+    catalogo_de_perguntas,
+    montar_ficha,
+)
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.classificacao import (
     PERGUNTAS_DE_PRODUTO,
+    SITUACOES_DO_REGISTRO,
     VALORES_DAS_RESPOSTAS,
     RespostasDoRegistro,
     camada_de,
     classificar,
     conferir_produto,
     conferir_respostas,
+    e_produto_digital,
+    gestao_fixa,
+    pede_ferramenta,
     pede_produto_digital,
     respostas_do_json,
 )
-from app.dominio.completude import CAMPOS_DA_CAMADA_1
+from app.dominio.completude import CAMPOS_DA_CAMADA_1, campos_aplicaveis_da_camada_1
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
@@ -53,7 +62,12 @@ from app.dominio.nome_do_ativo import (
     parece_tecnologia,
 )
 from app.dominio.organizacao import codigo_do_nome
-from app.dominio.perguntas import NIVEIS_DA_PROFUNDIDADE
+from app.dominio.perguntas import (
+    NIVEIS_DA_PROFUNDIDADE,
+    ContextoDoAtivo,
+    herdadas,
+    obrigatorias,
+)
 from app.dominio.politica import exigir_torre_ao_registrar
 from app.dominio.profundidade import profundidade_da_triagem
 from app.esquemas.ativos import (
@@ -63,6 +77,7 @@ from app.esquemas.ativos import (
     IdentificacaoEntrada,
     IdentificacaoSaida,
     PerguntasPrevistas,
+    ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
 )
@@ -161,16 +176,51 @@ def avaliar_funil(
     return resultado
 
 
-def prever_profundidade(sessao: Session, triagem: list[str]) -> ProfundidadeSaida:
-    codigo = profundidade_da_triagem(triagem)
+def _contexto_previsto(
+    sessao: Session, dados: ProfundidadeEntrada, profundidade: str
+) -> ContextoDoAtivo:
+    """O contexto que o ativo terá ao concluir, com o que o assistente já sabe."""
+    criticidade = "Alta" if dados.triagem[:1] == ["sim"] else None
+    if dados.respostas_do_registro is None:
+        return ContextoDoAtivo(profundidade=profundidade, criticidade=criticidade)
+    conferir_respostas(dados.respostas_do_registro)
+    r = respostas_do_json(dados.respostas_do_registro)
+    pai = _pai(sessao, r)
+    c = classificar(r, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    plataforma = None
+    if dados.ferramenta_id and pede_ferramenta(c.natureza, r.quem):
+        plataforma = sessao.get(Ativo, dados.ferramenta_id)
+        # O registro recusaria a descontinuada: a prévia conta como se ela não viesse.
+        if plataforma is not None and plataforma.situacao == "desativado":
+            plataforma = None
+    dentro = pai if r.dentro == "sim" else None
+    herda = dentro if c.natureza in {"modulo", "extensao"} else plataforma
+    hospedagens = (
+        _hospedagens_de(sessao, dentro) or _hospedagens_de(sessao, plataforma) or dados.hospedagens
+    )
+    return ContextoDoAtivo(
+        natureza=c.natureza,
+        profundidade=profundidade,
+        gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
+        subtipo=c.subtipo,
+        produto_digital=e_produto_digital(c.natureza, dados.produto),
+        quem=r.quem,
+        hospedagens=tuple(hospedagens),
+        criticidade=criticidade,
+        herda_de=herda.nome if herda and herdadas(c.natureza, r.quem) else None,
+    )
+
+
+def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> ProfundidadeSaida:
+    codigo = profundidade_da_triagem(dados.triagem)
     dicionario = sessao.get(Profundidade, codigo)
+    catalogo = catalogo_de_perguntas(sessao)
+    ctx = _contexto_previsto(sessao, dados, codigo)
     # Só as da ficha: restrita e retirada não são pedidas a ninguém.
-    gerais = [
-        p
-        for p in catalogo_de_perguntas(sessao)
-        if not p.so_para_naturezas and p.destino == "ficha"
-    ]
+    gerais = [p for p in catalogo if not p.so_para_naturezas and p.destino == "ficha"]
     return ProfundidadeSaida(
+        campos_da_camada_1=len(campos_aplicaveis_da_camada_1(ctx)),
+        perguntas_obrigatorias=len(obrigatorias(catalogo, ctx)),
         profundidade=codigo,
         perguntas_previstas=PerguntasPrevistas(
             camada_1=len(CAMPOS_DA_CAMADA_1),
@@ -254,7 +304,7 @@ def calcular_classificacao(
     sessao: Session,
     respostas_brutas: dict,
     produto: dict,
-    modelo_gestao: str,
+    modelo_gestao: str | None,
     areas_pedidas: list[UUID],
     triagem: list[str],
 ) -> ClassificacaoCalculada:
@@ -268,15 +318,19 @@ def calcular_classificacao(
     c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
     if c.falta:
         raise RegraViolada(c.falta)
-    gestao = sessao.get(ModeloGestao, modelo_gestao)
+    # O componente é sempre da TI: o passo da gestão nem aparece para ele.
+    codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
+    gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
     if gestao is None:
         raise RegraViolada("Escolha o modelo de gestão.")
     areas = list(dict.fromkeys(areas_pedidas))
+    if not areas and c.natureza != "componente":
+        raise RegraViolada("Marque ao menos uma área usuária.")
     conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
     if len(conhecidas) != len(areas):
         raise RegraViolada("Escolha áreas usuárias cadastradas.")
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
-        raise RegraViolada("Responda as três perguntas de produto digital.")
+        raise RegraViolada("Responda se ele é gerido como produto digital.")
     profundidade = profundidade_da_triagem(triagem)
     camada = (
         camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"
@@ -293,15 +347,91 @@ def calcular_classificacao(
         parte_de_id=UUID(c.parte_de) if c.parte_de else None,
         gestao=gestao.codigo,
         areas=areas,
-        produto_digital=pede_produto_digital(c.natureza)
-        and all(produto.get(k) == "sim" for k in PERGUNTAS_DE_PRODUTO),
+        produto_digital=e_produto_digital(c.natureza, produto),
         profundidade=profundidade,
         camada=camada,
     )
 
 
+#: O componente registrado com os sistemas que o usam: cada um depende dele.
+FONTE_DO_COMPONENTE = "registro:componente"
+
+
+def _em_uso(sessao: Session, ativo_id: UUID, mensagem: str) -> Ativo:
+    ativo = sessao.get(Ativo, ativo_id)
+    if ativo is None or ativo.situacao == "desativado":
+        raise RegraViolada(mensagem)
+    return ativo
+
+
+def _plataforma(
+    sessao: Session, dados: RegistroDeAtivo, natureza: str | None, quem: str | None
+) -> Ativo | None:
+    if dados.ferramenta_id is None:
+        return None
+    if not pede_ferramenta(natureza, quem):
+        raise RegraViolada(
+            "A ferramenta vale só para automação, dados e apps feitos pela área em low-code."
+        )
+    return _em_uso(
+        sessao, dados.ferramenta_id, "Escolha uma ferramenta que esteja em uso no inventário."
+    )
+
+
+def sistemas_que_usam(sessao: Session, ids: list[UUID], natureza: str | None) -> list[Ativo]:
+    if not ids:
+        return []
+    if natureza != "componente":
+        raise RegraViolada("Os sistemas que usam valem só para o componente técnico.")
+    return [
+        _em_uso(sessao, i, "Escolha sistemas que estejam em uso no inventário.")
+        for i in dict.fromkeys(ids)
+    ]
+
+
+def ligar_quem_usa(
+    sessao: Session, componente: Ativo, sistemas: list[Ativo], autor: UsuarioAtual
+) -> None:
+    """Cada sistema depende do componente. A ligação de infraestrutura que já existe fica."""
+    ja_ligados = set(
+        sessao.scalars(
+            select(Dependencia.destino_id).where(
+                Dependencia.origem_id == componente.id, Dependencia.tipo == "infra"
+            )
+        )
+    )
+    for s in sistemas:
+        if s.id == componente.id or s.id in ja_ligados:
+            continue
+        sessao.add(
+            Dependencia(
+                origem_id=componente.id,
+                destino_id=s.id,
+                tipo="infra",
+                situacao="ativa",
+                fonte=FONTE_DO_COMPONENTE,
+                declarada_no_ativo=componente.id,
+                criado_por=autor.id,
+            )
+        )
+
+
+def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
+    if a is None:
+        return []
+    return list(
+        sessao.scalars(
+            select(AtivoHospedagem.hospedagem)
+            .where(AtivoHospedagem.ativo_id == a.id)
+            .order_by(AtivoHospedagem.hospedagem)
+        )
+    )
+
+
 def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
     exigir_torre_ao_registrar(autor, dados.torre_id)
+    if dados.situacao not in SITUACOES_DO_REGISTRO:
+        raise RegraViolada("Escolha a situação: em produção, em implantação ou em substituição.")
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
@@ -341,6 +471,13 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
             "Ele roda dentro de outro sistema e herda dele onde roda. "
             "Se o sistema principal estiver errado, corrija na ficha dele."
         )
+    plataforma = _plataforma(sessao, dados, c.natureza, respostas.quem)
+    if plataforma is not None and hospedagens:
+        raise RegraViolada(
+            "Ele roda na plataforma escolhida e herda dela onde roda. "
+            "Se estiver errado, corrija na ficha da plataforma."
+        )
+    quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, c.natureza)
     gestao = sessao.get(ModeloGestao, calc.gestao)
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
@@ -351,7 +488,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         instancia_propria=dados.instancia_propria,
         descricao=dados.descricao.strip(),
         tipo="sistema",
-        situacao="implementacao",
+        situacao=dados.situacao,
         torre_id=dados.torre_id,
         camada_arquitetura=calc.camada,
         natureza=c.natureza,
@@ -377,9 +514,24 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     sessao.add_all(
         AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0) for i, area in enumerate(areas)
     )
-    onde_roda = sorted(hospedagens) or _hospedagens_iniciais(
-        sessao, respostas, c.natureza, gestao.codigo, pai
+    onde_roda = (
+        sorted(hospedagens)
+        or _hospedagens_de(sessao, plataforma)
+        or _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
     )
+    if plataforma is not None:
+        sessao.add(
+            Dependencia(
+                origem_id=plataforma.id,
+                destino_id=ativo.id,
+                tipo="infra",
+                situacao="ativa",
+                fonte=FONTE_DA_FERRAMENTA_DO_REGISTRO,
+                declarada_no_ativo=ativo.id,
+                criado_por=autor.id,
+            )
+        )
+    ligar_quem_usa(sessao, ativo, quem_usa, autor)
     sessao.add_all(AtivoHospedagem(ativo_id=ativo.id, hospedagem=h) for h in onde_roda)
     sessao.add(
         Triagem(

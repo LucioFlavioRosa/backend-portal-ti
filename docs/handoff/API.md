@@ -85,7 +85,7 @@ O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 |---|---|---|---|
 | POST | `/api/registro/identificacao` | `registra_ativo` | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
 | POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
-| POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4]}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo}` |
+| POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4], respostas_do_registro?, modelo_gestao?, hospedagens?, ferramenta_id?}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo, campos_da_camada_1, perguntas_obrigatorias}`. Os dois últimos são contados para o contexto mandado (README de refinamento de campos, PR 4): "Ficha intermediária: 6 campos e 5 perguntas" | |
 | POST | `/api/ativos` | `registra_ativo` | **conclui o registro.** O corpo e a resposta estão abaixo |
 
 Corpo do `POST /api/ativos`:
@@ -93,10 +93,21 @@ Corpo do `POST /api/ativos`:
 ```json
 { "nome": "…", "descricao": "…", "instancia_propria": false,
   "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
-  "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"po":"nao","backlog":"nao","metrica":"nao"},
+  "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"produto":"nao"}, "situacao": "em-uso",
   "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>", "funcoes": ["P001"],
-  "hospedagens": ["azure"] }
+  "hospedagens": ["azure"], "ferramenta_id": "<opcional>", "sistemas_que_usam": [] }
 ```
+
+Refinamento de campos, PR 4 (REGRAS §1 e §3): `situacao` é obrigatória (`em-uso`, `implementacao`
+ou `substituicao`). `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
+`areas` pode ir vazia só no componente, que grava gestão `ti` seja qual for a mandada.
+`ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
+com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a
+depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422. No componente,
+`modelo_gestao` pode faltar (vale `ti`); nos demais, faltar é 422. Concluir a classificação
+(`POST /api/ativos/{id}/classificacao`) também aceita `sistemas_que_usam`; o pedido de
+reclassificação, não (422, P36). A prévia aceita `produto` e conta `p1`/`p2` quando é produto
+digital; ferramenta descontinuada é ignorada nela.
 
 `torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
 torre vem depois, por quem tem `define_responsaveis` (P14 de `PENDENCIAS.md`). O funil aceita

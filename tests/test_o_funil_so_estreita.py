@@ -94,13 +94,15 @@ def test_a_ordem_das_possiveis_e_a_do_funil():
     assert resultado.possiveis == NATUREZAS
 
 
-def test_sem_natureza_ainda_pede_as_perguntas_de_produto():
-    assert avaliar(RespostasDoRegistro()).pede_produto_digital is True
+def test_sem_natureza_nao_pede_produto():
+    assert avaliar(RespostasDoRegistro()).pede_produto_digital is False
 
 
-def test_natureza_de_produto_pede_as_perguntas_de_produto():
+def test_so_a_desenvolvida_pede_produto():
     r = RespostasDoRegistro(campo="nao", dentro="nao", uso="e", quem="fornecedor")
     assert avaliar(r).natureza == "produto_mercado"
+    assert avaliar(r).pede_produto_digital is False
+    r = RespostasDoRegistro(campo="nao", dentro="nao", uso="e", quem="ti")
     assert avaliar(r).pede_produto_digital is True
 
 

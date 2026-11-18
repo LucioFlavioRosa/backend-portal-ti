@@ -26,7 +26,7 @@ from app.esquemas.ativos import RegistroDeAtivo
 HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1", "banco", "portal-ti-banco"})
 TORRES = ("Torre de Exemplo Um", "Torre de Exemplo Dois")
 AREAS = ("Área de Exemplo Comercial", "Área de Exemplo Operacional")
-NAO_E_PRODUTO = {"po": "nao", "backlog": "nao", "metrica": "nao"}
+NAO_E_PRODUTO = {"produto": "nao"}
 TRIAGEM_INTERMEDIARIA = ["sim", "sim", "nao", "nao"]
 
 
@@ -68,6 +68,7 @@ def _registrar_se_faltar(sessao: Session, autor, areas: list, **corpo) -> None: 
         areas=areas,
         produto=NAO_E_PRODUTO,
         triagem=TRIAGEM_INTERMEDIARIA,
+        situacao="em-uso",
         **corpo,
     )
     registrar_ativo.registrar(sessao, dados, autor)

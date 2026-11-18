@@ -70,6 +70,12 @@ class FunilSaida(BaseModel):
 
 class ProfundidadeEntrada(BaseModel):
     triagem: list[str]
+    #: O contexto do registro, para a prévia contar o que este ativo vai ter (§5 do refinamento).
+    respostas_do_registro: dict[str, str | None] | None = None
+    modelo_gestao: str | None = None
+    hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    ferramenta_id: UUID | None = None
+    produto: dict[str, str] = {}
 
 
 class PerguntasPrevistas(BaseModel):
@@ -83,6 +89,9 @@ class ProfundidadeSaida(BaseModel):
     perguntas_previstas: PerguntasPrevistas
     tempo_estimado: str | None
     meses_do_selo: int
+    #: Campos da Camada 1 que contam e perguntas obrigatórias, no contexto mandado.
+    campos_da_camada_1: int
+    perguntas_obrigatorias: int
 
 
 class RegistroDeAtivo(BaseModel):
@@ -92,10 +101,18 @@ class RegistroDeAtivo(BaseModel):
     descricao: str
     instancia_propria: bool = False
     respostas_do_registro: dict[str, str | None]
-    modelo_gestao: str
-    areas: ListaDeAreas
+    #: Obrigatório, menos no componente técnico, que é sempre da TI (o caso de uso confere).
+    modelo_gestao: str | None = None
+    #: Obrigatórias, menos no componente técnico (o caso de uso confere).
+    areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
+    #: Em produção, em implantação ou em substituição. Sem valor marcado.
+    situacao: str
+    #: A plataforma em que roda: automação, dados e low-code.
+    ferramenta_id: UUID | None = None
+    #: Só no componente: cada sistema escolhido depende dele.
+    sistemas_que_usam: list[UUID] = Field(default_factory=list, max_length=50)
     torre_id: str | None = None
     #: Opcional: as caixas do mapa de capabilities. Escolhidas aqui, nascem confirmadas.
     funcoes: list[str] = Field(default_factory=list, max_length=200)
@@ -107,10 +124,12 @@ class ClassificacaoEntrada(BaseModel):
     """O registro sem nome e descrição: quem classifica é o servidor."""
 
     respostas_do_registro: dict[str, str | None]
-    modelo_gestao: str
-    areas: ListaDeAreas
+    modelo_gestao: str | None = None
+    areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
+    #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.
+    sistemas_que_usam: list[UUID] = Field(default_factory=list, max_length=50)
 
 
 class PedidoEntrada(ClassificacaoEntrada):

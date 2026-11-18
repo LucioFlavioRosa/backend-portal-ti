@@ -81,7 +81,7 @@ def avaliar_funil(
 def prever_profundidade(
     sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
 ) -> ProfundidadeSaida:
-    return registrar_ativo.prever_profundidade(sessao, dados.triagem)
+    return registrar_ativo.prever_profundidade(sessao, dados)
 
 
 @rotas.post("/ativos", status_code=status.HTTP_201_CREATED)

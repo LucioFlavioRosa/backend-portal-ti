@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.dominio.catalogo import regra_de_tecnologia
+from app.dominio.perguntas import ContextoDoAtivo
 
 OK = "ok"
 PROPOSTA = "proposta"
@@ -15,6 +16,31 @@ NAO_SE_APLICA = "na"
 #: Proposta vale meio: alguém ainda precisa confirmar.
 _PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0}
 GESTOES_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
+
+
+#: Seis campos contam na completude (refinamento de campos, §6.1), quando aplicáveis.
+NATUREZAS_SEM_TECNOLOGIAS = frozenset({"modulo", "extensao", "dados"})
+
+
+def campos_aplicaveis_da_camada_1(ctx: ContextoDoAtivo) -> tuple[str, ...]:
+    """O que fica fora: responsável de negócio no componente; tecnologias de base no SaaS,
+    no módulo, na extensão, nos dados e no low-code (vêm do sistema principal ou da plataforma).
+    """
+    so_saas = set(ctx.hospedagens) == {"saas"}
+    low_code = ctx.natureza == "desenvolvida" and ctx.quem == "area"
+    sem_tecnologias = so_saas or low_code or ctx.natureza in NATUREZAS_SEM_TECNOLOGIAS
+    return tuple(
+        campo
+        for campo, vale in (
+            ("responsavel_tecnico", True),
+            ("responsavel_negocio", ctx.natureza != "componente"),
+            ("n2", True),
+            ("criticidade", True),
+            ("tolerancia", True),
+            ("tecnologias", not sem_tecnologias),
+        )
+        if vale
+    )
 
 
 #: Nome e quem responde cada campo da Camada 1 (`perguntas.json`, `camada_1_campos`).
