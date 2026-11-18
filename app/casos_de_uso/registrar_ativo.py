@@ -43,6 +43,7 @@ from app.dominio.classificacao import (
     respostas_do_json,
 )
 from app.dominio.completude import CAMPOS_DA_CAMADA_1
+from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
@@ -376,16 +377,15 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     sessao.add_all(
         AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0) for i, area in enumerate(areas)
     )
-    sessao.add_all(
-        AtivoHospedagem(ativo_id=ativo.id, hospedagem=h)
-        for h in sorted(hospedagens)
-        or _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
+    onde_roda = sorted(hospedagens) or _hospedagens_iniciais(
+        sessao, respostas, c.natureza, gestao.codigo, pai
     )
+    sessao.add_all(AtivoHospedagem(ativo_id=ativo.id, hospedagem=h) for h in onde_roda)
     sessao.add(
         Triagem(
             ativo_id=ativo.id,
             respostas=list(dados.triagem),
-            origens=["declarada"] * len(dados.triagem),
+            origens=origens_da_triagem(dados.triagem, onde_roda),
             profundidade=profundidade,
             respondida_por=autor.id,
             vigente=True,

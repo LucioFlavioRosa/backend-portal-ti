@@ -40,6 +40,7 @@ from app.casos_de_uso.registrar_ativo import (
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.classificacao import PERGUNTAS_DE_PRODUTO, falta_saber, pede_produto_digital
+from app.dominio.derivados import origens_da_triagem
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -131,7 +132,8 @@ def _aplicar(
         Triagem(
             ativo_id=a.id,
             respostas=list(triagem),
-            origens=["declarada"] * len(triagem),
+            # A pergunta 3 marcada pelo SaaS segue derivada, como no registro (§4.3).
+            origens=origens_da_triagem(triagem, _hospedagens(sessao, a.id)),
             profundidade=profundidade,
             respondida_por=respondida_por,
             vigente=True,

@@ -139,7 +139,10 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     for campo in ("situacao", "cmdb_codigo"):
         if campo in enviados:
             setattr(a, campo, getattr(dados, campo))
-    if "criticidade" in enviados and dados.criticidade != a.criticidade:
+    # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
+    if "criticidade" in enviados and (
+        dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
+    ):
         a.criticidade = dados.criticidade
         a.criticidade_origem = "Plataforma" if dados.criticidade else None
     if "tolerancia" in enviados and dados.tolerancia != a.tolerancia:

@@ -64,10 +64,13 @@ def test_gestao_ti_nao_gera_o2():
 
 @pytest.mark.parametrize(
     ("quem", "valor"),
-    [("ti", "Time interno da Aegea"), ("fabrica", "Fábrica de software contratada")],
+    [("ti", "Equipe interna da Aegea"), ("fabrica", "Fábrica de software contratada")],
 )
-def test_c2_por_quem_construiu(quem, valor):
-    assert valores(replace(FONTE, quem=quem))["c2"] == (valor, "registro")
+def test_o2_por_quem_construiu(quem, valor):
+    """A c2 saiu da ficha; quem construiu passa a derivar a o2 (refinamento de campos, PR 3)."""
+    fonte = replace(FONTE, quem=quem, natureza="desenvolvida")
+    assert valores(fonte)["o2"] == (valor, "registro")
+    assert "c2" not in valores(fonte)
 
 
 def test_area_nao_gera_c2():

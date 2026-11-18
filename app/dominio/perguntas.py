@@ -63,6 +63,8 @@ class ContextoDoAtivo:
     quem: str | None = None
     hospedagens: tuple[str, ...] = ()
     criticidade: str | None = None
+    #: Nome do sistema principal (módulo, extensão) ou da plataforma (dados, low-code).
+    herda_de: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,26 @@ def motivo_da_dispensa(p: Pergunta, ctx: ContextoDoAtivo) -> str | None:
         for d in p.dispensas:
             if d.por == por and d.codigo == codigo:
                 return d.motivo
+    if ctx.herda_de and p.id in herdadas(ctx.natureza, ctx.quem):
+        return f"herda de {ctx.herda_de}"
     return None
+
+
+#: §4.2 do README de refinamento de campos: o que vem do sistema principal ou da plataforma.
+_HERDADAS = {
+    "modulo": frozenset({"o2", "i10", "d2", "s2", "s3", "s4"}),
+    "extensao": frozenset({"d2", "s2", "s3", "s4"}),
+    "dados": frozenset({"s2", "s4"}),
+}
+#: Low-code é a solução desenvolvida pela própria área, numa plataforma.
+_HERDADAS_DO_LOW_CODE = frozenset({"s2", "s4"})
+
+
+def herdadas(natureza: str | None, quem: str | None) -> frozenset[str]:
+    """A herança é lida do pai na hora da leitura, nunca copiada para o filho."""
+    if natureza == "desenvolvida" and quem == "area":
+        return _HERDADAS_DO_LOW_CODE
+    return _HERDADAS.get(natureza or "", frozenset())
 
 
 def _nao_se_aplica(p: Pergunta, ctx: ContextoDoAtivo) -> bool:

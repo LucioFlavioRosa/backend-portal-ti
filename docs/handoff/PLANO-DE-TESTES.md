@@ -117,6 +117,14 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_derivados.py` (`test_pergunta_retirada_nao_ganha_nem_perde_derivado`) | o derivado não grava nem apaga em pergunta retirada (a c2 derivada que já existe fica) |
 | `test_vocabulario_semeado.py` | a semente bate com `referencias/perguntas.json`, inclusive destino, `restrita_a`, dispensa por quem e texto por natureza |
 
+### 3.3 Refinamento de campos, PR 3 — derivação e herança
+
+| Teste | O que garante |
+|---|---|
+| `test_derivacao_e_heranca.py` | derivados novos (d2, s2, s3, i6, o2), a criticidade proposta, a triagem 3 derivada no SaaS e o que cada natureza herda |
+| `test_oraculo_do_refinamento.py` | os casos A a F da §10 passam todos, com a herança |
+| `test_derivacao_e_heranca_na_ficha.py` | pela API: derivados no registro; criticidade proposta e confirmada; módulo lê do pai na hora, sem cópia e sem pendência; responder herdada é 422; a base conta igual à ficha. Provado por mutação |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

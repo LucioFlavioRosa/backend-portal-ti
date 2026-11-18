@@ -315,6 +315,21 @@ isso o servidor reaproveita.
 | `c2` | "Time interno da Aegea" / "Fábrica de software contratada" | `quem` = `ti` / `fabrica` | `registro` — **retirada** no refinamento de campos: o derivado não grava nem apaga mais nela; o PR 3 deriva a `o2` de `quem` |
 | `i11`, `i4`, `i5` | "Responsabilidade do fornecedor (SaaS)" | onde roda é **só** `saas` **e** não foi recusado | `onde_roda` |
 
+**Refinamento de campos (README de 16/11/2026, PR 3) — derivados novos:**
+
+| Pergunta | Valor | Quando | Origem |
+|---|---|---|---|
+| `d2` | marca "Não depende de serviços de infraestrutura da Aegea" | onde roda é só `saas` | `onde_roda` |
+| `s2` | "Brasil" | roda em `azure`, `onprem` ou `unidades`, sem `saas` | `onde_roda` |
+| `s3` | "Pela internet" | onde roda é só `saas` | `onde_roda` |
+| `s3` | "Internet e rede interna" / "Rede interna ou VPN/ZTNA" | não é só SaaS e triagem 3 = sim / não (fora da carga) | `registro` |
+| `i6` | "Responsabilidade do fornecedor (SaaS)" | onde roda é só `saas` | `onde_roda` |
+| `o2` | "Fábrica de software contratada" / "Equipe interna da Aegea" | `quem` = `fabrica` / `quem` = `ti` e natureza `desenvolvida`; a gestão vem antes (P28) | `registro` |
+| criticidade (Camada 1) | proposta "Alta" (`criticidade_origem = derivada`, conta meio) | triagem 1 = sim, fora da carga, e criticidade vazia; some se a triagem deixa de dizer sim; salvar o campo a confirma | `registro` |
+
+A `c2` saiu da ficha (PR 2) e deixou de ser derivada. No registro, a pergunta 3 da
+triagem vem "Sim" quando ele roda no SaaS; se continua "Sim", a origem é `derivada`.
+
 **Regras de gravação:**
 
 - O derivado é gravado como resposta, com `origem = derivada` e
@@ -328,6 +343,23 @@ isso o servidor reaproveita.
   antes, 154 ativos ganhavam `s1 = Não` sem ninguém ter respondido.
 - Os derivados são reaplicados no registro, na conclusão da fila, na
   reclassificação aprovada e ao salvar a Camada 1.
+
+### 6.1.1 Herança do sistema principal ou da plataforma (refinamento de campos, PR 3)
+
+Módulo e extensão herdam do sistema principal (`pai_id`); dados e low-code (solução
+desenvolvida com `quem = area`) herdam da plataforma ligada pela ferramenta.
+
+| Pergunta | Módulo | Extensão | Dados / low-code |
+|---|---|---|---|
+| o2, i10 | herda | — | — |
+| d2, s3 | herda | herda | — |
+| s2, s4 | herda | herda | herda |
+
+Herdar é uma dispensa com o motivo "herda de <nome>": a pergunta não é obrigatória, a
+ficha mostra o valor do pai (`herdada_de_id`, `herdada_de_nome`) só para leitura, e
+responder no filho é 422. **O valor é lido do pai na hora, nunca copiado**; sem resposta
+no pai, fica vazio e sem pendência. Sem pai ou plataforma conhecidos, nada é herdado.
+Onde roda e tecnologias de base, que são da Camada 1, ficam para o PR 5 (P30).
 
 ### 6.2 Reaproveitamento na pergunta (o que muda na tela, sem gravar)
 

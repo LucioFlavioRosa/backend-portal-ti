@@ -269,6 +269,9 @@ class PerguntaDaFicha(BaseModel):
     aceita_evidencia: bool = False
     #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
     restrita: bool = False
+    #: Herdada do sistema principal ou da plataforma: a resposta é a dele, só para leitura.
+    herdada_de_id: UUID | None = None
+    herdada_de_nome: str | None = None
 
 
 class CamadaDaFichaSaida(BaseModel):

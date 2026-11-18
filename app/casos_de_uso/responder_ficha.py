@@ -24,6 +24,7 @@ from app.casos_de_uso.ler_ficha import (
 from app.dominio.derivados import (
     RespostaGravada,
     aplicar,
+    criticidade_derivada,
     derivados,
     reaproveitar,
 )
@@ -118,8 +119,15 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
     gravadas = {
         r.pergunta_id: r for r in sessao.scalars(select(Resposta).where(Resposta.ativo_id == a.id))
     }
+    fonte = fonte_dos_derivados(sessao, a)
+    # A criticidade é campo do ativo: a proposta da triagem só ocupa o lugar vazio (§4.1).
+    criticidade = criticidade_derivada(
+        fonte.triagem, fonte.origens, a.criticidade, a.criticidade_origem
+    )
+    if criticidade != (a.criticidade, a.criticidade_origem):
+        a.criticidade, a.criticidade_origem = criticidade
     plano = aplicar(
-        derivados(fonte_dos_derivados(sessao, a)),
+        derivados(fonte),
         {
             pid: RespostaGravada(r.valor, r.origem, r.derivada_de)
             for pid, r in gravadas.items()
