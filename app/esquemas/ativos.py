@@ -242,6 +242,8 @@ class RespostaEdicao(BaseModel):
     valor: str | None = None
     nao_sei: bool = False
     versao: int
+    #: Só nas perguntas Sim/Não que têm complemento (ex.: "Qual?"), e só com "Sim".
+    complemento: str | None = None
 
 
 class PerguntaDaFicha(BaseModel):
@@ -262,6 +264,11 @@ class PerguntaDaFicha(BaseModel):
     nao_sei: bool = False
     versao: int = 0
     evidencias: list[EvidenciaSaida] = []
+    complemento: str | None = None
+    rotulo_do_complemento: str | None = None
+    aceita_evidencia: bool = False
+    #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
+    restrita: bool = False
 
 
 class CamadaDaFichaSaida(BaseModel):

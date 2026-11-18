@@ -17,11 +17,14 @@ from app.banco.tabelas_ativos import AtivoEvento, Evidencia
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
-    contexto_do_ativo,
+    catalogo_de_perguntas,
+    contexto_lido,
+    papel_de,
     pergunta_que_vale,
 )
-from app.dominio.erros import NaoEncontrado
+from app.dominio.erros import NaoAutorizado, NaoEncontrado
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.perguntas import pode_ver
 from app.dominio.politica import exigir_edicao_da_ficha
 
 NOME_MAXIMO = 200
@@ -45,7 +48,7 @@ def anexar(
 ) -> Evidencia:
     a = buscar_ativo(sessao, id)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-    pergunta_que_vale(sessao, pergunta_id, contexto_do_ativo(a))
+    pergunta_que_vale(sessao, pergunta_id, contexto_lido(sessao, a), autor)
 
     blob.exigir_tipo_aceito(arquivo.tipo)
     blob.exigir_tamanho_aceito(arquivo.tamanho, arquivo.tipo)
@@ -94,10 +97,18 @@ def anexar(
     return evidencia
 
 
-def baixar(sessao: Session, id: UUID, evidencia_id: UUID) -> tuple[Evidencia, Iterator[bytes]]:
+def baixar(
+    sessao: Session, id: UUID, evidencia_id: UUID, usuario: UsuarioAtual
+) -> tuple[Evidencia, Iterator[bytes]]:
     evidencia = sessao.scalar(
         select(Evidencia).where(Evidencia.id == evidencia_id, Evidencia.ativo_id == id)
     )
     if evidencia is None:
         raise NaoEncontrado("Registro não encontrado.")
+    # A evidência de pergunta restrita é dela: o link sozinho não basta.
+    pergunta = next(
+        (p for p in catalogo_de_perguntas(sessao) if p.id == evidencia.pergunta_id), None
+    )
+    if pergunta and pergunta.destino == "restrita" and not pode_ver(pergunta, papel_de(usuario)):
+        raise NaoAutorizado("Esta evidência é de uma pergunta restrita a quem decide sobre ela.")
     return evidencia, blob.abrir(evidencia.caminho_blob)

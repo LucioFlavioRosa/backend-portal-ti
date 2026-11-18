@@ -284,7 +284,7 @@ def test_responder_derruba_com_a_pergunta(cliente, csrf, area):
     _aprovar(cliente, csrf, a)
     r = cliente.put(
         f"/api/ativos/{a['id']}/respostas/o1",
-        json={"valor": "Pessoa substituta", "nao_sei": False, "versao": 0},
+        json={"valor": "Sim", "nao_sei": False, "versao": 0},
         headers=csrf,
     )
     assert r.status_code == 200, r.text

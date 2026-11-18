@@ -23,6 +23,7 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
     ToleranciaParada,
 )
+from app.dominio.perguntas import visivel
 from app.esquemas.vocabulario import (
     DicionariosSaida,
     DispensaSaida,
@@ -67,8 +68,8 @@ def dicionarios(sessao: Session) -> DicionariosSaida:
     )
 
 
-def perguntas(sessao: Session) -> list[PerguntaSaida]:
-    """O catálogo cru. Resolver a pergunta para um ativo é do domínio (etapa 2)."""
+def perguntas(sessao: Session, papel: str | None) -> list[PerguntaSaida]:
+    """O catálogo cru, sem as retiradas e sem as restritas que o papel não vê."""
     dispensas: dict[str, list[DispensaSaida]] = {}
     for d in sessao.scalars(select(PerguntaDispensa).order_by(PerguntaDispensa.codigo)):
         dispensas.setdefault(d.pergunta_id, []).append(DispensaSaida.model_validate(d))
@@ -96,4 +97,5 @@ def perguntas(sessao: Session) -> list[PerguntaSaida]:
             variantes=variantes.get(p.id, []),
         )
         for p in sessao.scalars(select(Pergunta).order_by(Pergunta.ordem))
+        if visivel(p.destino, p.restrita_a, papel)
     ]

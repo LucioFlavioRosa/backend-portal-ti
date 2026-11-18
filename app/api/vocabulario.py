@@ -28,5 +28,5 @@ def funcoes(sessao: SessaoDoPedido, _usuario: QuemLe) -> list[FuncaoParaEscolher
 
 
 @rotas.get("/perguntas")
-def perguntas(sessao: SessaoDoPedido, _usuario: QuemLe) -> list[PerguntaSaida]:
-    return consultar_vocabulario.perguntas(sessao)
+def perguntas(sessao: SessaoDoPedido, usuario: QuemLe) -> list[PerguntaSaida]:
+    return consultar_vocabulario.perguntas(sessao, usuario.papel.codigo if usuario.papel else None)

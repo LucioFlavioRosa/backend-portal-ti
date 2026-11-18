@@ -42,6 +42,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0015_catalogo.sql` | `tecnologia`, `ativo_tecnologia`, `excecao_de_tecnologia`, gatilho de `ativo_tecnologia` | 6 |
 | `0016_qualidade.sql` | `divergencia_resolvida`, `selo_aprovacao`, `selo_quebra` | 7 |
 | `0017_reclassificacao.sql` | `pedido_de_reclassificacao` | 8 |
+| `0020_refinamento_das_perguntas.sql` | `pergunta.destino`, `restrita_a`, `aceita_evidencia`, `rotulo_do_complemento`; `resposta.complemento`; tipo `sim_nao`; dispensa por `quem` e `hospedagem`; a tabela §3.2 e as conversões de respostas | refinamento, PR 2 |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -189,17 +190,22 @@ create table pergunta (
   texto              text not null,
   nivel              text not null references profundidade(codigo) check (nivel in ('intermediaria','profunda')),
   opcional_na_basica boolean not null default false,  -- d1, d2, d3
-  tipo_resposta      text not null check (tipo_resposta in ('texto','opcoes','mes','dependencias')),
+  tipo_resposta      text not null check (tipo_resposta in ('texto','opcoes','mes','dependencias','sim_nao')),
   tipo_dependencia   text,                            -- dados | infra | impacto | fluxos
-  opcoes             jsonb,
+  opcoes             jsonb,                           -- sim_nao: ["Sim","Não"] (+ "Responsabilidade do fornecedor (SaaS)" na i6)
   dica               text,
   exemplo            text,
   so_para_naturezas  text[],                          -- inclui as pseudonaturezas ext_aegea, ext_terceiro, produto
-  ordem              smallint not null
+  ordem              smallint not null,
+  destino            text not null default 'ficha' check (destino in ('ficha','restrita','retirada')),  -- 0020
+  restrita_a         text[],                          -- códigos de papel; preenchido só na restrita (0020)
+  aceita_evidencia   boolean not null default false,  -- o3, o4, o8, i4, i5, i11 (0020)
+  rotulo_do_complemento text,                         -- "Qual?" (d5), "Link (opcional)" (i10) (0020)
+  constraint restrita_diz_a_quem check ((destino = 'restrita') = (restrita_a is not null))
 );
 create table pergunta_dispensa (
   pergunta_id text references pergunta(id),
-  por         text not null check (por in ('natureza','gestao')),
+  por         text not null check (por in ('natureza','gestao','quem','hospedagem')),  -- quem e hospedagem: 0020
   codigo      text not null,
   motivo      text not null,
   primary key (pergunta_id, por, codigo)
@@ -223,6 +229,7 @@ create table resposta (
   respondida_por uuid references usuario(id),
   respondida_em timestamptz not null default now(),
   versao        int not null default 1,
+  complemento   text,                               -- texto do Sim (qual indicador, o link); 0020
   primary key (ativo_id, pergunta_id),
   constraint derivada_tem_fonte check ((origem = 'derivada') = (derivada_de is not null))
 );
@@ -243,6 +250,13 @@ create table evidencia (
 `pergunta` é **estrutura do modelo**: muda por migration, não pela tela.
 O seed sai de `referencias/perguntas.json`. As perguntas que o v54 removeu
 (`a1`, `m1`, `i3`) **não** entram.
+
+**Destino** (0020, README de refinamento de campos, PR 2): `ficha` é pergunta da
+ficha; `restrita` sai da ficha e só aparece, para ler e gravar, aos papéis de
+`restrita_a` (o back confere: 403); `retirada` não se pergunta nem se mostra. Nos
+dois casos a resposta já gravada **fica** no banco e no histórico, e não conta em
+completude nem em pendência. Nenhuma linha de `pergunta` é apagada: a resposta
+antiga continua apontando para ela.
 
 ## 7. Dependências (0014)
 

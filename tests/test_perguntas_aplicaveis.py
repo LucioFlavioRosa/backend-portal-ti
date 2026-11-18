@@ -37,7 +37,11 @@ def gerais(profundidade: str) -> int:
         "intermediaria": ("intermediaria",),
         "profunda": ("intermediaria", "profunda"),
     }
-    return sum(1 for p in CATALOGO if not p.so_para_naturezas and p.nivel in niveis[profundidade])
+    return sum(
+        1
+        for p in CATALOGO
+        if not p.so_para_naturezas and p.destino == "ficha" and p.nivel in niveis[profundidade]
+    )
 
 
 def test_j9_as_perguntas_removidas_nao_existem():
@@ -45,9 +49,10 @@ def test_j9_as_perguntas_removidas_nao_existem():
     assert not POR_ID.keys() & {"a1", "m1", "i3"}
 
 
-def test_b2_contagem_de_gerais_do_prototipo():
-    assert gerais("intermediaria") == 13
-    assert gerais("profunda") == 32
+def test_b2_contagem_de_gerais_do_refinamento():
+    """Eram 13 e 32 no protótipo; o README de refinamento de campos deixa 9 e 22."""
+    assert gerais("intermediaria") == 9
+    assert gerais("profunda") == 22
 
 
 @pytest.mark.parametrize("natureza", NATUREZAS)
@@ -57,7 +62,9 @@ def test_b2_basica_nao_exige_nada(natureza):
 
 @pytest.mark.parametrize("natureza", NATUREZAS)
 def test_b3_na_basica_as_tres_de_dependencia_sao_opcionais(natureza):
-    assert {p.id for p in opcionais(CATALOGO, contexto(natureza, "basica"))} == {"d1", "d2", "d3"}
+    # Dados e analytics dispensa a d3 (README de refinamento de campos, PR 2).
+    esperadas = {"d1", "d2"} if natureza == "dados" else {"d1", "d2", "d3"}
+    assert {p.id for p in opcionais(CATALOGO, contexto(natureza, "basica"))} == esperadas
 
 
 @pytest.mark.parametrize("profundidade", ["intermediaria", "profunda"])
@@ -74,7 +81,7 @@ def test_profunda_inclui_tudo_da_intermediaria():
 
 def test_produto_de_mercado_ti_pede_todas_as_gerais():
     ids = {p.id for p in obrigatorias(CATALOGO, contexto())}
-    assert len(ids) == 32
+    assert len(ids) == 22
 
 
 def test_o_motivo_do_seed_e_o_que_a_ficha_mostra():
@@ -141,10 +148,15 @@ def test_ficha_sem_profundidade_nao_exige_nada():
     assert opcionais(CATALOGO, contexto(profundidade=None)) == ()
 
 
-def test_texto_pela_gestao_e_a_dica_da_gestao_vence_a_da_natureza():
-    o1 = POR_ID["o1"]
-    assert resolver(o1, contexto(gestao="ti")).texto == o1.texto
-    assert resolver(o1, contexto(gestao="isolada")).texto.startswith("Quem mais na área")
+def test_texto_pela_natureza_e_a_dica_da_gestao_vence_a_da_natureza():
+    d1 = POR_ID["d1"]
+    assert resolver(d1, contexto()).texto == d1.texto
+    assert resolver(d1, contexto("dados")).texto == "De quais sistemas vêm os dados?"
+    s4 = POR_ID["s4"]
+    pela_gestao = next(
+        v.dica for v in s4.variantes if v.por == "gestao" and v.codigo == "fornecedor"
+    )
+    assert resolver(s4, contexto("automacao", gestao="fornecedor")).dica == pela_gestao
 
 
 def test_dica_pela_natureza():

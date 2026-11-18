@@ -106,6 +106,17 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | B12 | `test_camada_1.py` (`test_a_ficha_descontinuada_diz_desde_quando`, `test_descontinuar_e_definitivo_nem_a_plataforma_reativa`, `test_quem_so_edita_nao_reativa_ativo_descontinuado`) | a ficha descontinuada traz a data, lida do histórico; ninguém reativa (P23) |
 | B1, B2, B5–B11 | **front** (vitest e e2e) | ver o PR do front |
 
+### 3.2 Refinamento de campos, PR 2 — catálogo de perguntas
+
+| Teste | O que garante |
+|---|---|
+| `test_catalogo_refinado.py` | destinos da §3.2; 9 gerais na Intermediária e 22 na Profunda; retirada e restrita nunca obrigatórias; `pode_ver`; dispensa por quem e a ordem gestão → natureza → quem → hospedagem; i5 e i8 no crítico da Intermediária; componente e dados; Sim/Não e evidência |
+| `test_oraculo_do_refinamento.py` | os casos A a F da §10 do README. A, D e F passam; B, C e E ficam `xfail` estrito até a herança do PR 3 |
+| `test_conversoes_do_refinamento.py` | o trecho de conversões da 0020: texto → Sim/Não, i5/i12, c2 → o2, o8; idempotente; o valor anterior em `ativo_auditoria` |
+| `test_perguntas_restritas_e_retiradas.py` | retirada some e a resposta fica; responder retirada é 422; restrita só para os papéis (403 para os outros, inclusive na evidência); histórico esconde a restrita; Sim/Não com complemento; só seis perguntas aceitam evidência; crítico pede i5 e i8 |
+| `test_derivados.py` (`test_pergunta_retirada_nao_ganha_nem_perde_derivado`) | o derivado não grava nem apaga em pergunta retirada (a c2 derivada que já existe fica) |
+| `test_vocabulario_semeado.py` | a semente bate com `referencias/perguntas.json`, inclusive destino, `restrita_a`, dispensa por quem e texto por natureza |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

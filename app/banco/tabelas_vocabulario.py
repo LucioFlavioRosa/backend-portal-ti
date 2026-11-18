@@ -133,6 +133,10 @@ class Pergunta(Tabela):
     exemplo: Mapped[str | None] = mapped_column(Text)
     so_para_naturezas: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     ordem: Mapped[int] = mapped_column(SmallInteger)
+    destino: Mapped[str] = mapped_column(Text, default="ficha")
+    restrita_a: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    aceita_evidencia: Mapped[bool] = mapped_column(Boolean, default=False)
+    rotulo_do_complemento: Mapped[str | None] = mapped_column(Text)
 
 
 class PerguntaDispensa(Tabela):

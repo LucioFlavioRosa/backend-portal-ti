@@ -45,6 +45,11 @@ class Pergunta:
     ordem: int = 0
     dispensas: tuple[Dispensa, ...] = ()
     variantes: tuple[Variante, ...] = ()
+    #: `ficha`; `restrita` (só os papéis de `restrita_a`); `retirada` (não se pergunta nem conta).
+    destino: str = "ficha"
+    restrita_a: tuple[str, ...] = ()
+    aceita_evidencia: bool = False
+    rotulo_do_complemento: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,10 @@ class ContextoDoAtivo:
     gestao: str | None = None
     subtipo: str | None = None
     produto_digital: bool = False
+    #: Quem construiu, de `respostas_do_registro.quem`.
+    quem: str | None = None
+    hospedagens: tuple[str, ...] = ()
+    criticidade: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,8 +122,17 @@ def natureza_casa(p: Pergunta, ctx: ContextoDoAtivo) -> bool:
 
 
 def motivo_da_dispensa(p: Pergunta, ctx: ContextoDoAtivo) -> str | None:
-    """A gestão vem antes da natureza, como na regra."""
-    for por, codigo in (("gestao", ctx.gestao), ("natureza", ctx.natureza)):
+    """Gestão, natureza, quem construiu e hospedagem, nesta ordem (README de refinamento, PR 2)."""
+    # Provisório (PENDENCIAS P25): a hospedagem dispensa quando é a única do ativo.
+    hospedagem = ctx.hospedagens[0] if len(ctx.hospedagens) == 1 else None
+    for por, codigo in (
+        ("gestao", ctx.gestao),
+        ("natureza", ctx.natureza),
+        ("quem", ctx.quem),
+        ("hospedagem", hospedagem),
+    ):
+        if codigo is None:
+            continue
         for d in p.dispensas:
             if d.por == por and d.codigo == codigo:
                 return d.motivo
@@ -125,16 +143,54 @@ def _nao_se_aplica(p: Pergunta, ctx: ContextoDoAtivo) -> bool:
     return not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx) is not None
 
 
+#: Na Intermediária, ativo crítico também responde recuperação e contingência.
+CRITICIDADES_ALTAS = frozenset({"Alta", "Crítica"})
+PERGUNTAS_DO_CRITICO = frozenset({"i5", "i8"})
+
+
+def _pedida(p: Pergunta, ctx: ContextoDoAtivo, niveis: frozenset[str]) -> bool:
+    if p.nivel in niveis:
+        return True
+    return (
+        ctx.profundidade == "intermediaria"
+        and ctx.criticidade in CRITICIDADES_ALTAS
+        and p.id in PERGUNTAS_DO_CRITICO
+    )
+
+
 def obrigatorias(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergunta, ...]:
+    """Retirada e restrita saem da ficha: não são pedidas a ninguém."""
     niveis = NIVEIS_DA_PROFUNDIDADE.get(ctx.profundidade or "", frozenset())
-    return tuple(p for p in catalogo if p.nivel in niveis and not _nao_se_aplica(p, ctx))
+    return tuple(
+        p
+        for p in catalogo
+        if p.destino == "ficha" and _pedida(p, ctx, niveis) and not _nao_se_aplica(p, ctx)
+    )
 
 
 def opcionais(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergunta, ...]:
     """Na Básica, d1, d2 e d3 alimentam o Impacto e não viram pendência."""
     if ctx.profundidade != "basica":
         return ()
-    return tuple(p for p in catalogo if p.opcional_na_basica and not _nao_se_aplica(p, ctx))
+    return tuple(
+        p
+        for p in catalogo
+        if p.destino == "ficha" and p.opcional_na_basica and not _nao_se_aplica(p, ctx)
+    )
+
+
+def pode_ver(p: Pergunta, papel: str | None) -> bool:
+    """A restrita só aparece, para ler e gravar, aos papéis de `restrita_a`; a retirada, a
+    ninguém."""
+    return visivel(p.destino, p.restrita_a, papel)
+
+
+def visivel(destino: str, restrita_a: Iterable[str] | None, papel: str | None) -> bool:
+    if destino == "retirada":
+        return False
+    if destino == "restrita":
+        return papel is not None and papel in (restrita_a or ())
+    return True
 
 
 def resolver(p: Pergunta, ctx: ContextoDoAtivo) -> PerguntaResolvida:
@@ -145,7 +201,11 @@ def resolver(p: Pergunta, ctx: ContextoDoAtivo) -> PerguntaResolvida:
         id=p.id,
         camada=p.camada,
         secao=p.secao,
-        texto=(da_gestao.texto if da_gestao and da_gestao.texto else p.texto),
+        texto=(
+            (da_gestao.texto if da_gestao else None)
+            or (da_natureza.texto if da_natureza else None)
+            or p.texto
+        ),
         nivel=p.nivel,
         tipo_resposta=p.tipo_resposta,
         tipo_dependencia=p.tipo_dependencia,

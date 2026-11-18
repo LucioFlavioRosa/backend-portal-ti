@@ -180,6 +180,7 @@ class Resposta(Tabela):
         DateTime(timezone=True), server_default=func.now()
     )
     versao: Mapped[int] = mapped_column(Integer, default=1)
+    complemento: Mapped[str | None] = mapped_column(Text)
 
 
 class Evidencia(Tabela):

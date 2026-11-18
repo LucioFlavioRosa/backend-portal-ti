@@ -195,6 +195,7 @@ def test_cada_pergunta_bate_com_a_referencia(pergunta):
     for campo in (
         "camada", "secao", "texto", "nivel", "opcional_na_basica", "tipo_resposta",
         "tipo_dependencia", "opcoes", "dica", "exemplo", "so_para_naturezas", "ordem",
+        "destino", "restrita_a", "aceita_evidencia", "rotulo_do_complemento",
     ):
         assert getattr(linha, campo) == pergunta[campo], campo
 
@@ -204,6 +205,8 @@ def test_dispensas_batem_com_a_referencia_e_os_dois_casos_de_automacao():
         (p["id"], "natureza", c) for p in PERGUNTAS for c in p["nao_se_aplica_a_naturezas"] or []
     } | {
         (p["id"], "gestao", c) for p in PERGUNTAS for c in p["nao_se_aplica_a_gestoes"] or []
+    } | {
+        (p["id"], "quem", c) for p in PERGUNTAS for c in p["nao_se_aplica_a_quem"] or []
     } | {("i6", "natureza", "automacao"), ("s7", "natureza", "automacao")}
     assert {tuple(linha) for linha in linhas(
         "select pergunta_id, por, codigo from pergunta_dispensa"
@@ -227,6 +230,7 @@ def test_variantes_batem_com_a_referencia():
         for por, campo_chave, fonte in (
             ("gestao", "texto", p["texto_por_gestao"]),
             ("gestao", "dica", p["dica_por_gestao"]),
+            ("natureza", "texto", p["texto_por_natureza"]),
             ("natureza", "dica", p["dica_por_natureza"]),
         ):
             for codigo, valor in (fonte or {}).items():

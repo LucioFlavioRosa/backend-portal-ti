@@ -163,7 +163,12 @@ def avaliar_funil(
 def prever_profundidade(sessao: Session, triagem: list[str]) -> ProfundidadeSaida:
     codigo = profundidade_da_triagem(triagem)
     dicionario = sessao.get(Profundidade, codigo)
-    gerais = [p for p in catalogo_de_perguntas(sessao) if not p.so_para_naturezas]
+    # Só as da ficha: restrita e retirada não são pedidas a ninguém.
+    gerais = [
+        p
+        for p in catalogo_de_perguntas(sessao)
+        if not p.so_para_naturezas and p.destino == "ficha"
+    ]
     return ProfundidadeSaida(
         profundidade=codigo,
         perguntas_previstas=PerguntasPrevistas(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from app.dominio.erros import RegraViolada
-from app.dominio.perguntas import PerguntaResolvida
+from app.dominio.perguntas import Pergunta, PerguntaResolvida
 
 NAO_SEI = "Não sei"
 TAMANHO_MAXIMO = 4000
@@ -25,8 +25,21 @@ def valor_da_resposta(p: PerguntaResolvida, valor: str | None, *, nao_sei: bool)
         raise RegraViolada("As dependências se editam na lista de dependências do ativo.")
     if len(texto) > TAMANHO_MAXIMO:
         raise RegraViolada(f"Resposta longa demais: o limite é {TAMANHO_MAXIMO} caracteres.")
-    if p.tipo_resposta == "opcoes" and texto not in (p.opcoes or ()):
+    if p.tipo_resposta in ("opcoes", "sim_nao") and texto not in (p.opcoes or ()):
         raise RegraViolada("Escolha uma das opções da pergunta.")
     if p.tipo_resposta == "mes" and not _MES.fullmatch(texto):
         raise RegraViolada("Informe o mês no formato aaaa-mm.")
     return texto
+
+
+SIM = "Sim"
+
+
+def complemento_da_resposta(p: Pergunta, valor: str | None, complemento: str | None) -> str | None:
+    """O complemento ("Qual?", o link) só acompanha o "Sim" de quem tem complemento."""
+    texto = (complemento or "").strip()
+    if texto and not p.rotulo_do_complemento:
+        raise RegraViolada("Esta pergunta não tem complemento: responda só Sim ou Não.")
+    if len(texto) > TAMANHO_MAXIMO:
+        raise RegraViolada(f"Complemento longo demais: o limite é {TAMANHO_MAXIMO} caracteres.")
+    return texto if texto and valor == SIM else None

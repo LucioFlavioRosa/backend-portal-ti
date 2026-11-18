@@ -133,8 +133,8 @@ def ler(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> Ficha:
 
 
 @rotas.get("/ativos/{id}/historico")
-def historico(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID) -> list[ItemDoHistorico]:
-    return ler_ficha.historico(sessao, id)
+def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoHistorico]:
+    return ler_ficha.historico(sessao, id, usuario)
 
 
 @rotas.patch("/ativos/{id}/paisagem")
@@ -202,9 +202,9 @@ def anexar(
 
 
 @rotas.get("/ativos/{id}/evidencias/{evidencia_id}")
-def baixar(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, evidencia_id: UUID) -> Response:
+def baixar(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID, evidencia_id: UUID) -> Response:
     try:
-        evidencia, partes = anexar_evidencia.baixar(sessao, id, evidencia_id)
+        evidencia, partes = anexar_evidencia.baixar(sessao, id, evidencia_id, usuario)
     except blob.ArmazenamentoDesligado as erro:
         raise _sem_armazenamento(erro) from erro
     return StreamingResponse(

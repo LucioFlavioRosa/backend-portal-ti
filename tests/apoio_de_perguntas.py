@@ -14,6 +14,14 @@ _COBERTAS_NA_AUTOMACAO = {
 }
 
 
+#: Os motivos que a 0020 semeia para a dispensa por quem construiu.
+MOTIVO_POR_QUEM = {
+    "ti": "construído pelo time de TI da Aegea",
+    "area": "construído pela área de negócio",
+    "livre": "software livre",
+}
+
+
 def _motivo_da_natureza(pergunta: str, codigo: str) -> str:
     """A regra de `naWhy` do protótipo, a mesma que gerou o seed."""
     if codigo == "automacao" and pergunta in _COBERTAS_NA_AUTOMACAO:
@@ -32,6 +40,7 @@ def _dispensas(p: dict) -> tuple[Dispensa, ...]:
         Dispensa("gestao", c, _VOCABULARIOS["GESTAO"][c]["l"].lower())
         for c in p["nao_se_aplica_a_gestoes"] or []
     ]
+    itens += [Dispensa("quem", c, MOTIVO_POR_QUEM[c]) for c in p["nao_se_aplica_a_quem"] or []]
     if p["id"] in _COBERTAS_NA_AUTOMACAO and not any(d.codigo == "automacao" for d in itens):
         itens.append(Dispensa("natureza", "automacao", _motivo_da_natureza(p["id"], "automacao")))
     return tuple(itens)
@@ -42,6 +51,7 @@ def _variantes(p: dict) -> tuple[Variante, ...]:
     for por, campo, fonte in (
         ("gestao", "texto", p["texto_por_gestao"]),
         ("gestao", "dica", p["dica_por_gestao"]),
+        ("natureza", "texto", p["texto_por_natureza"]),
         ("natureza", "dica", p["dica_por_natureza"]),
     ):
         for codigo, valor in (fonte or {}).items():
@@ -66,6 +76,10 @@ CATALOGO = tuple(
         so_para_naturezas=tuple(p["so_para_naturezas"] or ()),
         dispensas=_dispensas(p),
         variantes=_variantes(p),
+        destino=p["destino"],
+        restrita_a=tuple(p["restrita_a"] or ()),
+        aceita_evidencia=p["aceita_evidencia"],
+        rotulo_do_complemento=p["rotulo_do_complemento"],
     )
     for p in _BRUTO
 )
