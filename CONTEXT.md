@@ -50,6 +50,12 @@ ligação e não conta nos indicadores. Se diverge do que uma pessoa disse, não
 divergência.
 _Evite_: resposta automática, detectado, sugestão da IA
 
+**Uso medido**:
+Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas pessoas usam e quantos
+acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).
+Informação de apoio: a medição mais recente vale e não entra na completude.
+_Evite_: licenças (é a `o5`), usuários ativos (sem a data)
+
 ## A classificação
 
 **Natureza**:

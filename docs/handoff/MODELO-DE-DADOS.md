@@ -53,6 +53,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0029_glossario_sem_codigos_do_levantamento.sql` | dois termos do glossário em linguagem comum, sem Q2, Q4, Q6, Q7 nem colchetes; os códigos das linhas ficam (ajustes pós-teste, D5) |
 | `0030_identificadores_tecnicos.sql` | `tipo_de_identificador` (dicionário, 7 tipos com formato e exemplo), `ativo_identificador` (select, insert e delete; sem gatilho de auditoria) e a bandeira `papel.mantem_identificadores` (Arquitetura e Plataforma) (varreduras, V1) |
 | `0031_sugestoes_da_varredura.sql` | origem `varredura` em `resposta` e `ativo_tecnologia`, com fonte e data; onde roda sugerido em `ativo`; `dependencia.a_confirmar`; `sugestao_descartada` e `sugestao_em_conflito` |
+| `0032_uso_medido.sql` | `uso_do_ativo` (uso medido, com data e origem), com gatilho de auditoria |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -453,4 +454,16 @@ sugestao_descartada (ativo_id, alvo, valor_normalizado pk, fonte, descartada_por
   -- select e insert: o que se descartou não volta
 sugestao_em_conflito (ativo_id, alvo pk, valor, fonte, coletado_em, evidencia, registrado_em)
   -- select, insert e update; a sugestão que diverge da ficha, para a divergência (P54)
+```
+
+### Uso medido (0032, varreduras V3)
+
+```sql
+uso_do_ativo (
+  ativo_id pk → ativo, pessoas_que_usam int ≥ 0, acessos_30d int ≥ 0, sem_uso_90d boolean,
+  medido_em date, origem (declarada|varredura), fonte (entra|azure|databricks|illumio),
+  versao, atualizado_por → usuario, atualizado_em,
+  -- fonte_so_da_varredura: origem = varredura ⇔ fonte preenchida
+  -- uso_coerente: sem uso há 90 dias ⇒ sem acessos no mês
+)                                      -- select, insert e update; gatilho de auditoria
 ```

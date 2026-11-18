@@ -1022,3 +1022,26 @@ por migration.
   vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também
   é descartar. Histórico: "Sugestão da varredura descartada".
 - **Confirmar todas:** todas as sugestões pendentes do ativo numa operação.
+
+### 15.3 Uso medido (V3)
+
+Três campos de apoio, com a data (`medido_em`) e a origem (`declarada` ou `varredura`, com a
+fonte): "Está sem uso há mais de 90 dias?" (Sim/Não, em todas as profundidades), "Pessoas que
+usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem como legenda
+("Medido em 04/11/2026 · Databricks"). **Não entram** em completude nem em pendência.
+
+- **Coerência:** com acessos no mês, não está sem uso há 90 dias → 422 "Ele teve acessos nos
+  últimos 30 dias, então não está sem uso há 90 dias."
+- **Data:** não pode ser futura; pela ficha, o padrão é hoje.
+- **A mais recente vale:** a pessoa sempre grava a sua (com a data dela); a varredura só
+  substitui medição mais velha que a sua coleta. O uso não passa pelo "confirmar" do V2.
+- **Medição antiga:** com mais de 180 dias, a ficha mostra "medição antiga". Só isso.
+- **Divergência `uso-situacao`**, só com medição de até 120 dias:
+  - em produção e sem uso há 90 dias: "A medição de 04/11/2026 indica que ele está sem uso há
+    mais de 90 dias, mas a situação é Em produção." Corrige para "Em substituição"; descontinuar
+    é pela desativação (P61). Ou mantém com justificativa.
+  - descontinuado com acessos: "Ele está como Descontinuado, mas teve N acessos nos últimos 30
+    dias." Só se mantém com justificativa: o descontinuado não volta (P23, P62).
+- **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
+- Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como
+  está; o número medido aparece ao lado dela só como referência.

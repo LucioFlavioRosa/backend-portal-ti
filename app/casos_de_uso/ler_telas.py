@@ -165,10 +165,13 @@ def ativos(
     limite: int | None = None,
     plataforma: bool = False,
     a_confirmar: bool = False,
+    sem_uso_90d: bool = False,
 ) -> list[AtivoDaBase]:
     lista = recorte.aplicar(todos)
     if a_confirmar:
         lista = [a for a in lista if a.a_confirmar]
+    if sem_uso_90d:
+        lista = [a for a in lista if a.sem_uso_90d]
     if natureza:
         lista = [a for a in lista if a.natureza == natureza]
     if plataforma:
@@ -228,6 +231,7 @@ def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
         critico=a.critico,
         sem_responsavel=a.sem_responsavel,
         a_confirmar=a.a_confirmar,
+        sem_uso_90d=a.sem_uso_90d,
     )
 
 
