@@ -65,7 +65,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | G1–G4 | Início = base = Tech for Business; fila; sem responsável | `test_uma_base_so.py` (152 / 41 / 21 na carga) |
 | G5 | toda dependência de infra está na simulação | `test_simulacao_de_parada.py` |
 | G6 | a simulação roda para todos, inclusive com ciclo | `test_simulacao_de_parada.py` |
-| G7 | módulo e extensão param com o pai, em cadeia; o descontinuado não | `test_simulacao_de_parada.py` + `test_o_que_roda_dentro_para_junto.py` |
+| G8 | módulo e extensão param com o pai, em cadeia; o descontinuado não | `test_simulacao_de_parada.py` + `test_o_que_roda_dentro_para_junto.py` |
 | G7 | filtro de torre vale em todas as leituras | `test_uma_base_so.py` |
 | I1 | nome exato duplicado impedido | `test_registrar_ativo.py` (409), inclusive com dois pedidos simultâneos |
 | I2 | 160 caracteres | `test_registrar_ativo.py` (o layout é do **front**) |
