@@ -457,3 +457,29 @@ class UsoDoAtivo(Tabela):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class DetalheDaVarredura(Tabela):
+    """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""
+
+    __tablename__ = "detalhe_da_varredura"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    outro_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    fonte: Mapped[str] = mapped_column(Text)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    ligacao: Mapped[str] = mapped_column(Text)
+    objeto: Mapped[str] = mapped_column(Text)
+    schema_pai: Mapped[str | None] = mapped_column(Text)
+    nome: Mapped[str] = mapped_column(Text)
+    ambiente: Mapped[str | None] = mapped_column(Text)
+    atualizado_ou_executado_em: Mapped[date | None] = mapped_column(Date)
+    execucoes_90d: Mapped[int | None] = mapped_column(Integer)
+    ultimo_resultado: Mapped[str | None] = mapped_column(Text)
+    acessos_90d: Mapped[int | None] = mapped_column(Integer)
+    pessoas_90d: Mapped[int | None] = mapped_column(Integer)
+    servicos_90d: Mapped[int | None] = mapped_column(Integer)
+    detalhe: Mapped[str | None] = mapped_column(Text)
+    importado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

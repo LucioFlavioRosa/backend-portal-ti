@@ -271,6 +271,18 @@ Não é rota: é o comando `python -m app.comandos.importar_varredura --arquivo 
 (REGRAS §15.4). Sai com 2 se o arquivo não abre ou o cabeçalho está errado; as linhas
 inválidas não param o arquivo, saem `rejeitada` no relatório.
 
+## Detalhes da varredura (D1)
+
+REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_varredura`.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| GET | `/api/ativos/{id}/detalhes-da-varredura?fonte=databricks` | `le_inventario` | `{coletado_em, ligacoes: [{ligacao, outro: {id, nome}, contagens: {catalogo, schema, tabela, view, job, pipeline, conexao, volume}, ultima_atualizacao}]}`; as ligações em que o ativo é qualquer ponta, e `ligacoes: []` sem detalhes |
+| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos?fonte=&ligacao=&objeto=&schema=&ambiente=&q=&ordem=&pagina=` | `le_inventario` | `{itens, total, pagina}`, 100 por página. `ambiente` pode repetir; `ordem` ∈ `nome`, `acessos`, `atualizado`, `execucoes` (outra → 422); `q` busca no nome sem acento nem caixa. Cada item traz `dado_pessoal` e `storage`, lidos do `detalhe` |
+| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos.csv?…` | `le_inventario` | os mesmos filtros, sem página, em CSV `;` UTF-8 com BOM, fórmula como texto |
+
+A ficha traz `detalhes_da_varredura: {databricks: {coletado_em, ligacoes, objetos}}` ou `null`.
+
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

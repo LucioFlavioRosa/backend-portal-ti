@@ -22,7 +22,8 @@ PREFIXO_EXTERNO = "externo:"
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 #: Candidato a IPv6: dois ou mais ":"; quem decide é o `ipaddress` (hora 10:30:15 não passa).
 _IPV6 = re.compile(r"[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f.]*")
-_IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+#: Limites de dígito, não `\b`: em `servidor_10.0.0.4` o `_` não separa palavra.
+_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
 _GUID = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
@@ -50,6 +51,18 @@ def _tem_cara_de_chave(texto: str) -> bool:
         if re.search(r"[A-Za-z]", t) and re.search(r"\d", t):
             return True
     return False
+
+
+def motivo_de_contato(texto: str | None) -> str | None:
+    """E-mail ou IP (v4 ou v6) no texto: o motivo da recusa, ou nulo."""
+    texto = texto or ""
+    if _EMAIL.search(texto):
+        return "O texto traz um e-mail."
+    if any(all(int(p) <= 255 for p in m.groups()) for m in _IPV4.finditer(texto)) or any(
+        _e_ipv6(m.group()) for m in _IPV6.finditer(texto)
+    ):
+        return "O texto traz um endereço IP."
+    return None
 
 
 def motivo_da_evidencia(evidencia: str | None) -> str | None:
