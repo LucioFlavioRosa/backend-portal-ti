@@ -647,8 +647,8 @@
    "tipo_dependencia": null,
    "opcoes": [
     "Até R$ 100 mil",
-    "De R$ 100 mil a R$ 500 mil",
-    "De R$ 500 mil a R$ 2 milhões",
+    "Acima de R$ 100 mil até R$ 500 mil",
+    "Acima de R$ 500 mil até R$ 2 milhões",
     "Acima de R$ 2 milhões"
    ],
    "dica": "Somando licença, sustentação e infraestrutura no ano.",
@@ -692,7 +692,7 @@
    "texto_por_gestao": null,
    "dica_por_gestao": null,
    "dica_por_natureza": null,
-   "ordem": 16,
+   "ordem": 17,
    "destino": "restrita",
    "restrita_a": [
     "arquitetura",
@@ -1106,7 +1106,7 @@
     "Sim",
     "Não"
    ],
-   "dica": null,
+   "dica": "Se sim, anexe os documentos: manual, arquitetura, procedimentos.",
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": null,
@@ -1119,8 +1119,8 @@
    "restrita_a": null,
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
-   "aceita_evidencia": false,
-   "rotulo_do_complemento": "Link (opcional)"
+   "aceita_evidencia": true,
+   "rotulo_do_complemento": null
   },
   {
    "id": "i4",

@@ -77,6 +77,10 @@ def responder(
     atual = sessao.get(Resposta, (a.id, pergunta_id))
     if (atual.versao if atual else 0) != dados.versao:
         raise Conflito(RESPOSTA_DESATUALIZADA)
+    # Pergunta que perdeu o complemento (a i10 na 0024): o já informado fica enquanto a
+    # resposta não muda, porque a tela não tem mais campo para reenviá-lo.
+    if not pergunta.rotulo_do_complemento and atual and valor == atual.valor:
+        complemento = atual.complemento
 
     marcar_autor_na_sessao(sessao, autor.id)
     # Responder o que estava vazio, ou em "Não sei", não derruba o selo (§12.2).

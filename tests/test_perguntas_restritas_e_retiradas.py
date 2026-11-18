@@ -164,7 +164,7 @@ def test_complemento_em_pergunta_sem_complemento_e_422(cliente, sessao):  # noqa
     assert r.status_code == 422, r.text
 
 
-def test_so_seis_perguntas_aceitam_evidencia(cliente, sessao):  # noqa: F811
+def test_so_sete_perguntas_aceitam_evidencia(cliente, sessao):  # noqa: F811
     a, _ = _profunda(cliente, sessao)
     perguntas = _perguntas(cliente.get(f"/api/ativos/{a['id']}").json())
     assert {pid for pid, p in perguntas.items() if p["aceita_evidencia"]} == {
@@ -173,6 +173,7 @@ def test_so_seis_perguntas_aceitam_evidencia(cliente, sessao):  # noqa: F811
         "o8",
         "i4",
         "i5",
+        "i10",
         "i11",
     }
 

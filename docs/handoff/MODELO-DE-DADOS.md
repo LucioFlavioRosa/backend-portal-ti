@@ -46,6 +46,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0021_produto_digital_em_uma_pergunta.sql` | produto digital em uma pergunta | refinamento, PR 4 |
 | `0022_como_pedir_acesso_ou_suporte.sql` | `ativo.acesso_suporte_url` | refinamento, PR 5 |
 | `0023_ajustes_da_analise_de_campos.sql` | tipo `numero`; t1 restrita; o9, o10, a6 e a7 no lugar de o6 e a5; retirada guarda `restrita_a`; conversão de o5 | análise dos campos |
+| `0024_documentacao_anexada_e_faixas.sql` | i10 aceita evidência, sem link; faixas da o9 sem sobreposição; o10 depois da o9; o5 com espaço de milhar | análise dos campos |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -203,7 +204,7 @@ create table pergunta (
   destino            text not null default 'ficha' check (destino in ('ficha','restrita','retirada')),  -- 0020
   restrita_a         text[],                          -- códigos de papel; preenchido só na restrita (0020)
   aceita_evidencia   boolean not null default false,  -- o3, o4, o8, i4, i5, i11 (0020)
-  rotulo_do_complemento text,                         -- "Qual?" (d5), "Link (opcional)" (i10) (0020)
+  rotulo_do_complemento text,                         -- "Qual?" (d5) (0020); a i10 perdeu o link na 0024
   -- 0023: a retirada pode guardar a restrição que tinha (histórico e evidências seguem restritos)
 constraint restrita_diz_a_quem check (case destino when 'restrita' then restrita_a is not null
                                                 when 'ficha' then restrita_a is null else true end)

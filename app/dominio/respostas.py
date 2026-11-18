@@ -47,7 +47,7 @@ SIM = "Sim"
 
 
 def complemento_da_resposta(p: Pergunta, valor: str | None, complemento: str | None) -> str | None:
-    """O complemento ("Qual?", o link) só acompanha o "Sim" de quem tem complemento."""
+    """O complemento ("Qual?") só acompanha o "Sim" de quem tem complemento."""
     texto = (complemento or "").strip()
     if texto and not p.rotulo_do_complemento:
         raise RegraViolada("Esta pergunta não tem complemento: responda só Sim ou Não.")

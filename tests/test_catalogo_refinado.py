@@ -157,8 +157,9 @@ def test_sim_nao_e_evidencia():
         "s7",
         "s9",
     }
-    assert {p.id for p in CATALOGO if p.aceita_evidencia} == {"o3", "o4", "o8", "i4", "i5", "i11"}
+    com_evidencia = {"o3", "o4", "o8", "i4", "i5", "i10", "i11"}
+    assert {p.id for p in CATALOGO if p.aceita_evidencia} == com_evidencia
     assert POR_ID["d5"].rotulo_do_complemento == "Qual?"
-    assert POR_ID["i10"].rotulo_do_complemento == "Link (opcional)"
+    assert POR_ID["i10"].rotulo_do_complemento is None
     assert "Não se aplica (interno)" not in POR_ID["o8"].opcoes
     assert "Fábrica de software contratada" in POR_ID["o2"].opcoes
