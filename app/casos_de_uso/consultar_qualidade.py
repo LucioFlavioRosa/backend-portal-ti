@@ -87,6 +87,7 @@ def saida_do_pedido(
             and pode_decidir_reclassificacao(usuario, a.torre_id)
             and p.pedido_por != usuario.id
         ),
+        pedido_por_mim=p.pedido_por == usuario.id,
     )
 
 

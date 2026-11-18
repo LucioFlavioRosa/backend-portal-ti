@@ -281,6 +281,7 @@ def _pedido(cliente, csrf, area):
 def test_quem_pede_nao_decide(cliente, csrf, area):
     a, p = _pedido(cliente, csrf, area)
     assert p["pode_decidir"] is False
+    assert p["pedido_por_mim"] is True
     r = _decidir(cliente, csrf, p["id"])
     assert r.status_code == 409
     assert "não decide" in r.json()["detalhe"]
@@ -292,6 +293,9 @@ def test_aprovar_aplica_tudo(cliente, csrf, area, sessao):
     outra = apoio.area(sessao)
     h = _arquitetura(cliente, sessao)
     assert _ficha(cliente, a)["reclassificacao_pendente"]["pode_decidir"] is True
+    # Ajustes pós-teste, C1: a lista diz de quem é o pedido, para a tela explicar quem decide.
+    lista = cliente.get("/api/reclassificacoes", params={"situacao": "pendente"}).json()
+    assert {x["id"]: x["pedido_por_mim"] for x in lista}[p["id"]] is False
     x = sessao.get(PedidoDeReclassificacao, p["id"])
     x.areas = [outra.id]
     sessao.get(Ativo, a["id"]).gestao_confirmada = False

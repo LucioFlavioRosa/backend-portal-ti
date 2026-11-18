@@ -181,7 +181,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
 | POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
 | POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | pedido: respostas do registro, gestão, áreas, triagem e justificativa (10+). 409 se já houver um pendente |
-| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois |
+| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois. Cada pedido traz `pode_decidir` e `pedido_por_mim` (o pedido é de quem lê: a tela explica por que não decide) |
 | POST | `/api/reclassificacoes/{pid}/decisao` | `decide_reclassificacao` | `{aprovar: bool, motivo?}`. Aprovar aplica §10 das regras. 409 se quem decide é quem pediu |
 
 ## Divergências e selo
@@ -210,7 +210,8 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | GET | `/api/tecnologias?tipo=&situacao=&radar=&q=` | `le` | com a situação de suporte calculada e o nº de ativos que usam |
 | GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam, com `excecao_ate` |
 | POST | `/api/tecnologias/pre-checagem` | `cadastra_tecnologia` | avisos: duplicado, nome de ativo |
-| POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar |
+| POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar. Versão com marcador de atualização → 422 |
+| DELETE | `/api/tecnologias/{tid}?versao_registro=` | `cadastra_tecnologia` | exclui a tecnologia que nenhum ativo usa: `ativa = false` e evento em `tecnologia_evento`; 204. 409 "Desligue dos ativos antes." com ativo ligado; 409 com `versao_registro` velha |
 | PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte, com `versao_registro`. Radar decidido fica; proposta acompanha as datas. Mudar a data quebra o selo de quem usa a tecnologia; `selos_que_mudam` diz quantos estavam aprovados |
 | PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{versao_registro, radar, fonte}`. Radar nulo é "a definir": também é decisão, e a proposta não volta |
 | PUT | `/api/ativos/{id}/tecnologias` | edição | `{versao, tecnologias: [ids]}`, com a versão do ativo. Liga e desliga. Devolve a ficha. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |

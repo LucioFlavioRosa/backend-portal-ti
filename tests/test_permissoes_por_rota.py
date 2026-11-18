@@ -138,6 +138,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/tecnologias/pre-checagem"): "cadastra_tecnologia",
     ("POST", "/api/tecnologias"): "cadastra_tecnologia",
     ("PATCH", "/api/tecnologias/{tid}"): "cadastra_tecnologia",
+    ("DELETE", "/api/tecnologias/{tid}"): "cadastra_tecnologia",
     ("PUT", "/api/tecnologias/{tid}/radar"): "define_radar",
     ("PUT", "/api/ativos/{id}/tecnologias"): EDICAO,
     ("POST", "/api/ativos/{id}/excecoes"): "aceita_excecao",

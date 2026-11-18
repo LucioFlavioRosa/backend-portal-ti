@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from app.dominio.erros import RegraViolada
 from app.dominio.nome_do_ativo import nome_normalizado
-from app.dominio.relogio import somar_meses
 
 JANELA_DO_PROXIMO = timedelta(days=365)
-MESES_DO_ESTENDIDO_PERTO = 24
 FONTE_DA_PROPOSTA = "Proposta Peers"
 SEM_SUPORTE = frozenset({"sem", "estendido"})
 _GRAVIDADE = {"suportado": 0, "desconhecida": 1, "proximo": 2, "estendido": 3, "sem": 4}
@@ -42,6 +41,14 @@ def nome_da_tecnologia(produto: str, versao: str, fabricante: str | None) -> str
     return f"{nome} ({fabricante.strip()})" if fabricante and fabricante.strip() else nome
 
 
+#: Ajustes pós-teste, C3: o catálogo guarda a versão principal, não a atualização instalada.
+VERSAO_SO_A_PRINCIPAL = "Cadastre só a versão principal: 2019, não 2019 CU22."
+_VERSAO_COM_ATUALIZACAO = re.compile(
+    r"(?:^|[^a-z])(?:cu|sp|kb)\s*\d|\b(?:update|patch|build)\b", re.IGNORECASE
+)
+_TRES_NIVEIS = re.compile(r"\d+\.\d+\.\d+")
+
+
 def conferir_cadastro(
     *,
     produto: str,
@@ -52,6 +59,8 @@ def conferir_cadastro(
 ) -> None:
     if not produto.strip() or not versao.strip():
         raise RegraViolada("Informe produto e versão.")
+    if _VERSAO_COM_ATUALIZACAO.search(versao) or _TRES_NIVEIS.search(versao):
+        raise RegraViolada(VERSAO_SO_A_PRINCIPAL)
     if not fonte.strip():
         raise RegraViolada("Informe a fonte da data (página do fabricante ou contrato).")
     conferir_datas(padrao, estendido)
@@ -130,9 +139,10 @@ def proposta_de_radar(
     situacao = situacao_de_suporte(padrao, estendido, hoje)
     if situacao == "sem":
         return "proibido"
+    # Sem o suporte padrão, nunca "Manter": só estendido é "Evitar", perto ou longe do fim
+    # (ajustes pós-teste, C2).
     if situacao == "estendido":
-        perto = estendido <= somar_meses(hoje, MESES_DO_ESTENDIDO_PERTO)
-        return "evitar" if perto else "manter"
+        return "evitar"
     if situacao == "proximo":
         return "manter"
     if situacao != "suportado":

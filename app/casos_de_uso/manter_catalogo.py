@@ -18,6 +18,7 @@ from app.banco.tabelas_ativos import (
     ExcecaoDeTecnologia,
     SeloAprovacao,
     Tecnologia,
+    TecnologiaEvento,
 )
 from app.banco.tabelas_vocabulario import Radar, TipoTecnologia
 from app.casos_de_uso import consultar_catalogo
@@ -233,6 +234,22 @@ def editar(
     return EdicaoDeTecnologiaSaida(
         **consultar_catalogo.saida(t, n, relogio).model_dump(), selos_que_mudam=aprovados
     )
+
+
+DESLIGUE_ANTES = "Desligue dos ativos antes."
+
+
+def excluir(sessao: Session, id: UUID, versao_registro: int, autor: UsuarioAtual) -> None:
+    """Ajustes pós-teste, C3: some do catálogo e fica no histórico; nada é apagado."""
+    t = _para_editar(sessao, id, versao_registro)
+    if _ativos_que_usam(sessao, id):
+        raise Conflito(DESLIGUE_ANTES)
+    t.ativa = False
+    t.versao_registro += 1
+    sessao.add(
+        TecnologiaEvento(tecnologia_id=t.id, texto="Excluída do catálogo", usuario_id=autor.id)
+    )
+    sessao.flush()
 
 
 def definir_radar(

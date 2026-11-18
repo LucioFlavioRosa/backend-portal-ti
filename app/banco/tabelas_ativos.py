@@ -266,6 +266,20 @@ class Tecnologia(Tabela):
     )
 
 
+class TecnologiaEvento(Tabela):
+    """O que acontece com a tecnologia fora de um ativo (a exclusão do catálogo, 0027)."""
+
+    __tablename__ = "tecnologia_evento"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    tecnologia_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("tecnologia.id")
+    )
+    texto: Mapped[str] = mapped_column(Text)
+    usuario_id: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AtivoTecnologia(Tabela):
     __tablename__ = "ativo_tecnologia"
 

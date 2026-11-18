@@ -71,6 +71,14 @@ def editar(
     return manter_catalogo.editar(sessao, tid, dados, usuario)
 
 
+@rotas.delete("/tecnologias/{tid}", status_code=status.HTTP_204_NO_CONTENT)
+def excluir(
+    sessao: SessaoDoPedido, usuario: QuemCadastra, tid: UUID, versao_registro: int
+) -> None:
+    """Só a tecnologia que nenhum ativo usa (409). A linha fica, inativa, com o evento."""
+    manter_catalogo.excluir(sessao, tid, versao_registro, usuario)
+
+
 @rotas.put("/tecnologias/{tid}/radar")
 def definir_radar(
     sessao: SessaoDoPedido, usuario: QuemDefineRadar, tid: UUID, dados: RadarEdicao
