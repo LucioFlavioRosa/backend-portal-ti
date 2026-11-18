@@ -27,6 +27,7 @@ from app.casos_de_uso import simular_parada
 from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, ORDEM_DA_TORRE, ORDEM_DO_N2
 from app.dominio.avaliacao import cobertura
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
+from app.dominio.classificacao import em_ordem_de_plataforma, pode_ser_plataforma
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import (
     FORA_DO_PADRAO,
@@ -162,10 +163,16 @@ def ativos(
     q: str | None = None,
     pagina: int | None = None,
     limite: int | None = None,
+    plataforma: bool = False,
 ) -> list[AtivoDaBase]:
     lista = recorte.aplicar(todos)
     if natureza:
         lista = [a for a in lista if a.natureza == natureza]
+    if plataforma:
+        # Antes do limite: senão a plataforma certa sai cortada (ajustes pós-teste, D6).
+        lista = em_ordem_de_plataforma(
+            [a for a in lista if pode_ser_plataforma(a.natureza)], lambda a: a.natureza
+        )
     if camada:
         lista = [a for a in lista if a.camada == camada]
     if hospedagem:

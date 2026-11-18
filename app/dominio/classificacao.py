@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
@@ -81,6 +81,23 @@ NATUREZAS_COM_FERRAMENTA = frozenset({"automacao", "dados"})
 def pede_ferramenta(natureza: str | None, quem: str | None) -> bool:
     """Automação, dados e o low-code (desenvolvida pela área de negócio)."""
     return natureza in NATUREZAS_COM_FERRAMENTA or (natureza == "desenvolvida" and quem == "area")
+
+
+#: Ajustes pós-teste, D6: módulo, extensão e painel não são plataforma de ninguém, e o ativo
+#: ainda sem natureza também não é oferecido.
+NATUREZAS_QUE_NAO_SAO_PLATAFORMA = frozenset({"modulo", "extensao", "dados"})
+NATUREZAS_DE_PLATAFORMA_PRIMEIRO = ("componente", "produto_mercado")
+
+
+def pode_ser_plataforma(natureza: str | None) -> bool:
+    return natureza is not None and natureza not in NATUREZAS_QUE_NAO_SAO_PLATAFORMA
+
+
+def em_ordem_de_plataforma[T](itens: Iterable[T], natureza: Callable[[T], str | None]) -> list[T]:
+    """Componentes técnicos e produtos de mercado primeiro; a ordem de dentro fica."""
+    lista = list(itens)
+    primeiro = [i for i in lista if natureza(i) in NATUREZAS_DE_PLATAFORMA_PRIMEIRO]
+    return primeiro + [i for i in lista if natureza(i) not in NATUREZAS_DE_PLATAFORMA_PRIMEIRO]
 
 
 def gestao_fixa(natureza: str | None) -> str | None:
