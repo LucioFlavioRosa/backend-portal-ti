@@ -50,6 +50,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0026_unidades_controladas_voltam_para_a_ficha.sql` | t1 volta para a ficha (`destino = ficha`, sem `restrita_a`): obrigatória na Intermediária da TO; t2 segue restrita (ajustes pós-teste, B1) |
 | `0027_proposta_de_radar_sem_manter_no_estendido.sql` | propostas "manter" de versão só em estendido viram "evitar"; a legenda do Proibido diz o que de fato bloqueia (ajustes pós-teste, C2) |
 | `0028_historico_da_tecnologia.sql` | `tecnologia_evento` (só select e insert): o que acontece com a tecnologia fora de um ativo, como a exclusão do catálogo (ajustes pós-teste, C3) |
+| `0029_glossario_sem_codigos_do_levantamento.sql` | dois termos do glossário em linguagem comum, sem Q2, Q4, Q6, Q7 nem colchetes; os códigos das linhas ficam (ajustes pós-teste, D5) |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede

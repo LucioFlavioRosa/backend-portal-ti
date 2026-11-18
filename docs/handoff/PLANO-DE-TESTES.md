@@ -164,6 +164,14 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_ajustes_pos_teste_catalogo.py`, front `catalogoPage.test.tsx` | C3: versão com marcador de atualização é 422 (domínio e rota); excluir sem ativos (204, inativa, evento), com ativos (409), sem bandeira (403), versão velha (409); a tela pede confirmação e manda a versão |
 | `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura; convidado de fora sem papel; textos da tela de Acessos |
 
+### 3.4.4 Ajustes pós-teste, PR D — acabamento
+
+| Arquivo | O que prova |
+|---|---|
+| front `ficha.test.tsx` (acabamento da ficha) | D1 "Responde:" ao lado; D2 uma etiqueta na proposta do registro; D3 ferramenta some quando não se aplica; D4 produto digital só na desenvolvida |
+| `test_vocabulario_semeado.py` | D5: o glossário bate com a referência e não tem Q2, Q4… nem colchetes |
+| front `registro.test.tsx` | D6: a plataforma lista componentes e produtos primeiro, sem módulos, extensões e painéis |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |
