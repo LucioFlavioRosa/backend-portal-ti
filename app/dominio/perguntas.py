@@ -149,6 +149,8 @@ _HERDADAS = {
     "modulo": frozenset({"o2", "i10", "d2", "s2", "s3", "s4"}),
     "extensao": frozenset({"d2", "s2", "s3", "s4"}),
     "dados": frozenset({"s2", "s4"}),
+    # Robô sobre plataforma (Power Automate): como dados e low-code (ajustes pós-teste, B4).
+    "automacao": frozenset({"s2", "s4"}),
 }
 #: Low-code é a solução desenvolvida pela própria área, numa plataforma.
 _HERDADAS_DO_LOW_CODE = frozenset({"s2", "s4"})

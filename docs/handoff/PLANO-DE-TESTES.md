@@ -144,6 +144,17 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | front `registro.test.tsx` | A2: plataforma SaaS marca a pergunta 3, com o nome dela no texto; plataforma fora do SaaS não marca |
 | front `impacto.test.tsx`, `dependencias.test.tsx` | A1: o caminho "roda dentro de"; a ficha do pai mostra o módulo e o põe em "Se parar, afeta" |
 
+### 3.4.2 Ajustes pós-teste, PR B — ficha e registro
+
+| Arquivo | O que prova |
+|---|---|
+| `test_oraculo_do_refinamento.py`, `test_ajustes_pos_teste_ficha.py` | B1: o caso F passa com a t1 obrigatória na Intermediária da TO; a t2 segue fora |
+| front `respostas.test.tsx` | B2: a herdada aparece aberta na camada, com o valor do pai, o rótulo e o link; pai sem resposta mostra "—" e "(ainda sem resposta)", fora do contador; o editor também |
+| `test_ajustes_pos_teste_ficha.py`, `test_registro_do_refinamento.py` | B4: robô com plataforma herda s2 e s4 (domínio e API); sem plataforma, são perguntadas |
+| `test_registro_do_refinamento.py`, front `registro.test.tsx` | B5: painel sem plataforma pergunta onde roda logo abaixo dela e grava a hospedagem; com plataforma, não pergunta |
+| front `ficha.test.tsx` | B6: nome sem correspondência mostra o texto novo; busca fora diz para tentar de novo; a recusa do Salvar marca o campo trocado, com o foco nele |
+| `test_registro_do_refinamento.py`, front `registro.test.tsx` | B7: TO e painel com "Fornecedor (opcional)" no fim da Natureza; o valor fica em `respostas_do_registro.fornecedor` |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |
