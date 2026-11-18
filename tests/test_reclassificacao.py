@@ -322,7 +322,7 @@ def test_aprovar_quebra_o_selo_e_libera_aprovar_de_novo(cliente, csrf, area, ses
     assert f["selo"]["estado"] == "verificar"
     assert "Classificação alterada" in f["selo"]["motivos"][0]
     # A ficha nova (Profunda) traz perguntas novas; respondidas, o selo pode ser aprovado de novo.
-    assert f["selo"]["bloqueio"].startswith("Responda as perguntas obrigatórias")
+    assert f["selo"]["bloqueio"].endswith("obrigatórias pendentes")
     apoio.deixar_aprovavel(cliente, a["id"])
     assert _ficha(cliente, a)["selo"]["bloqueio"] is None
 
