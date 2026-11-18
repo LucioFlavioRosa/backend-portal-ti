@@ -720,7 +720,7 @@ com fonte "Proposta Peers", que alguém confirma.
 | sem suporte | proibido |
 | sem data | nenhuma |
 
-A 0026 trocou para "evitar" as propostas "manter" já gravadas de versão só em estendido;
+A 0027 trocou para "evitar" as propostas "manter" já gravadas de versão só em estendido;
 decisão da Arquitetura não muda.
 
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois

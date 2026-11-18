@@ -267,7 +267,7 @@ class Tecnologia(Tabela):
 
 
 class TecnologiaEvento(Tabela):
-    """O que acontece com a tecnologia fora de um ativo (a exclusão do catálogo, 0027)."""
+    """O que acontece com a tecnologia fora de um ativo (a exclusão do catálogo, 0028)."""
 
     __tablename__ = "tecnologia_evento"
 

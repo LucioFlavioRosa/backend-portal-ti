@@ -26,9 +26,9 @@ from tests.test_cadastrar_tecnologia import (
     sessao,
 )
 
-_MIGRATION_0026 = (
+_MIGRATION_0027 = (
     Path(__file__).resolve().parents[1]
-    / "app/banco/migrations/0026_proposta_de_radar_sem_manter_no_estendido.sql"
+    / "app/banco/migrations/0027_proposta_de_radar_sem_manter_no_estendido.sql"
 ).read_text("utf-8")
 
 PASSOU = (HOJE - timedelta(days=30)).isoformat()
@@ -43,7 +43,7 @@ def test_c2_cadastro_so_em_estendido_ja_nasce_evitar(cliente, csrf):
     assert (t["situacao"], t["radar"], t["radar_fonte"]) == esperado
 
 
-def test_c2_a_0026_corrige_a_proposta_antiga_e_nao_toca_na_decisao(cliente, csrf, sessao):
+def test_c2_a_0027_corrige_a_proposta_antiga_e_nao_toca_na_decisao(cliente, csrf, sessao):
     proposta = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSOU, fim_suporte_estendido=LONGE)
     decidida = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSOU, fim_suporte_estendido=LONGE)
     suportada = _cadastrar(cliente, csrf)
@@ -55,7 +55,7 @@ def test_c2_a_0026_corrige_a_proposta_antiga_e_nao_toca_na_decisao(cliente, csrf
     s.radar = "manter"
     sessao.flush()
 
-    sessao.execute(text(_MIGRATION_0026))
+    sessao.execute(text(_MIGRATION_0027))
     sessao.expire_all()
 
     assert sessao.get(Tecnologia, proposta["id"]).radar == "evitar"

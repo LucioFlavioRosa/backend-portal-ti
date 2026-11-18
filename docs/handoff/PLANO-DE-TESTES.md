@@ -160,7 +160,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | Arquivo | O que prova |
 |---|---|
 | `test_reclassificacao.py`, front `reclassificacoesPendentes.test.tsx` | C1: `pedido_por_mim` na lista; o pedido que a pessoa não decide aparece sem botões, com o aviso certo; "Nenhum pedido aguardando" só com a lista vazia |
-| `test_situacao_de_suporte.py`, `test_ajustes_pos_teste_catalogo.py`, front `tecnologias.test.tsx` | C2: matriz situação de suporte × proposta (só estendido é "evitar"); a 0026 corrige a proposta antiga e não toca na decisão; aviso diferente para proposta e decisão |
+| `test_situacao_de_suporte.py`, `test_ajustes_pos_teste_catalogo.py`, front `tecnologias.test.tsx` | C2: matriz situação de suporte × proposta (só estendido é "evitar"); a 0027 corrige a proposta antiga e não toca na decisão; aviso diferente para proposta e decisão |
 | `test_ajustes_pos_teste_catalogo.py`, front `catalogoPage.test.tsx` | C3: versão com marcador de atualização é 422 (domínio e rota); excluir sem ativos (204, inativa, evento), com ativos (409), sem bandeira (403), versão velha (409); a tela pede confirmação e manda a versão |
 | `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura; convidado de fora sem papel; textos da tela de Acessos |
 
