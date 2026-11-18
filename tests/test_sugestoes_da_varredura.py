@@ -211,8 +211,8 @@ def test_manter_a_ficha_nao_reabre_com_a_mesma_sugestao(cliente, csrf, area, ses
         Resultado.DIVERGENCIA
     )
     assert not [d for d in _ficha(cliente, a["id"])["divergencias"] if d["id"] == "varredura-s2"]
-    # Outro valor é outra assinatura: reabre.
-    sv.sugerir_resposta(sessao, ativo, "s2", "Brasil e exterior", _sug(em=ONZE))
+    # Outro valor, numa coleta mais nova, é outra assinatura: reabre.
+    sv.sugerir_resposta(sessao, ativo, "s2", "Brasil e exterior", _sug(em=date(2026, 11, 12)))
     assert [d for d in _ficha(cliente, a["id"])["divergencias"] if d["id"] == "varredura-s2"]
 
 
@@ -603,3 +603,48 @@ def test_sugestao_em_obrigatoria_aparece_em_faltando(cliente, csrf, area, sessao
     [pendencia] = [x for x in depois["pendencias"] if x["chave"] == p["id"]]
     assert pendencia["texto"] == f"Confirmar o que veio da varredura: {p['texto']}"
     assert depois["completude"] == ficha["completude"]
+
+def test_conflito_da_mesma_data_nao_alterna(cliente, csrf, area, sessao):
+    """Revisão do V4: duas sugestões diferentes da mesma data não trocam a cada rodada."""
+    from app.banco.tabelas_ativos import SugestaoEmConflito
+
+    a, ativo = _com_brasil_declarado(cliente, csrf, area, sessao)
+    sv.sugerir_resposta(sessao, ativo, "s2", "Exterior", _sug())
+    sv.sugerir_resposta(sessao, ativo, "s2", "Brasil e exterior", _sug())
+    assert sessao.get(SugestaoEmConflito, (a["id"], "resposta:s2")).valor == "Exterior"
+
+
+def test_coleta_nova_da_dependencia_atualiza_o_fluxo(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    ativo = sessao.get(Ativo, a["id"])
+    sv.sugerir_dependencia(
+        sessao, ativo, sv.DependenciaSugerida("dados", a["id"], b["id"], fluxo="negocio"), _sug()
+    )
+    resultado = sv.sugerir_dependencia(
+        sessao,
+        ativo,
+        sv.DependenciaSugerida("dados", a["id"], b["id"], fluxo="logs"),
+        _sug(em=ONZE),
+    )
+    assert resultado is Resultado.SUBSTITUIU
+    d = sessao.scalar(select(Dependencia).where(Dependencia.origem_id == a["id"]))
+    assert (d.fluxo, d.varredura_em) == ("logs", ONZE)
+
+
+def test_sugestao_usa_as_opcoes_que_o_put_aceita(cliente, csrf, area, sessao):
+    """Revisão do V4: com dados pessoais na triagem, a `s1` perde o "Não", como no PUT."""
+    import pytest
+
+    from app.dominio.erros import RegraViolada
+
+    a = _ativo(cliente, csrf, area, triagem=["nao", "sim", "nao", "nao"])
+    s1 = _pergunta(_ficha(cliente, a["id"]), "s1")
+    if "Não" in (s1["opcoes"] or []):
+        pytest.skip("o catálogo não tira o Não da s1 com dados pessoais")
+    r = cliente.put(
+        f"/api/ativos/{a['id']}/respostas/s1", json={"valor": "Não", "versao": 0}, headers=csrf
+    )
+    assert r.status_code == 422
+    with pytest.raises(RegraViolada):
+        sv.sugerir_resposta(sessao, sessao.get(Ativo, a["id"]), "s1", "Não", _sug())

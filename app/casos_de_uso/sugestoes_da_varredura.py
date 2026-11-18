@@ -29,7 +29,8 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_vocabulario import Hospedagem
 from app.casos_de_uso.edicao_de_ativo import carimbar
-from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, contexto_lido
+from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, contexto_lido, fonte_dos_derivados
+from app.dominio.derivados import reaproveitar
 from app.dominio.erros import RegraViolada
 from app.dominio.perguntas import motivo_da_dispensa, natureza_casa, resolver
 from app.dominio.respostas import NAO_SEI, valor_da_resposta
@@ -58,7 +59,7 @@ def _descartada(sessao: Session, ativo_id: UUID, alvo: str, valor: str) -> bool:
 
 
 def _guardar_conflito(sessao: Session, ativo_id: UUID, alvo: str, s: Sugestao) -> Resultado:
-    """Uma por alvo: a coleta mais nova vence. A mesma de novo não muda nada."""
+    """Uma por alvo: só a coleta mais nova substitui; empate fica, senão a rodada alterna (P66)."""
     atual = sessao.get(SugestaoEmConflito, (ativo_id, alvo))
     if atual is None:
         sessao.add(
@@ -71,10 +72,7 @@ def _guardar_conflito(sessao: Session, ativo_id: UUID, alvo: str, s: Sugestao) -
                 evidencia=s.evidencia,
             )
         )
-    elif s.em > atual.coletado_em or (
-        s.em == atual.coletado_em
-        and (normalizar(s.valor), s.fonte) != (normalizar(atual.valor), atual.fonte)
-    ):
+    elif s.em > atual.coletado_em:
         atual.valor, atual.fonte, atual.coletado_em = s.valor, s.fonte, s.em
         atual.evidencia = s.evidencia
     return Resultado.DIVERGENCIA
@@ -106,7 +104,9 @@ def valor_da_sugestao(sessao: Session, a: Ativo, pergunta_id: str, valor: str) -
     ctx = contexto_lido(sessao, a)
     if not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx) is not None:
         raise RegraViolada(f"A pergunta {pergunta_id} não vale para este ativo.")
-    gravavel = valor_da_resposta(resolver(p, ctx), valor, nao_sei=False)
+    # As opções que o PUT aceita: o `reaproveitar` tira as que a triagem já descarta.
+    resolvida = reaproveitar(resolver(p, ctx), fonte_dos_derivados(sessao, a))
+    gravavel = valor_da_resposta(resolvida, valor, nao_sei=False)
     if not gravavel:
         raise RegraViolada("A sugestão veio sem valor.")
     return gravavel
@@ -287,6 +287,8 @@ def sugerir_dependencia(
             return Resultado.IGUAL
         existente.fonte = f"varredura:{s.fonte}"
         existente.varredura_em, existente.varredura_evidencia = s.em, s.evidencia
+        if d.tipo == "dados":
+            existente.fluxo = d.fluxo
         carimbar(a)
         sessao.flush()
         return Resultado.SUBSTITUIU

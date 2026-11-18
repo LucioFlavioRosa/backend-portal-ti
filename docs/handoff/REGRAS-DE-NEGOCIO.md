@@ -988,7 +988,8 @@ por migration.
 2. **Varredura sobre varredura:** a coleta mais nova substitui a anterior no mesmo alvo; a
    mais antiga, ou da mesma data, não muda nada (fonte diferente: P66). Gravar ou trocar uma
    sugestão muda a `versao` do ativo: a confirmação de uma ficha lida antes dá 409.
-   `Não sei` é resposta de uma pessoa: a sugestão diferente abre a divergência.
+   `Não sei` é resposta de uma pessoa: a sugestão diferente abre a divergência. O valor passa
+   pelas opções que o PUT de respostas aceita naquela ficha (as que a triagem não descartou).
 3. **Descartada não volta:** a sugestão que bate com `sugestao_descartada` (mesmo alvo e valor
    normalizado) é ignorada (`ja_descartada`).
 4. **Completude:** resposta `varredura` não conta como respondida e, se obrigatória, aparece em
