@@ -394,8 +394,8 @@ A `c2` saiu da ficha (PR 2) e deixou de ser derivada. No registro, a pergunta 3 
 triagem vem "Sim" quando ele roda no SaaS; se continua "Sim", a origem é `derivada`.
 Vale também para o onde roda **herdado** (ajustes pós-teste, A2): do sistema
 principal, para quem roda dentro dele, ou da plataforma informada em "Ferramenta".
-O texto de apoio diz de onde veio ("Marcada porque ele roda na <plataforma>
-(SaaS)"). A triagem já gravada não é reescrita: quem respondeu "Não" continua
+O texto de apoio diz de onde veio ("Marcada: roda na <plataforma>
+(SaaS)", no formato de rótulo da revisão de 11/11). A triagem já gravada não é reescrita: quem respondeu "Não" continua
 com a divergência da §8.1.
 
 **Regras de gravação:**
