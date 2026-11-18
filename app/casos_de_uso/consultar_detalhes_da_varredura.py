@@ -108,21 +108,22 @@ def _consulta(
     ativo_id: UUID,
     fonte: str,
     ligacao: str | None,
-    objeto: str | None,
+    objetos: list[str] | None,
     schema: str | None,
     ambientes: list[str] | None,
     q: str | None,
     ordem: str,
 ):  # noqa: ANN202, PLR0913
-    if objeto is not None and objeto not in OBJETOS:
+    if objetos and set(objetos) - set(OBJETOS):
         raise RegraViolada(f"O `objeto` é um destes: {', '.join(OBJETOS)}.")
     if ordem not in ORDENS:
         raise RegraViolada("Ordene por nome, acessos, atualizado ou execucoes.")
     consulta = select(_D).where(_do_ativo(ativo_id), _D.fonte == _fonte(fonte))
     if ligacao:
         consulta = consulta.where(_D.ligacao == ligacao)
-    if objeto:
-        consulta = consulta.where(_D.objeto == objeto)
+    if objetos:
+        # O schema aberto pede tabelas e views juntas: o total e a página já saem certos.
+        consulta = consulta.where(_D.objeto.in_(objetos))
     if schema:
         consulta = consulta.where(_D.schema_pai == schema)
     if ambientes:
@@ -165,7 +166,7 @@ def objetos(  # noqa: PLR0913
     *,
     fonte: str = "databricks",
     ligacao: str | None = None,
-    objeto: str | None = None,
+    objetos: list[str] | None = None,
     schema: str | None = None,
     ambientes: list[str] | None = None,
     q: str | None = None,
@@ -173,7 +174,7 @@ def objetos(  # noqa: PLR0913
     pagina: int = 1,
 ) -> PaginaDeObjetos:
     _existe(sessao, ativo_id)
-    consulta = _consulta(ativo_id, fonte, ligacao, objeto, schema, ambientes, q, ordem)
+    consulta = _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem)
     total = sessao.scalar(select(func.count()).select_from(consulta.order_by(None).subquery()))
     itens = sessao.scalars(consulta.offset((pagina - 1) * POR_PAGINA).limit(POR_PAGINA))
     return PaginaDeObjetos(itens=[_saida(d) for d in itens], total=total or 0, pagina=pagina)
@@ -206,7 +207,7 @@ def objetos_em_csv(  # noqa: PLR0913
     *,
     fonte: str = "databricks",
     ligacao: str | None = None,
-    objeto: str | None = None,
+    objetos: list[str] | None = None,
     schema: str | None = None,
     ambientes: list[str] | None = None,
     q: str | None = None,
@@ -218,7 +219,7 @@ def objetos_em_csv(  # noqa: PLR0913
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow(COLUNAS_DO_CSV)
     for d in sessao.scalars(
-        _consulta(ativo_id, fonte, ligacao, objeto, schema, ambientes, q, ordem)
+        _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem)
     ):
         escritor.writerow([_celula(getattr(d, c)) for c in COLUNAS_DO_CSV])
     return saida.getvalue().encode("utf-8-sig")

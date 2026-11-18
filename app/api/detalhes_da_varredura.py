@@ -18,6 +18,7 @@ rotas = APIRouter(prefix="/api/ativos", tags=["detalhes da varredura"])
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 Fonte = Annotated[str, Query()]
 Texto = Annotated[str | None, Query(max_length=200)]
+#: Pode repetir: `ambiente=prd&ambiente=qas`, `objeto=tabela&objeto=view`.
 Ambientes = Annotated[list[str] | None, Query()]
 
 
@@ -35,7 +36,7 @@ def objetos(  # noqa: PLR0913
     id: UUID,
     fonte: Fonte = "databricks",
     ligacao: Texto = None,
-    objeto: Texto = None,
+    objeto: Ambientes = None,
     schema: Texto = None,
     ambiente: Ambientes = None,
     q: Texto = None,
@@ -47,7 +48,7 @@ def objetos(  # noqa: PLR0913
         id,
         fonte=fonte,
         ligacao=ligacao,
-        objeto=objeto,
+        objetos=objeto,
         schema=schema,
         ambientes=ambiente,
         q=q,
@@ -63,7 +64,7 @@ def objetos_em_csv(  # noqa: PLR0913
     id: UUID,
     fonte: Fonte = "databricks",
     ligacao: Texto = None,
-    objeto: Texto = None,
+    objeto: Ambientes = None,
     schema: Texto = None,
     ambiente: Ambientes = None,
     q: Texto = None,
@@ -74,7 +75,7 @@ def objetos_em_csv(  # noqa: PLR0913
         id,
         fonte=fonte,
         ligacao=ligacao,
-        objeto=objeto,
+        objetos=objeto,
         schema=schema,
         ambientes=ambiente,
         q=q,

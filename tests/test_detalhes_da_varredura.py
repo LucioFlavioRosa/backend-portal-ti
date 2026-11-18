@@ -298,6 +298,26 @@ def test_busca_sem_acento_ambiente_e_pagina(cliente, pontas, sessao):
     assert so_prd["total"] == 121, "o job, sem ambiente, não some com o filtro (P71)"
     assert cliente.get(url, params={"ambiente": ["prd", "qas"]}).json()["total"] == 124
     assert cliente.get(url, params={"ordem": "acaso"}).status_code == 422
+    assert cliente.get(url, params={"objeto": "funcao"}).status_code == 422
+
+
+def test_schema_aberto_pede_so_tabelas_e_views(cliente, pontas, sessao):
+    """Revisão do front: o próprio schema e o volume não entram na lista do schema."""
+    sistema, plataforma = pontas
+    s, p = sistema["codigo"], plataforma["codigo"]
+    lig = f"{sistema['nome']} → Plataforma"
+    _rodar(
+        sessao,
+        f"{s};{p};{lig};schema;a.b;a.b;prd;;;;;;;;databricks;2026-11-04",
+        f"{s};{p};{lig};tabela;a.b;a.b.t;prd;;;;;;;;databricks;2026-11-04",
+        f"{s};{p};{lig};view;a.b;a.b.v;prd;;;;;;;;databricks;2026-11-04",
+        f"{s};{p};{lig};volume;a.b;a.b.vol;prd;;;;;;;EXTERNAL · storage x/y;databricks;2026-11-04",
+    )
+    r = cliente.get(
+        f"/api/ativos/{sistema['id']}/detalhes-da-varredura/objetos",
+        params={"schema": "a.b", "objeto": ["tabela", "view"]},
+    ).json()
+    assert (r["total"], sorted(x["nome"] for x in r["itens"])) == (2, ["a.b.t", "a.b.v"])
 
 
 def test_csv_dos_objetos_com_os_mesmos_filtros(cliente, pontas, sessao):
