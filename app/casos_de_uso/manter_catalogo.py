@@ -344,7 +344,9 @@ def ligar_ao_ativo(
                 f"{nome} está proibida pela Arquitetura para ativo novo. "
                 "Peça uma exceção antes de ligar."
             )
-    if set(atuais) != desejadas:
+    # A sugestão da varredura não é confirmada: tirá-la ou mantê-la na lista não muda o selo.
+    sugeridas = {tid for tid, x in atuais.items() if x.origem == "varredura"}
+    if set(atuais) - sugeridas != desejadas - sugeridas:
         quebrar_selo(sessao, a.id, ["Tecnologias de base alteradas"], autor.id)
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
     for tid, x in atuais.items():

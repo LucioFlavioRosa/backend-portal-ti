@@ -490,7 +490,8 @@ def test_a_base_tem_numero_fixo_de_consultas(sessao, cliente, csrf, area):
         base_do_inventario.carregar(sessao)
     finally:
         event.remove(conexao, "before_cursor_execute", anotar)
-    assert len(consultas) <= 25
+    # 26: a sugestão da varredura em conflito (V2) é uma leitura a mais, a mesma para a base toda.
+    assert len(consultas) <= 26
 
 
 # -- telas --------------------------------------------------------------------------------

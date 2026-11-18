@@ -103,6 +103,7 @@ def listar(
     pagina: Annotated[int | None, Query(ge=1)] = None,
     limite: Annotated[int | None, Query(ge=1, le=1000)] = None,
     plataforma: bool = False,
+    a_confirmar: bool = False,
 ) -> Response:
     recorte = Recorte(torre=torre, situacao=situacao)
 
@@ -117,6 +118,7 @@ def listar(
             pagina=pagina,
             limite=limite,
             plataforma=plataforma,
+            a_confirmar=a_confirmar,
         )
 
     if q:
@@ -125,7 +127,7 @@ def listar(
         return Response(
             content=to_json(montar(base_guardada(sessao, cache))), media_type="application/json"
         )
-    chave = ("ativos", natureza, camada, hospedagem, pagina, limite, plataforma)
+    chave = ("ativos", natureza, camada, hospedagem, pagina, limite, plataforma, a_confirmar)
     return tela(sessao, cache, recorte, chave, montar)
 
 

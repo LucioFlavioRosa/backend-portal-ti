@@ -26,7 +26,12 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
-from app.casos_de_uso import consultar_catalogo, consultar_identificadores, consultar_qualidade
+from app.casos_de_uso import (
+    consultar_catalogo,
+    consultar_identificadores,
+    consultar_qualidade,
+    consultar_varredura,
+)
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
@@ -65,6 +70,8 @@ from app.dominio.politica import (
     pode_pedir_reclassificacao,
     pode_resolver_divergencia,
 )
+from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
+from app.dominio.varredura import PENDENCIA as PENDENCIA_DA_VARREDURA
 from app.esquemas.ativos import (
     AreaDoAtivo,
     AtivoLigado,
@@ -264,7 +271,13 @@ def _triagem_de(sessao: Session, a: Ativo) -> Triagem | None:
 
 
 def fonte_dos_derivados(sessao: Session, a: Ativo) -> FonteDosDerivados:
-    return _fonte(a, _triagem_de(sessao, a), _hospedagens_de(sessao, a))
+    # A sugestão da varredura não gera derivado (§15.2): para eles, onde roda segue a confirmar.
+    hospedagens = (
+        ("confirmar",)
+        if consultar_varredura.hospedagem_da_varredura(a)
+        else _hospedagens_de(sessao, a)
+    )
+    return _fonte(a, _triagem_de(sessao, a), hospedagens)
 
 
 def pergunta_que_vale(
@@ -312,10 +325,13 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
+    # A sugestão da varredura não conta como resposta (§15.2): fica fora das marcas, das
+    # respondidas e das divergências até uma pessoa confirmar.
+    confirmadas = {pid: r for pid, r in respostas.items() if r.origem != ORIGEM_DA_VARREDURA}
     marcas = Marcas(
-        sem_dados=_valor(respostas.get("d1")) == SEM_DADOS,
-        sem_infra=_valor(respostas.get("d2")) == SEM_INFRA,
-        sem_impacto=_valor(respostas.get("d3")) == SEM_IMPACTO,
+        sem_dados=_valor(confirmadas.get("d1")) == SEM_DADOS,
+        sem_infra=_valor(confirmadas.get("d2")) == SEM_INFRA,
+        sem_impacto=_valor(confirmadas.get("d3")) == SEM_IMPACTO,
     )
     grafo = dependencias_do_ativo(sessao, a.id, marcas)
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
@@ -339,6 +355,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         funcoes_confirmadas=a.funcoes_confirmadas,
         tem_funcoes=bool(funcoes),
         hospedagem_confirmada=a.hospedagem_confirmada,
+        hospedagem_da_varredura=consultar_varredura.hospedagem_da_varredura(a),
         hospedagens=hospedagens,
         responsavel_negocio=(str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None),
         criticidade=a.criticidade,
@@ -357,7 +374,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             r.pergunta_id: r
             for r in sessao.scalars(
                 select(Resposta).where(
-                    Resposta.ativo_id == pai.id, Resposta.pergunta_id.in_(herdadas_aqui)
+                    Resposta.ativo_id == pai.id,
+                    Resposta.pergunta_id.in_(herdadas_aqui),
+                    Resposta.origem != ORIGEM_DA_VARREDURA,
                 )
             )
         }
@@ -369,7 +388,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     ids_pedidas = {p.id for p in pedidas}
     ids_opcionais = {p.id for p in opcionais(catalogo, ctx)}
 
-    fonte = _fonte(a, triagem, hospedagens)
+    fonte = fonte_dos_derivados(sessao, a)
     nomes_das_areas = tuple(nome for _, nome in areas)
     fornecedor = a.respostas_do_registro.get("fornecedor")
 
@@ -415,6 +434,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
             restrita=p.destino == "restrita",
+            varredura=consultar_varredura.da_resposta(gravada) if tem_valor else None,
         )
 
     def _herdada(p: Pergunta) -> PerguntaDaFicha:
@@ -466,7 +486,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
     # O herdado entra como a resposta do pai, igual à base.
-    para_divergencias = {pid: _valor(r) for pid, r in respostas.items()}
+    para_divergencias = {pid: _valor(r) for pid, r in confirmadas.items()}
     para_divergencias |= {pid: _valor(do_pai.get(pid)) for pid in herdadas_aqui}
     divergencias = consultar_qualidade.divergencias_abertas(
         sessao, a, triagem, para_divergencias, hospedagens
@@ -478,13 +498,15 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         for chave in campos_em_falta(paisagem)
     ]
     # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
-    respondidas = respondidas_da_ficha({p: r.valor for p, r in respostas.items()}, calculadas)
+    respondidas = respondidas_da_ficha({p: r.valor for p, r in confirmadas.items()}, calculadas)
     pendencias += [
         Pendencia(
             tipo="pergunta",
             chave=p.id,
             texto=(
-                f"A confirmar: {p.texto}"
+                f"{PENDENCIA_DA_VARREDURA}: {p.texto}"
+                if p.id in respostas and respostas[p.id].origem == ORIGEM_DA_VARREDURA
+                else f"A confirmar: {p.texto}"
                 if p.id in respostas and respostas[p.id].nao_sei
                 else p.texto
             ),
@@ -564,6 +586,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             ],
             hospedagens=list(hospedagens),
             hospedagem_confirmada=a.hospedagem_confirmada,
+            hospedagem_varredura=consultar_varredura.da_hospedagem(a),
             funcoes=funcoes,
             funcoes_confirmadas=a.funcoes_confirmadas,
             descontinuado_em=_descontinuado_em(sessao, a),
@@ -595,6 +618,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             if usuario.pode("mantem_identificadores")
             else None
         ),
+        a_confirmar=consultar_varredura.a_confirmar(sessao, a),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[
             _resumo(p)

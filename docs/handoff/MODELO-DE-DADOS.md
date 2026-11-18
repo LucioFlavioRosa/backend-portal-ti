@@ -52,6 +52,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0028_historico_da_tecnologia.sql` | `tecnologia_evento` (só select e insert): o que acontece com a tecnologia fora de um ativo, como a exclusão do catálogo (ajustes pós-teste, C3) |
 | `0029_glossario_sem_codigos_do_levantamento.sql` | dois termos do glossário em linguagem comum, sem Q2, Q4, Q6, Q7 nem colchetes; os códigos das linhas ficam (ajustes pós-teste, D5) |
 | `0030_identificadores_tecnicos.sql` | `tipo_de_identificador` (dicionário, 7 tipos com formato e exemplo), `ativo_identificador` (select, insert e delete; sem gatilho de auditoria) e a bandeira `papel.mantem_identificadores` (Arquitetura e Plataforma) (varreduras, V1) |
+| `0031_sugestoes_da_varredura.sql` | origem `varredura` em `resposta` e `ativo_tecnologia`, com fonte e data; onde roda sugerido em `ativo`; `dependencia.a_confirmar`; `sugestao_descartada` e `sugestao_em_conflito` |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -435,4 +436,21 @@ ativo_identificador (
   unique (ativo_id, tipo, valor_normalizado)
 )                                      -- select, insert e delete; SEM gatilho de auditoria
 papel.mantem_identificadores boolean   -- Arquitetura e Plataforma
+```
+
+### Sugestão da varredura (0031, varreduras V2)
+
+```sql
+resposta.origem in (declarada, derivada, carga, varredura)         -- check resposta_origem_valida
+resposta.varredura_fonte (entra|azure|databricks|illumio), varredura_em date, varredura_evidencia
+  -- varredura_tem_fonte: origem = varredura ⇔ fonte e data preenchidas
+ativo_tecnologia.origem in (pessoa, proposta, exemplo, carga, varredura)
+ativo_tecnologia.varredura_fonte, varredura_em                     -- mesmo check de fonte e data
+ativo.hospedagem_varredura_fonte, hospedagem_varredura_em          -- onde roda sugerido
+dependencia.a_confirmar boolean, varredura_em, varredura_evidencia
+  -- a_confirmar_so_da_varredura: a_confirmar ⇒ fonte like 'varredura:%'
+sugestao_descartada (ativo_id, alvo, valor_normalizado pk, fonte, descartada_por, descartada_em)
+  -- select e insert: o que se descartou não volta
+sugestao_em_conflito (ativo_id, alvo pk, valor, fonte, coletado_em, evidencia, registrado_em)
+  -- select, insert e update; a sugestão que diverge da ficha, para a divergência (P54)
 ```

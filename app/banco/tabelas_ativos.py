@@ -69,6 +69,9 @@ class Ativo(Tabela):
         Text, ForeignKey("camada_arquitetura.codigo")
     )
     hospedagem_confirmada: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: A hospedagem sugerida pela varredura (V2): fonte e data; a pessoa confirma.
+    hospedagem_varredura_fonte: Mapped[str | None] = mapped_column(Text)
+    hospedagem_varredura_em: Mapped[date | None] = mapped_column(Date)
     funcoes_confirmadas: Mapped[bool] = mapped_column(Boolean, default=False)
     natureza: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
     natureza_confirmada: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -198,6 +201,10 @@ class Resposta(Tabela):
     )
     versao: Mapped[int] = mapped_column(Integer, default=1)
     complemento: Mapped[str | None] = mapped_column(Text)
+    #: Origem `varredura` (V2): sugestão a confirmar, com a fonte e a data.
+    varredura_fonte: Mapped[str | None] = mapped_column(Text)
+    varredura_em: Mapped[date | None] = mapped_column(Date)
+    varredura_evidencia: Mapped[str | None] = mapped_column(Text)
 
 
 class Evidencia(Tabela):
@@ -238,6 +245,10 @@ class Dependencia(Tabela):
     )
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    #: Da varredura (V2): fica fora das contas e do `param` da simulação até confirmar.
+    a_confirmar: Mapped[bool] = mapped_column(Boolean, default=False)
+    varredura_em: Mapped[date | None] = mapped_column(Date)
+    varredura_evidencia: Mapped[str | None] = mapped_column(Text)
 
 
 class AtivoImpactoFuncao(Tabela):
@@ -308,6 +319,8 @@ class AtivoTecnologia(Tabela):
     origem: Mapped[str] = mapped_column(Text)
     ligada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     ligada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    varredura_fonte: Mapped[str | None] = mapped_column(Text)
+    varredura_em: Mapped[date | None] = mapped_column(Date)
 
 
 class ExcecaoDeTecnologia(Tabela):
@@ -390,3 +403,37 @@ class PedidoDeReclassificacao(Tabela):
     decidido_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     motivo_da_decisao: Mapped[str | None] = mapped_column(Text)
+
+class SugestaoDescartada(Tabela):
+    """O que uma pessoa descartou não volta na rodada seguinte (V2)."""
+
+    __tablename__ = "sugestao_descartada"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    alvo: Mapped[str] = mapped_column(Text, primary_key=True)
+    valor_normalizado: Mapped[str] = mapped_column(Text, primary_key=True)
+    fonte: Mapped[str] = mapped_column(Text)
+    descartada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    descartada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class SugestaoEmConflito(Tabela):
+    """A sugestão que diverge do que uma pessoa disse: não grava na ficha, abre a divergência."""
+
+    __tablename__ = "sugestao_em_conflito"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    alvo: Mapped[str] = mapped_column(Text, primary_key=True)
+    valor: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(Text)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    evidencia: Mapped[str | None] = mapped_column(Text)
+    registrado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

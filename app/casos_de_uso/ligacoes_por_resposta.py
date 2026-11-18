@@ -51,6 +51,8 @@ def ligar_respostas_anteriores(sessao: Session, provedor: Ativo, autor: UsuarioA
                 # `valor` é JSONB: o texto da resposta é uma string JSON.
                 Resposta.valor == func.to_jsonb(cast(mapa.valor, Text)),
                 Resposta.ativo_id != provedor.id,
+                # A sugestão da varredura só liga depois de confirmada (§15.2).
+                Resposta.origem != "varredura",
             )
         )
         for ativo_id in quem_respondeu:

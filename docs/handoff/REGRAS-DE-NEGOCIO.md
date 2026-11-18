@@ -959,3 +959,59 @@ selo nem Avaliação, e não muda a `versao` do ativo.
   "Identificador técnico adicionado (Entra ID)". A tabela não tem gatilho de auditoria, que
   gravaria o valor num histórico que quem só lê também vê.
 - **Correção:** não há edição; remove-se e adiciona-se de novo.
+
+### 15.2 Sugestão da varredura (V2)
+
+O que a varredura encontra é **sugestão a confirmar**. Aparece na ficha com a fonte e a data
+("Da varredura · Entra ID · 10/11/2026"), mas não conta como resposta, não gera derivado nem
+ligação e não entra nos indicadores. Só uma pessoa com edição no ativo a transforma em
+informação. As fontes aceitas são `entra`, `azure`, `databricks` e `illumio`; fonte nova entra
+por migration.
+
+| Alvo | Como fica a sugestão |
+|---|---|
+| Resposta (Camadas 2–5) | `resposta.origem = varredura`, com `varredura_fonte`, `varredura_em` e a evidência curta |
+| Onde roda | grava em `ativo_hospedagem`, não confirmada, com `ativo.hospedagem_varredura_fonte` e a data |
+| Tecnologia de base | `ativo_tecnologia.origem = varredura`, com a fonte e a data |
+| Dependência | `fonte = varredura:<fonte>` e `a_confirmar = true` |
+
+**Regras** (`dominio/varredura.py`, usado pelo importador do V4 e pelas ações da ficha):
+
+1. **Não sobrescreve gente.** Resposta `declarada`, `derivada` ou `carga`, hospedagem
+   confirmada, tecnologia `pessoa` e dependência de ficha ficam como estão. Valor igual (sem
+   diferença de caixa e espaços) é `igual`. Valor diferente **não grava na ficha**: abre a
+   divergência `varredura` ("A varredura da Azure de 10/11/2026 indica Exterior; a ficha diz
+   Brasil."), com a correção "Usar o valor da varredura" (grava `declarada`, como se a pessoa
+   tivesse respondido) e a resolução com justificativa, que é "Manter a ficha" (§8.5). A
+   assinatura leva alvo, fonte e valor: resolvida, não reabre com a mesma sugestão; outro valor
+   reabre. Tecnologia e dependência a mais não contradizem a ficha: só acrescentam.
+2. **Varredura sobre varredura:** a coleta mais nova substitui a anterior no mesmo alvo; a
+   mais antiga não muda nada.
+3. **Descartada não volta:** a sugestão que bate com `sugestao_descartada` (mesmo alvo e valor
+   normalizado) é ignorada (`ja_descartada`).
+4. **Completude:** resposta `varredura` não conta como respondida e, se obrigatória, aparece em
+   "Faltando" como "Confirmar o que veio da varredura: <pergunta>". Onde roda e tecnologias da
+   varredura valem `proposta` (0,5).
+5. **Derivados e ligações (§6 e §7.2):** resposta `varredura` não gera derivado nem ligação, nem
+   quando o provedor é registrado depois. Onde roda sugerido vale, para os derivados, como "a
+   confirmar". Confirmada, gera os dois.
+6. **Dependência `a_confirmar`:** aparece na ficha e no grafo, tracejada, com o selo "a
+   confirmar". Não responde d1 a d4, não conta em "Dependências registradas", nas marcas
+   `sem_*`, nos parceiros de dados nem na cobertura. Na simulação de parada nunca derruba:
+   entra em `possiveis`. O `PUT /dependencias` não a toca.
+7. **Selo:** gravar a sugestão não quebra o selo. Confirmar com o mesmo valor também não.
+   Corrigir com outro valor quebra, como qualquer resposta.
+8. **Indicadores** (Avaliação, Início, suporte do ativo) só leem o confirmado.
+9. **Pergunta `retirada`:** a varredura não grava. **`restrita`:** grava, e só `restrita_a`
+   vê. O valor sugerido passa pelas mesmas opções da pergunta (P59).
+
+**Ações na ficha** (quem tem edição no ativo, com a `versao` do ativo; desatualizada → 409):
+
+- **Confirmar:** resposta vira `declarada` com o mesmo valor; hospedagem fica confirmada;
+  tecnologia vira `pessoa`; dependência sai de `a_confirmar`, com `fonte = ficha:d1` (d2, d3
+  conforme o tipo) e `declarada_no_ativo` = este ativo. Gera derivados e ligações. Histórico:
+  "Confirmado (varredura Entra ID de 10/11/2026)".
+- **Corrigir:** é a edição normal; o valor novo grava `declarada`.
+- **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55). Histórico: "Sugestão da
+  varredura descartada".
+- **Confirmar todas:** todas as sugestões pendentes do ativo numa operação.

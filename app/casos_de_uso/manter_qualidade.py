@@ -11,7 +11,7 @@ from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, DivergenciaResolvida, Resposta, SeloAprovacao
 from app.casos_de_uso import classificar_ativo
-from app.casos_de_uso.editar_paisagem import editar_paisagem
+from app.casos_de_uso.editar_paisagem import editar_hospedagem, editar_paisagem
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import responder
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
@@ -19,7 +19,7 @@ from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import exigir_aprovar_selo, exigir_edicao_da_ficha
 from app.dominio.selo import CONTINGENCIA, papel_do_aprovador
-from app.esquemas.ativos import Ficha, PaisagemEdicao, RespostaEdicao
+from app.esquemas.ativos import Ficha, HospedagemEdicao, PaisagemEdicao, RespostaEdicao
 from app.esquemas.qualidade import CorrecaoEntrada, DivergenciaSaida, ResolucaoEntrada
 
 DIVERGENCIA_MUDOU = "Esta divergência mudou enquanto você editava. Recarregue a página e confira."
@@ -79,7 +79,19 @@ def corrigir(
     opcao = next((o for o in d.opcoes_de_correcao if o.id == dados.opcao), None)
     if opcao is None:
         raise RegraViolada("Escolha uma das correções oferecidas.")
-    if opcao.tipo == "campo":
+    if opcao.tipo == "campo" and "hospedagens" in opcao.patch:
+        # Divergência `varredura` de onde roda: grava como se a pessoa tivesse salvo.
+        ficha = editar_hospedagem(
+            sessao,
+            id,
+            HospedagemEdicao(
+                versao=a.versao,
+                hospedagens=list(opcao.patch["hospedagens"]),
+                hospedagem_confirmada=True,
+            ),
+            autor,
+        )
+    elif opcao.tipo == "campo":
         ficha = editar_paisagem(
             sessao, id, PaisagemEdicao(versao=a.versao, **opcao.patch), autor
         )

@@ -38,6 +38,18 @@ aplicativo no Entra ID, o catálogo do Databricks, o rótulo do Illumio. Serve p
 casar o ativo sem depender do nome. Opcional, e só Arquitetura e Plataforma veem.
 _Evite_: tag, ID (sozinho), chave
 
+**Varredura**:
+A leitura periódica de uma ferramenta da plataforma (Entra ID, Azure, Databricks, Illumio) que traz,
+para os ativos, o que a ferramenta sabe deles. Cada rodada tem fonte e data de coleta.
+_Evite_: scan, IA, detecção, automático
+
+**Sugestão da varredura**:
+O que uma varredura indica para um ativo e que ainda espera uma pessoa confirmar, corrigir ou
+descartar. Aparece na ficha com a fonte e a data, mas não é resposta, não gera derivado nem
+ligação e não conta nos indicadores. Se diverge do que uma pessoa disse, não grava: abre uma
+divergência.
+_Evite_: resposta automática, detectado, sugestão da IA
+
 ## A classificação
 
 **Natureza**:

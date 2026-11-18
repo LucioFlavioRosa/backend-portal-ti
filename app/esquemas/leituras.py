@@ -45,6 +45,8 @@ class AtivoDaBase(BaseModel):
     na_fila: bool
     critico: bool
     sem_responsavel: bool
+    #: Sugestões da varredura que esperam confirmação (V2).
+    a_confirmar: int = 0
 
 
 class Numero(BaseModel):
@@ -63,6 +65,8 @@ class NumerosDoInicio(BaseModel):
     reclassificacoes_pendentes: Numero
     criticos_sem_suporte: Numero
     completude_media: int
+    #: Ativos com sugestão da varredura a confirmar, no recorte de quem vê (V2).
+    sugestoes_da_varredura: Numero = Field(default_factory=lambda: Numero(n=0, ids=[]))
 
 
 class IndicadorDoInicio(BaseModel):

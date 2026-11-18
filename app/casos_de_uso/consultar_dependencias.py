@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia
 from app.banco.tabelas_vocabulario import Funcao
+from app.casos_de_uso.consultar_varredura import da_dependencia
 from app.dominio.dependencias import Ligacao, Marcas
 from app.dominio.impacto import DENTRO
 from app.esquemas.ativos import DependenciasSaida, FuncaoAfetadaSaida, LigacaoSaida
@@ -49,6 +50,8 @@ def saida_da_ligacao(
         declarada_no_ativo=d.declarada_no_ativo,
         declarada_nome=nomes.get(d.declarada_no_ativo, ""),
         editavel=d.declarada_no_ativo == ativo_id and d.fonte.startswith(PREFIXO_DA_FICHA),
+        a_confirmar=d.a_confirmar,
+        varredura=da_dependencia(d),
     )
 
 
@@ -144,6 +147,9 @@ def dependencias_do_ativo(sessao: Session, ativo_id: UUID, marcas: Marcas) -> De
         saida = saida_da_ligacao(d, nomes, ativo_id)
         grupo = "externos" if d.destino_externo else {"depende": "depende_de"}.get(lado, lado)
         grupos[grupo].append(saida)
+        # A sugestão da varredura aparece, tracejada, mas não responde d1 a d4 nem as marcas.
+        if d.a_confirmar:
+            continue
         ligacoes.append(
             Ligacao(
                 tipo=d.tipo,
@@ -167,7 +173,7 @@ def dependencias_do_ativo(sessao: Session, ativo_id: UUID, marcas: Marcas) -> De
             .order_by(Funcao.ordem)
         )
     )
-    tem = {t for t in (x.tipo for x in linhas)}
+    tem = {x.tipo for x in linhas if not x.a_confirmar}
     derruba = any(x.tipo == "para" and x.lado == "derruba" for x in ligacoes)
     depende = any(x.tipo == "infra" and x.lado == "depende" for x in ligacoes)
     return DependenciasDoAtivo(
