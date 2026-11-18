@@ -14,9 +14,9 @@ from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_conversoes_do_refinamento import _ativo, _resposta, conexao  # noqa: F401
 from tests.test_conversoes_do_refinamento import _responder as _gravar
 
-_MIGRATION_0025 = (
+_MIGRATION_0026 = (
     Path(__file__).resolve().parents[1]
-    / "app/banco/migrations/0025_unidades_controladas_voltam_para_a_ficha.sql"
+    / "app/banco/migrations/0026_unidades_controladas_voltam_para_a_ficha.sql"
 ).read_text("utf-8")
 
 def _supervisorio(**ajustes):
@@ -60,12 +60,12 @@ def test_b4_robo_sem_plataforma_continua_perguntando(pid):
     assert motivo_da_dispensa(POR_ID[pid], ctx) is None
     assert pid in {p.id for p in obrigatorias(CATALOGO, ctx)}
 
-def test_b1_a_0025_e_idempotente_e_guarda_a_resposta_antiga(conexao):  # noqa: F811
+def test_b1_a_0026_e_idempotente_e_guarda_a_resposta_antiga(conexao):  # noqa: F811
     """Revisão do Codex: quem respondeu a t1 enquanto era restrita continua com a resposta."""
     a = _ativo(conexao)
     _gravar(conexao, a, "t1", "ETA Central e 12 elevatórias")
-    conexao.exec_driver_sql(_MIGRATION_0025)
-    conexao.exec_driver_sql(_MIGRATION_0025)
+    conexao.exec_driver_sql(_MIGRATION_0026)
+    conexao.exec_driver_sql(_MIGRATION_0026)
     destino, restrita_a = conexao.execute(
         text("select destino, restrita_a from pergunta where id = 't1'")
     ).one()

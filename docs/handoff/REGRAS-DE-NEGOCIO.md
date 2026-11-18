@@ -316,7 +316,7 @@ A dispensa devolve o **motivo**, em texto.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
-  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. **A 0025
+  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. **A 0026
   (ajustes pós-teste, B1, 18/11/2026) devolve a t1 à ficha**: ela é obrigatória na
   Intermediária da automação operacional (oráculo F); a t2 continua restrita. o6 sai e dá
   lugar a o9 (faixa de custo anual, em opções) e o10 (centro de custo), as duas restritas.

@@ -100,7 +100,7 @@ Corpo do `POST /api/ativos`:
 
 Ajustes pós-teste, PR B (REGRAS §2, §3, §6.1.1 e §13.2):
 
-- `t1` volta para a ficha (0025): sai de `restrita` e vem em `GET /api/perguntas` e na ficha
+- `t1` volta para a ficha (0026): sai de `restrita` e vem em `GET /api/perguntas` e na ficha
   para todos; na Intermediária da TO é `obrigatoria: true`.
 - Automação com `ferramenta_id` herda `s2` e `s4` da plataforma, como dados e low-code: na
   ficha, `herdada_de_id`/`herdada_de_nome` da plataforma e `motivo_da_dispensa` "herda de

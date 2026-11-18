@@ -25,7 +25,7 @@ from tests.test_perguntas_restritas_e_retiradas import (
 
 
 def test_unidades_controladas_voltam_para_a_ficha():
-    """A 0023 restringiu a t1; a 0025 a devolve (ajustes pós-teste, B1). A t2 segue restrita."""
+    """A 0023 restringiu a t1; a 0026 a devolve (ajustes pós-teste, B1). A t2 segue restrita."""
     assert POR_ID["t1"].destino == "ficha"
     assert not POR_ID["t1"].restrita_a
     assert POR_ID["t2"].destino == "restrita"
