@@ -681,7 +681,8 @@ catálogo e da escolha na ficha, a linha fica e a exclusão vai para `tecnologia
 ("Excluída do catálogo", com quem e quando). Com ativo ligado → 409 "Desligue dos ativos
 antes.". A ligação com ativo **descontinuado** também conta: a lista traz `pode_excluir`, e a
 tela só oferece excluir quando ele é verdadeiro. Excluir trava a tecnologia com `FOR UPDATE`,
-e quem liga ou aceita exceção trava com `FOR SHARE` e relê `ativa`: um espera o outro.
+e quem liga trava com `FOR SHARE` e relê `ativa`: um espera o outro. Aceitar exceção só confere
+`ativa`, sem travar a tecnologia, para a decisão de radar não esperar quem segura o ativo.
 Exceção em tecnologia excluída → 409 "Esta tecnologia foi excluída do catálogo.". A versão
 excluída continua ocupando a chave: cadastrá-la de novo é 409 de duplicado (P52).
 

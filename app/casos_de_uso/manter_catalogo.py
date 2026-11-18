@@ -369,10 +369,10 @@ def aceitar_excecao(
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
     exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
-    # Compartilhada: espera uma exclusão em andamento e lê `ativa` depois dela.
-    t = sessao.get(Tecnologia, dados.tecnologia_id, with_for_update={"read": True})
-    if t is None:
-        raise NaoEncontrado("Registro não encontrado.")
+    # Sem trava na tecnologia: travá-la depois do ativo poria a decisão de radar na fila de
+    # quem segura o ativo (`test_catalogo_em_paralelo`). Uma exclusão confirmada no meio deixa,
+    # no máximo, uma exceção sem efeito numa tecnologia que nenhum ativo usa.
+    t = consultar_catalogo.buscar(sessao, dados.tecnologia_id)
     if not t.ativa:
         raise Conflito(TECNOLOGIA_EXCLUIDA)
     if len(dados.justificativa.strip()) < JUSTIFICATIVA_MINIMA:
