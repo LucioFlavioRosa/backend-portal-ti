@@ -100,11 +100,20 @@ def mapa(sessao: Session, tipo: str | None = None) -> list[LinhaDoMapaDeIdentifi
     ]
 
 
+#: O Excel lê como fórmula a célula que começa com estes caracteres (injeção de CSV).
+_INICIO_DE_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _celula(valor: object) -> str:
+    texto = str(valor)
+    return f"'{texto}" if texto.startswith(_INICIO_DE_FORMULA) else texto
+
+
 def mapa_em_csv(linhas: list[LinhaDoMapaDeIdentificadores]) -> bytes:
-    """`;` e UTF-8 com BOM: abre direto no Excel em português."""
+    """`;` e UTF-8 com BOM: abre direto no Excel em português. Fórmula sai como texto."""
     saida = io.StringIO()
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow(["ativo_id", "codigo", "nome", "tipo", "valor"])
     for x in linhas:
-        escritor.writerow([x.ativo_id, x.codigo, x.nome, x.tipo, x.valor])
+        escritor.writerow([_celula(v) for v in (x.ativo_id, x.codigo, x.nome, x.tipo, x.valor)])
     return saida.getvalue().encode("utf-8-sig")

@@ -176,7 +176,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_identificadores_tecnicos.py` | domínio sem banco (formato, normalização, `outro` com observação, rótulo curto); oráculo 1 (GUID inválido → 422 com o exemplo), 2 (grupo compartilhado grava e avisa), 3 (sem a bandeira, a ficha não tem a chave), 4 (Responsável → 403 no mapa), 5 (histórico sem o valor); repetido → 409; tipo desconhecido → 422; remover de outro ativo → 404; sem recorte de torre; versão do ativo intacta; o mapa e o CSV com BOM; `/api/eu` com a bandeira |
+| `test_identificadores_tecnicos.py` | domínio sem banco (formato, normalização, `outro` com observação, rótulo curto); oráculo 1 (GUID inválido → 422 com o exemplo), 2 (grupo compartilhado grava e avisa), 3 (sem a bandeira, a ficha não tem a chave), 4 (Responsável → 403 no mapa), 5 (histórico sem o valor); repetido → 409; tipo desconhecido → 422; remover de outro ativo → 404; sem recorte de torre; versão do ativo intacta; o mapa e o CSV com BOM e sem fórmula; `/api/eu` com a bandeira |
 | `test_permissoes_por_rota.py` | as quatro rotas novas pedem `mantem_identificadores`; Arquitetura e Plataforma têm a bandeira |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo

@@ -233,3 +233,23 @@ def test_os_tipos_com_rotulo_e_exemplo_so_para_quem_tem_a_bandeira(cliente, sess
     assert (entra["rotulo"], entra["exemplo"]) == ("Entra ID · ID do aplicativo (appId)", GUID)
     apoio.entra_com_papel(cliente, sessao, "leitura")
     assert cliente.get("/api/identificadores/tipos").status_code == 403
+
+def test_csv_neutraliza_formula():
+    """Célula que começa com = + - @ abriria como fórmula no Excel: sai com apóstrofo."""
+    from uuid import uuid4
+
+    from app.casos_de_uso.consultar_identificadores import mapa_em_csv
+    from app.esquemas.identificadores import LinhaDoMapaDeIdentificadores
+
+    linha = LinhaDoMapaDeIdentificadores(
+        ativo_id=uuid4(),
+        codigo="SIS-1",
+        nome="=HYPERLINK(\"http://x\")",
+        tipo="outro",
+        valor="-rg-estranho",
+    )
+    texto = mapa_em_csv([linha]).decode("utf-8-sig")
+    [_, dados] = list(csv.reader(io.StringIO(texto), delimiter=";"))
+    assert dados[2] == "'=HYPERLINK(\"http://x\")"
+    assert dados[4] == "'-rg-estranho"
+    assert dados[1] == "SIS-1"

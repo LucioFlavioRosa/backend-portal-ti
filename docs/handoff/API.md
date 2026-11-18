@@ -228,7 +228,7 @@ Todas com `mantem_identificadores`, sem recorte de torre (REGRAS §15.1).
 | POST | `/api/ativos/{id}/identificadores` | `mantem_identificadores` | `{tipo, valor, observacao?}` → 201 com o item e `avisos: [{ativo_id, nome}]`. Formato errado ou tipo desconhecido → 422; repetido no ativo → 409 |
 | DELETE | `/api/ativos/{id}/identificadores/{iid}` | `mantem_identificadores` | 204. Identificador de outro ativo → 404 |
 | GET | `/api/identificadores/tipos` | `mantem_identificadores` | `[{codigo, rotulo, exemplo}]`, na ordem. Fica fora de `/api/dicionarios`, que todos leem |
-| GET | `/api/identificadores?tipo=&formato=csv` | `mantem_identificadores` | o mapa: `[{ativo_id, codigo, nome, tipo, valor}]`. Com `formato=csv`, arquivo `;` em UTF-8 com BOM |
+| GET | `/api/identificadores?tipo=&formato=csv` | `mantem_identificadores` | o mapa: `[{ativo_id, codigo, nome, tipo, valor}]`. Com `formato=csv`, arquivo `;` em UTF-8 com BOM; célula que começa com `=`, `+`, `-` ou `@` sai com apóstrofo, para o Excel não a ler como fórmula |
 
 A ficha (`GET /api/ativos/{id}` e toda resposta que devolve a ficha) traz `identificadores`
 só para quem tem a bandeira; para os outros a chave não existe, nem como lista vazia. Mexer
