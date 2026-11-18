@@ -39,7 +39,10 @@ from app.esquemas.catalogo import (
 _SISTEMA = RelogioDoSistema()
 
 
-def saida(t: Tecnologia, n_ativos: int, relogio: Relogio = _SISTEMA) -> TecnologiaSaida:
+def saida(
+    t: Tecnologia, n_ativos: int, relogio: Relogio = _SISTEMA, *, vinculos: int | None = None
+) -> TecnologiaSaida:
+    """`n_ativos` conta só quem está em uso; `vinculos`, todas as ligações (o padrão é igual)."""
     return TecnologiaSaida(
         id=t.id,
         nome=nome_da_tecnologia(t.produto, t.versao, t.fabricante),
@@ -56,6 +59,7 @@ def saida(t: Tecnologia, n_ativos: int, relogio: Relogio = _SISTEMA) -> Tecnolog
         radar_decidido_em=t.radar_decidido_em,
         versao_registro=t.versao_registro,
         n_ativos=n_ativos,
+        pode_excluir=(n_ativos if vinculos is None else vinculos) == 0,
     )
 
 
@@ -65,6 +69,14 @@ def _quantos_usam(sessao: Session) -> dict[UUID, int]:
         .join(Ativo, Ativo.id == AtivoTecnologia.ativo_id)
         .where(Ativo.situacao != "desativado")
         .group_by(AtivoTecnologia.tecnologia_id)
+    )
+    return {t: n for t, n in linhas}
+
+
+def _quantas_ligacoes(sessao: Session) -> dict[UUID, int]:
+    """Todas, inclusive de ativo descontinuado: a ligação fica, e a exclusão a recusa (C3)."""
+    linhas = sessao.execute(
+        select(AtivoTecnologia.tecnologia_id, func.count()).group_by(AtivoTecnologia.tecnologia_id)
     )
     return {t: n for t, n in linhas}
 
@@ -86,7 +98,11 @@ def listar(
     if radar:
         consulta = consulta.where(Tecnologia.radar == radar)
     uso = _quantos_usam(sessao)
-    lista = [saida(t, uso.get(t.id, 0), relogio) for t in sessao.scalars(consulta)]
+    ligacoes = _quantas_ligacoes(sessao)
+    lista = [
+        saida(t, uso.get(t.id, 0), relogio, vinculos=ligacoes.get(t.id, 0))
+        for t in sessao.scalars(consulta)
+    ]
     if situacao:
         lista = [t for t in lista if t.situacao == situacao]
     termo = (q or "").strip().lower()

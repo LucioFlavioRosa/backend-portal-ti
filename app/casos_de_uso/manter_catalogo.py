@@ -237,11 +237,18 @@ def editar(
 
 
 DESLIGUE_ANTES = "Desligue dos ativos antes."
+TECNOLOGIA_EXCLUIDA = "Esta tecnologia foi excluída do catálogo."
 
 
 def excluir(sessao: Session, id: UUID, versao_registro: int, autor: UsuarioAtual) -> None:
     """Ajustes pós-teste, C3: some do catálogo e fica no histórico; nada é apagado."""
-    t = _para_editar(sessao, id, versao_registro)
+    # `FOR UPDATE`, e não o `key_share` da edição: ligar trava a tecnologia com `FOR SHARE`, e
+    # as duas precisam se esperar. Quem liga depois relê `ativa` e recusa (revisão do Codex).
+    t = sessao.get(Tecnologia, id, with_for_update=True)
+    if t is None or not t.ativa:
+        raise NaoEncontrado("Registro não encontrado.")
+    if t.versao_registro != versao_registro:
+        raise Conflito(TECNOLOGIA_ALTERADA)
     if _ativos_que_usam(sessao, id):
         raise Conflito(DESLIGUE_ANTES)
     t.ativa = False
@@ -362,7 +369,12 @@ def aceitar_excecao(
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
     exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
-    t = consultar_catalogo.buscar(sessao, dados.tecnologia_id)
+    # Compartilhada: espera uma exclusão em andamento e lê `ativa` depois dela.
+    t = sessao.get(Tecnologia, dados.tecnologia_id, with_for_update={"read": True})
+    if t is None:
+        raise NaoEncontrado("Registro não encontrado.")
+    if not t.ativa:
+        raise Conflito(TECNOLOGIA_EXCLUIDA)
     if len(dados.justificativa.strip()) < JUSTIFICATIVA_MINIMA:
         raise RegraViolada("Explique a exceção, com ao menos 10 caracteres.")
     if dados.valida_ate < relogio.hoje():

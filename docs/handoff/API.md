@@ -207,7 +207,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/tecnologias?tipo=&situacao=&radar=&q=` | `le` | com a situação de suporte calculada e o nº de ativos que usam |
+| GET | `/api/tecnologias?tipo=&situacao=&radar=&q=` | `le` | com a situação de suporte calculada, o nº de ativos em uso que usam (`n_ativos`) e `pode_excluir` (nenhuma ligação, nem com ativo descontinuado) |
 | GET | `/api/tecnologias/{tid}` | `le` | a tecnologia e os ativos que a usam, com `excecao_ate` |
 | POST | `/api/tecnologias/pre-checagem` | `cadastra_tecnologia` | avisos: duplicado, nome de ativo |
 | POST | `/api/tecnologias` | `cadastra_tecnologia` | cadastra (§11.1). Devolve a situação calculada e a proposta de radar. Versão com marcador de atualização → 422 |

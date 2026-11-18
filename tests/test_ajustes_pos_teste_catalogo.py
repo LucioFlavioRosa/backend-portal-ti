@@ -4,11 +4,12 @@
 
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select, text
 
-from app.banco.tabelas_ativos import Tecnologia, TecnologiaEvento
+from app.banco.tabelas_ativos import Ativo, Tecnologia, TecnologiaEvento
 from app.dominio.catalogo import conferir_cadastro
 from app.dominio.erros import RegraViolada
 from tests import apoio_de_ativos as apoio
@@ -18,6 +19,7 @@ from tests.test_cadastrar_tecnologia import (
     _cache_limpo,
     _cadastrar,
     _corpo,
+    _excecao,
     _ligar,
     cliente,
     csrf,
@@ -73,15 +75,31 @@ def _conferir(versao):
 
 @pytest.mark.parametrize(
     "versao",
-    ["2019 CU22", "2019 SP1", "KB5001234", "2019 Update 3", "Patch 2", "build 1234", "15.0.4123",
-     "2019cu22", "sp2"],
+    [
+        "2019 CU22",
+        "2019 SP1",
+        "KB5001234",
+        "2019 Update 3",
+        "Patch 2",
+        "build 1234",
+        "15.0.4123",
+        "2019cu22",
+        "sp2",
+        # Revisão do Codex: as variantes coladas ou com hífen e ponto.
+        "2019 Update3",
+        "Chrome build1234",
+        "2019 CU-22",
+        "2019 SP.1",
+    ],
 )
 def test_c3_versao_com_marcador_de_atualizacao_e_recusada(versao):
     with pytest.raises(RegraViolada, match="versão principal"):
         _conferir(versao)
 
 
-@pytest.mark.parametrize("versao", ["2019", "8.0", "3.11", "2022", "S/4HANA 2023", "17"])
+@pytest.mark.parametrize(
+    "versao", ["2019", "8.0", "3.11", "2022", "S/4HANA 2023", "17", "Java 17", "Spring 6", "Cubo 2"]
+)
 def test_c3_versao_principal_e_aceita(versao):
     _conferir(versao)
 
@@ -131,3 +149,67 @@ def test_c3_excluir_pede_a_bandeira_de_cadastrar(cliente, csrf, sessao):
 def test_c3_excluir_com_versao_velha_e_409(cliente, csrf):
     t = _cadastrar(cliente, csrf)
     assert _excluir(cliente, csrf, t, versao=t["versao_registro"] + 1).status_code == 409
+
+def test_c3_ligacao_com_ativo_descontinuado_tambem_impede_excluir(cliente, csrf, sessao):
+    """Revisão do Codex: a tela não pode oferecer excluir o que o back recusa."""
+    t = _cadastrar(cliente, csrf)
+    ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id)
+    assert _ligar(cliente, csrf, ficha, t).status_code == 200
+    sessao.get(Ativo, ficha["id"]).situacao = "desativado"
+    sessao.flush()
+    item = next(x for x in cliente.get("/api/tecnologias").json() if x["id"] == t["id"])
+    assert (item["n_ativos"], item["pode_excluir"]) == (0, False)
+    assert _excluir(cliente, csrf, t).status_code == 409
+
+
+def test_c3_tecnologia_nova_pode_ser_excluida(cliente, csrf):
+    t = _cadastrar(cliente, csrf)
+    item = next(x for x in cliente.get("/api/tecnologias").json() if x["id"] == t["id"])
+    assert item["pode_excluir"] is True
+
+
+def test_c3_excecao_em_tecnologia_excluida_e_409(cliente, csrf, sessao):
+    t = _cadastrar(cliente, csrf)
+    assert _excluir(cliente, csrf, t).status_code == 204
+    ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id)
+    r = _excecao(cliente, csrf, ficha, t)
+    assert r.status_code == 409
+    assert r.json()["detalhe"] == "Esta tecnologia foi excluída do catálogo."
+
+
+def test_c3_excluir_espera_quem_esta_ligando_a_tecnologia():
+    """Revisão do Codex: ligar trava com FOR SHARE; excluir tem de esperar, e não passar junto."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session as Sessao
+
+    from app.casos_de_uso import manter_catalogo
+    from tests.test_e2e_postgres import URL
+
+    motor = create_engine(URL)
+    sufixo = apoio.sufixo()
+    with motor.begin() as c:
+        tid = c.execute(
+            text(
+                "insert into tecnologia (tipo, produto, versao, chave_normalizada, fonte_da_data) "
+                "values ('banco', :p, '1', :k, 'site') returning id"
+            ),
+            {"p": f"Banco {sufixo}", "k": f"banco {sufixo}|1"},
+        ).scalar_one()
+    ligando = motor.connect()
+    excluindo = Sessao(bind=motor)
+    try:
+        transacao = ligando.begin()
+        ligando.execute(text("select 1 from tecnologia where id = :t for share"), {"t": tid})
+        excluindo.execute(text("set local lock_timeout = '300ms'"))
+        with pytest.raises(OperationalError, match="lock timeout"):
+            manter_catalogo.excluir(excluindo, tid, 1, SimpleNamespace(id=None))
+        transacao.rollback()
+    finally:
+        excluindo.rollback()
+        excluindo.close()
+        ligando.close()
+        with motor.begin() as c:
+            c.execute(text("delete from tecnologia_evento where tecnologia_id = :t"), {"t": tid})
+            c.execute(text("delete from tecnologia where id = :t"), {"t": tid})
+        motor.dispose()

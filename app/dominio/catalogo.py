@@ -43,8 +43,11 @@ def nome_da_tecnologia(produto: str, versao: str, fabricante: str | None) -> str
 
 #: Ajustes pós-teste, C3: o catálogo guarda a versão principal, não a atualização instalada.
 VERSAO_SO_A_PRINCIPAL = "Cadastre só a versão principal: 2019, não 2019 CU22."
+# CU, SP e KB seguidos de número, com ou sem espaço, hífen ou ponto ("CU22", "SP.1", "CU-22");
+# update, patch e build como palavra ou colados a um número ("Update3", "build1234").
 _VERSAO_COM_ATUALIZACAO = re.compile(
-    r"(?:^|[^a-z])(?:cu|sp|kb)\s*\d|\b(?:update|patch|build)\b", re.IGNORECASE
+    r"(?:^|[^a-z])(?:cu|sp|kb)[\s.\-]*\d|(?:^|[^a-z])(?:update|patch|build)(?:$|[^a-z])",
+    re.IGNORECASE,
 )
 _TRES_NIVEIS = re.compile(r"\d+\.\d+\.\d+")
 

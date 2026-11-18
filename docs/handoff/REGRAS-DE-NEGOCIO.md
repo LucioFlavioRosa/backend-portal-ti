@@ -679,8 +679,11 @@ aprove depois da decisão.").
 que **nenhum ativo usa**, com confirmação na tela. Excluir é `ativa = false`: ela some do
 catálogo e da escolha na ficha, a linha fica e a exclusão vai para `tecnologia_evento`
 ("Excluída do catálogo", com quem e quando). Com ativo ligado → 409 "Desligue dos ativos
-antes.". A versão excluída continua ocupando a chave: cadastrá-la de novo é 409 de duplicado
-(P52).
+antes.". A ligação com ativo **descontinuado** também conta: a lista traz `pode_excluir`, e a
+tela só oferece excluir quando ele é verdadeiro. Excluir trava a tecnologia com `FOR UPDATE`,
+e quem liga ou aceita exceção trava com `FOR SHARE` e relê `ativa`: um espera o outro.
+Exceção em tecnologia excluída → 409 "Esta tecnologia foi excluída do catálogo.". A versão
+excluída continua ocupando a chave: cadastrá-la de novo é 409 de duplicado (P52).
 
 ### 11.2 Situação de suporte, calculada pela data de hoje
 
@@ -805,10 +808,11 @@ Os números, todos sobre a mesma base:
 - sem responsável técnico;
 - com divergência aberta;
 - selo (aprovado, verificar, nunca);
-- reclassificações pendentes: todos os pendentes que a pessoa vê; quem não decide vê o
-  pedido sem os botões, com "Aguardando outra pessoa da Arquitetura: quem pede não decide o
-  próprio pedido" (o próprio pedido) ou "Fora das torres em que você decide." (P51). "Nenhum
-  pedido aguardando" só com a lista vazia (ajustes pós-teste, C1);
+- reclassificações pendentes: quem decide vê todos os pendentes, e o que não pode decidir vem
+  sem os botões, com "Aguardando outra pessoa da Arquitetura: quem pede não decide o próprio
+  pedido" (o próprio pedido) ou "Fora das torres em que você decide." (P51). Quem não decide
+  vê só os próprios pedidos; sem nenhum, o cartão não aparece. "Nenhum pedido aguardando" só
+  com a lista vazia (ajustes pós-teste, C1);
 - tecnologias sem suporte em ativo crítico;
 - completude média.
 
