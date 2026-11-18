@@ -199,8 +199,8 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_regras_do_importador.py` | domínio sem banco: oráculo 18 (e-mail, IP e segredo recusados; GUID, versão e contagem passam; mais de 200 caracteres), a dependência `dados` envia e recebe, `infra` só recebe, `para` e fluxo fora da lista recusados, o JSON do uso, a data AAAA-MM-DD |
-| `test_importar_varredura.py` | cabeçalho errado recusa o arquivo; 18 (só a linha cai, a evidência não volta no relatório); 19 (o mesmo arquivo duas vezes: na segunda, só `igual` e a mesma `divergencia_aberta`, e nenhuma escrita; um evento por ativo e rodada); 20 (identificador compartilhado → "informe o código"); identificador de um ativo só resolve; tecnologia fora do catálogo; uso incoerente; motivos de linhas inválidas; simular não grava; um ativo com erro não impede os outros; relatório com uma linha por entrada e sem fórmula; o comando sai com 2 sem arquivo ou com cabeçalho errado |
+| `test_regras_do_importador.py` | domínio sem banco: oráculo 18 (e-mail, IPv4, IPv6 e segredo recusados, hora não é IP; contagem acima do limite; GUID, versão e contagem passam; mais de 200 caracteres), a dependência `dados` envia e recebe, `infra` só recebe, `para` e fluxo fora da lista recusados, o JSON do uso, a data AAAA-MM-DD |
+| `test_importar_varredura.py` | cabeçalho errado recusa o arquivo; 18 (só a linha cai, a evidência não volta no relatório); 19 (o mesmo arquivo duas vezes: na segunda, só `igual` e a mesma `divergencia_aberta`, e nenhuma escrita; um evento por ativo e rodada); 20 (identificador compartilhado → "informe o código"); identificador de um ativo só resolve; tecnologia fora do catálogo; uso incoerente; motivos de linhas inválidas; simular não grava; um ativo com erro não impede os outros; relatório com uma linha por entrada e sem fórmula; o comando sai com 2 sem arquivo ou com cabeçalho errado; da revisão: o identificador criado pelo arquivo vale na mesma rodada, e a segunda rodada fica "igual" |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 

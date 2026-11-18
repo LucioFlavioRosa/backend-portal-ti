@@ -19,6 +19,7 @@ from app.dominio.importacao_da_varredura import (
     [
         "contato: fulano.silva@empresa.com.br",
         "servidor 10.12.0.4 na VNet",
+        "conexão de 2001:db8::1 no peering",
         "AccountKey=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1u",
         "senha: hunter2",
         "client_secret expira em 30 dias",
@@ -39,6 +40,7 @@ def test_evidencia_com_email_ip_ou_segredo_e_recusada(evidencia):
         "appId 7f257308-e006-4eaf-8fc6-f40b40cfb18c com SSO",
         "versão 3.11.4 do runtime",
         "região eastus2, 3 web apps",
+        "janela 10:30:15 de 04/11",
     ],
 )
 def test_evidencia_comum_passa(evidencia):
@@ -86,6 +88,10 @@ def test_uso_da_linha():
     assert (m.origem, m.fonte, m.medido_em) == ("varredura", "databricks", date(2026, 11, 4))
     with pytest.raises(RegraViolada):
         uso_da_linha('{"acessos_30d":-1,"sem_uso_90d":false}', "entra", date(2026, 11, 4))
+    with pytest.raises(RegraViolada):
+        uso_da_linha(
+            '{"pessoas_que_usam":2147483648,"sem_uso_90d":false}', "entra", date(2026, 11, 4)
+        )
     with pytest.raises(RegraViolada, match="sem_uso_90d"):
         uso_da_linha('{"acessos_30d":3}', "entra", date(2026, 11, 4))
 

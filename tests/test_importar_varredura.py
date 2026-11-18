@@ -268,3 +268,19 @@ def test_comando_sem_arquivo_ou_com_cabecalho_errado_sai_com_2(tmp_path, capsys)
     ruim.write_bytes("ativo;valor\nx;y\n".encode("utf-8-sig"))
     assert main(["--arquivo", str(ruim)]) == 2
     assert "cabeçalho" in capsys.readouterr().err
+
+def test_identificador_criado_pelo_csv_vale_na_mesma_rodada(cliente, csrf, area, sessao):
+    """Revisão do V4: a linha que cria o identificador vem antes das que o usam."""
+    a = _ativo(cliente, csrf, area)
+    guid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    linhas = [
+        f'entra_app_id:{guid};uso;{{"pessoas_que_usam":12,"sem_uso_90d":false}};entra;2026-11-10;',
+        f"{a['codigo']};identificador;entra_app_id:{guid};entra;2026-11-10;",
+    ]
+    primeira = _rodar(sessao, *linhas)
+    assert [x.resultado for x in primeira.linhas] == ["sugerida", "sugerida"]
+    assert sessao.get(UsoDoAtivo, a["id"]).pessoas_que_usam == 12
+    antes = _escritas(sessao)
+    segunda = _rodar(sessao, *linhas)
+    assert [x.resultado for x in segunda.linhas] == ["igual", "igual"]
+    assert _escritas(sessao) == antes

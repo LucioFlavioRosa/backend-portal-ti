@@ -1053,13 +1053,13 @@ grava. Roda como os outros comandos, com a identidade do contêiner e sem segred
 UTF-8 com BOM e cabeçalho `ativo;alvo;valor;fonte;coletado_em;evidencia`.
 
 - **Ativo:** o código, o id ou um identificador técnico `tipo:valor` que aponte para um ativo
-  só. Compartilhado → linha rejeitada, "informe o código".
+  só, contando os que o próprio arquivo cria. Compartilhado → linha rejeitada, "informe o código".
 - **Alvo:** `resposta:<pergunta>` (as mesmas regras do PUT de respostas), `hospedagem` (códigos
   separados por `|`), `tecnologia` (`chave_normalizada` do catálogo; fora dele, "cadastre no
   catálogo primeiro": o importador não cria tecnologia), `dependencia` (JSON `tipo`, `sentido`,
   `outro`, `fluxo`; só `dados` e `infra`, P64), `uso` (JSON do V3) e `identificador`
   (`tipo:valor`, com o formato do V1).
-- **Evidência:** até 200 caracteres, sem e-mail, IP nem nada com cara de senha, chave ou token;
+- **Evidência:** até 200 caracteres, sem e-mail, IP (v4 ou v6) nem nada com cara de senha, chave ou token;
   senão, a linha é recusada e a evidência não volta no relatório.
 - Aplica o V2 e o V3: nunca sobrescreve gente (abre divergência), respeita o descartado e deixa a
   coleta mais nova valer. **Idempotente:** o mesmo arquivo de novo não escreve nada.

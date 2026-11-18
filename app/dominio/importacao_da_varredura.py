@@ -6,6 +6,7 @@ recusado não volta no relatório.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from dataclasses import dataclass
@@ -13,12 +14,14 @@ from datetime import date
 
 from app.dominio.dependencias import FLUXOS
 from app.dominio.erros import RegraViolada
-from app.dominio.uso import Medicao
+from app.dominio.uso import MAIOR_CONTAGEM, Medicao
 
 TAMANHO_DA_EVIDENCIA = 200
 PREFIXO_EXTERNO = "externo:"
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+#: Candidato a IPv6: dois ou mais ":"; quem decide é o `ipaddress` (hora 10:30:15 não passa).
+_IPV6 = re.compile(r"[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f.]*")
 _IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
 _GUID = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
@@ -30,6 +33,14 @@ _PALAVRA_DE_SEGREDO = re.compile(
     re.IGNORECASE,
 )
 _TOKEN_LONGO = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
+
+
+def _e_ipv6(candidato: str) -> bool:
+    try:
+        ipaddress.IPv6Address(candidato)
+    except ValueError:
+        return False
+    return True
 
 
 def _tem_cara_de_chave(texto: str) -> bool:
@@ -50,7 +61,9 @@ def motivo_da_evidencia(evidencia: str | None) -> str | None:
         return f"A evidência passa de {TAMANHO_DA_EVIDENCIA} caracteres."
     if _EMAIL.search(texto):
         return "A evidência traz um e-mail."
-    if any(all(int(p) <= 255 for p in m.groups()) for m in _IPV4.finditer(texto)):
+    if any(all(int(p) <= 255 for p in m.groups()) for m in _IPV4.finditer(texto)) or any(
+        _e_ipv6(m.group()) for m in _IPV6.finditer(texto)
+    ):
         return "A evidência traz um endereço IP."
     # O GUID do aplicativo não é segredo: sai antes de procurar chave.
     if _tem_cara_de_chave(_GUID.sub(" ", texto)):
@@ -115,8 +128,8 @@ def _contagem(d: dict, campo: str) -> int | None:
     v = d.get(campo)
     if v is None:
         return None
-    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-        raise RegraViolada(f"`{campo}` é um inteiro maior ou igual a zero.")
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAIOR_CONTAGEM:
+        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {MAIOR_CONTAGEM}.")
     return v
 
 

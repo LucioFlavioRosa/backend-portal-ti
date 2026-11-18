@@ -105,7 +105,12 @@ def _por_codigo(sessao: Session, codigo: str) -> UUID | None:
     return sessao.scalar(select(Ativo.id).where(func.upper(Ativo.codigo) == codigo.upper()))
 
 
-def resolver_ativo(sessao: Session, ref: str, tipos: dict[str, TipoDeIdentificador]) -> UUID:
+def resolver_ativo(
+    sessao: Session,
+    ref: str,
+    tipos: dict[str, TipoDeIdentificador],
+    do_arquivo: dict[tuple[str, str], set[UUID]] | None = None,
+) -> UUID:
     """O código, o id ou um identificador técnico `tipo:valor` que aponte para um ativo só."""
     ref = (ref or "").strip()
     if not ref:
@@ -116,21 +121,19 @@ def resolver_ativo(sessao: Session, ref: str, tipos: dict[str, TipoDeIdentificad
         return i
     tipo, _, valor = ref.partition(":")
     if valor and tipo in tipos:
-        ids = list(
+        ids = set(
             sessao.scalars(
-                select(AtivoIdentificador.ativo_id)
-                .where(
+                select(AtivoIdentificador.ativo_id).where(
                     AtivoIdentificador.tipo == tipo,
                     AtivoIdentificador.valor_normalizado == normalizar(valor),
                 )
-                .distinct()
             )
-        )
+        ) | (do_arquivo or {}).get((tipo, normalizar(valor)), set())
         if len(ids) > 1:
             raise RegraViolada(COMPARTILHADO)
         if not ids:
             raise NaoEncontrado("Nenhum ativo tem este identificador técnico.")
-        return ids[0]
+        return next(iter(ids))
     if (i := _por_codigo(sessao, ref)) is None:
         raise NaoEncontrado("Ativo não encontrado pelo código.")
     return i
@@ -303,11 +306,14 @@ def importar(sessao: Session, linhas: list[Linha], *, aplicar: bool) -> Relatori
     commit: aqui, a rodada inteira é um savepoint, e cada ativo outro dentro dele."""
     tipos = _tipos(sessao)
     rodada = sessao.begin_nested()
+    # O identificador que o próprio arquivo cria já aponta o ativo nesta rodada: sem isto, a
+    # linha que o usa só entraria na segunda, e o arquivo não seria idempotente.
+    do_arquivo = _identificadores_do_arquivo(sessao, linhas, tipos)
     por_ativo: dict[UUID, list[Linha]] = defaultdict(list)
     for x in linhas:
         try:
             _conferir_campos(x.campos)
-            x.ativo_id = resolver_ativo(sessao, x.campos.get("ativo", ""), tipos)
+            x.ativo_id = resolver_ativo(sessao, x.campos.get("ativo", ""), tipos, do_arquivo)
         except (RegraViolada, NaoEncontrado) as erro:
             x.resultado, x.motivo = REJEITADA, str(erro)
             continue
@@ -340,6 +346,29 @@ def importar(sessao: Session, linhas: list[Linha], *, aplicar: bool) -> Relatori
     else:
         rodada.rollback()
     return Relatorio(linhas)
+
+
+def _identificadores_do_arquivo(
+    sessao: Session, linhas: list[Linha], tipos: dict[str, TipoDeIdentificador]
+) -> dict[tuple[str, str], set[UUID]]:
+    """(tipo, valor normalizado) → ativos, das linhas `identificador` válidas do arquivo."""
+    achados: dict[tuple[str, str], set[UUID]] = defaultdict(set)
+    for x in linhas:
+        c = x.campos
+        if c.get("alvo") != "identificador":
+            continue
+        codigo, _, bruto = c.get("valor", "").partition(":")
+        tipo = tipos.get(codigo)
+        try:
+            _conferir_campos(c)
+            if tipo is None or not bruto:
+                continue
+            limpo = conferir(tipo, bruto, c.get("evidencia") or None)
+            ativo_id = resolver_ativo(sessao, c.get("ativo", ""), tipos)
+        except (RegraViolada, NaoEncontrado):
+            continue
+        achados[(tipo.codigo, normalizar(limpo))].add(ativo_id)
+    return achados
 
 
 def _celula(valor: object) -> str:
