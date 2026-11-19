@@ -227,7 +227,7 @@ parar. Segue as dependências de infra e de parada, em níveis.
 **Função de negócio**:
 Uma das 103 funções do mapa de processos da Aegea (out/2026), agrupadas em
 blocos; cada uma é uma caixa do Mapa de Capabilities. O ativo diz quais funções
-de negócio sustenta.
+de negócio sustenta. Na tela: **Para que serve (funções de negócio)**.
 _Evite_: função do mapa de processos, função vinculada, capability (só no nome
 da tela), processo
 
@@ -255,11 +255,12 @@ A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
 ponto focal da TI para cadastro, acessos e segurança.
 
 **Responsável de negócio**:
-Quem responde pelo ativo do lado da área usuária: define criticidade, funções e
+Quem responde pelo ativo do lado da área que usa: define criticidade, funções e
 tolerância à parada.
 
 **Área usuária**:
-A área da Aegea que usa o ativo. Pode haver várias.
+A área da Aegea que usa o ativo. Pode haver várias. Na tela: **Quem usa (áreas)**.
+É quem trabalha dentro do ativo, não para que ele serve (ver Função de negócio).
 
 **Usuário**:
 Quem entra no portal pelo SSO. Nem todo usuário responde por um ativo.

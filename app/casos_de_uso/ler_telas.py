@@ -117,7 +117,7 @@ COLUNAS_DE_RISCO = (
     ("sem-dado", "Tecnologias não informadas"),
 )
 ROTULOS_DE_AGRUPAMENTO = {
-    "area": "Área usuária",
+    "area": "Área que usa",
     "resp": "Responsável técnico",
     "natureza": "Natureza do ativo",
     "gestao": "Modelo de gestão",

@@ -242,6 +242,14 @@ def test_f6_editar_depois_de_aprovar_derruba_com_o_nome_do_campo(cliente, csrf, 
     assert f["selo"]["motivos"] == ["Código na CMDB alterado"]
 
 
+def test_trocar_quem_usa_derruba_com_quem_usa_alterado(cliente, csrf, area, sessao):
+    a = _sem_divergencia(cliente, csrf, area)
+    _aprovar(cliente, csrf, a)
+    f = _paisagem(cliente, csrf, a, areas=[str(apoio.area(sessao).id)])
+    # O motivo aparece no selo; a linha do histórico é o front que escreve (`historico.ts`).
+    assert f["selo"]["motivos"] == ['"Quem usa" alterado']
+
+
 def test_editar_sem_mudar_valor_nao_derruba(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
     _paisagem(cliente, csrf, a, cmdb_codigo="CI-1")

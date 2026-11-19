@@ -377,10 +377,19 @@ def test_corpo_invalido_e_422(cliente, sessao, ajuste):
     assert resposta.json()["detalhe"]
 
 
+def test_sem_quem_usa_diz_o_que_fazer(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(apoio.area(sessao).id, areas=[])
+    resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert resposta.status_code == 422
+    assert resposta.json()["detalhe"] == "Marque ao menos uma equipe que trabalha nele."
+
+
 def test_area_inexistente_e_422(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     resposta = cliente.post("/api/ativos", json=apoio.corpo_do_registro(uuid4()), headers=csrf)
     assert resposta.status_code == 422
+    assert resposta.json()["detalhe"] == "Escolha áreas cadastradas em Organização."
 
 
 DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}

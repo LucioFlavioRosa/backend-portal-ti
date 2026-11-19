@@ -325,10 +325,10 @@ def calcular_classificacao(
         raise RegraViolada("Escolha o modelo de gestão.")
     areas = list(dict.fromkeys(areas_pedidas))
     if not areas and c.natureza != "componente":
-        raise RegraViolada("Marque ao menos uma área usuária.")
+        raise RegraViolada("Marque ao menos uma equipe que trabalha nele.")
     conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
     if len(conhecidas) != len(areas):
-        raise RegraViolada("Escolha áreas usuárias cadastradas.")
+        raise RegraViolada("Escolha áreas cadastradas em Organização.")
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
         raise RegraViolada("Responda se ele é gerido como produto digital.")
     profundidade = profundidade_da_triagem(triagem)
