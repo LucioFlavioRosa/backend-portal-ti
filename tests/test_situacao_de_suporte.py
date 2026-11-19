@@ -99,9 +99,24 @@ def test_proposta_sem_suporte_e_proibido():
     assert proposta_de_radar(date(2025, 1, 1), None, HOJE) == "proibido"
 
 
-def test_proposta_estendido_perto_e_evitar_e_longe_e_manter():
+def test_proposta_so_com_estendido_e_sempre_evitar():
+    """Ajustes pós-teste, C2: sem o suporte padrão, nunca "Manter", perto ou longe do fim."""
     assert proposta_de_radar(date(2026, 1, 1), date(2028, 1, 1), HOJE) == "evitar"
-    assert proposta_de_radar(date(2026, 1, 1), date(2029, 1, 1), HOJE) == "manter"
+    assert proposta_de_radar(date(2026, 1, 1), date(2029, 1, 1), HOJE) == "evitar"
+
+
+@pytest.mark.parametrize(
+    ("padrao", "estendido", "esperada"),
+    [
+        (date(2030, 1, 1), None, "adotar"),  # suportado
+        (date(2027, 1, 1), None, "manter"),  # padrão perto do fim
+        (date(2026, 1, 1), date(2031, 1, 1), "evitar"),  # só estendido
+        (date(2025, 1, 1), date(2026, 1, 1), "proibido"),  # sem suporte nenhum
+        (None, None, None),  # sem data
+    ],
+)
+def test_matriz_da_situacao_de_suporte_e_da_proposta(padrao, estendido, esperada):
+    assert proposta_de_radar(padrao, estendido, HOJE) == esperada
 
 
 def test_proposta_proximo_e_manter():

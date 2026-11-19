@@ -41,3 +41,5 @@ class PedidoDeReclassificacaoSaida(BaseModel):
     motivo_da_decisao: str | None
     #: Quem pediu não decide: a tela esconde, e a escrita recusa de qualquer forma.
     pode_decidir: bool
+    #: Para a tela dizer por que não decide: o próprio pedido ou fora do escopo (ajustes, C1).
+    pedido_por_mim: bool = False

@@ -155,6 +155,15 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | front `ficha.test.tsx` | B6: nome sem correspondência mostra o texto novo; busca fora diz para tentar de novo; a recusa do Salvar marca o campo trocado, com o foco nele |
 | `test_registro_do_refinamento.py`, front `registro.test.tsx` | B7: TO e painel com "Fornecedor (opcional)" no fim da Natureza; o valor fica em `respostas_do_registro.fornecedor` |
 
+### 3.4.3 Ajustes pós-teste, PR C — telas, catálogo e permissões
+
+| Arquivo | O que prova |
+|---|---|
+| `test_reclassificacao.py`, front `reclassificacoesPendentes.test.tsx` | C1: `pedido_por_mim` na lista; o pedido que a pessoa não decide aparece sem botões, com o aviso certo; "Nenhum pedido aguardando" só com a lista vazia |
+| `test_situacao_de_suporte.py`, `test_ajustes_pos_teste_catalogo.py`, front `tecnologias.test.tsx` | C2: matriz situação de suporte × proposta (só estendido é "evitar"); a 0027 corrige a proposta antiga e não toca na decisão; aviso diferente para proposta e decisão |
+| `test_ajustes_pos_teste_catalogo.py`, front `catalogoPage.test.tsx` | C3: versão com marcador de atualização é 422 (domínio e rota); excluir sem ativos (204, inativa, evento), com ativos (409), sem bandeira (403), versão velha (409); a tela pede confirmação e manda a versão |
+| `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura; convidado de fora sem papel; textos da tela de Acessos |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |

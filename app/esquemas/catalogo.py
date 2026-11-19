@@ -24,6 +24,8 @@ class TecnologiaSaida(BaseModel):
     radar_decidido_em: datetime | None
     versao_registro: int
     n_ativos: int
+    #: Sem ligação nenhuma, nem com ativo descontinuado: só então sai do catálogo (C3).
+    pode_excluir: bool = False
 
 
 class AtivoQueUsa(BaseModel):

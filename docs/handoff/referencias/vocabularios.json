@@ -221,7 +221,7 @@
     },
     "proibido": {
       "l": "Proibido",
-      "d": "Sair com prioridade; bloqueia sistema novo",
+      "d": "Sair com prioridade; ativo registrado depois da decisão não pode usá-la sem exceção",
       "r": 3
     }
   },

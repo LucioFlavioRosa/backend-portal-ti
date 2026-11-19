@@ -18,6 +18,7 @@ from app.banco.tabelas_ativos import (
     ExcecaoDeTecnologia,
     SeloAprovacao,
     Tecnologia,
+    TecnologiaEvento,
 )
 from app.banco.tabelas_vocabulario import Radar, TipoTecnologia
 from app.casos_de_uso import consultar_catalogo
@@ -235,6 +236,29 @@ def editar(
     )
 
 
+DESLIGUE_ANTES = "Desligue dos ativos antes."
+TECNOLOGIA_EXCLUIDA = "Esta tecnologia foi excluída do catálogo."
+
+
+def excluir(sessao: Session, id: UUID, versao_registro: int, autor: UsuarioAtual) -> None:
+    """Ajustes pós-teste, C3: some do catálogo e fica no histórico; nada é apagado."""
+    # `FOR UPDATE`, e não o `key_share` da edição: ligar trava a tecnologia com `FOR SHARE`, e
+    # as duas precisam se esperar. Quem liga depois relê `ativa` e recusa (revisão do Codex).
+    t = sessao.get(Tecnologia, id, with_for_update=True)
+    if t is None or not t.ativa:
+        raise NaoEncontrado("Registro não encontrado.")
+    if t.versao_registro != versao_registro:
+        raise Conflito(TECNOLOGIA_ALTERADA)
+    if _ativos_que_usam(sessao, id):
+        raise Conflito(DESLIGUE_ANTES)
+    t.ativa = False
+    t.versao_registro += 1
+    sessao.add(
+        TecnologiaEvento(tecnologia_id=t.id, texto="Excluída do catálogo", usuario_id=autor.id)
+    )
+    sessao.flush()
+
+
 def definir_radar(
     sessao: Session,
     id: UUID,
@@ -345,7 +369,12 @@ def aceitar_excecao(
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
     exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
+    # Sem trava na tecnologia: travá-la depois do ativo poria a decisão de radar na fila de
+    # quem segura o ativo (`test_catalogo_em_paralelo`). Uma exclusão confirmada no meio deixa,
+    # no máximo, uma exceção sem efeito numa tecnologia que nenhum ativo usa.
     t = consultar_catalogo.buscar(sessao, dados.tecnologia_id)
+    if not t.ativa:
+        raise Conflito(TECNOLOGIA_EXCLUIDA)
     if len(dados.justificativa.strip()) < JUSTIFICATIVA_MINIMA:
         raise RegraViolada("Explique a exceção, com ao menos 10 caracteres.")
     if dados.valida_ate < relogio.hoje():

@@ -670,9 +670,21 @@ aprove depois da decisão.").
 | produto + versão normalizados já existem | 409 "SQL Server 2019 (Microsoft) já está no catálogo." |
 | produto igual ao nome de um ativo | aviso: "Já existe um ativo com esse nome: …. Este catálogo guarda só a versão do software." |
 | tipo | `produto`, `banco`, `so`, `runtime`, `framework`, `ot` |
+| versão com marcador de atualização (`CU`, `SP`, `KB` seguidos de número; `Update`, `Patch`, `build`) ou com mais de dois níveis numéricos (ajustes pós-teste, C3) | 422 "Cadastre só a versão principal: 2019, não 2019 CU22." |
 
 - [ ] "  sql server " + " 2019 " é reconhecido como duplicado.
 - [ ] Nenhuma tentativa inválida cria linha.
+
+**Excluir** (ajustes pós-teste, C3): quem tem `cadastra_tecnologia` exclui a tecnologia
+que **nenhum ativo usa**, com confirmação na tela. Excluir é `ativa = false`: ela some do
+catálogo e da escolha na ficha, a linha fica e a exclusão vai para `tecnologia_evento`
+("Excluída do catálogo", com quem e quando). Com ativo ligado → 409 "Desligue dos ativos
+antes.". A ligação com ativo **descontinuado** também conta: a lista traz `pode_excluir`, e a
+tela só oferece excluir quando ele é verdadeiro. Excluir trava a tecnologia com `FOR UPDATE`,
+e quem liga trava com `FOR SHARE` e relê `ativa`: um espera o outro. Aceitar exceção só confere
+`ativa`, sem travar a tecnologia, para a decisão de radar não esperar quem segura o ativo.
+Exceção em tecnologia excluída → 409 "Esta tecnologia foi excluída do catálogo.". A versão
+excluída continua ocupando a chave: cadastrá-la de novo é 409 de duplicado (P52).
 
 ### 11.2 Situação de suporte, calculada pela data de hoje
 
@@ -700,8 +712,22 @@ A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
 **proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
 com fonte "Proposta Peers", que alguém confirma.
 
+| Situação de suporte | Proposta |
+|---|---|
+| suportado (a versão mais nova do produto) | adotar |
+| suportado (há versão mais nova) ou próximo do fim | manter |
+| só estendido, perto ou longe do fim | **evitar** (nunca "Manter" sem o suporte padrão; ajustes pós-teste, C2) |
+| sem suporte | proibido |
+| sem data | nenhuma |
+
+A 0027 trocou para "evitar" as propostas "manter" já gravadas de versão só em estendido;
+decisão da Arquitetura não muda.
+
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
-da decisão) sem exceção.
+da decisão) sem exceção. **Proposta não bloqueia nem diz que bloqueia**: na ficha, o aviso de
+uma proposta é "<tecnologia> — Proposta da Peers: proibir. A Arquitetura ainda não decidiu;
+nada é bloqueado."; só a decisão da Arquitetura mostra o que de fato acontece ("ativo
+registrado depois da decisão não pode usá-la sem exceção").
 
 ### 11.4 Ligar tecnologia a ativo
 
@@ -783,7 +809,11 @@ Os números, todos sobre a mesma base:
 - sem responsável técnico;
 - com divergência aberta;
 - selo (aprovado, verificar, nunca);
-- reclassificações pendentes;
+- reclassificações pendentes: quem decide vê todos os pendentes, e o que não pode decidir vem
+  sem os botões, com "Aguardando outra pessoa da Arquitetura: quem pede não decide o próprio
+  pedido" (o próprio pedido) ou "Fora das torres em que você decide." (P51). Quem não decide
+  vê só os próprios pedidos, também na API; sem nenhum, o cartão não aparece. "Nenhum pedido aguardando" só
+  com a lista vazia (ajustes pós-teste, C1);
 - tecnologias sem suporte em ativo crítico;
 - completude média.
 

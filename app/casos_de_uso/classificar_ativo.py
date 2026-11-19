@@ -393,6 +393,10 @@ def listar_pedidos(
     )
     if situacao:
         consulta = consulta.where(PedidoDeReclassificacao.situacao == situacao)
+    # A caixa da Arquitetura é de quem decide; os outros acompanham só os próprios pedidos
+    # (ajustes pós-teste, C1, revisão do Codex).
+    if not usuario.pode("decide_reclassificacao"):
+        consulta = consulta.where(PedidoDeReclassificacao.pedido_por == usuario.id)
     return [saida_do_pedido(sessao, p, a, usuario) for p, a in sessao.execute(consulta)]
 
 
