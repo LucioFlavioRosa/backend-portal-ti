@@ -6,10 +6,11 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
+from app.esquemas.identificadores import IdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 
@@ -476,6 +477,16 @@ class Ficha(BaseModel):
     #: (pela ferramenta) e os módulos, extensões e partes que rodam dentro dele, em uso.
     plataforma: AtivoLigado | None = None
     partes: list[AtivoLigado] = Field(default_factory=list)
+    #: Só para quem tem `mantem_identificadores` (varreduras, V1). Para os outros a chave não
+    #: existe na resposta, nem como lista vazia: quem não tem a bandeira não sabe que ela existe.
+    identificadores: list[IdentificadorSaida] | None = None
+
+    @model_serializer(mode="wrap")
+    def _sem_identificadores_para_quem_nao_ve(self, handler: SerializerFunctionWrapHandler):
+        dados = handler(self)
+        if self.identificadores is None and isinstance(dados, dict):
+            dados.pop("identificadores", None)
+        return dados
 
 
 class ItemDoHistorico(BaseModel):

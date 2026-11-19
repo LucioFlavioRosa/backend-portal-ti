@@ -41,6 +41,7 @@ datas". Fechar essa falha é o principal ganho do back.
 | `resolve_divergencia` | resolver divergência com justificativa nas fichas que pode editar (as correções seguem a regra de edição) |
 | `administra_acessos` | `/api/acessos*` |
 | `administra_dicionarios` | organização (torres, N2, áreas, pessoas) e vocabulários abertos |
+| `mantem_identificadores` | ver e editar os identificadores técnicos dos ativos e baixar o mapa (varreduras, V1). **Sem recorte de torre** |
 
 **O selo tem uma regra própria, que não é bandeira:** aprova quem é o
 **aprovador** daquele ativo, ou seja, a pessoa ligada a `responsavel_tecnico_id`
@@ -56,7 +57,7 @@ mora em `dominio/politica.py`, porque depende de dado do agregado.
 | `responsavel` | responsáveis técnicos e de negócio | `le_inventario`, `registra_ativo`, `edita_ficha_propria`, `resolve_divergencia` |
 | `gestor_torre` | líderes de torre e owners de N2 | as de `responsavel` + `edita_ficha_da_torre`, `define_responsaveis` (com escopo de torre) |
 | `levantamento` | a equipe da Peers durante o levantamento | as de `responsavel` + `edita_qualquer_ficha`, `classifica_fila`, `define_responsaveis`. **Sem** selo e sem decisão de reclassificação: quem levanta não certifica o próprio levantamento |
-| `arquitetura` | Arquitetura de TI | `le_inventario`, `decide_reclassificacao`, `define_radar`, `aceita_excecao`, `classifica_fila` |
+| `arquitetura` | Arquitetura de TI | `le_inventario`, `decide_reclassificacao`, `define_radar`, `aceita_excecao`, `classifica_fila`, `mantem_identificadores` (0030) |
 | `catalogo` | quem mantém o catálogo de tecnologias | `le_inventario`, `cadastra_tecnologia` |
 | `plataforma` | administradores do portal | todas |
 

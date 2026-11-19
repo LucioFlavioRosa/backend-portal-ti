@@ -26,7 +26,7 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
-from app.casos_de_uso import consultar_catalogo, consultar_qualidade
+from app.casos_de_uso import consultar_catalogo, consultar_identificadores, consultar_qualidade
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
@@ -590,6 +590,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
+        identificadores=(
+            consultar_identificadores.do_ativo(sessao, a.id)
+            if usuario.pode("mantem_identificadores")
+            else None
+        ),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[
             _resumo(p)

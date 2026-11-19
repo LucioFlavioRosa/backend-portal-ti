@@ -12,6 +12,7 @@ from app.api import (
     classificacao,
     diretorio,
     grafo,
+    identificadores,
     leituras,
     organizacao,
     qualidade,
@@ -95,6 +96,7 @@ def criar_app() -> FastAPI:
     app.include_router(classificacao.rotas)
     app.include_router(leituras.rotas)
     app.include_router(diretorio.rotas)
+    app.include_router(identificadores.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])
     def saude() -> dict[str, str]:

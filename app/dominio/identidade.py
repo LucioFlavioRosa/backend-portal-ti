@@ -44,6 +44,8 @@ BANDEIRAS = (
     "certifica_ficha",
     "administra_acessos",
     "administra_dicionarios",
+    # Varreduras na plataforma, V1: sem recorte de torre.
+    "mantem_identificadores",
 )
 
 
@@ -69,6 +71,7 @@ class Papel:
     certifica_ficha: bool = False
     administra_acessos: bool = False
     administra_dicionarios: bool = False
+    mantem_identificadores: bool = False
 
 
 @dataclass(frozen=True, slots=True)
