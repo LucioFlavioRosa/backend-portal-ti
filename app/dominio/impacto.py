@@ -21,6 +21,8 @@ class Aresta:
     destino: str
     tipo: str
     grau: str | None = None
+    #: Da varredura, ainda não confirmada: nunca derruba; entra só em `possiveis`.
+    a_confirmar: bool = False
     #: O que a leitura quer devolver junto (nomes, observação). Não entra na regra.
     detalhe: object = field(default=None, compare=False)
 
@@ -71,7 +73,7 @@ def _derrubados(ativo: str, arestas: Sequence[Aresta]) -> dict[str, _Caido]:
     """Busca em largura. Ciclo não trava: cada ativo entra na fila no máximo duas vezes."""
     saem: dict[str, list[Aresta]] = {}
     for a in arestas:
-        if a.tipo in _DERRUBAM:
+        if a.tipo in _DERRUBAM and not a.a_confirmar:
             saem.setdefault(a.origem, []).append(a)
 
     caidos = {ativo: _Caido(0, PARA, [])}
@@ -135,7 +137,8 @@ def simular(
     possiveis: dict[str, list[Aresta]] = {}
     for a in arestas:
         origem = caidos.get(a.origem)
-        if a.tipo == "dados" and origem and origem.grau == PARA and a.destino not in caidos:
+        talvez = a.tipo == "dados" or a.a_confirmar
+        if talvez and origem and origem.grau == PARA and a.destino not in caidos:
             possiveis.setdefault(a.destino, []).append(a)
 
     def _afetados(grau: str) -> dict[str, Afetado]:

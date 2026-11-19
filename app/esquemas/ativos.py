@@ -13,6 +13,7 @@ from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.identificadores import IdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
+from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
 
@@ -241,6 +242,8 @@ class PaisagemSaida(BaseModel):
     areas: list[AreaDoAtivo]
     hospedagens: list[str]
     hospedagem_confirmada: bool
+    #: Onde roda sugerido pela varredura, ainda não confirmado (V2).
+    hospedagem_varredura: VarreduraSaida | None = None
     funcoes: list[str]
     funcoes_confirmadas: bool
     #: Quando foi descontinuado; nulo em ativo em uso.
@@ -301,6 +304,8 @@ class PerguntaDaFicha(BaseModel):
     #: Herdada do sistema principal ou da plataforma: a resposta é a dele, só para leitura.
     herdada_de_id: UUID | None = None
     herdada_de_nome: str | None = None
+    #: Com `origem = varredura`: a fonte, a data e a evidência da sugestão a confirmar.
+    varredura: VarreduraSaida | None = None
 
 
 class CamadaDaFichaSaida(BaseModel):
@@ -339,6 +344,9 @@ class LigacaoSaida(BaseModel):
     declarada_nome: str
     #: Só a ligação declarada nesta ficha se edita aqui; a outra se edita na ficha que a declarou.
     editavel: bool = False
+    #: Da varredura, tracejada: fora das contas até uma pessoa confirmar.
+    a_confirmar: bool = False
+    varredura: VarreduraSaida | None = None
 
 
 class FuncaoAfetadaSaida(BaseModel):
@@ -480,6 +488,8 @@ class Ficha(BaseModel):
     #: Só para quem tem `mantem_identificadores` (varreduras, V1). Para os outros a chave não
     #: existe na resposta, nem como lista vazia: quem não tem a bandeira não sabe que ela existe.
     identificadores: list[IdentificadorSaida] | None = None
+    #: O que veio das varreduras e espera confirmação (V2).
+    a_confirmar: AConfirmarSaida = Field(default_factory=AConfirmarSaida)
 
     @model_serializer(mode="wrap")
     def _sem_identificadores_para_quem_nao_ve(self, handler: SerializerFunctionWrapHandler):

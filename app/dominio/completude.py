@@ -102,6 +102,8 @@ class PaisagemDoAtivo:
     funcoes_confirmadas: bool = False
     tem_funcoes: bool = False
     hospedagem_confirmada: bool = False
+    #: Onde roda sugerido pela varredura e não confirmado: vale proposta (§15.2).
+    hospedagem_da_varredura: bool = False
     hospedagens: tuple[str, ...] = ()
     responsavel_negocio: str | None = None
     criticidade: str | None = None
@@ -162,7 +164,13 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "situacao": OPCIONAL if p.situacao == "confirmar" else OK,
         "funcoes": NAO_SE_APLICA if componente else _opcional(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.
-        "onde_roda": FALTA if "confirmar" in p.hospedagens else OK,
+        "onde_roda": (
+            PROPOSTA
+            if p.hospedagem_da_varredura
+            else FALTA
+            if "confirmar" in p.hospedagens
+            else OK
+        ),
         "responsavel_negocio": NAO_SE_APLICA if componente else _preenchido(p.responsavel_negocio),
         "criticidade": (
             PROPOSTA
@@ -178,11 +186,11 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
 
 
 def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
-    """Os seis aplicáveis, e "onde roda" quando está a confirmar."""
+    """Os seis aplicáveis, e "onde roda" quando está a confirmar ou veio da varredura."""
     contam = [
         c for c in campos_aplicaveis_da_camada_1(_contexto(p)) if situacoes[c] != NAO_SE_APLICA
     ]
-    return contam + (["onde_roda"] if situacoes["onde_roda"] == FALTA else [])
+    return contam + (["onde_roda"] if situacoes["onde_roda"] in (FALTA, PROPOSTA) else [])
 
 
 def campos_em_falta(p: PaisagemDoAtivo) -> list[str]:

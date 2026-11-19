@@ -179,6 +179,14 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_identificadores_tecnicos.py` | domínio sem banco (formato, normalização, `outro` com observação, rótulo curto); oráculo 1 (GUID inválido → 422 com o exemplo), 2 (grupo compartilhado grava e avisa), 3 (sem a bandeira, a ficha não tem a chave), 4 (Responsável → 403 no mapa), 5 (histórico sem o valor); repetido → 409; tipo desconhecido → 422; remover de outro ativo → 404; sem recorte de torre; versão do ativo intacta; o mapa e o CSV com BOM e sem fórmula; `/api/eu` com a bandeira |
 | `test_permissoes_por_rota.py` | as quatro rotas novas pedem `mantem_identificadores`; Arquitetura e Plataforma têm a bandeira |
 
+### 3.7 Varreduras na plataforma, V2 — sugestão da varredura
+
+| Arquivo | O que prova |
+|---|---|
+| `test_regras_da_varredura.py` | domínio sem banco: sugerida, igual, divergência para declarada/derivada/carga, a coleta mais nova vence, descartada não volta, textos; a divergência `varredura` (oráculo 7) com "Usar o valor da varredura", que some quando a ficha concorda; a assinatura (oráculo 8); a hospedagem corrige pelo campo; a dependência `a_confirmar` só em `possiveis` |
+| `test_sugestoes_da_varredura.py` | oráculo 6 (resposta `varredura`, completude igual, "Confirmar o que veio da varredura", bloco `a_confirmar`), 7 (nada gravado, divergência, correção grava `declarada`), 8 (manter a ficha não reabre; outro valor reabre), 9 (SSO do Entra só liga depois de confirmado, nem com o provedor registrado depois), 10 (tracejada, fora de d1, em `possiveis`, intocada pelo PUT, confirmada vira `ficha:d1`), 11 (tecnologia descartada → `ja_descartada`), 12 (selo intacto com sugestão e confirmação; corrigir quebra), 13 (hospedagem proposta com fonte e data, 0,5); confirmar todas; versão antiga → 409; não sugestão → 422; lista e início; quem não edita → 403; da revisão: restrita só para quem vê (contagem, confirmar, todos, histórico), sugestão trocada depois da leitura → 409, `Não sei` não é sobrescrito, a `s4` confirmada assume a aresta pendente, hospedagem sugerida não muda o suporte, descarte pela outra ponta, tirar pelo editor é descartar, sugestão em obrigatória aparece em Faltando; conflito da mesma data não alterna, a coleta nova atualiza o fluxo, a sugestão usa as opções que o PUT aceita |
+| `test_permissoes_por_rota.py` | confirmação e descarte pedem edição |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |

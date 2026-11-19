@@ -164,8 +164,11 @@ def ativos(
     pagina: int | None = None,
     limite: int | None = None,
     plataforma: bool = False,
+    a_confirmar: bool = False,
 ) -> list[AtivoDaBase]:
     lista = recorte.aplicar(todos)
+    if a_confirmar:
+        lista = [a for a in lista if a.a_confirmar]
     if natureza:
         lista = [a for a in lista if a.natureza == natureza]
     if plataforma:
@@ -224,6 +227,7 @@ def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
         na_fila=a.na_fila,
         critico=a.critico,
         sem_responsavel=a.sem_responsavel,
+        a_confirmar=a.a_confirmar,
     )
 
 
@@ -236,9 +240,16 @@ def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
     return OndeRodaResumo(
         declarado=sum(1 for a in lista if a.hospedagem_confirmada),
         proposta_peers=sum(
-            1 for a in lista if not a.hospedagem_confirmada and "confirmar" not in a.hospedagens
+            1
+            for a in lista
+            if not a.hospedagem_confirmada
+            and "confirmar" not in a.hospedagens
+            and not a.hospedagem_da_varredura
         ),
-        a_confirmar=sum(1 for a in lista if "confirmar" in a.hospedagens),
+        # A sugestão da varredura ainda não é informação: conta como a confirmar.
+        a_confirmar=sum(
+            1 for a in lista if "confirmar" in a.hospedagens or a.hospedagem_da_varredura
+        ),
     )
 
 
@@ -284,6 +295,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         n = lista_ou_n if isinstance(lista_ou_n, int) else len(ids)
         return Sinal(chave=chave, n=n, titulo=titulo, texto=texto, ids=ids) if n else None
 
+    com_sugestao = [a for a in visiveis if a.a_confirmar]
     sinais = [
         sinal(
             "selo_verificar",
@@ -322,6 +334,14 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             if len(vencem) > 1
             else "tecnologia em uso chega ao fim do suporte em 12 meses",
             "; ".join(f"{t}: {_plural(n, 'sistema', 'sistemas')}" for t, n in vencem) + ".",
+        ),
+        sinal(
+            "sugestoes_da_varredura",
+            com_sugestao,
+            "fichas com sugestões da varredura para confirmar"
+            if len(com_sugestao) > 1
+            else "ficha com sugestões da varredura para confirmar",
+            "Vieram das varreduras e esperam uma pessoa confirmar, corrigir ou descartar.",
         ),
         sinal(
             "divergencia",
@@ -397,6 +417,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             reclassificacoes_pendentes=_numero([a for a in visiveis if a.reclassificacao_pendente]),
             criticos_sem_suporte=_numero(criticos_sem_suporte),
             completude_media=_media(visiveis),
+            sugestoes_da_varredura=_numero([a for a in visiveis if a.a_confirmar]),
         ),
         texto_base=_texto_da_base(n, base, recorte),
         indicadores=[

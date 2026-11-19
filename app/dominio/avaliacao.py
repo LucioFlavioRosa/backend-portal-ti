@@ -106,7 +106,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "Onde roda conhecido (declarado ou proposto)",
                     "N3 · ambiente inventariado",
                     base,
-                    lambda a: "confirmar" not in a.hospedagens,
+                    lambda a: "confirmar" not in a.hospedagens and not a.hospedagem_da_varredura,
                     "Conta o declarado pelo responsável e a proposta Peers.",
                 ),
                 _linha(

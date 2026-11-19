@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.esquemas.varredura import VarreduraSaida
+
 
 class TecnologiaSaida(BaseModel):
     id: UUID
@@ -117,6 +119,8 @@ class TecnologiaDaFicha(BaseModel):
     radar_fonte: str | None
     origem: str
     excecao: ExcecaoSaida | None
+    #: Com `origem = varredura`: a fonte e a data da sugestão a confirmar.
+    varredura: VarreduraSaida | None = None
 
 
 class SuporteDoAtivo(BaseModel):

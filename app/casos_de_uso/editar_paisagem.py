@@ -344,6 +344,8 @@ def editar_hospedagem(
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
     # Sem a caixa "Confirmo onde ele roda" (§6.1 do refinamento): quem salva confirma.
     a.hospedagem_confirmada = desejadas != {"confirmar"}
+    # Salvar onde roda é confirmar ou corrigir a sugestão da varredura: ela deixa de ser sugestão.
+    a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)

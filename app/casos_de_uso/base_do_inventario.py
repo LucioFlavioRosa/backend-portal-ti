@@ -27,6 +27,7 @@ from app.banco.tabelas_ativos import (
     Resposta,
     SeloAprovacao,
     SeloQuebra,
+    SugestaoEmConflito,
     Tecnologia,
     Triagem,
 )
@@ -38,6 +39,7 @@ from app.banco.tabelas_vocabulario import (
     Profundidade,
     ToleranciaParada,
 )
+from app.casos_de_uso import consultar_varredura
 from app.casos_de_uso.consultar_dependencias import lado_da_ligacao, outro_da_ligacao
 from app.casos_de_uso.ler_ficha import (
     FONTES_DA_FERRAMENTA,
@@ -74,6 +76,7 @@ from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
 from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, herdadas, obrigatorias, opcionais
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import FatoDatado, Quebra, avaliar
+from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 
 _SISTEMA = RelogioDoSistema()
 
@@ -125,10 +128,18 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     )
     triagens = {t.ativo_id: t for t in sessao.scalars(select(Triagem).where(Triagem.vigente))}
     respostas: dict[UUID, dict[str, object]] = defaultdict(dict)
-    for ativo_id, pergunta, valor in sessao.execute(
-        select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor)
+    # A sugestão da varredura não conta como resposta (§15.2): só entra na conta do que espera
+    # confirmação. As contas saem das consultas que a base já faz (`test_uma_base_so`).
+    a_confirmar: dict[UUID, int] = defaultdict(int)
+    perguntas = catalogo_de_perguntas(sessao)
+    # A base é a mesma para todos: a sugestão em pergunta restrita fica fora da conta (P56).
+    para_todos = {p.id for p in perguntas if p.destino == "ficha"}
+    for ativo_id, pergunta, valor, origem in sessao.execute(
+        select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor, Resposta.origem)
     ):
-        if valor:
+        if origem == ORIGEM_DA_VARREDURA:
+            a_confirmar[ativo_id] += pergunta in para_todos
+        elif valor:
             respostas[ativo_id][pergunta] = valor
 
     excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))
@@ -184,11 +195,21 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         if situacao == "aprovado" and d:
             resolvidas[ativo_id].add((d, assinatura))
 
+    em_conflito: dict[UUID, list[SugestaoEmConflito]] = defaultdict(list)
+    for s in sessao.scalars(select(SugestaoEmConflito)):
+        em_conflito[s.ativo_id].append(s)
+    assuntos = consultar_varredura.assuntos_do_catalogo(perguntas)
+
     ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)
     trocam: dict[UUID, set] = defaultdict(set)
     ferramenta_de: dict[UUID, list[UUID]] = defaultdict(list)
     plataforma_de: dict[UUID, UUID] = {}
     for d in sessao.scalars(select(Dependencia).order_by(Dependencia.criado_em, Dependencia.id)):
+        # A dependência a confirmar fica fora das contas, dos parceiros e da plataforma.
+        if d.a_confirmar:
+            for ponta in {d.origem_id, d.destino_id} - {None}:
+                a_confirmar[ponta] += 1
+            continue
         for ponta in {d.origem_id, d.destino_id} - {None}:
             ligacoes[ponta].append(
                 Ligacao(
@@ -221,7 +242,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     horas = {t.codigo: t.horas for t in sessao.scalars(select(ToleranciaParada))}
     meses = {p.codigo: p.meses_do_selo for p in sessao.scalars(select(Profundidade))}
     gestoes = {g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))}
-    perguntas = catalogo_de_perguntas(sessao)
     por_contexto: dict = {}
 
     def _pai_da_heranca(a: Ativo) -> UUID | None:
@@ -255,7 +275,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
 
     base = []
     for a in ativos:
-        hosp = tuple(hospedagens.get(a.id, ()))
+        # A sugestão da varredura não vale para regra nenhuma (suporte, radar, mapa).
+        hosp = (
+            ("confirmar",)
+            if consultar_varredura.hospedagem_da_varredura(a)
+            else tuple(hospedagens.get(a.id, ()))
+        )
         n2 = n2s.get(a.n2_id) if a.n2_id else None
         resp = _respostas_com_herdadas(a)
         tecnico = pessoas.get(a.responsavel_tecnico_id)
@@ -271,8 +296,11 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             situacao = situacao_de_suporte(t.fim_suporte_padrao, t.fim_suporte_estendido, hoje)
             com_excecao = any(ate >= hoje for ate in das_excecoes.get(tid, ()))
             nome = nome_da_tecnologia(t.produto, t.versao, t.fabricante)
-            para_regra.append(TecnologiaDoAtivo(situacao, com_excecao, t.radar))
             origens.append(origem)
+            # A sugestão da varredura conta só na completude (proposta); fora disso, espera.
+            if origem == ORIGEM_DA_VARREDURA:
+                continue
+            para_regra.append(TecnologiaDoAtivo(situacao, com_excecao, t.radar))
             tecnologias.append(
                 TecnologiaNaBase(
                     id=t.id,
@@ -312,6 +340,13 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 s3=resp.get("s3"),
                 o2=resp.get("o2"),
                 sistemas_que_trocam_dados=len(trocam.get(a.id, ())),
+                varredura=consultar_varredura.conflitos(
+                    em_conflito.get(a.id, ()),
+                    resp,
+                    hosp,
+                    a.hospedagem_confirmada,
+                    assuntos,
+                ),
             )
         )
         titulos = tuple(d.titulo for d in abertas(achadas, resolvidas.get(a.id, ())))
@@ -347,6 +382,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             funcoes_confirmadas=a.funcoes_confirmadas,
             tem_funcoes=bool(funcoes.get(a.id)),
             hospedagem_confirmada=a.hospedagem_confirmada,
+            hospedagem_da_varredura=consultar_varredura.hospedagem_da_varredura(a),
             hospedagens=hosp,
             responsavel_negocio=(
                 str(a.responsavel_negocio_id) if a.responsavel_negocio_id else None
@@ -420,6 +456,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 radar=pior_radar(a.natureza, hosp, para_regra),
                 responsavel_tecnico_id=a.responsavel_tecnico_id,
                 responsavel_negocio_id=a.responsavel_negocio_id,
+                hospedagem_da_varredura=consultar_varredura.hospedagem_da_varredura(a),
+                a_confirmar=(
+                    a_confirmar.get(a.id, 0)
+                    + origens.count(ORIGEM_DA_VARREDURA)
+                    + int(consultar_varredura.hospedagem_da_varredura(a))
+                ),
             )
         )
     return base

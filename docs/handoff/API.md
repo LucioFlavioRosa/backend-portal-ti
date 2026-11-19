@@ -235,6 +235,22 @@ só para quem tem a bandeira; para os outros a chave não existe, nem como lista
 nos identificadores não muda a `versao` do ativo nem quebra o selo. `GET /api/eu` traz
 `bandeiras.mantem_identificadores`.
 
+## Sugestão da varredura (varreduras, V2)
+
+REGRAS §15.2. "Edição" é a mesma das respostas: quem pode editar a ficha do ativo.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| POST | `/api/ativos/{id}/varredura/confirmacao` | edição | `{versao, itens: [{alvo, ref}]}` ou `{versao, todos: true}`, um dos dois. `alvo` ∈ `resposta`, `hospedagem`, `tecnologia`, `dependencia`; `ref` = `pergunta_id`, `hospedagem`, `tecnologia_id` ou o `id` da dependência. Devolve a ficha. Versão antiga → 409; item que não é sugestão → 422 |
+| POST | `/api/ativos/{id}/varredura/descarte` | edição | `{versao, itens}`. Devolve a ficha |
+
+Na ficha: cada pergunta traz `origem` e, com `varredura`, `varredura: {fonte, em,
+evidencia}`; `paisagem.hospedagem_varredura`, `tecnologias[].varredura` e, nas ligações,
+`a_confirmar` e `varredura`. Bloco novo `a_confirmar: {respostas, hospedagem, tecnologias,
+dependencias, total}`. A divergência `varredura-<pergunta>` ou `varredura-hospedagem` corrige
+pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/resolucao`.
+`GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
+`a_confirmar` (quantas). `GET /api/inicio` traz `numeros.sugestoes_da_varredura` e o sinal `sugestoes_da_varredura` em Pendências, com a lista de ativos.
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

@@ -50,9 +50,15 @@ def esvaziar(r: Resposta, autor_id: UUID | None, *, guardar_complemento: bool = 
     r.nao_sei = False
     r.origem = "declarada"
     r.derivada_de = None
+    limpar_varredura(r)
     r.respondida_por = autor_id
     r.respondida_em = datetime.now(UTC)
     r.versao += 1
+
+
+def limpar_varredura(r: Resposta) -> None:
+    """A resposta que deixa de ser `varredura` perde a fonte e a data (check da 0031)."""
+    r.varredura_fonte = r.varredura_em = r.varredura_evidencia = None
 
 
 def responder(
@@ -96,8 +102,10 @@ def responder(
         atual.valor = valor
         atual.complemento = complemento
         atual.nao_sei = dados.nao_sei
+        # Editar a sugestão da varredura é corrigir (ou confirmar, com o mesmo valor).
         atual.origem = "declarada"
         atual.derivada_de = None
+        limpar_varredura(atual)
         atual.respondida_por = autor.id
         atual.respondida_em = datetime.now(UTC)
         atual.versao += 1
@@ -163,6 +171,7 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
             r.nao_sei = False
             r.origem = "derivada"
             r.derivada_de = derivado.derivada_de
+            limpar_varredura(r)
             r.respondida_por = None
             r.respondida_em = agora
             r.versao += 1

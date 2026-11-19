@@ -42,14 +42,17 @@ def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
             .where(SituacaoAtivo.conta_na_base, Ativo.tipo == "sistema")
         )
     )
+    # Só o confirmado: a sugestão da varredura não conta na cobertura (§15.2).
     respondidas = sessao.execute(
         select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor).where(
-            Resposta.pergunta_id.in_(("d2", "d3"))
+            Resposta.pergunta_id.in_(("d2", "d3")), Resposta.origem != "varredura"
         )
     ).all()
     infra = {a for a, p, valor in respondidas if p == "d2" and valor}
     para = {a for a, p, valor in respondidas if p == "d3" and valor}
     for d in arestas:
+        if d.a_confirmar:
+            continue
         if d.tipo == "infra":
             infra.add(d.destino_id)
         elif d.tipo == "para":
@@ -64,7 +67,15 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
     ativo = buscar_ativo(sessao, id)
     linhas = list(sessao.scalars(select(Dependencia).where(Dependencia.destino_id.is_not(None))))
     arestas = [
-        Aresta(str(d.origem_id), str(d.destino_id), d.tipo, d.grau, detalhe=d) for d in linhas
+        Aresta(
+            str(d.origem_id),
+            str(d.destino_id),
+            d.tipo,
+            d.grau,
+            a_confirmar=d.a_confirmar,
+            detalhe=d,
+        )
+        for d in linhas
     ]
     arestas += [
         Aresta(str(x.pai_id), str(x.filho_id), DENTRO, detalhe=x) for x in quem_roda_dentro(sessao)

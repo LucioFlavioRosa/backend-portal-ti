@@ -5,6 +5,14 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from app.dominio.varredura import (
+    ConflitoDaVarredura,
+    assinatura,
+    normalizar,
+    rotulo_da_fonte,
+    texto_da_divergencia,
+)
+
 MINIMO_DA_JUSTIFICATIVA = 10
 
 PERGUNTAS_DA_TRIAGEM = (
@@ -86,6 +94,8 @@ class FatosDaFicha:
     s3: str | None = None
     o2: str | None = None
     sistemas_que_trocam_dados: int = 0
+    #: As sugestões da varredura que não gravaram porque a ficha diz outra coisa (§15.2).
+    varredura: Sequence[ConflitoDaVarredura] = ()
 
 
 @dataclass(frozen=True)
@@ -273,10 +283,35 @@ def _gestao_e_quem_sustenta(f: FatosDaFicha) -> Divergencia | None:
     )
 
 
+def _da_varredura(c: ConflitoDaVarredura) -> Divergencia | None:
+    """"Manter a ficha" é a resolução com justificativa (§8.5); a opção aqui é usar a sugestão."""
+    if not c.na_ficha.strip() or normalizar(c.na_ficha) == normalizar(c.valor):
+        return None
+    if c.alvo == "hospedagem":
+        sufixo, tipo = "hospedagem", "campo"
+        patch: Mapping[str, object] = {"hospedagens": c.valor.split("|")}
+    else:
+        sufixo, tipo = c.alvo.removeprefix("resposta:"), "resposta"
+        patch = {"pergunta_id": sufixo, "valor": c.valor}
+    return Divergencia(
+        id=f"varredura-{sufixo}",
+        camada=c.camada,
+        titulo=f"Varredura × ficha: {c.assunto}",
+        descricao=texto_da_divergencia(c.fonte, c.em, c.valor, c.na_ficha),
+        fontes=(f"Varredura {rotulo_da_fonte(c.fonte)}", "Ficha"),
+        assinatura=assinatura(c.alvo, c.fonte, c.valor),
+        opcoes=(OpcaoDeCorrecao("varredura", tipo, "Usar o valor da varredura", patch),),
+    )
+
+
 def divergencias(f: FatosDaFicha) -> list[Divergencia]:
     """`tol-q2` (§8.4) depende da carga e está suspensa enquanto ela não existir."""
     achadas = _da_triagem(f)
-    for extra in (_criticidade_e_tolerancia(f), _gestao_e_quem_sustenta(f)):
+    for extra in (
+        _criticidade_e_tolerancia(f),
+        _gestao_e_quem_sustenta(f),
+        *(_da_varredura(c) for c in f.varredura),
+    ):
         if extra:
             achadas.append(extra)
     return achadas

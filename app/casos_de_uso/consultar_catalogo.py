@@ -26,6 +26,7 @@ from app.dominio.catalogo import (
 )
 from app.dominio.erros import NaoEncontrado
 from app.dominio.relogio import Relogio, RelogioDoSistema
+from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.esquemas.catalogo import (
     AtivoQueUsa,
     ExcecaoSaida,
@@ -35,6 +36,7 @@ from app.esquemas.catalogo import (
     TecnologiaDetalhe,
     TecnologiaSaida,
 )
+from app.esquemas.varredura import VarreduraSaida
 
 _SISTEMA = RelogioDoSistema()
 
@@ -194,7 +196,7 @@ def da_ficha(
 ) -> CatalogoDaFicha:
     linhas = list(
         sessao.execute(
-            select(Tecnologia, AtivoTecnologia.origem)
+            select(Tecnologia, AtivoTecnologia)
             .join(AtivoTecnologia, AtivoTecnologia.tecnologia_id == Tecnologia.id)
             .where(AtivoTecnologia.ativo_id == a.id)
             .order_by(Tecnologia.produto, Tecnologia.versao)
@@ -215,10 +217,13 @@ def da_ficha(
     hoje = relogio.hoje()
     fichas = []
     para_regra = []
-    for t, origem in linhas:
+    for t, ligada in linhas:
+        origem = ligada.origem
         situacao = situacao_de_suporte(t.fim_suporte_padrao, t.fim_suporte_estendido, hoje)
         e = excecoes.get(t.id)
-        para_regra.append(TecnologiaDoAtivo(situacao, e is not None, t.radar))
+        # A sugestão da varredura não entra no suporte do ativo até uma pessoa confirmar.
+        if origem != ORIGEM_DA_VARREDURA:
+            para_regra.append(TecnologiaDoAtivo(situacao, e is not None, t.radar))
         fichas.append(
             TecnologiaDaFicha(
                 id=t.id,
@@ -231,6 +236,11 @@ def da_ficha(
                 radar_fonte=t.radar_fonte,
                 origem=origem,
                 excecao=ExcecaoSaida(**_campos_da_excecao(e, aceitas_por)) if e else None,
+                varredura=(
+                    VarreduraSaida(fonte=ligada.varredura_fonte, em=ligada.varredura_em)
+                    if origem == ORIGEM_DA_VARREDURA
+                    else None
+                ),
             )
         )
     suporte = SuporteDoAtivo(
@@ -261,5 +271,5 @@ def da_ficha(
             for e in soltas
         ],
         suporte,
-        tuple(origem for _, origem in linhas),
+        tuple(ligada.origem for _, ligada in linhas),
     )
