@@ -283,6 +283,24 @@ REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_v
 
 A ficha traz `detalhes_da_varredura: {databricks: {coletado_em, ligacoes, objetos}}` ou `null`.
 
+## Importação da varredura pela tela (U1)
+
+REGRAS §15.6. Só `importa_varredura` (Plataforma). Os dois importadores são os mesmos dos comandos;
+a tela só decide o tipo pelo cabeçalho e guarda o histórico.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| POST | `/api/importacoes-da-varredura` | `importa_varredura` | multipart `arquivo` (até 10 MB). Lê o cabeçalho: `sugestoes` (V4) ou `detalhes` (D1); outro é 422. **Simula** (nada muda nas fichas), guarda o histórico e devolve 201 com `ImportacaoSaida` |
+| POST | `/api/importacoes-da-varredura/{iid}/aplicacao` | `importa_varredura` | multipart `arquivo`: o mesmo da simulação (SHA-256 igual, senão 422), simulado há até 24 horas (senão 422) e ainda não aplicado (senão 409). Aplica e devolve `ImportacaoSaida` com `aplicacao`. Um por vez (trava no banco) |
+| GET | `/api/importacoes-da-varredura` | `importa_varredura` | o histórico, do mais novo para o mais antigo, até 50: `[{id, tipo, nome_do_arquivo, tamanho, linhas, situacao, simulada_por, simulada_em, aplicada_por, aplicada_em, por_resultado}]` |
+| GET | `/api/importacoes-da-varredura/{iid}` | `importa_varredura` | `ImportacaoSaida`: o resumo acima mais `simulacao`, `aplicacao` (ou `null`) e `aplicar_ate` |
+| GET | `/api/importacoes-da-varredura/{iid}/relatorio?de=simulacao\|aplicacao` | `importa_varredura` | o relatório do importador em CSV (`attachment`), o mesmo do comando. Sem aplicação, `de=aplicacao` é 404 |
+
+`simulacao` e `aplicacao` são `{por_resultado, por_alvo (só sugestões), ativos, linhas_rejeitadas,
+objetos (só detalhes), itens, total_de_itens}`. `itens` traz até 2.000 linhas do relatório
+(`{tipo: linha|ativo, linha, ativo, alvo, valor, fonte, coletado_em, objetos, resultado, motivo}`),
+sem a evidência; o CSV traz todas.
+
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

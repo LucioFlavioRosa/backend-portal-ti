@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -44,6 +45,7 @@ COLUNAS = ("ativo", "alvo", "valor", "fonte", "coletado_em", "evidencia")
 REJEITADA = "rejeitada"
 COMPARTILHADO = "O identificador aponta para mais de um ativo: informe o código."
 SEM_TECNOLOGIA = "A tecnologia não está no catálogo: cadastre no catálogo primeiro."
+_log = logging.getLogger(__name__)
 
 
 class ArquivoInvalido(ValueError):
@@ -337,10 +339,14 @@ def importar(sessao: Session, linhas: list[Linha], *, aplicar: bool) -> Relatori
             _evento(sessao, a, feitas)
             sessao.flush()
             transacao.commit()
-        except Exception as erro:  # noqa: BLE001 - um ativo com erro não para os outros
+        except Exception:  # noqa: BLE001 - um ativo com erro não para os outros
             transacao.rollback()
+            # Frase fixa: a exceção pode trazer SQL e parâmetros, e o relatório vai para a tela
+            # e para o histórico. O diagnóstico fica no log.
+            _log.exception("Falha ao aplicar as sugestões de um ativo")
             for x in doativo:
-                x.resultado, x.motivo = REJEITADA, f"Erro ao aplicar no ativo: {erro}"
+                x.resultado = REJEITADA
+                x.motivo = "Erro ao aplicar no ativo; o detalhe está no log."
     if aplicar:
         rodada.commit()
     else:

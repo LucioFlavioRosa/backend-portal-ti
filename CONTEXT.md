@@ -61,6 +61,11 @@ schemas, tabelas, views, jobs, pipelines, conexões e volumes. Só leitura e só
 recente; não é resposta nem sugestão, e a fonte da verdade continua sendo a ferramenta.
 _Evite_: inventário do Databricks, metadados (sozinho)
 
+**Importação da varredura**:
+Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, com o histórico e os
+relatórios guardados. Usa os mesmos importadores dos comandos.
+_Evite_: upload (sozinho), carga
+
 **Uso medido**:
 Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas pessoas usam e quantos
 acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).

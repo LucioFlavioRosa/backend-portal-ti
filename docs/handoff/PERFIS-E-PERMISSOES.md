@@ -42,6 +42,7 @@ datas". Fechar essa falha é o principal ganho do back.
 | `administra_acessos` | `/api/acessos*` |
 | `administra_dicionarios` | organização (torres, N2, áreas, pessoas) e vocabulários abertos |
 | `mantem_identificadores` | ver e editar os identificadores técnicos dos ativos e baixar o mapa (varreduras, V1). **Sem recorte de torre** |
+| `importa_varredura` | subir, simular e aplicar os CSVs da varredura pela tela e ver o histórico (U1). Só a Plataforma (0034) |
 
 **O selo tem uma regra própria, que não é bandeira:** aprova quem é o
 **aprovador** daquele ativo, ou seja, a pessoa ligada a `responsavel_tecnico_id`

@@ -14,6 +14,7 @@ from app.api import (
     diretorio,
     grafo,
     identificadores,
+    importacao_da_varredura,
     leituras,
     organizacao,
     qualidade,
@@ -103,6 +104,7 @@ def criar_app() -> FastAPI:
     app.include_router(varredura.rotas)
     app.include_router(uso.rotas)
     app.include_router(detalhes_da_varredura.rotas)
+    app.include_router(importacao_da_varredura.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])
     def saude() -> dict[str, str]:

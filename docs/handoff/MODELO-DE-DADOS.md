@@ -55,6 +55,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0031_sugestoes_da_varredura.sql` | origem `varredura` em `resposta` e `ativo_tecnologia`, com fonte e data; onde roda sugerido em `ativo`; `dependencia.a_confirmar`; `sugestao_descartada` e `sugestao_em_conflito` |
 | `0032_uso_medido.sql` | `uso_do_ativo` (uso medido, com data e origem), com gatilho de auditoria |
 | `0033_detalhes_da_varredura.sql` | `detalhe_da_varredura`: a fotografia dos objetos da varredura por ligação (D1) |
+| `0034_importacao_da_varredura_pela_tela.sql` | `importacao_da_varredura` (select, insert e update; não se apaga) e a bandeira `papel.importa_varredura` (Plataforma) (U1) |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -481,4 +482,18 @@ detalhe_da_varredura (
   unique (ativo_id, fonte, ligacao, objeto, nome)
 )                                      -- select, insert e delete: a importação apaga e insere
 index (ativo_id, fonte, ligacao), index (outro_id, fonte)
+```
+
+### Importação da varredura pela tela (0034, U1)
+
+```sql
+importacao_da_varredura (
+  id uuid pk, tipo (sugestoes|detalhes), nome_do_arquivo (1 a 255), sha256 (64 hex), tamanho > 0,
+  linhas >= 0, situacao (simulada|aplicada), resumo_da_simulacao jsonb, relatorio_da_simulacao bytea,
+  resumo_da_aplicacao jsonb, relatorio_da_aplicacao bytea, simulada_por → usuario, simulada_em,
+  aplicada_por → usuario, aplicada_em,
+  check: aplicada ⇔ aplicada_por, aplicada_em, resumo e relatório da aplicação preenchidos
+)                                      -- select, insert e update: o histórico não se apaga
+index (simulada_em desc)
+papel.importa_varredura boolean        -- só a Plataforma
 ```

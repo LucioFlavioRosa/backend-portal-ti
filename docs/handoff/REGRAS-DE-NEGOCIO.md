@@ -1097,3 +1097,25 @@ a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
 - **Leitura:** quem lê a ficha vê os detalhes. O ativo vê as ligações em que é qualquer uma das
   pontas (P72). A lista de objetos é paginada no back (100 por página), filtra por ligação,
   objeto, schema, ambiente (o que vem sem ambiente não some, P71) e nome sem acento nem caixa.
+
+### 15.6 Importação pela tela (U1)
+
+A Plataforma (bandeira `importa_varredura`) sobe pela tela o CSV que a conciliação gera, sem
+precisar de quem rode o comando. **As regras são as dos comandos:** o arquivo vai inteiro para o
+importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não muda nenhuma.
+
+- **O tipo sai do cabeçalho:** `ativo;alvo;valor;fonte;coletado_em` é sugestão;
+  `ativo;ligacao;objeto;nome;fonte;coletado_em` é detalhe. Outro cabeçalho, arquivo vazio, acima de
+  10 MB, sem `;`, fora de UTF-8 ou ilegível (célula grande demais, aspas sem fechar) recusam o
+  arquivo inteiro com a frase do que fazer. O back recusa o corpo acima de 11 MB antes de ler,
+  mesmo sem o nginx na frente.
+- **Dois passos:** subir sempre **simula** (nada muda nas fichas) e guarda o resultado no histórico.
+  **Aplicar** é outro clique, com o arquivo de novo: precisa ser o mesmo (SHA-256), simulado há até
+  24 horas e ainda não aplicado. O arquivo não fica guardado no portal; só o relatório.
+- **O resultado da aplicação vale**, e fica ao lado do da simulação: se o portal mudou entre um e
+  outro, os dois podem diferir.
+- **Uma aplicação por vez** (trava no banco). Na tela, a aplicação é uma transação só, com cada
+  ativo num savepoint: o erro de um não leva os outros.
+- **Histórico:** não se apaga. Guarda quem simulou e quando, quem aplicou e quando, as contagens e
+  os dois relatórios, que podem ser baixados. Falha inesperada num ativo sai com frase fixa: a
+  exceção, que pode trazer SQL e parâmetros, fica só no log.
