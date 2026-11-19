@@ -21,6 +21,13 @@ from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, 
 HOJE = RelogioDoSistema().hoje()
 
 
+@pytest.fixture(autouse=True)
+def _relogio_parado(monkeypatch):
+    # O portal lê o relógio a cada pedido; parado em HOJE, a meia-noite UTC no meio da suíte
+    # não deixa as datas do teste um dia atrás.
+    monkeypatch.setattr(RelogioDoSistema, "hoje", lambda _self: HOJE)
+
+
 def _uso(cliente, csrf, a, versao=0, **corpo):
     corpo.setdefault("sem_uso_90d", False)
     return cliente.put(f"/api/ativos/{a['id']}/uso", json={"versao": versao, **corpo}, headers=csrf)
