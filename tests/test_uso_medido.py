@@ -10,12 +10,22 @@ from sqlalchemy import select
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, UsoDoAtivo
 from app.casos_de_uso import medir_uso
 from app.dominio.erros import RegraViolada
+from app.dominio.relogio import RelogioDoSistema
 from app.dominio.uso import Medicao
 from app.dominio.varredura import Resultado
 from tests import apoio_de_ativos as apoio
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
 
-HOJE = date.today()
+# O "hoje" do portal, e não o da máquina: em Brasília depois das 21h, `date.today()` ainda
+# é a véspera da data em UTC que o portal usa, e os testes de data falhavam nessa janela.
+HOJE = RelogioDoSistema().hoje()
+
+
+@pytest.fixture(autouse=True)
+def _relogio_parado(monkeypatch):
+    # O portal lê o relógio a cada pedido; parado em HOJE, a meia-noite UTC no meio da suíte
+    # não deixa as datas do teste um dia atrás.
+    monkeypatch.setattr(RelogioDoSistema, "hoje", lambda _self: HOJE)
 
 
 def _uso(cliente, csrf, a, versao=0, **corpo):
