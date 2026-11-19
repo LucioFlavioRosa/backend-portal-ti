@@ -416,12 +416,12 @@
           "Valor sugerido pela Peers a partir dos dados disponíveis. Fica marcado até alguém confirmar."
         ],
         [
-          "Etiquetas [Inventário], [Q2]…",
-          "Mostram de onde veio cada informação: planilha das torres, questionários, entrevistas ou o próprio portal."
+          "De onde veio a informação",
+          "Cada informação da ficha mostra de onde veio: a planilha das torres, as entrevistas do levantamento ou o próprio portal."
         ],
         [
-          "Q2, Q4, Q6, Q7",
-          "Questionários e entrevistas do levantamento: Q2 = aplicações (respondido pelo responsável); Q4 = infraestrutura; Q6 = segurança; Q7 = dados e integração."
+          "Entrevistas do levantamento",
+          "As entrevistas feitas antes do portal, sobre o sistema, a infraestrutura, a segurança e os dados. O que foi respondido nelas aparece na ficha como dado da carga inicial."
         ]
       ]
     ],

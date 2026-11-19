@@ -354,6 +354,19 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 
 **Cartão de leitura** (PR 6): é a visão padrão de quem não pode editar a ficha. Mostra o que faz, situação, áreas e funções, responsáveis, torre e N2, onde roda, criticidade, como pedir acesso ou suporte, integrações (recebe de / envia para), tecnologias com a situação de suporte, e a plataforma-pai, os módulos e as extensões. Não mostra completude, "Faltando", divergências, botões de ajuste, histórico nem perguntas restritas.
 
+**Acabamento da ficha** (ajustes pós-teste, PR D):
+
+- Camada 1: uma linha por campo; quem responde vai ao lado, menor ("Responde: gestor da
+  torre"), sem repetir o nome do campo.
+- Proposta que veio do registro (criticidade derivada) tem uma etiqueta só: "Proposta a partir
+  do registro — confirme ou corrija".
+- "Ferramenta da automação" só aparece onde se aplica; fora disso, a linha some.
+- "Produto digital" só aparece na classificação da solução desenvolvida.
+- Glossário em linguagem comum, sem os códigos dos questionários (Q2, Q4…) nem etiquetas entre
+  colchetes (0029).
+- No registro, "Em qual ferramenta ou plataforma ele roda?" lista primeiro componentes técnicos
+  e produtos de mercado; módulos, extensões e painéis ficam fora.
+
 ### 5.3 Completude [`completude`]
 
 ```

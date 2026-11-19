@@ -1,6 +1,7 @@
 """O que as migrations semeiam bate com `docs/handoff/referencias`: o teste é a conferência."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -151,6 +152,13 @@ def test_glossario():
         (linha.grupo, linha.termo, linha.definicao)
         for linha in linhas("select * from termo_do_glossario order by ordem")
     ] == esperado
+
+
+def test_glossario_fala_a_lingua_de_quem_usa():
+    """Ajustes pós-teste, D5: sem os códigos dos questionários nem etiquetas entre colchetes."""
+    for linha in linhas("select termo, definicao from termo_do_glossario"):
+        texto = f"{linha.termo} {linha.definicao}"
+        assert not re.search(r"\bQ\d\b|\[[^\]]+\]", texto), texto
 
 
 def test_camadas_da_ficha_batem_com_a_referencia():
