@@ -65,6 +65,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | G1–G4 | Início = base = Tech for Business; fila; sem responsável | `test_uma_base_so.py` (152 / 41 / 21 na carga) |
 | G5 | toda dependência de infra está na simulação | `test_simulacao_de_parada.py` |
 | G6 | a simulação roda para todos, inclusive com ciclo | `test_simulacao_de_parada.py` |
+| G8 | módulo e extensão param com o pai, em cadeia; o descontinuado não | `test_simulacao_de_parada.py` + `test_o_que_roda_dentro_para_junto.py` |
 | G7 | filtro de torre vale em todas as leituras | `test_uma_base_so.py` |
 | I1 | nome exato duplicado impedido | `test_registrar_ativo.py` (409), inclusive com dois pedidos simultâneos |
 | I2 | 160 caracteres | `test_registrar_ativo.py` (o layout é do **front**) |
@@ -132,6 +133,16 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_registro_do_refinamento.py` | situação obrigatória e sem padrão; produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
 | `test_produto_digital_em_uma_pergunta.py` | a 0021: as três "sim" viram `produto = sim`, com algum "não" viram `nao`, incompletas e já convertidas ficam; as antigas continuam gravadas |
 | front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; situação no primeiro passo; passos e campos que somem no componente, no módulo e em quem tem ferramenta |
+
+### 3.4.1 Ajustes pós-teste, PR A — simulação e registro sobre plataforma
+
+| Arquivo | O que prova |
+|---|---|
+| `test_simulacao_de_parada.py` | A1: `dentro` sempre derruba, com nível e em cadeia; o filho não derruba o pai |
+| `test_o_que_roda_dentro_para_junto.py` | A1 pela API: `/api/impacto/{pai}` lista módulo e extensão com o caminho; descontinuado fica fora; a ficha mostra os dois lados; d3 não muda |
+| `test_registro_do_refinamento.py` | A2: low-code e robô sobre plataforma SaaS com a pergunta 3 = "Sim" gravam origem `derivada` e não nascem com divergência; com "Não", a divergência fica |
+| front `registro.test.tsx` | A2: plataforma SaaS marca a pergunta 3, com o nome dela no texto; plataforma fora do SaaS não marca |
+| front `impacto.test.tsx`, `dependencias.test.tsx` | A1: o caminho "roda dentro de"; a ficha do pai mostra o módulo e o põe em "Se parar, afeta" |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 

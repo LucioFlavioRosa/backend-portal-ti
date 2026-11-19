@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import select
 
-from app.banco.tabelas_ativos import Ativo, AtivoHospedagem, Dependencia
+from app.banco.tabelas_ativos import Ativo, AtivoHospedagem, Dependencia, Triagem
 from app.dominio.classificacao import (
     conferir_produto,
     e_produto_digital,
@@ -298,3 +298,58 @@ def test_componente_pode_vir_sem_gestao_e_os_outros_nao(cliente, sessao):  # noq
     r = cliente.post("/api/ativos", json=outro, headers=csrf)
     assert r.status_code == 422
     assert "gestão" in r.json()["detalhe"]
+
+
+# -- ajustes pós-teste, A2: a pergunta 3 marcada pela plataforma SaaS ----------------------
+
+ROBO = {"campo": "nao", "dentro": "nao", "uso": "a", "quem": "area"}
+
+
+@pytest.mark.parametrize(
+    ("respostas", "produto"), [(LOW_CODE, {"produto": "nao"}), (ROBO, {})], ids=["low_code", "robo"]
+)
+def test_sobre_plataforma_saas_a_pergunta_3_marcada_nao_gera_divergencia(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    respostas,
+    produto,
+):
+    csrf = _entrar(cliente, sessao)
+    plataforma = apoio.registrar(cliente, csrf, apoio.area(sessao).id, hospedagens=["saas"])
+    r = _post(
+        cliente,
+        csrf,
+        sessao,
+        respostas_do_registro=respostas,
+        ferramenta_id=plataforma["id"],
+        produto=produto,
+        triagem=["nao", "nao", "sim", "nao"],
+    )
+    assert r.status_code == 201, r.text
+    ficha = r.json()
+    assert ficha["paisagem"]["hospedagens"] == ["saas"]
+    assert "tri2" not in {d["id"] for d in ficha["divergencias"]}
+    origens = sessao.scalar(
+        select(Triagem.origens).where(Triagem.ativo_id == ficha["id"], Triagem.vigente)
+    )
+    assert origens[2] == "derivada"
+
+
+def test_quem_respondeu_nao_sobre_plataforma_saas_continua_com_a_divergencia(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    """Nenhuma triagem gravada é reescrita: a divergência mostra o que a pessoa disse."""
+    csrf = _entrar(cliente, sessao)
+    plataforma = apoio.registrar(cliente, csrf, apoio.area(sessao).id, hospedagens=["saas"])
+    r = _post(
+        cliente,
+        csrf,
+        sessao,
+        respostas_do_registro=LOW_CODE,
+        ferramenta_id=plataforma["id"],
+        produto={"produto": "nao"},
+        triagem=["nao", "nao", "nao", "nao"],
+    )
+    assert r.status_code == 201, r.text
+    assert "tri2" in {d["id"] for d in r.json()["divergencias"]}

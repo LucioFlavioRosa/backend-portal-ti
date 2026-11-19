@@ -15,6 +15,10 @@ def dados(origem, destino):
     return Aresta(origem=origem, destino=destino, tipo="dados")
 
 
+def dentro(pai, filho):
+    return Aresta(origem=pai, destino=filho, tipo="dentro")
+
+
 def test_g5_toda_dependencia_de_infra_derruba():
     r = simular("a", [infra("a", "b"), infra("a", "c")])
     assert set(r.param) == {"b", "c"}
@@ -127,3 +131,22 @@ def test_funcao_declarada_de_quem_caiu_em_cadeia_tambem_conta():
 def test_infra_sempre_derruba_mesmo_com_grau_informado():
     r = simular("a", [Aresta(origem="a", destino="b", tipo="infra", grau="degrada")])
     assert set(r.param) == {"b"}
+
+
+# -- o que roda dentro (ajustes pós-teste, A1) ----------------------------------------------
+
+
+def test_modulo_e_extensao_param_junto_com_o_pai():
+    r = simular("sap", [dentro("sap", "modulo"), dentro("sap", "extensao")])
+    assert set(r.param) == {"modulo", "extensao"}
+    assert {x.nivel for x in r.param.values()} == {1}
+    assert r.param["modulo"].via[0].tipo == "dentro"
+
+
+def test_o_que_roda_dentro_para_em_cadeia():
+    r = simular("sap", [dentro("sap", "modulo"), dentro("modulo", "extensao")])
+    assert r.param["extensao"].nivel == 2
+
+
+def test_o_filho_parar_nao_derruba_o_pai():
+    assert simular("modulo", [dentro("sap", "modulo")]).param == {}
