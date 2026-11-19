@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     SmallInteger,
     Text,
     func,
@@ -483,3 +484,29 @@ class DetalheDaVarredura(Tabela):
     importado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class ImportacaoDaVarredura(Tabela):
+    """Um arquivo subido pela tela (U1): a simulação e, depois, a aplicação. Não se apaga."""
+
+    __tablename__ = "importacao_da_varredura"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    tipo: Mapped[str] = mapped_column(Text)
+    nome_do_arquivo: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(Text)
+    tamanho: Mapped[int] = mapped_column(Integer)
+    linhas: Mapped[int] = mapped_column(Integer)
+    situacao: Mapped[str] = mapped_column(Text, server_default="simulada")
+    resumo_da_simulacao: Mapped[dict] = mapped_column(JSONB)
+    relatorio_da_simulacao: Mapped[bytes] = mapped_column(LargeBinary)
+    resumo_da_aplicacao: Mapped[dict | None] = mapped_column(JSONB)
+    relatorio_da_aplicacao: Mapped[bytes | None] = mapped_column(LargeBinary)
+    simulada_por: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("usuario.id")
+    )
+    simulada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    aplicada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    aplicada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

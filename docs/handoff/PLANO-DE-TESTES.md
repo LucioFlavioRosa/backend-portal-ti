@@ -211,6 +211,13 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_permissoes_por_rota.py` | as três rotas novas pedem `le_inventario` |
 
 **O arquivo real** (`detalhes_databricks_para_upload_v7.csv`, fora do repositório) foi importado na pilha de e2e, com os 25 códigos cadastrados: simulação com 24 `gravado`, aplicar grava 2.492 objetos, a segunda vez dá 24 `igual`; as 3 linhas rejeitadas são objetos repetidos (P68). O 4MDG tem 1 ligação com catálogo 2, schema 2 e tabela 19, e as 15 de `bronze.4mdg` vêm por acessos. O Databricks tem 24 ligações, não 29 (P72).
+### 3.11 Importação da varredura pela tela (U1)
+
+| Arquivo | O que prova |
+|---|---|
+| `test_importacao_pela_tela.py` | domínio sem banco: o tipo pelo cabeçalho (sugestões, detalhes, desconhecido, sem `;`), vazio e acima do teto, fora de UTF-8 com a frase do Excel, nome sem caminho, só se aplica o mesmo arquivo, uma vez e com simulação de até 24 horas. Pela API: só a Plataforma (Arquitetura, Responsável, Leitura e Gestor de torre → 403); simular não grava e aplicar grava, com contagens por resultado e por alvo; aplicar duas vezes → 409; outro arquivo → 422; simulação vencida → 422; detalhes pelo mesmo caminho; arquivo recusado inteiro; histórico com o nome limpo; relatório CSV sem a evidência; 404 sem importação |
+| `test_permissoes_por_rota.py` | as cinco rotas novas pedem `importa_varredura` |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |

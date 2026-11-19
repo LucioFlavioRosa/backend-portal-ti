@@ -26,7 +26,9 @@ ESPERA_MAXIMA_NA_FILA = 20.0
 ARQUIVOS_SIMULTANEOS = 8
 
 _SONDA = re.compile(r"^/api/saude$")
-_ARQUIVOS = re.compile(r"^/api/ativos/[^/]+/evidencias(/[^/]+)?$")
+_ARQUIVOS = re.compile(
+    r"^/api/(ativos/[^/]+/evidencias(/[^/]+)?|importacoes-da-varredura(/[^/]+/aplicacao)?)$"
+)
 _CORPO_DO_503 = json.dumps(
     {"detalhe": "Muitos acessos neste momento. Tente de novo em instantes."},
     ensure_ascii=False,

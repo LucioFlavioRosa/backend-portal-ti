@@ -166,6 +166,9 @@ class CabecalhosDeSegurancaMiddleware:
 #: em `app/api/importacoes.py::subir` logo apos ler o arquivo.
 _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/ativos/[^/]+/evidencias$"),
+    # Importação da varredura pela tela (U1): o CSV de detalhes passa de 1 MiB. O teto dela
+    # (10 MB) é o de `dominio/arquivo_da_varredura.TAMANHO_MAXIMO`, conferido na rota.
+    re.compile(r"^/api/importacoes-da-varredura(/[^/]+/aplicacao)?$"),
 )
 
 

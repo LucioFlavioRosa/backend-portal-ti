@@ -46,6 +46,8 @@ BANDEIRAS = (
     "administra_dicionarios",
     # Varreduras na plataforma, V1: sem recorte de torre.
     "mantem_identificadores",
+    # Importação da varredura pela tela (U1): sobe, simula e aplica os CSVs da conciliação.
+    "importa_varredura",
 )
 
 
@@ -72,6 +74,7 @@ class Papel:
     administra_acessos: bool = False
     administra_dicionarios: bool = False
     mantem_identificadores: bool = False
+    importa_varredura: bool = False
 
 
 @dataclass(frozen=True, slots=True)

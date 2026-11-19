@@ -1,0 +1,100 @@
+"""O arquivo que a Plataforma sobe pela tela (U1): de que tipo é e se pode ser lido.
+
+Regra pura. As regras de cada linha são as do importador de sugestões (V4) e do de detalhes
+(D1); aqui só se decide qual dos dois recebe o arquivo.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from datetime import datetime, timedelta
+
+from app.dominio.erros import Conflito, RegraViolada
+
+SUGESTOES = "sugestoes"
+DETALHES = "detalhes"
+
+#: As colunas que identificam cada arquivo. As listas completas são conferidas pelo importador.
+_MARCAS = {
+    SUGESTOES: {"ativo", "alvo", "valor", "fonte", "coletado_em"},
+    DETALHES: {"ativo", "ligacao", "objeto", "nome", "fonte", "coletado_em"},
+}
+
+#: Teto do arquivo. O de detalhes, com 50 mil linhas, fica em torno de 8 MB.
+TAMANHO_MAXIMO = 10 * 1024 * 1024
+
+#: Depois disso a fotografia do banco já pode ter mudado: simula de novo antes de aplicar.
+VALIDADE_DA_SIMULACAO = timedelta(hours=24)
+
+_NOME = re.compile(r"[^\w .,()\-]+", re.UNICODE)
+
+
+def conferir_tamanho(tamanho: int) -> None:
+    if tamanho <= 0:
+        raise RegraViolada("O arquivo está vazio.")
+    if tamanho > TAMANHO_MAXIMO:
+        raise RegraViolada(
+            f"O arquivo passa de {TAMANHO_MAXIMO // (1024 * 1024)} MB. "
+            "Divida em partes e suba uma de cada vez."
+        )
+
+
+def nome_limpo(nome: str | None) -> str:
+    """Só para mostrar no histórico: sem caminho e sem caractere estranho."""
+    base = (nome or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    base = _NOME.sub("_", base)[:255]
+    return base or "arquivo.csv"
+
+
+def decodificar(conteudo: bytes) -> str:
+    try:
+        return conteudo.decode("utf-8-sig")
+    except UnicodeDecodeError as erro:
+        raise RegraViolada(
+            "O arquivo não está em UTF-8. No Excel, salve como "
+            "“CSV UTF-8 (delimitado por vírgulas)”."
+        ) from erro
+
+
+def tipo_do_arquivo(texto: str) -> str:
+    """Pelo cabeçalho: sugestões (V4) ou detalhes (D1). Outro cabeçalho é recusado."""
+    primeira = next(iter(texto.splitlines()), "")
+    if ";" not in primeira:
+        raise RegraViolada(
+            "O arquivo precisa ser separado por ponto e vírgula (;), como o que o conciliador gera."
+        )
+    colunas = {c.strip().lower() for c in next(csv.reader(io.StringIO(primeira), delimiter=";"))}
+    achados = [tipo for tipo, marca in _MARCAS.items() if marca <= colunas]
+    if len(achados) != 1:
+        raise RegraViolada(
+            "Não reconheci o arquivo. Suba o sugestoes_para_upload.csv (colunas "
+            "ativo;alvo;valor;fonte;coletado_em;evidencia) ou o "
+            "detalhes_databricks_para_upload.csv "
+            "(colunas ativo;outro;ligacao;objeto;…), sem mudar o cabeçalho."
+        )
+    return achados[0]
+
+
+def conferir_aplicacao(
+    *,
+    situacao: str,
+    sha256_simulado: str,
+    sha256_enviado: str,
+    simulada_em: datetime,
+    agora: datetime,
+) -> None:
+    """Só se aplica o mesmo arquivo que foi simulado, uma vez, e com a simulação recente."""
+    if situacao == "aplicada":
+        raise Conflito(
+            "Este arquivo já foi aplicado. Para aplicar de novo, suba e simule outra vez."
+        )
+    if sha256_enviado != sha256_simulado:
+        raise RegraViolada(
+            "Este não é o mesmo arquivo que foi simulado. Simule de novo antes de aplicar."
+        )
+    if agora - simulada_em > VALIDADE_DA_SIMULACAO:
+        raise RegraViolada(
+            "A simulação tem mais de 24 horas e o portal pode ter mudado. Simule de novo."
+        )
