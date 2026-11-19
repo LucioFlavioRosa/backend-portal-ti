@@ -437,3 +437,23 @@ class SugestaoEmConflito(Tabela):
     registrado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class UsoDoAtivo(Tabela):
+    """O uso medido (V3): a medição mais recente vale; a anterior fica na auditoria."""
+
+    __tablename__ = "uso_do_ativo"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    pessoas_que_usam: Mapped[int | None] = mapped_column(Integer)
+    acessos_30d: Mapped[int | None] = mapped_column(Integer)
+    sem_uso_90d: Mapped[bool] = mapped_column(Boolean)
+    medido_em: Mapped[date] = mapped_column(Date)
+    origem: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str | None] = mapped_column(Text)
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+    atualizado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

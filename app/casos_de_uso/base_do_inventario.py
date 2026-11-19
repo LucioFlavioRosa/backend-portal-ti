@@ -39,7 +39,7 @@ from app.banco.tabelas_vocabulario import (
     Profundidade,
     ToleranciaParada,
 )
-from app.casos_de_uso import consultar_varredura
+from app.casos_de_uso import consultar_uso, consultar_varredura
 from app.casos_de_uso.consultar_dependencias import lado_da_ligacao, outro_da_ligacao
 from app.casos_de_uso.ler_ficha import (
     FONTES_DA_FERRAMENTA,
@@ -199,6 +199,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     for s in sessao.scalars(select(SugestaoEmConflito)):
         em_conflito[s.ativo_id].append(s)
     assuntos = consultar_varredura.assuntos_do_catalogo(perguntas)
+    usos = consultar_uso.todas(sessao)
+    situacoes = consultar_uso.rotulos_de_situacao(sessao)
 
     ligacoes: dict[UUID, list[Ligacao]] = defaultdict(list)
     trocam: dict[UUID, set] = defaultdict(set)
@@ -347,6 +349,10 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                     a.hospedagem_confirmada,
                     assuntos,
                 ),
+                situacao=a.situacao,
+                rotulos_de_situacao=situacoes,
+                uso=usos.get(a.id),
+                hoje=hoje,
             )
         )
         titulos = tuple(d.titulo for d in abertas(achadas, resolvidas.get(a.id, ())))
@@ -457,6 +463,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 responsavel_tecnico_id=a.responsavel_tecnico_id,
                 responsavel_negocio_id=a.responsavel_negocio_id,
                 hospedagem_da_varredura=consultar_varredura.hospedagem_da_varredura(a),
+                sem_uso_90d=bool(usos.get(a.id) and usos[a.id].sem_uso_90d),
                 a_confirmar=(
                     a_confirmar.get(a.id, 0)
                     + origens.count(ORIGEM_DA_VARREDURA)

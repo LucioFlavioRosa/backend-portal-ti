@@ -47,6 +47,8 @@ class AtivoDaBase(BaseModel):
     sem_responsavel: bool
     #: Sugestões da varredura que esperam confirmação (V2).
     a_confirmar: int = 0
+    #: A medição de uso mais recente diz sem uso há mais de 90 dias (V3).
+    sem_uso_90d: bool = False
 
 
 class Numero(BaseModel):

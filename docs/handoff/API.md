@@ -251,6 +251,20 @@ dependencias, total}`. A divergência `varredura-<pergunta>` ou `varredura-hospe
 pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/resolucao`.
 `GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
 `a_confirmar` (quantas). `GET /api/inicio` traz `numeros.sugestoes_da_varredura` e o sinal `sugestoes_da_varredura` em Pendências, com a lista de ativos.
+
+## Uso medido (varreduras, V3)
+
+REGRAS §15.3.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| PUT | `/api/ativos/{id}/uso` | edição | `{pessoas_que_usam?, acessos_30d?, sem_uso_90d, medido_em?, versao}`; `versao` é a do uso, 0 se ainda não há medição. Grava `declarada`, com hoje se `medido_em` não vier. Devolve a ficha. Incoerente ou no futuro → 422; versão antiga → 409. Não muda a `versao` do ativo |
+
+A ficha traz `uso: {pessoas_que_usam, acessos_30d, sem_uso_90d, medido_em, origem, fonte,
+antiga, versao}` ou `null`. `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
+e cada linha traz `sem_uso_90d`; `GET /api/inicio` traz o sinal `sem_uso_90d` (P67). A divergência
+`uso-situacao` corrige pela opção `substituicao`. As contagens vão até 2.147.483.647.
+
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

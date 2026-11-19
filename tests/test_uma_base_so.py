@@ -490,8 +490,9 @@ def test_a_base_tem_numero_fixo_de_consultas(sessao, cliente, csrf, area):
         base_do_inventario.carregar(sessao)
     finally:
         event.remove(conexao, "before_cursor_execute", anotar)
-    # 26: a sugestão da varredura em conflito (V2) é uma leitura a mais, a mesma para a base toda.
-    assert len(consultas) <= 26
+    # 26: a sugestão da varredura em conflito (V2); 28: o uso medido e os rótulos de situação (V3).
+    # Cada uma é uma leitura só, a mesma para a base toda.
+    assert len(consultas) <= 28
 
 
 # -- telas --------------------------------------------------------------------------------

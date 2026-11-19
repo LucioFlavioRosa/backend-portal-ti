@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 
+from app.dominio.uso import Medicao, recente_para_divergir
 from app.dominio.varredura import (
     ConflitoDaVarredura,
     assinatura,
@@ -96,6 +98,11 @@ class FatosDaFicha:
     sistemas_que_trocam_dados: int = 0
     #: As sugestões da varredura que não gravaram porque a ficha diz outra coisa (§15.2).
     varredura: Sequence[ConflitoDaVarredura] = ()
+    #: Uso medido (V3) contra a situação do ativo; `hoje` decide se a medição é recente.
+    situacao: str | None = None
+    rotulos_de_situacao: Mapping[str, str] = field(default_factory=dict)
+    uso: Medicao | None = None
+    hoje: date | None = None
 
 
 @dataclass(frozen=True)
@@ -304,12 +311,55 @@ def _da_varredura(c: ConflitoDaVarredura) -> Divergencia | None:
     )
 
 
+def _uso_e_situacao(f: FatosDaFicha) -> Divergencia | None:
+    """Só medição recente (até 120 dias). As correções respeitam a P23 e a desativação (P61)."""
+    m = f.uso
+    if m is None or f.hoje is None or not recente_para_divergir(m.medido_em, f.hoje):
+        return None
+    rotulo = f.rotulos_de_situacao.get(f.situacao or "", f.situacao)
+    if f.situacao == "em-uso" and m.sem_uso_90d:
+        descricao = (
+            f"A medição de {m.medido_em:%d/%m/%Y} indica que ele está sem uso há mais de 90 dias, "
+            f"mas a situação é {rotulo}."
+        )
+        # Descontinuar é pela desativação, com motivo e substituto: não é opção daqui.
+        opcoes = (
+            OpcaoDeCorrecao(
+                "substituicao",
+                "campo",
+                f"Mudar a situação para “{_rotulo_de(f, 'substituicao', 'Em substituição')}”",
+                {"situacao": "substituicao"},
+            ),
+        )
+    elif f.situacao == "desativado" and (m.acessos_30d or 0) > 0:
+        descricao = (
+            f"Ele está como {rotulo}, mas teve {m.acessos_30d} acessos nos últimos 30 dias."
+        )
+        opcoes = ()  # P23: o descontinuado não volta; resta manter com justificativa (P61).
+    else:
+        return None
+    return Divergencia(
+        id="uso-situacao",
+        camada=3,
+        titulo="Uso medido × situação",
+        descricao=descricao,
+        fontes=("Uso medido", "Camada 1"),
+        assinatura=f"{f.situacao}|{m.medido_em.isoformat()}|{m.sem_uso_90d}|{m.acessos_30d}",
+        opcoes=opcoes,
+    )
+
+
+def _rotulo_de(f: FatosDaFicha, codigo: str, padrao: str) -> str:
+    return f.rotulos_de_situacao.get(codigo, padrao)
+
+
 def divergencias(f: FatosDaFicha) -> list[Divergencia]:
     """`tol-q2` (§8.4) depende da carga e está suspensa enquanto ela não existir."""
     achadas = _da_triagem(f)
     for extra in (
         _criticidade_e_tolerancia(f),
         _gestao_e_quem_sustenta(f),
+        _uso_e_situacao(f),
         *(_da_varredura(c) for c in f.varredura),
     ):
         if extra:

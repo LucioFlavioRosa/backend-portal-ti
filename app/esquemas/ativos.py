@@ -13,6 +13,7 @@ from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.identificadores import IdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
+from app.esquemas.uso import UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
 ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
@@ -490,6 +491,8 @@ class Ficha(BaseModel):
     identificadores: list[IdentificadorSaida] | None = None
     #: O que veio das varreduras e espera confirmação (V2).
     a_confirmar: AConfirmarSaida = Field(default_factory=AConfirmarSaida)
+    #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
+    uso: UsoSaida | None = None
 
     @model_serializer(mode="wrap")
     def _sem_identificadores_para_quem_nao_ve(self, handler: SerializerFunctionWrapHandler):

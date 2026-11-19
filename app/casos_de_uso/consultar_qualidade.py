@@ -22,7 +22,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_organizacao import Pessoa
 from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, Profundidade, ToleranciaParada
-from app.casos_de_uso import consultar_varredura
+from app.casos_de_uso import consultar_uso, consultar_varredura
 from app.dominio.catalogo import nome_da_tecnologia
 from app.dominio.divergencias import Divergencia, FatosDaFicha, abertas, divergencias
 from app.dominio.identidade import UsuarioAtual
@@ -149,6 +149,10 @@ def _abertas(
                 a.hospedagem_confirmada,
                 consultar_varredura.assuntos_das_perguntas(sessao),
             ),
+            situacao=a.situacao,
+            rotulos_de_situacao=consultar_uso.rotulos_de_situacao(sessao),
+            uso=consultar_uso.medicao(sessao, a.id),
+            hoje=_SISTEMA.hoje(),
         )
     )
     if not achadas:

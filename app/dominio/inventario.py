@@ -86,6 +86,8 @@ class AtivoNaBase:
     hospedagem_da_varredura: bool = False
     #: Sugestões da varredura que esperam confirmação.
     a_confirmar: int = 0
+    #: A medição de uso mais recente diz que ele está sem uso há mais de 90 dias (V3).
+    sem_uso_90d: bool = False
 
     @property
     def critico(self) -> bool:

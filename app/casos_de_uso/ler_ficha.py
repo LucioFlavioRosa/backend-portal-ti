@@ -30,6 +30,7 @@ from app.casos_de_uso import (
     consultar_catalogo,
     consultar_identificadores,
     consultar_qualidade,
+    consultar_uso,
     consultar_varredura,
 )
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
@@ -70,6 +71,7 @@ from app.dominio.politica import (
     pode_pedir_reclassificacao,
     pode_resolver_divergencia,
 )
+from app.dominio.relogio import RelogioDoSistema
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.dominio.varredura import PENDENCIA as PENDENCIA_DA_VARREDURA
 from app.esquemas.ativos import (
@@ -626,6 +628,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         a_confirmar=consultar_varredura.a_confirmar(
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),
+        uso=consultar_uso.do_ativo(sessao, a.id, RelogioDoSistema().hoje()),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[
             _resumo(p)
