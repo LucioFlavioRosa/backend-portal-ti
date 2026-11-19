@@ -1045,3 +1045,27 @@ usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem c
 - **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
 - Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como
   está; o número medido aparece ao lado dela só como referência.
+
+### 15.4 Importador da varredura (V4)
+
+`python -m app.comandos.importar_varredura --arquivo sugestoes.csv` simula; com `--aplicar`,
+grava. Roda como os outros comandos, com a identidade do contêiner e sem segredo. O CSV é `;`,
+UTF-8 com BOM e cabeçalho `ativo;alvo;valor;fonte;coletado_em;evidencia`.
+
+- **Ativo:** o código, o id ou um identificador técnico `tipo:valor` que aponte para um ativo
+  só, contando os que o próprio arquivo cria. Compartilhado → linha rejeitada, "informe o código".
+- **Alvo:** `resposta:<pergunta>` (as mesmas regras do PUT de respostas), `hospedagem` (códigos
+  separados por `|`), `tecnologia` (`chave_normalizada` do catálogo; fora dele, "cadastre no
+  catálogo primeiro": o importador não cria tecnologia), `dependencia` (JSON `tipo`, `sentido`,
+  `outro`, `fluxo`; só `dados` e `infra`, P64), `uso` (JSON do V3) e `identificador`
+  (`tipo:valor`, com o formato do V1).
+- **Evidência:** até 200 caracteres, sem e-mail, IP (v4 ou v6) nem nada com cara de senha, chave ou token;
+  senão, a linha é recusada e a evidência não volta no relatório.
+- Aplica o V2 e o V3: nunca sobrescreve gente (abre divergência), respeita o descartado e deixa a
+  coleta mais nova valer. **Idempotente:** o mesmo arquivo de novo não escreve nada.
+- **Transação por ativo:** o erro de um não impede os outros. **Histórico:** um evento por ativo
+  e por rodada (fonte e data), só quando algo novo entrou: "Varredura Databricks de 04/11/2026:
+  3 sugestões, 1 divergência".
+- **Relatório** sempre, simulando ou aplicando, em `relatorio_<arquivo>.csv`: uma linha por
+  linha de entrada, com `resultado` (`sugerida`, `igual`, `substituiu_varredura_anterior`,
+  `divergencia_aberta`, `ja_descartada`, `rejeitada`) e `motivo`.

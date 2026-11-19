@@ -43,6 +43,11 @@ A leitura periódica de uma ferramenta da plataforma (Entra ID, Azure, Databrick
 para os ativos, o que a ferramenta sabe deles. Cada rodada tem fonte e data de coleta.
 _Evite_: scan, IA, detecção, automático
 
+**Rodada da varredura**:
+O que uma fonte coletou numa data (a Databricks de 04/11/2026, por exemplo). O importador grava um
+evento por ativo e por rodada, e a coleta mais nova substitui a anterior da mesma fonte.
+_Evite_: execução, job, scan
+
 **Sugestão da varredura**:
 O que uma varredura indica para um ativo e que ainda espera uma pessoa confirmar, corrigir ou
 descartar. Aparece na ficha com a fonte e a data, mas não é resposta, não gera derivado nem
