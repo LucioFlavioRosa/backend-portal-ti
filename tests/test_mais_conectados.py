@@ -53,8 +53,16 @@ def test_ordena_por_conexoes_e_respeita_o_limite(cliente, csrf, area, sessao):
     assert conexoes == sorted(conexoes, reverse=True)
     assert [x["id"] for x in lista].index(a["id"]) < [x["id"] for x in lista].index(b["id"])
     assert len(_lista(cliente, limite=1)) == 1
-    # Sem limite, são 12.
-    assert len(cliente.get("/api/dependencias/mais-conectadas").json()) <= 12
+
+
+def test_sem_limite_sao_12(cliente, csrf, area, sessao):
+    # 13 sistemas ligados em fila: há mais de 12 com conexão, e a resposta corta em 12.
+    fila = [_ativo(cliente, csrf, area) for _ in range(13)]
+    for origem, destino in zip(fila, fila[1:], strict=False):
+        _ligar(sessao, origem, destino)
+    r = cliente.get("/api/dependencias/mais-conectadas")
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 12
     assert cliente.get("/api/dependencias/mais-conectadas", params={"limite": 0}).status_code == 422
 
 

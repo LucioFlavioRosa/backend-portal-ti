@@ -116,7 +116,7 @@ def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
     assert sem.json()["paisagem"]["situacao"] == "em-uso"
     com = _post(cliente, csrf, sessao, situacao="em-uso")
     assert com.status_code == 201, com.text
-    for outra in ("implementacao", "substituicao", "desativado", "confirmar", "inventada"):
+    for outra in ("implementacao", "substituicao", "desativado", "confirmar", "inventada", None):
         r = _post(cliente, csrf, sessao, situacao=outra)
         assert r.status_code == 422, outra
         assert r.json()["detalhe"] == "Só se registram ativos em produção."

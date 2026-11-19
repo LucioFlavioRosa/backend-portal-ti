@@ -112,7 +112,8 @@ class RegistroDeAtivo(BaseModel):
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
-    situacao: str = "em-uso"
+    #: Aceita nulo para que ele caia na mensagem do caso de uso, não na genérica do schema.
+    situacao: str | None = "em-uso"
     #: A plataforma em que roda: automação, dados e low-code.
     ferramenta_id: UUID | None = None
     #: Só no componente: cada sistema escolhido depende dele.
