@@ -139,6 +139,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/ativos/{id}/dependencias"): "le_inventario",
     ("PUT", "/api/ativos/{id}/dependencias"): EDICAO,
     ("GET", "/api/dependencias"): "le_inventario",
+    ("GET", "/api/dependencias/mais-conectadas"): "le_inventario",
     ("GET", "/api/impacto/{id}"): "le_inventario",
     ("GET", "/api/tecnologias"): "le_inventario",
     ("GET", "/api/tecnologias/{tid}"): "le_inventario",

@@ -241,6 +241,15 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | front `e2e/quem-usa-para-que-serve.spec.ts` | em 375px os blocos ficam um embaixo do outro, sem rolagem lateral; no desktop, lado a lado; cadastrar pelos dois blocos e a ficha mostrar `Quem usa (áreas)`, `Para que serve (funções de negócio)` e o card `Para que serve` |
 | front `ficha/__tests__/ficha.test.tsx` | o histórico diz `"Quem usa" alterado` |
 
+### 3.14 Daily de 19/11/2026
+
+| Arquivo | O que prova |
+|---|---|
+| `test_mais_conectados.py` | as conexões contam as duas pontas e separam as "a confirmar"; a ordem por conexões e o limite (12 sem parâmetro, 422 abaixo de 1); o filtro de status; quem não tem dependência não aparece; quem não lê o inventário recebe 403 |
+| `test_permissoes_por_rota.py` | `GET /api/dependencias/mais-conectadas` pede `le_inventario`, como `/impacto` |
+| `test_uma_base_so.py` | o Início diz "Base: N sistemas ativos" |
+| front `app`, `capabilities`, `organizacao`, `tecnologia`, `dependencias` | o menu do MVP; Tech for Tech com duas visões; uma cor só, totais e clique direto na caixa; o status Ativos/Inativos; as caixas por torre; os sistemas mais conectados |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |

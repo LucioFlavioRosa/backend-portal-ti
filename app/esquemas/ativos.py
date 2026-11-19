@@ -426,6 +426,18 @@ class CoberturaSaida(BaseModel):
     informam_para: int
 
 
+class MaisConectadoSaida(BaseModel):
+    """Um sistema na lista "Sistemas com mais conexões" das Interdependências."""
+
+    id: UUID
+    nome: str
+    #: Dependências nas duas pontas, confirmadas e "a confirmar".
+    conexoes: int
+    #: Quantas delas ainda são sugestão da varredura a confirmar.
+    a_confirmar: int
+    criticidade: str | None
+
+
 class ImpactoSaida(BaseModel):
     id: UUID
     nome: str

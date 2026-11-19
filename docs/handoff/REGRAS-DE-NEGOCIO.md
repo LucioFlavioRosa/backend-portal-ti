@@ -504,6 +504,8 @@ resposta muda:
 
 O mapa `resposta → ativo provedor` é tabela, não constante.
 
+**Sistemas com mais conexões** (daily de 19/11/2026): a tela das Interdependências, sem sistema escolhido, mostra os 12 sistemas da base com mais dependências registradas. Conta as duas pontas de cada ligação, as confirmadas e as "a confirmar" (o cartão diz quantas são a confirmar), e a ligação de um ativo com ele mesmo conta uma vez. Segue o filtro de torre e de status da base: a ligação com quem está fora conta para quem está dentro. Sem nenhuma dependência registrada, o bloco não aparece.
+
 ### 7.3 Simulação de parada
 
 A entrada é um ativo. O cálculo:
