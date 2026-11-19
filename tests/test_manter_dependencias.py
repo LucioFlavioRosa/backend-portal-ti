@@ -122,7 +122,7 @@ def test_d3_mostra_o_grau():
         [("Faturamento", "para")],
         Marcas(),
     )
-    assert r["d3"] == "Sistemas: A (degrada) · Funções: Faturamento"
+    assert r["d3"] == "Sistemas: A (degrada) · Funções de negócio: Faturamento"
 
 
 def test_quem_depende_de_mim_nao_responde_o_meu_d2():

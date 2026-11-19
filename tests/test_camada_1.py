@@ -329,13 +329,16 @@ def test_funcoes(cliente, sessao, ficha):
     )
     assert r.status_code == 200, r.text
     assert sorted(r.json()["paisagem"]["funcoes"]) == ["P001", "P002"]
-    assert {c["chave"]: c["situacao"] for c in r.json()["camada_1"]}["funcoes"] == "ok"
+    campo = {c["chave"]: c for c in r.json()["camada_1"]}["funcoes"]
+    assert campo["situacao"] == "ok"
+    assert campo["nome"] == "Funções de negócio (Mapa de Capabilities)"
     invalida = cliente.put(
         url,
         json={"funcoes": ["NAO"], "funcoes_confirmadas": False, "versao": r.json()["versao"]},
         headers=csrf,
     )
     assert invalida.status_code == 422
+    assert invalida.json()["detalhe"] == "Escolha funções de negócio do Mapa de Capabilities."
 
 
 def test_hospedagem_e_tecnologias_que_nao_se_aplicam_a_saas(cliente, sessao, ficha):

@@ -74,7 +74,7 @@ CAMPOS_DA_CAMADA_1 = {
     "n2": ("N2 da torre e owner", "Gestor da torre"),
     "area": ("Área usuária", "Gestor da torre"),
     "situacao": ("Status", "Responsável técnico"),
-    "funcoes": ("Funções do mapa de processos", "Responsável de negócio"),
+    "funcoes": ("Funções de negócio (Mapa de Capabilities)", "Responsável de negócio"),
     "onde_roda": ("Onde roda", "Responsável técnico"),
     "responsavel_negocio": ("Responsável de negócio", "Gestor da torre"),
     "criticidade": ("Criticidade", "Responsável de negócio"),

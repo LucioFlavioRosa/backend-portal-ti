@@ -444,7 +444,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         raise RegraViolada("Escolha uma torre cadastrada.")
     funcoes = set(dados.funcoes)
     if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(funcoes)))) != funcoes:
-        raise RegraViolada("Escolha funções do mapa de processos.")
+        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
     hospedagens = set(dados.hospedagens)
     # "A confirmar" é a falta de resposta: quem não sabe não manda nada.
     respostas_de_onde_roda = set(
