@@ -28,6 +28,7 @@ from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.casos_de_uso import (
     consultar_catalogo,
+    consultar_detalhes_da_varredura,
     consultar_identificadores,
     consultar_qualidade,
     consultar_uso,
@@ -629,6 +630,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),
         uso=consultar_uso.do_ativo(sessao, a.id, RelogioDoSistema().hoje()),
+        detalhes_da_varredura=consultar_detalhes_da_varredura.na_ficha(sessao, a.id),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[
             _resumo(p)

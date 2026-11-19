@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
+from app.esquemas.detalhes_da_varredura import DetalhesNaFicha
 from app.esquemas.identificadores import IdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
@@ -493,6 +494,8 @@ class Ficha(BaseModel):
     a_confirmar: AConfirmarSaida = Field(default_factory=AConfirmarSaida)
     #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
     uso: UsoSaida | None = None
+    #: Detalhes da varredura (D1): mostra ou esconde o botão. Nulo sem nenhum detalhe.
+    detalhes_da_varredura: DetalhesNaFicha | None = None
 
     @model_serializer(mode="wrap")
     def _sem_identificadores_para_quem_nao_ve(self, handler: SerializerFunctionWrapHandler):

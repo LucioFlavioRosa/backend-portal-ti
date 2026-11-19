@@ -1069,3 +1069,31 @@ UTF-8 com BOM e cabeçalho `ativo;alvo;valor;fonte;coletado_em;evidencia`.
 - **Relatório** sempre, simulando ou aplicando, em `relatorio_<arquivo>.csv`: uma linha por
   linha de entrada, com `resultado` (`sugerida`, `igual`, `substituiu_varredura_anterior`,
   `divergencia_aberta`, `ja_descartada`, `rejeitada`) e `motivo`.
+
+### 15.5 Detalhes da varredura (D1)
+
+A fotografia dos objetos que a varredura encontrou em cada ligação do ativo: catálogos, schemas,
+tabelas e views, jobs, pipelines, conexões e volumes, com a data da coleta. **Só leitura:** não
+entra em completude, pendência, divergência, selo nem Avaliação. A fonte da verdade continua sendo
+a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
+
+- **Entrada:** só pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
+  <csv> [--aplicar]`, separado do importador do V4. Não há rota de escrita.
+- **Uma coleta por (ativo, fonte):** a mais nova apaga a anterior inteira e insere, na mesma
+  transação; a mais antiga é ignorada (`ignorado_mais_antigo`); a mesma de novo é `igual` e não
+  escreve nada. Mesma data com outro conteúdo substitui (P69). Duas datas para o mesmo ativo no
+  arquivo rejeitam o ativo.
+- **Linha rejeitada, o resto segue:** código de ativo ou da outra ponta inexistente, valor fora das
+  listas, número que não é inteiro ≥ 0, data fora de AAAA-MM-DD, e-mail ou IP no `nome` ou no
+  `detalhe`, objeto repetido na mesma ligação (fica a primeira linha, P68). Mais de 50 mil linhas
+  recusa o arquivo.
+- **Transação por ativo:** aplicando, o commit vem depois de cada ativo; simulando, só se lê e se
+  compara, sem escrita nenhuma. **Relatório** sempre, inclusive com o arquivo recusado: uma linha
+  por ativo (`gravado`, `igual`, `ignorado_mais_antigo`, `rejeitado`, também quando todas as
+  linhas dele caíram) e uma por linha rejeitada, só com o número, o motivo e o que passou pela
+  validação; o que a linha trouxe de errado não volta no relatório.
+- **Histórico:** um evento por ativo e por importação que gravou: "Detalhes do Databricks
+  atualizados (coleta de 04/11/2026: 2 schemas, 19 tabelas)".
+- **Leitura:** quem lê a ficha vê os detalhes. O ativo vê as ligações em que é qualquer uma das
+  pontas (P72). A lista de objetos é paginada no back (100 por página), filtra por ligação,
+  objeto, schema, ambiente (o que vem sem ambiente não some, P71) e nome sem acento nem caixa.

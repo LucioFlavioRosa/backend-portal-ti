@@ -54,6 +54,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0030_identificadores_tecnicos.sql` | `tipo_de_identificador` (dicionário, 7 tipos com formato e exemplo), `ativo_identificador` (select, insert e delete; sem gatilho de auditoria) e a bandeira `papel.mantem_identificadores` (Arquitetura e Plataforma) (varreduras, V1) |
 | `0031_sugestoes_da_varredura.sql` | origem `varredura` em `resposta` e `ativo_tecnologia`, com fonte e data; onde roda sugerido em `ativo`; `dependencia.a_confirmar`; `sugestao_descartada` e `sugestao_em_conflito` |
 | `0032_uso_medido.sql` | `uso_do_ativo` (uso medido, com data e origem), com gatilho de auditoria |
+| `0033_detalhes_da_varredura.sql` | `detalhe_da_varredura`: a fotografia dos objetos da varredura por ligação (D1) |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -466,4 +467,18 @@ uso_do_ativo (
   -- fonte_so_da_varredura: origem = varredura ⇔ fonte preenchida
   -- uso_coerente: sem uso há 90 dias ⇒ sem acessos no mês
 )                                      -- select, insert e update; gatilho de auditoria
+```
+
+### Detalhes da varredura (0033, D1)
+
+```sql
+detalhe_da_varredura (
+  id uuid pk, ativo_id → ativo, outro_id → ativo (a outra ponta), fonte (databricks),
+  coletado_em date, ligacao (3 a 200), objeto (catalogo|schema|conexao|pipeline|job|volume|tabela|view),
+  schema_pai, nome (1 a 500), ambiente (prd|qas|dev), atualizado_ou_executado_em date,
+  execucoes_90d, ultimo_resultado, acessos_90d, pessoas_90d, servicos_90d (inteiros ≥ 0),
+  detalhe (até 300), importado_em,
+  unique (ativo_id, fonte, ligacao, objeto, nome)
+)                                      -- select, insert e delete: a importação apaga e insere
+index (ativo_id, fonte, ligacao), index (outro_id, fonte)
 ```
