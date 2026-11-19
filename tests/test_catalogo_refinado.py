@@ -14,7 +14,7 @@ from app.dominio.perguntas import (
 from tests.apoio_de_perguntas import CATALOGO, POR_ID
 
 RETIRADAS = {"o7", "i2", "i12", "i7", "s5", "b1", "c2", "e2", "o6", "a5"}
-RESTRITAS = {"d4", "o9", "o10", "s6", "s8", "t1", "t2", "c3", "e3", "i9"}
+RESTRITAS = {"d4", "o9", "o10", "s6", "s8", "t2", "c3", "e3", "i9"}
 
 
 def contexto(

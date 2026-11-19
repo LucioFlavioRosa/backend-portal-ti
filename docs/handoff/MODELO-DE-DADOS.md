@@ -47,6 +47,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0022_como_pedir_acesso_ou_suporte.sql` | `ativo.acesso_suporte_url` | refinamento, PR 5 |
 | `0023_ajustes_da_analise_de_campos.sql` | tipo `numero`; t1 restrita; o9, o10, a6 e a7 no lugar de o6 e a5; retirada guarda `restrita_a`; conversão de o5 | análise dos campos |
 | `0024_documentacao_anexada_e_faixas.sql` | i10 aceita evidência, sem link; faixas da o9 sem sobreposição; o10 depois da o9; o5 com espaço de milhar | análise dos campos |
+| `0026_unidades_controladas_voltam_para_a_ficha.sql` | t1 volta para a ficha (`destino = ficha`, sem `restrita_a`): obrigatória na Intermediária da TO; t2 segue restrita (ajustes pós-teste, B1) |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede

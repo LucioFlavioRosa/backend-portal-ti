@@ -339,11 +339,8 @@
    "dica_por_gestao": null,
    "dica_por_natureza": null,
    "ordem": 7,
-   "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "destino": "ficha",
+   "restrita_a": null,
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,

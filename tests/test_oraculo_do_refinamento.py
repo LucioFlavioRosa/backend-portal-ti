@@ -73,8 +73,8 @@ CASOS = [
             hospedagens=("unidades",),
             criticidade="Alta",
         ),
-        # t1 ficou restrita (análise dos campos, 17/11/2026): não é pedida a quem preenche.
-        {"d1", "d3", "o3", "i11", "s4", "i5", "i8", "o2", "s1", "s3"},
+        # A t1 voltou a ser pedida na Intermediária (ajustes pós-teste, B1).
+        {"d1", "d3", "t1", "o3", "i11", "s4", "i5", "i8", "o2", "s1", "s3"},
         id="F-supervisorio-da-eta",
     ),
 ]

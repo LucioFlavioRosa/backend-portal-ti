@@ -111,7 +111,10 @@ quem construiu. A pergunta some quando as anteriores já decidem (por exemplo,
 "quem construiu" não aparece para componente e dados). "Não sei" não encerra a
 sequência: as seguintes ainda são perguntadas, para a fila saber tudo o que
 falta. O rodapé cobra a pergunta da tela. O nome do fornecedor aparece com
-`quem` = `fornecedor` ou `fabrica` e na extensão de terceiro.
+`quem` = `fornecedor` ou `fabrica` e na extensão de terceiro. Na automação
+operacional (TO) e nos dados, que pulam "quem construiu", ele vem como
+**"Fornecedor (opcional)"** no fim da Natureza (ajustes pós-teste, B7). Vai em
+`respostas_do_registro.fornecedor`, e a `o4` o reaproveita como nos demais.
 
 **Pergunta faltando** devolve `falta` (o passo não avança). **"Não sei"**
 devolve `confirmar` e o registro conclui: o ativo nasce **sem natureza**, entra
@@ -158,7 +161,8 @@ existe para o front não duplicar a regra.
 O **componente técnico é sempre `ti`**: o passo não aparece, e o servidor grava
 `ti` mesmo que venha outro valor. O módulo **escolhe** a gestão como os demais
 (decisão do dono do produto em 17/11/2026, contra o README, que pedia herdar do
-pai).
+pai). Os ajustes pós-teste (B3) pediram de novo pular o passo; o dono do produto
+manteve a decisão de 17/11 em 18/11/2026 (P32).
 
 **Alcance** (README de refinamento de campos, PR 4):
 
@@ -168,7 +172,7 @@ pai).
 | **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
 | Funções de negócio (opcional) | todos, menos componente |
 | **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
-| Onde roda | não se pergunta no módulo e na extensão (herdam do principal) nem na automação, nos dados e no low-code (vêm da plataforma). Com ferramenta, o ativo nasce com o onde roda da plataforma; mandar `hospedagens` junto → 422 |
+| Onde roda | não se pergunta no módulo e na extensão (herdam do principal) nem na automação, nos dados e no low-code com ferramenta (vêm da plataforma). Com ferramenta, o ativo nasce com o onde roda da plataforma; mandar `hospedagens` junto → 422. **Com a ferramenta em branco**, "Onde ele roda?" aparece logo abaixo dela, na mesma tela, e grava a hospedagem (ajustes pós-teste, B5) |
 | **Produto digital** | uma pergunta, `produto` = `sim`/`nao`: "É gerido como produto digital, com uma pessoa que decide as prioridades?". Só para `desenvolvida`, onde é obrigatória |
 
 O ativo é **produto digital** quando `produto = sim`. Isso libera as perguntas
@@ -312,7 +316,9 @@ A dispensa devolve o **motivo**, em texto.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
-  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. o6 sai e dá
+  (Arquitetura e Plataforma): o nome da unidade é infraestrutura crítica. **A 0026
+  (ajustes pós-teste, B1, 18/11/2026) devolve a t1 à ficha**: ela é obrigatória na
+  Intermediária da automação operacional (oráculo F); a t2 continua restrita. o6 sai e dá
   lugar a o9 (faixa de custo anual, em opções) e o10 (centro de custo), as duas restritas.
   a5 sai e dá lugar a a6 (quem percebe primeiro) e a7 (em quanto tempo), em opções. o5
   é `numero`: grava-se só o inteiro, sem o separador de milhar.
@@ -414,10 +420,11 @@ com a divergência da §8.1.
 
 ### 6.1.1 Herança do sistema principal ou da plataforma (refinamento de campos, PR 3)
 
-Módulo e extensão herdam do sistema principal (`pai_id`); dados e low-code (solução
-desenvolvida com `quem = area`) herdam da plataforma ligada pela ferramenta.
+Módulo e extensão herdam do sistema principal (`pai_id`); dados, low-code (solução
+desenvolvida com `quem = area`) e automação (robô, ajustes pós-teste B4) herdam da
+plataforma ligada pela ferramenta. Sem plataforma informada, a pergunta é feita.
 
-| Pergunta | Módulo | Extensão | Dados / low-code |
+| Pergunta | Módulo | Extensão | Dados / low-code / automação |
 |---|---|---|---|
 | o2, i10 | herda | — | — |
 | d2, s3 | herda | herda | — |
@@ -427,6 +434,10 @@ Herdar é uma dispensa com o motivo "herda de <nome>": a pergunta não é obriga
 ficha mostra o valor do pai (`herdada_de_id`, `herdada_de_nome`) só para leitura, e
 responder no filho é 422. **O valor é lido do pai na hora, nunca copiado**; sem resposta
 no pai, fica vazio e sem pendência. Sem pai ou plataforma conhecidos, nada é herdado.
+Na ficha, a herdada aparece **aberta** na sua camada, fora do "responder mais" e do
+contador, com "Herdado de <pai>" e o link; sem resposta no pai, "—" e "Herdado de <pai>
+(ainda sem resposta)" (ajustes pós-teste, B2). Na Básica, as camadas 2 a 5 inteiras ficam
+no "responder mais", e a herdada vai junto da sua camada.
 Onde roda e tecnologias de base, que são da Camada 1, ficam para o PR 5 (P30).
 
 ### 6.2 Reaproveitamento na pergunta (o que muda na tela, sem gravar)
@@ -785,7 +796,12 @@ Os números, todos sobre a mesma base:
 
 **Busca** (PR 8): acha também pela área usuária e pela função do mapa.
 
-**Responsável é uma pessoa com e-mail** (PR 8): responsável técnico e de negócio só se gravam com uma pessoa que tenha e-mail (do diretório ou do cadastro); nome sem e-mail é 422. A carga continua podendo gravar nome sem e-mail.
+**Responsável é uma pessoa com e-mail** (PR 8): responsável técnico e de negócio só se gravam com uma pessoa que tenha e-mail (do diretório ou do cadastro); nome sem e-mail é 422. A carga continua podendo gravar nome sem e-mail. Na tela, o campo
+não promete aceitar o nome digitado: sem correspondência, diz "Ninguém com esse nome no
+diretório nem no cadastro. Escolha uma pessoa com e-mail; empresa ou equipe vai em Quem dá
+suporte."; com a busca fora, "Não foi possível buscar no diretório agora. Tente de novo em
+instantes.". A recusa do Salvar aparece no campo trocado, com `aria-invalid` e o foco nele
+(ajustes pós-teste, B6).
 
 **Descontinuar** (PR 8): o pedido aceita `motivo` e `substituido_por` (outro ativo em uso), que vão para o evento do histórico. Não há reativação (P23, P44).
 

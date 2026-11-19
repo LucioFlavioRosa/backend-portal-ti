@@ -24,10 +24,11 @@ from tests.test_perguntas_restritas_e_retiradas import (
 # -- catálogo ------------------------------------------------------------------------------
 
 
-def test_unidades_controladas_sao_restritas():
-    """O nome da unidade é infraestrutura crítica."""
-    assert POR_ID["t1"].destino == "restrita"
-    assert set(POR_ID["t1"].restrita_a) == {"arquitetura", "plataforma"}
+def test_unidades_controladas_voltam_para_a_ficha():
+    """A 0023 restringiu a t1; a 0026 a devolve (ajustes pós-teste, B1). A t2 segue restrita."""
+    assert POR_ID["t1"].destino == "ficha"
+    assert not POR_ID["t1"].restrita_a
+    assert POR_ID["t2"].destino == "restrita"
 
 
 def test_custo_vira_faixa_e_centro_de_custo_separados():
@@ -168,7 +169,8 @@ def test_o_custo_antigo_segue_escondido_no_historico(cliente, sessao):  # noqa: 
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     itens = cliente.get(f"/api/ativos/{a['id']}/historico").json()
     assert "o6" not in {i.get("campo") for i in itens}
-    assert not any("480" in (i.get("valor_novo") or "") for i in itens)
+    # "R$ 480": o nome do ativo tem sufixo aleatório, que às vezes contém "480".
+    assert not any("R$ 480" in (i.get("valor_novo") or "") for i in itens)
 
 
 def test_evidencia_do_custo_antigo_sem_o_papel_e_403(cliente, sessao):  # noqa: F811

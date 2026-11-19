@@ -353,3 +353,62 @@ def test_quem_respondeu_nao_sobre_plataforma_saas_continua_com_a_divergencia(
     )
     assert r.status_code == 201, r.text
     assert "tri2" in {d["id"] for d in r.json()["divergencias"]}
+
+def test_robo_com_plataforma_herda_pais_e_login_e_sem_plataforma_pergunta(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    """Ajustes pós-teste, B4."""
+    csrf = _entrar(cliente, sessao)
+    plataforma = apoio.registrar(cliente, csrf, apoio.area(sessao).id, hospedagens=["saas"])
+    com = _post(
+        cliente,
+        csrf,
+        sessao,
+        respostas_do_registro=ROBO,
+        ferramenta_id=plataforma["id"],
+        produto={},
+    )
+    sem = _post(cliente, csrf, sessao, respostas_do_registro=ROBO, produto={})
+    assert com.status_code == 201 and sem.status_code == 201, (com.text, sem.text)
+
+    def _p(ficha):
+        return {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
+
+    for pid in ("s2", "s4"):
+        assert _p(com.json())[pid]["herdada_de_id"] == plataforma["id"]
+        assert _p(sem.json())[pid].get("herdada_de_id") is None
+
+def test_painel_sem_plataforma_grava_onde_roda(cliente, sessao):  # noqa: F811
+    """Ajustes pós-teste, B5: sem ferramenta não há de quem herdar, e a pessoa diz onde roda."""
+    csrf = _entrar(cliente, sessao)
+    r = _post(
+        cliente, csrf, sessao, respostas_do_registro=DADOS, produto={}, hospedagens=["azure"]
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["paisagem"]["hospedagens"] == ["azure"]
+    assert r.json()["paisagem"]["hospedagem_confirmada"] is True
+
+@pytest.mark.parametrize(
+    "respostas",
+    [{"campo": "supervisorio"}, {**DADOS}],
+    ids=["supervisorio", "painel"],
+)
+def test_fornecedor_opcional_da_to_e_dos_dados_fica_no_registro(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    respostas,
+):
+    """Ajustes pós-teste, B7: o funil pula "Quem construiu", e o fornecedor vem à parte."""
+    csrf = _entrar(cliente, sessao)
+    r = _post(
+        cliente,
+        csrf,
+        sessao,
+        respostas_do_registro={**respostas, "fornecedor": "Fabricante X"},
+        produto={},
+        hospedagens=["onprem"],
+    )
+    assert r.status_code == 201, r.text
+    ativo = sessao.get(Ativo, r.json()["id"])
+    assert ativo.respostas_do_registro["fornecedor"] == "Fabricante X"

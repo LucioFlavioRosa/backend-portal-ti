@@ -154,8 +154,10 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
 def test_perguntas_trazem_camada_nivel_dispensa_e_variante(cliente, sessao):
     _entra(cliente, sessao, "leitura")
     perguntas = {p["id"]: p for p in cliente.get("/api/perguntas").json()}
-    # Quem só lê não recebe as 8 retiradas nem as 8 restritas (refinamento de campos, PR 2).
-    assert len(perguntas) == 32
+    # Quem só lê não recebe as retiradas nem as restritas (refinamento de campos, PR 2). A t1
+    # voltou para a ficha na 0026 (ajustes pós-teste, B1).
+    assert len(perguntas) == 33
+    assert "t1" in perguntas and "t2" not in perguntas
     assert not perguntas.keys() & {"a1", "m1", "i3"}
     i5 = perguntas["i5"]
     assert i5["camada"] == 4
