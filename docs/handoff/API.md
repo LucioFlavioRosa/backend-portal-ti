@@ -121,8 +121,8 @@ Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{i
 
 Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id}/paisagem` aceita `acesso_suporte_url` (link http(s) do catálogo de serviços; outro formato é 422), e a ficha devolve `paisagem.acesso_suporte_url`. A situação de um campo da `camada_1` pode ser `opcional`. `PUT /funcoes` e `PUT /hospedagem` confirmam ao salvar (o `*_confirmada` mandado é ignorado). A pendência de pergunta em "Não sei" tem o texto "A confirmar: <pergunta>", e `selo.bloqueio` cita as pendências.
 
-Refinamento de campos, PR 4 (REGRAS §1 e §3): `situacao` é obrigatória (`em-uso`, `implementacao`
-ou `substituicao`). `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
+Refinamento de campos, PR 4 (REGRAS §1 e §3), com a daily de 19/11/2026: `situacao` é opcional e só
+aceita `em-uso` (o padrão); outro valor é 422 "Só se registram ativos em produção.". `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
 `areas` pode ir vazia só no componente, que grava gestão `ti` seja qual for a mandada.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a

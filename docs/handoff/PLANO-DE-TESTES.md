@@ -130,7 +130,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_registro_do_refinamento.py` | situação obrigatória e sem padrão; produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
+| `test_registro_do_refinamento.py` | o registro só recebe ativo em produção: sem `situacao` entra `em-uso`, e outro valor é 422 (daily de 19/11/2026); produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
 | `test_produto_digital_em_uma_pergunta.py` | a 0021: as três "sim" viram `produto = sim`, com algum "não" viram `nao`, incompletas e já convertidas ficam; as antigas continuam gravadas |
 | front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; situação no primeiro passo; passos e campos que somem no componente, no módulo e em quem tem ferramenta |
 

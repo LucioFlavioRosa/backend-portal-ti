@@ -431,7 +431,7 @@ def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
 def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
     exigir_torre_ao_registrar(autor, dados.torre_id)
     if dados.situacao not in SITUACOES_DO_REGISTRO:
-        raise RegraViolada("Escolha a situação: em produção, em implantação ou em substituição.")
+        raise RegraViolada("Só se registram ativos em produção.")
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)

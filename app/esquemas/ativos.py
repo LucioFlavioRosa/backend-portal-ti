@@ -111,8 +111,8 @@ class RegistroDeAtivo(BaseModel):
     areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
-    #: Em produção, em implantação ou em substituição. Sem valor marcado.
-    situacao: str
+    #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
+    situacao: str = "em-uso"
     #: A plataforma em que roda: automação, dados e low-code.
     ferramenta_id: UUID | None = None
     #: Só no componente: cada sistema escolhido depende dele.

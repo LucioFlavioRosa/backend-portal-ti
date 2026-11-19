@@ -176,6 +176,14 @@ def test_recorte_por_torre():
     assert Recorte().contem(_a())
 
 
+def test_texto_da_base_diz_ativos(cliente, csrf, area):
+    # Daily de 19/11/2026: o status visto é Ativo / Inativo.
+    _ativo(cliente, csrf, area)
+    texto = _inicio(cliente)["texto_base"]
+    assert texto.startswith("Base: ") and " sistemas ativos · fora: " in texto, texto
+    assert "implantação" not in texto
+
+
 def test_g1_inicio_mapa_negocio_e_avaliacao_contam_os_mesmos(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
     b = _ativo(cliente, csrf, area)
