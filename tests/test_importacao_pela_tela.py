@@ -233,3 +233,46 @@ def test_importacao_inexistente_e_404(cliente, csrf):
     iid = "00000000-0000-0000-0000-000000000000"
     assert cliente.get(f"{URL}/{iid}").status_code == 404
     assert _aplicar(cliente, csrf, iid, _csv(CABECALHO_SUGESTOES)).status_code == 404
+
+
+# -- revisão do Codex --------------------------------------------------------------------
+
+
+def test_falha_inesperada_nao_expoe_a_evidencia(cliente, csrf, area, monkeypatch):
+    """O motivo de uma falha de gravação é uma frase fixa: nem SQL nem parâmetros."""
+    from app.casos_de_uso import importar_varredura as v4
+
+    a = _ativo(cliente, csrf, area)
+
+    def quebra(*_args, **_kw):
+        raise RuntimeError("INSERT ... observacao='MARCADOR-XYZ'")
+
+    monkeypatch.setattr(v4, "_evento", quebra)
+    r = _subir(
+        cliente,
+        csrf,
+        _csv(CABECALHO_SUGESTOES, f"{a['codigo']};resposta:s2;Exterior;azure;2026-11-10;MARCADOR-XYZ"),
+    )
+    assert r.status_code == 201, r.text
+    assert "MARCADOR" not in r.text
+    relatorio = cliente.get(f"{URL}/{r.json()['id']}/relatorio").content.decode("utf-8-sig")
+    assert "MARCADOR" not in relatorio
+
+
+@pytest.mark.parametrize("cabecalho", [CABECALHO_SUGESTOES, CABECALHO_DETALHES])
+def test_celula_gigante_e_422_e_nao_500(cliente, csrf, cabecalho):
+    gigante = '"' + "x" * 200_000 + '"'
+    conteudo = (cabecalho + "\n" + gigante + ";" * cabecalho.count(";") + "\n").encode("utf-8")
+    r = _subir(cliente, csrf, conteudo)
+    assert r.status_code == 422, r.text
+    assert "corrija" in r.json()["detalhe"].lower()
+
+
+def test_o_teto_do_corpo_da_importacao_e_o_dela():
+    """Sem o nginx na frente, o back recusa antes de ler: 10 MB e a margem do multipart."""
+    from app.seguranca.protecao_http import teto_do_caminho
+
+    assert teto_do_caminho("/api/importacoes-da-varredura", 501 * 2**20, 2**20) < 12 * 2**20
+    assert teto_do_caminho("/api/importacoes-da-varredura/x/aplicacao", 501 * 2**20, 2**20) < 12 * 2**20
+    assert teto_do_caminho("/api/ativos/x/evidencias", 501 * 2**20, 2**20) == 501 * 2**20
+    assert teto_do_caminho("/api/eu", 501 * 2**20, 2**20) == 2**20

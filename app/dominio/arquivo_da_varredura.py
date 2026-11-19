@@ -28,6 +28,11 @@ TAMANHO_MAXIMO = 10 * 1024 * 1024
 #: Depois disso a fotografia do banco já pode ter mudado: simula de novo antes de aplicar.
 VALIDADE_DA_SIMULACAO = timedelta(hours=24)
 
+CSV_ILEGIVEL = (
+    "Não consegui ler o arquivo: alguma célula passa do tamanho aceito ou tem aspas sem fechar. "
+    "Corrija o arquivo, de preferência gerando de novo pelo conciliador, e suba outra vez."
+)
+
 _NOME = re.compile(r"[^\w .,()\-]+", re.UNICODE)
 
 
@@ -65,7 +70,11 @@ def tipo_do_arquivo(texto: str) -> str:
         raise RegraViolada(
             "O arquivo precisa ser separado por ponto e vírgula (;), como o que o conciliador gera."
         )
-    colunas = {c.strip().lower() for c in next(csv.reader(io.StringIO(primeira), delimiter=";"))}
+    try:
+        cabecalho = next(csv.reader(io.StringIO(primeira), delimiter=";"))
+    except csv.Error as erro:
+        raise RegraViolada(CSV_ILEGIVEL) from erro
+    colunas = {c.strip().lower() for c in cabecalho}
     achados = [tipo for tipo, marca in _MARCAS.items() if marca <= colunas]
     if len(achados) != 1:
         raise RegraViolada(

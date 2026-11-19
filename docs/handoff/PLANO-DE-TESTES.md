@@ -217,6 +217,8 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|
 | `test_importacao_pela_tela.py` | domínio sem banco: o tipo pelo cabeçalho (sugestões, detalhes, desconhecido, sem `;`), vazio e acima do teto, fora de UTF-8 com a frase do Excel, nome sem caminho, só se aplica o mesmo arquivo, uma vez e com simulação de até 24 horas. Pela API: só a Plataforma (Arquitetura, Responsável, Leitura e Gestor de torre → 403); simular não grava e aplicar grava, com contagens por resultado e por alvo; aplicar duas vezes → 409; outro arquivo → 422; simulação vencida → 422; detalhes pelo mesmo caminho; arquivo recusado inteiro; histórico com o nome limpo; relatório CSV sem a evidência; 404 sem importação |
 | `test_permissoes_por_rota.py` | as cinco rotas novas pedem `importa_varredura` |
+| `test_importacao_em_paralelo.py` | duas aplicações ao mesmo tempo, com transações de verdade: a segunda espera a trava e sai 409; só uma aplicação (sem a trava, o teste falha) |
+| `test_importacao_pela_tela.py` (revisão) | falha inesperada não expõe a exceção na resposta nem no relatório; célula gigante é 422 nos dois formatos; o teto do corpo da importação é o dela, não o do Blob |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 

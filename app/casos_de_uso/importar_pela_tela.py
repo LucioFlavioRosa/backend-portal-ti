@@ -7,6 +7,7 @@ histórico e se garante que só se aplica o arquivo que foi simulado, uma vez.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
@@ -125,9 +126,13 @@ def _rodar_detalhes(sessao: Session, texto: str, aplicar: bool) -> Rodada:
 
 
 def _rodar(sessao: Session, tipo: str, texto: str, aplicar: bool) -> Rodada:
-    if tipo == regra.SUGESTOES:
-        return _rodar_sugestoes(sessao, texto, aplicar)
-    return _rodar_detalhes(sessao, texto, aplicar)
+    try:
+        if tipo == regra.SUGESTOES:
+            return _rodar_sugestoes(sessao, texto, aplicar)
+        return _rodar_detalhes(sessao, texto, aplicar)
+    except csv.Error as erro:
+        # Célula grande demais ou aspas sem fechar: é o arquivo, não o portal (422, não 500).
+        raise RegraViolada(regra.CSV_ILEGIVEL) from erro
 
 
 def _ler(conteudo: bytes) -> tuple[str, str, str]:

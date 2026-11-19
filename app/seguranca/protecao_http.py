@@ -33,6 +33,8 @@ import re
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.dominio.arquivo_da_varredura import TAMANHO_MAXIMO as TAMANHO_MAXIMO_DA_IMPORTACAO
+
 #: Um megabyte. O maior corpo legítimo em JSON é o formulário de interação —
 #: campos de texto.
 #:
@@ -172,8 +174,20 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
 )
 
 
+#: A importação tem teto próprio, e não o do Blob (501 MiB): sem o nginx na frente, o corpo
+#: inteiro iria para o disco antes de a rota conferir os 10 MB. A margem é a do multipart.
+_IMPORTACAO = re.compile(r"^/api/importacoes-da-varredura(/[^/]+/aplicacao)?$")
+TETO_DA_IMPORTACAO = TAMANHO_MAXIMO_DA_IMPORTACAO + 1024 * 1024
+
+
 def _fora_do_limite_de_corpo(caminho: str) -> bool:
     return any(padrao.match(caminho) for padrao in _CAMINHOS_DE_UPLOAD)
+
+
+def teto_do_caminho(caminho: str, maximo_de_upload: int, maximo: int) -> int:
+    if _IMPORTACAO.match(caminho):
+        return min(TETO_DA_IMPORTACAO, maximo_de_upload)
+    return maximo_de_upload if _fora_do_limite_de_corpo(caminho) else maximo
 
 
 class LimiteDeCorpoMiddleware:
@@ -210,8 +224,7 @@ class LimiteDeCorpoMiddleware:
 
         # A rota de upload tem teto próprio: sem nenhum, o corpo inteiro iria para o disco antes
         # de a rota conferir a sessão.
-        upload = _fora_do_limite_de_corpo(scope.get("path", ""))
-        maximo = self.maximo_de_upload if upload else self.maximo
+        maximo = teto_do_caminho(scope.get("path", ""), self.maximo_de_upload, self.maximo)
 
         declarado = Headers(scope=scope).get("content-length")
         if declarado is not None:

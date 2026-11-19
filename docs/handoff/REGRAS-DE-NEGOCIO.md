@@ -1106,7 +1106,9 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 
 - **O tipo sai do cabeçalho:** `ativo;alvo;valor;fonte;coletado_em` é sugestão;
   `ativo;ligacao;objeto;nome;fonte;coletado_em` é detalhe. Outro cabeçalho, arquivo vazio, acima de
-  10 MB, sem `;` ou fora de UTF-8 recusam o arquivo inteiro com a frase do que fazer.
+  10 MB, sem `;`, fora de UTF-8 ou ilegível (célula grande demais, aspas sem fechar) recusam o
+  arquivo inteiro com a frase do que fazer. O back recusa o corpo acima de 11 MB antes de ler,
+  mesmo sem o nginx na frente.
 - **Dois passos:** subir sempre **simula** (nada muda nas fichas) e guarda o resultado no histórico.
   **Aplicar** é outro clique, com o arquivo de novo: precisa ser o mesmo (SHA-256), simulado há até
   24 horas e ainda não aplicado. O arquivo não fica guardado no portal; só o relatório.
@@ -1115,4 +1117,5 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 - **Uma aplicação por vez** (trava no banco). Na tela, a aplicação é uma transação só, com cada
   ativo num savepoint: o erro de um não leva os outros.
 - **Histórico:** não se apaga. Guarda quem simulou e quando, quem aplicou e quando, as contagens e
-  os dois relatórios, que podem ser baixados.
+  os dois relatórios, que podem ser baixados. Falha inesperada num ativo sai com frase fixa: a
+  exceção, que pode trazer SQL e parâmetros, fica só no log.
