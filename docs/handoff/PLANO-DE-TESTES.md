@@ -220,6 +220,16 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_importacao_em_paralelo.py` | duas aplicações ao mesmo tempo, com transações de verdade: a segunda espera a trava e sai 409; só uma aplicação (sem a trava, o teste falha) |
 | `test_importacao_pela_tela.py` (revisão) | falha inesperada não expõe a exceção na resposta nem no relatório; célula gigante é 422 nos dois formatos; o teto do corpo da importação é o dela, não o do Blob |
 
+### 3.12 Funções de negócio escolhidas no Mapa de Capabilities
+
+| Arquivo | O que prova |
+|---|---|
+| `test_capabilities.py`, `test_camada_1.py` | função fora do mapa é 422 com `Escolha funções de negócio do Mapa de Capabilities.`; o campo da Camada 1 se chama `Funções de negócio (Mapa de Capabilities)` |
+| `test_selo.py` | trocar as funções depois de aprovar derruba o selo com `Funções de negócio alteradas` |
+| front `capabilities/__tests__/escolherFuncoes.test.tsx` | o modal: marcar e desmarcar caixas (`aria-pressed`), chips com × , Cancelar e Esc descartam, busca sem acento que esmaece o resto e conta, `Mostrar só as escolhidas`, `Salvar sem funções`, o erro deixa o modal aberto, a lista em acordeão em 375px; o campo abre pelo rótulo, pela área vazia e pelo botão |
+| front `ficha/__tests__/funcoesDeNegocio.test.tsx` | o modal abre do card lateral, da Identificação e do editor; o lateral grava `PUT /funcoes` com a versão e `funcoes_confirmadas`; quem só lê não vê o botão nem busca o mapa; 409 mantém o modal aberto com a escolha |
+| front `registro/__tests__/registro.test.tsx` | o registro escolhe a função no modal e ela vai no `POST /api/ativos` |
+
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
 | Arquivo | O que prova |
