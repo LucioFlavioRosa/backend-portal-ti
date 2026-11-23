@@ -121,8 +121,8 @@ Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{i
 
 Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id}/paisagem` aceita `acesso_suporte_url` (link http(s) do catálogo de serviços; outro formato é 422), e a ficha devolve `paisagem.acesso_suporte_url`. A situação de um campo da `camada_1` pode ser `opcional`. `PUT /funcoes` e `PUT /hospedagem` confirmam ao salvar (o `*_confirmada` mandado é ignorado). A pendência de pergunta em "Não sei" tem o texto "A confirmar: <pergunta>", e `selo.bloqueio` cita as pendências.
 
-Refinamento de campos, PR 4 (REGRAS §1 e §3): `situacao` é obrigatória (`em-uso`, `implementacao`
-ou `substituicao`). `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
+Refinamento de campos, PR 4 (REGRAS §1 e §3), com a daily de 19/11/2026: `situacao` é opcional e só
+aceita `em-uso` (o padrão); outro valor é 422 "Só se registram ativos em produção.". `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
 `areas` pode ir vazia só no componente, que grava gestão `ti` seja qual for a mandada.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a
@@ -201,6 +201,7 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 | GET | `/api/ativos/{id}/dependencias` | `le` | `{recebe, envia, depende_de, derruba, externos, funcoes_afetadas, sem_dados, sem_infra, sem_impacto}`. Cada ligação traz os nomes, quem declarou e `editavel`. A ficha traz o mesmo em `dependencias`. Módulo e extensão em uso vêm como ligação `tipo = dentro` (`fonte = registro:dentro`, `id` = o do filho, `editavel = false`): em `derruba` na ficha do pai e em `depende_de` na do filho (REGRAS §7.3) |
 | PUT | `/api/ativos/{id}/dependencias` | edição | `{versao, ligacoes, funcoes_afetadas, sem_dados, sem_infra, sem_impacto}`, com a versão do ativo. Substitui as ligações **declaradas neste ativo** (`d1`/`d2`/`d3`/`d4`). As de `fonte = resposta:*` e as declaradas na outra ponta não são tocadas. Devolve a ficha |
 | GET | `/api/dependencias` | `le` | todas as ligações, para a tela de Impacto |
+| GET | `/api/dependencias/mais-conectadas` | `le` | a tela inicial das Interdependências (daily de 19/11/2026): `?limite=` (1 a 50, padrão 12), `?torre=` e `?situacao=` como as telas. `[{id, nome, conexoes, a_confirmar, criticidade}]`: os sistemas da base com dependência, por número de conexões (as duas pontas, confirmadas e "a confirmar"), e o nome no empate |
 | GET | `/api/impacto/{id}` | `le` | a simulação: `{id, nome, criticidade, tolerancia, param: [{id, nome, nivel, criticidade, tolerancia, via}], degradam, possiveis, funcoes: [{id, nome, bloco, estado, por, total, declarada}], cobertura: {fichas, informam_infra, informam_para}}`. As frases ficam na tela. Módulo e extensão do ativo param junto, com `via` de `tipo = dentro` e `observacao` "roda dentro de <pai>" |
 
 ## Catálogo de tecnologias

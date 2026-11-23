@@ -80,8 +80,8 @@ jobs:
       # A suíte cria e migra o próprio banco. Sem ele, falha em vez de pular.
       BANCO_URL_TESTE: postgresql+psycopg2://postgres:postgres@localhost:5432/painel_tecnologia
       EXIGIR_BANCO_NOS_TESTES: "1"
-      # A conta pública de desenvolvimento do Azurite, da documentação da Microsoft.
-      BLOB_URL_TESTE: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
+      # O atalho do SDK para o Azurite local (127.0.0.1:10000): nenhuma chave escrita no código.
+      BLOB_URL_TESTE: UseDevelopmentStorage=true
 
     steps:
       - uses: actions/checkout@v7

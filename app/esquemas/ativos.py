@@ -111,8 +111,9 @@ class RegistroDeAtivo(BaseModel):
     areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
-    #: Em produção, em implantação ou em substituição. Sem valor marcado.
-    situacao: str
+    #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
+    #: Aceita nulo para que ele caia na mensagem do caso de uso, não na genérica do schema.
+    situacao: str | None = "em-uso"
     #: A plataforma em que roda: automação, dados e low-code.
     ferramenta_id: UUID | None = None
     #: Só no componente: cada sistema escolhido depende dele.
@@ -424,6 +425,18 @@ class CoberturaSaida(BaseModel):
     fichas: int
     informam_infra: int
     informam_para: int
+
+
+class MaisConectadoSaida(BaseModel):
+    """Um sistema na lista "Sistemas com mais conexões" das Interdependências."""
+
+    id: UUID
+    nome: str
+    #: Dependências nas duas pontas, confirmadas e "a confirmar".
+    conexoes: int
+    #: Quantas delas ainda são sugestão da varredura a confirmar.
+    a_confirmar: int
+    criticidade: str | None
 
 
 class ImpactoSaida(BaseModel):
