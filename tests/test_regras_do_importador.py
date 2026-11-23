@@ -20,10 +20,11 @@ from app.dominio.importacao_da_varredura import (
         "contato: fulano.silva@empresa.com.br",
         "servidor 10.12.0.4 na VNet",
         "conexão de 2001:db8::1 no peering",
-        "AccountKey=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1u",
+        # Montados na hora: nenhum texto com cara de chave fica escrito no código.
+        "AccountKey=" + "x" * 44,
         "senha: hunter2",
         "client_secret expira em 30 dias",
-        "token ghp_a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8",
+        "token ghp_" + "x" * 36,
     ],
 )
 def test_evidencia_com_email_ip_ou_segredo_e_recusada(evidencia):
