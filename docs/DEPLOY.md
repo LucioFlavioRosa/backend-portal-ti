@@ -53,7 +53,7 @@ passo 2, dizem que não foi possível ler o grupo (a Graph responde 403, que vai
 
 ## Ambiente novo
 
-O banco nasce sem dado de negócio. Antes de registrar ativos, o administrador concede os papéis e cadastra áreas, torres, N2 e pessoas: o registro exige ao menos uma área usuária.
+O banco nasce sem dado de negócio. Antes de registrar ativos, o administrador concede os papéis e cadastra áreas, torres, N2 e pessoas: o registro exige ao menos uma área que usa.
 
 ## Capacidade
 

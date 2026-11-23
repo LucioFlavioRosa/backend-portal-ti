@@ -306,6 +306,17 @@ def test_valor_invalido_e_422(cliente, sessao, ficha, campos):
     assert resposta.json()["detalhe"]
 
 
+def test_quem_usa_vazio_diz_o_que_fazer(cliente, sessao, ficha):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _paisagem(cliente, csrf, ficha, areas=[])
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == "Escolha ao menos uma equipe que usa."
+    lida = cliente.get(f"/api/ativos/{ficha['id']}").json()
+    nomes = {c["chave"]: c["nome"] for c in lida["camada_1"]}
+    assert nomes["area"] == "Quem usa (áreas)"
+    assert nomes["funcoes"] == "Para que serve (funções de negócio)"
+
+
 def test_n2_de_outra_torre_e_422(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
@@ -331,7 +342,7 @@ def test_funcoes(cliente, sessao, ficha):
     assert sorted(r.json()["paisagem"]["funcoes"]) == ["P001", "P002"]
     campo = {c["chave"]: c for c in r.json()["camada_1"]}["funcoes"]
     assert campo["situacao"] == "ok"
-    assert campo["nome"] == "Funções de negócio (Mapa de Capabilities)"
+    assert campo["nome"] == "Para que serve (funções de negócio)"
     invalida = cliente.put(
         url,
         json={"funcoes": ["NAO"], "funcoes_confirmadas": False, "versao": r.json()["versao"]},

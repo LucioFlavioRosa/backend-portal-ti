@@ -172,7 +172,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     # Preencher o que estava vazio não derruba o selo; mudar um valor que existia, sim (§12.2).
     motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)]
     if areas_antes and areas_antes != areas_de(sessao, a):
-        motivos.append("Área usuária alterada")
+        motivos.append("\"Quem usa\" alterado")
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
@@ -251,10 +251,10 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
     if "areas" in enviados:
         areas = dados.areas or []
         if not areas:
-            raise RegraViolada("Escolha ao menos uma área usuária.")
+            raise RegraViolada("Escolha ao menos uma equipe que usa.")
         conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
         if conhecidas != set(areas):
-            raise RegraViolada("Escolha áreas usuárias cadastradas.")
+            raise RegraViolada("Escolha áreas cadastradas em Organização.")
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id

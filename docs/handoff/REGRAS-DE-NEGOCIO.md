@@ -168,9 +168,9 @@ manteve a decisão de 17/11 em 18/11/2026 (P32).
 
 | Campo | Para quem |
 |---|---|
-| Áreas usuárias (uma ou mais) | todos, menos componente (nele, pode ir vazio) |
+| Quem usa: áreas (uma ou mais) | todos, menos componente (nele, pode ir vazio) |
 | **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
-| Funções de negócio (opcional) | todos, menos componente |
+| Para que serve: funções de negócio (opcional) | todos, menos componente |
 | **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
 | Onde roda | não se pergunta no módulo e na extensão (herdam do principal) nem na automação, nos dados e no low-code com ferramenta (vêm da plataforma). Com ferramenta, o ativo nasce com o onde roda da plataforma; mandar `hospedagens` junto → 422. **Com a ferramenta em branco**, "Onde ele roda?" aparece logo abaixo dela, na mesma tela, e grava a hospedagem (ajustes pós-teste, B5) |
 | **Produto digital** | uma pergunta, `produto` = `sim`/`nao`: "É gerido como produto digital, com uma pessoa que decide as prioridades?". Só para `desenvolvida`, onde é obrigatória |
@@ -837,7 +837,9 @@ Os números, todos sobre a mesma base:
 
 **Componentes técnicos à parte** (refinamento de campos, PR 8): ficam no bloco "Tecnologia (componentes de TI)" (`componentes` em `GET /api/capabilities`), fora da leitura de sobreposição e lacuna.
 
-**Busca** (PR 8): acha também pela área usuária e pela função de negócio.
+**Busca** (PR 8): acha também pela área que usa e pela função de negócio.
+
+**Quem usa e para que serve** (melhoria "quem usa / para que serve"): no registro, a etapa Alcance separa as duas perguntas em dois blocos, QUEM USA (`Quais equipes trabalham dentro dele?`, as áreas de Organização, obrigatória menos para componente) e PARA QUE SERVE (`Que funções de negócio ele sustenta? (opcional)`). Na ficha, os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)`; nos filtros e agrupamentos, `Área que usa`. Mensagens: `Marque ao menos uma equipe que trabalha nele.` (registro), `Escolha ao menos uma equipe que usa.` (ficha) e o motivo do selo `"Quem usa" alterado`. A tela Organização → Áreas não muda.
 
 **Função de negócio** (melhoria das funções de negócio): o conceito tem um nome só em toda a tela, `Funções de negócio`; onde a pessoa escolhe ou vê as funções de um ativo, o rótulo é `Funções de negócio (Mapa de Capabilities)`. A escolha, no registro e na ficha, é num modal com o próprio Mapa de Capabilities (no celular, uma lista por bloco). O modal usa `GET /api/capabilities`, que traz todas as funções em qualquer filtro (o filtro só muda as contagens) e pede só `le`. Salvar na ficha segue a edição da paisagem com `versao`: marca `funcoes_confirmadas`, registra `Funções de negócio alteradas` e quebra o selo. Tabela, coluna, rota e campo continuam `funcao`, `funcoes` e `/api/capabilities`.
 
@@ -856,7 +858,7 @@ Para cada função e bloco do mapa: quantos ativos ativos, e quais. Funções co
 
 ### 13.3 Tech for Business
 
-Os ativos agrupados por torre → N2 → owner, ou por área usuária, com o
+Os ativos agrupados por torre → N2 → owner, ou pela área que usa, com o
 responsável e a situação. Não tem filtro próprio além da base: o filtro de
 torre escolhido no Mapa **não** fica escondido aqui.
 
