@@ -106,17 +106,20 @@ def _post(cliente, csrf, sessao, **ajustes):  # noqa: F811
     return cliente.post("/api/ativos", json=corpo, headers=csrf)
 
 
-def test_a_situacao_vem_do_registro_e_e_obrigatoria(cliente, sessao):  # noqa: F811
+def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
+    # Daily de 19/11/2026: sem a pergunta da situação; todo ativo entra em produção.
     csrf = _entrar(cliente, sessao)
-    f = _post(cliente, csrf, sessao, situacao="substituicao")
-    assert f.status_code == 201, f.text
-    assert f.json()["paisagem"]["situacao"] == "substituicao"
     corpo = apoio.corpo_do_registro(apoio.area(sessao).id)
     del corpo["situacao"]
-    assert cliente.post("/api/ativos", json=corpo, headers=csrf).status_code == 422
-    for invalida in ("desativado", "confirmar", "inventada"):
-        r = _post(cliente, csrf, sessao, situacao=invalida)
-        assert r.status_code == 422, invalida
+    sem = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert sem.status_code == 201, sem.text
+    assert sem.json()["paisagem"]["situacao"] == "em-uso"
+    com = _post(cliente, csrf, sessao, situacao="em-uso")
+    assert com.status_code == 201, com.text
+    for outra in ("implementacao", "substituicao", "desativado", "confirmar", "inventada", None):
+        r = _post(cliente, csrf, sessao, situacao=outra)
+        assert r.status_code == 422, outra
+        assert r.json()["detalhe"] == "Só se registram ativos em produção."
 
 
 def test_produto_digital_com_uma_resposta(cliente, sessao):  # noqa: F811

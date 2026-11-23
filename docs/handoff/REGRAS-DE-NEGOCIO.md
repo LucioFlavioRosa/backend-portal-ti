@@ -35,7 +35,7 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 | **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
 | nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
-| **situação** | obrigatória, sem valor marcado: `em-uso` (Em produção), `implementacao` (Em implantação) ou `substituicao` (Em substituição). Outro valor → 422. Não há mais "Em implantação" automático (README de refinamento de campos, PR 4) |
+| **situação** | o inventário só recebe ativo em produção (daily de 19/11/2026): o registro não pergunta, e todo ativo entra `em-uso`. O campo é opcional na entrada (padrão `em-uso`); outro valor → 422 "Só se registram ativos em produção.". `implementacao` e `substituicao` seguem valendo para quem já as tem, sem migração de dados |
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
@@ -504,6 +504,8 @@ resposta muda:
 
 O mapa `resposta → ativo provedor` é tabela, não constante.
 
+**Sistemas com mais conexões** (daily de 19/11/2026): a tela das Interdependências, sem sistema escolhido, mostra os 12 sistemas da base com mais dependências registradas. Conta as duas pontas de cada ligação, as confirmadas e as "a confirmar" (o cartão diz quantas são a confirmar), e a ligação de um ativo com ele mesmo conta uma vez. Segue o filtro de torre e de status da base: a ligação com quem está fora conta para quem está dentro. Sem nenhuma dependência registrada, o bloco não aparece.
+
 ### 7.3 Simulação de parada
 
 A entrada é um ativo. O cálculo:
@@ -809,7 +811,9 @@ lista vazia de áreas ou funções e resposta vazia ou em "Não sei".
 
 - torre (`todas` ou uma);
 - situação: `ativos` (padrão) = `em-uso`, `implementacao`, `substituicao`;
-  `todos`; ou uma situação específica.
+  `todos`; ou uma situação específica. Na tela (daily de 19/11/2026), o filtro tem só
+  **Ativos** (`ativos`), **Inativos** (`desativado`) e **Todos** (`todos`); outro valor na URL
+  cai em Ativos. O Início diz "Base: N sistemas ativos".
 
 ### 13.1 Início
 

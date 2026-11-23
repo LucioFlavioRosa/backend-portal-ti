@@ -147,7 +147,7 @@ def _texto_da_base(n: int, base: Sequence[AtivoNaBase], recorte: Recorte) -> str
         confirmar = sum(1 for a in base if a.situacao == "confirmar")
         fora = sum(1 for a in base if a.situacao == "desativado")
         return (
-            f"Base: {n} sistemas em uso (produção, implantação, substituição) · "
+            f"Base: {n} sistemas ativos · "
             f"fora: {confirmar} a confirmar, {fora} descontinuados"
         )
     return f"Base: {n} sistemas no filtro · fora da base: {len(base) - n}"

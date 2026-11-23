@@ -130,9 +130,9 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_registro_do_refinamento.py` | situação obrigatória e sem padrão; produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
+| `test_registro_do_refinamento.py` | o registro só recebe ativo em produção: sem `situacao` entra `em-uso`, e outro valor é 422 (daily de 19/11/2026); produto digital em uma resposta, só na desenvolvida; componente com gestão `ti`, sem área e com os sistemas que o usam ligados; ferramenta só em automação, dados e low-code, ligando à plataforma e trazendo o onde roda dela (e a herança do PR 3 por ela); prévia com os campos da Camada 1 e as perguntas obrigatórias do contexto |
 | `test_produto_digital_em_uma_pergunta.py` | a 0021: as três "sim" viram `produto = sim`, com algum "não" viram `nao`, incompletas e já convertidas ficam; as antigas continuam gravadas |
-| front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; situação no primeiro passo; passos e campos que somem no componente, no módulo e em quem tem ferramenta |
+| front `registro.test.tsx` | uma pergunta da natureza por tela, na ordem da regra; o rodapé cobra a da tela; o primeiro passo não pergunta a situação (daily de 19/11/2026); passos e campos que somem no componente, no módulo e em quem tem ferramenta |
 
 ### 3.4.1 Ajustes pós-teste, PR A — simulação e registro sobre plataforma
 
@@ -240,6 +240,15 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | front `registro/__tests__/registro.test.tsx` | a etapa Alcance com os blocos QUEM USA e PARA QUE SERVE, perguntas, dicas e exemplos; sem equipe marcada, a mensagem nova |
 | front `e2e/quem-usa-para-que-serve.spec.ts` | em 375px os blocos ficam um embaixo do outro, sem rolagem lateral; no desktop, lado a lado; cadastrar pelos dois blocos e a ficha mostrar `Quem usa (áreas)`, `Para que serve (funções de negócio)` e o card `Para que serve` |
 | front `ficha/__tests__/ficha.test.tsx` | o histórico diz `"Quem usa" alterado` |
+
+### 3.14 Daily de 19/11/2026
+
+| Arquivo | O que prova |
+|---|---|
+| `test_mais_conectados.py` | as conexões contam as duas pontas e separam as "a confirmar"; a ordem por conexões e o limite (12 sem parâmetro, 422 abaixo de 1); o filtro de status; quem não tem dependência não aparece; quem não lê o inventário recebe 403 |
+| `test_permissoes_por_rota.py` | `GET /api/dependencias/mais-conectadas` pede `le_inventario`, como `/impacto` |
+| `test_uma_base_so.py` | o Início diz "Base: N sistemas ativos" |
+| front `app`, `capabilities`, `organizacao`, `tecnologia`, `dependencias` | o menu do MVP; Tech for Tech com duas visões; uma cor só, totais e clique direto na caixa; o status Ativos/Inativos; as caixas por torre; os sistemas mais conectados |
 
 ### 3.5 Refinamento de campos, PR 5 — Camada 1, profundidade, completude e selo
 
