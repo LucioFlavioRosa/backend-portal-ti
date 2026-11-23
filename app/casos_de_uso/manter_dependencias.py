@@ -67,7 +67,7 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
     if any(f.grau not in GRAUS for f in dados.funcoes_afetadas):
         raise RegraViolada("O grau é para ou degrada.")
     if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(pedidas)))) != pedidas:
-        raise RegraViolada("Escolha funções do mapa de processos.")
+        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
 
     tipos = {x.tipo for x in dados.ligacoes}
     derruba = any(x.tipo == "para" and x.origem_id == a.id for x in dados.ligacoes)

@@ -383,7 +383,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         sinal(
             "funcoes_sem_sistema",
             len(lacunas),
-            "funções do mapa de processos sem sistema",
+            "funções de negócio sem sistema",
             "Lacuna real ou vínculo pendente.",
         ),
         sinal(

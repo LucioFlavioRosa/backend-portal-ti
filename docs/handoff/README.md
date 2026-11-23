@@ -45,7 +45,7 @@ referencias/
   perguntas.json             as perguntas das Camadas 2 a 5, do registro e da triagem
   vocabularios.json          naturezas, gestões, camadas, hospedagens, radar etc.
   regras-do-prototipo.js     o código das funções de regra do protótipo
-  mapa-de-capabilities.json  as funções do mapa de processos (103)
+  mapa-de-capabilities.json  as 103 funções de negócio (fonte: mapa de processos Aegea)
 ```
 
 **Hierarquia das fontes, quando discordarem:**

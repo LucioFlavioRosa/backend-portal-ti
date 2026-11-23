@@ -221,13 +221,15 @@ Uma ligação entre dois ativos. Pode ser **dados** (troca informação),
 para ou degrada).
 
 **Simulação de parada (Impacto)**:
-O que para, o que degrada e quais funções do negócio são afetadas se um ativo
+O que para, o que degrada e quais funções de negócio são afetadas se um ativo
 parar. Segue as dependências de infra e de parada, em níveis.
 
-**Função**:
+**Função de negócio**:
 Uma das 103 funções do mapa de processos da Aegea (out/2026), agrupadas em
-blocos. O ativo diz quais funções sustenta.
-_Evite_: capability (só no nome da tela), processo
+blocos; cada uma é uma caixa do Mapa de Capabilities. O ativo diz quais funções
+de negócio sustenta.
+_Evite_: função do mapa de processos, função vinculada, capability (só no nome
+da tela), processo
 
 **Mapa de Capabilities / Tech for Business / Tech for Tech**:
 As três lentes do inventário: para que serve (funções), quem usa e responde

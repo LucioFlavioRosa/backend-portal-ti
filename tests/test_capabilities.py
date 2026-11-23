@@ -61,7 +61,7 @@ def test_funcao_que_nao_e_do_mapa_recusa_o_registro(cliente, csrf, area):
         headers=csrf,
     )
     assert r.status_code == 422
-    assert "mapa de processos" in r.json()["detalhe"]
+    assert r.json()["detalhe"] == "Escolha funções de negócio do Mapa de Capabilities."
 
 
 def test_mapa_com_impacto_diz_o_estado(cliente, csrf, area, sessao):

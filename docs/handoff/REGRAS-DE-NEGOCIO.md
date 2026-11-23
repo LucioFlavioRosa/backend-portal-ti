@@ -259,7 +259,7 @@ conta**. A exceção é **onde roda**: `confirmar` é `falta` e vira pendência;
 outra resposta é `ok`.
 
 **Sem as caixas "Confirmo onde ele roda" e "Confirmo as funções":** salvar as funções
-grava `funcoes_confirmadas = true` (o indicador "Funções do mapa confirmadas pelo
+grava `funcoes_confirmadas = true` (o indicador "Funções de negócio confirmadas pelo
 responsável" continua), e salvar onde roda grava `hospedagem_confirmada = true`. O
 que o registro propôs continua `false` até alguém salvar.
 
@@ -514,7 +514,7 @@ A entrada é um ativo. O cálculo:
    que **para** propaga.
 3. **Possivelmente afetados:** os destinos de ligações `dados` que saem de algo
    que parou e que ainda não estão no conjunto.
-4. **Funções:** para cada função do mapa, se algum ativo dela caiu, ela
+4. **Funções de negócio:** para cada função de negócio, se algum ativo dela caiu, ela
    **para** quando todos os ativos ativos dela pararam, e fica **parcial**
    quando só parte parou. Funções declaradas no `d3` do ativo caído entram com o
    grau declarado.
@@ -837,7 +837,9 @@ Os números, todos sobre a mesma base:
 
 **Componentes técnicos à parte** (refinamento de campos, PR 8): ficam no bloco "Tecnologia (componentes de TI)" (`componentes` em `GET /api/capabilities`), fora da leitura de sobreposição e lacuna.
 
-**Busca** (PR 8): acha também pela área usuária e pela função do mapa.
+**Busca** (PR 8): acha também pela área usuária e pela função de negócio.
+
+**Função de negócio** (melhoria das funções de negócio): o conceito tem um nome só em toda a tela, `Funções de negócio`; onde a pessoa escolhe ou vê as funções de um ativo, o rótulo é `Funções de negócio (Mapa de Capabilities)`. A escolha, no registro e na ficha, é num modal com o próprio Mapa de Capabilities (no celular, uma lista por bloco). O modal usa `GET /api/capabilities`, que traz todas as funções em qualquer filtro (o filtro só muda as contagens) e pede só `le`. Salvar na ficha segue a edição da paisagem com `versao`: marca `funcoes_confirmadas`, registra `Funções de negócio alteradas` e quebra o selo. Tabela, coluna, rota e campo continuam `funcao`, `funcoes` e `/api/capabilities`.
 
 **Responsável é uma pessoa com e-mail** (PR 8): responsável técnico e de negócio só se gravam com uma pessoa que tenha e-mail (do diretório ou do cadastro); nome sem e-mail é 422. A carga continua podendo gravar nome sem e-mail. Na tela, o campo
 não promete aceitar o nome digitado: sem correspondência, diz "Ninguém com esse nome no

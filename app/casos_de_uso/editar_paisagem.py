@@ -309,10 +309,10 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     desejadas = set(dados.funcoes)
     conhecidas = set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(desejadas))))
     if conhecidas != desejadas:
-        raise RegraViolada("Escolha funções do mapa de processos.")
+        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:
-        quebrar_selo(sessao, a.id, ["Funções do mapa de processos alteradas"], autor.id)
+        quebrar_selo(sessao, a.id, ["Funções de negócio alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
     # Sem a caixa "Confirmo as funções" (§6.1 do refinamento): quem salva confirma.
     a.funcoes_confirmadas = True

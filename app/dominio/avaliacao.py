@@ -243,11 +243,12 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
             PLANEJAMENTO,
             (
                 _linha(
-                    "Funções do mapa confirmadas pelo responsável",
+                    "Funções de negócio confirmadas pelo responsável",
                     "N3 · comparar com o que já existe",
                     base,
                     lambda a: a.funcoes_confirmadas,
-                    f"{funcoes_com_varios} funções com 2+ sistemas (candidatas a racionalização)",
+                    f"{funcoes_com_varios} funções de negócio com 2+ sistemas"
+                    " (candidatas a racionalização)",
                 ),
             ),
         ),

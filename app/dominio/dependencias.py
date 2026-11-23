@@ -100,7 +100,7 @@ def _resumo_de_impacto(
         return SEM_IMPACTO if marcas.sem_impacto else ""
     partes = [
         f"Sistemas: {', '.join(sistemas)}" if sistemas else "",
-        f"Funções: {', '.join(nomes)}" if nomes else "",
+        f"Funções de negócio: {', '.join(nomes)}" if nomes else "",
     ]
     return " · ".join(p for p in partes if p)
 
