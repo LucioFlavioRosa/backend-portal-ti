@@ -1,5 +1,7 @@
 """Derivação e herança pela API (README de refinamento de campos, PR 3)."""
 
+from datetime import date
+
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import Ativo, Resposta, Triagem
@@ -263,6 +265,60 @@ def test_a_base_e_a_avaliacao_contam_o_herdado_do_pai(cliente, sessao):  # noqa:
 
     [linha] = [x for x in base_do_inventario.carregar(sessao) if str(x.id) == m["id"]]
     assert linha.respondeu("o2"), "o herdado conta como respondido"
+
+
+def _linha_da_base(sessao, ativo_id):  # noqa: F811
+    from app.casos_de_uso import base_do_inventario
+
+    [linha] = [x for x in base_do_inventario.carregar(sessao) if str(x.id) == ativo_id]
+    return linha
+
+
+def test_a_d2_calculada_das_ligacoes_do_pai_vale_no_modulo(cliente, sessao):  # noqa: F811
+    """Revisão do Codex: a d2 do pai não é resposta gravada, sai das ligações dele."""
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    provedor = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=INTERMEDIARIA)
+    r = cliente.put(
+        f"/api/ativos/{pai['id']}/dependencias",
+        json={
+            "versao": pai["versao"],
+            "ligacoes": [{"tipo": "infra", "origem_id": provedor["id"], "destino_id": pai["id"]}],
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    d2_do_pai = _perguntas(cliente.get(f"/api/ativos/{pai['id']}").json())["d2"]["resposta"]
+    assert provedor["nome"] in d2_do_pai
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    d2 = _perguntas(m)["d2"]
+    assert (d2["resposta"], d2["herdada_de_id"]) == (d2_do_pai, pai["id"])
+    assert _linha_da_base(sessao, m["id"]).respondeu("d2"), "a base conta igual à ficha"
+
+
+def test_a_sugestao_da_varredura_no_modulo_segura_a_heranca(cliente, sessao):  # noqa: F811
+    """Revisão do Codex: ficha e base tratam a sugestão do mesmo jeito."""
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    _responder(cliente, csrf, pai["id"], "o3", "2027-03", 0)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    sessao.add(
+        Resposta(
+            ativo_id=m["id"],
+            pergunta_id="o3",
+            valor="2026-01",
+            origem="varredura",
+            varredura_fonte="azure",
+            varredura_em=date(2026, 11, 20),
+            versao=1,
+        )
+    )
+    sessao.flush()
+    ficha = cliente.get(f"/api/ativos/{m['id']}").json()
+    o3 = _perguntas(ficha)["o3"]
+    assert (o3["resposta"], o3["origem"], o3["herdada_de_id"]) == ("2026-01", "varredura", None)
+    assert "o3" in {p["chave"] for p in ficha["pendencias"]}
+    linha = _linha_da_base(sessao, m["id"])
+    assert not linha.respondeu("o3")
+    assert linha.pendencias == len(ficha["pendencias"])
 
 
 def test_na_base_a_resposta_do_modulo_vence_a_do_pai(cliente, sessao):  # noqa: F811

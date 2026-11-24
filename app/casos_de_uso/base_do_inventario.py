@@ -7,7 +7,7 @@ A regra é a mesma da ficha (`dominio/`); o que muda é ler tudo de uma vez em v
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy import Engine, select
@@ -137,6 +137,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     # A sugestão da varredura não conta como resposta (§15.2): só entra na conta do que espera
     # confirmação. As contas saem das consultas que a base já faz (`test_uma_base_so`).
     a_confirmar: dict[UUID, int] = defaultdict(int)
+    # A sugestão no módulo segura a herança, como na ficha, até ser confirmada ou descartada.
+    sugeridas: dict[UUID, set[str]] = defaultdict(set)
     perguntas = catalogo_de_perguntas(sessao)
     # A base é a mesma para todos: a sugestão em pergunta restrita fica fora da conta (P56).
     para_todos = {p.id for p in perguntas if p.destino == "ficha"}
@@ -145,6 +147,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     ):
         if origem == ORIGEM_DA_VARREDURA:
             a_confirmar[ativo_id] += pergunta in para_todos
+            sugeridas[ativo_id].add(pergunta)
         elif valor:
             respostas[ativo_id][pergunta] = valor
 
@@ -270,8 +273,29 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         do_pai = respostas.get(pai, {})
         quem = (a.respostas_do_registro or {}).get("quem")
         # Módulo e extensão: a resposta própria vence, e o pai preenche só o que está vazio.
-        vazias = {p: do_pai.get(p) for p in herdam_se_vazias(a.natureza) if not proprias.get(p)}
+        vazias = {
+            p: do_pai.get(p)
+            for p in herdam_se_vazias(a.natureza)
+            if not proprias.get(p) and p not in sugeridas.get(a.id, ())
+        }
         return {**proprias, **vazias, **{p: do_pai.get(p) for p in herdadas(a.natureza, quem)}}
+
+    def _d2_do_pai(a: Ativo, resp: dict, calculadas: Mapping[str, str]) -> dict[str, str]:
+        """Sem d2 no módulo, vale a do pai, que sai das ligações dele, como na ficha."""
+        pai = _pai_da_heranca(a)
+        if (
+            pai is None
+            or "d2" not in herdam_se_vazias(a.natureza)
+            or calculadas.get("d2")
+            or resp.get("d2")
+            or "d2" in sugeridas.get(a.id, ())
+        ):
+            return {}
+        do_pai = respostas.get(pai, {})
+        if do_pai.get("d2") == NAO_SEI:
+            return {}
+        marcas_do_pai = Marcas(sem_infra=do_pai.get("d2") == SEM_INFRA)
+        return {"d2": resumos(ligacoes.get(pai, ()), (), marcas_do_pai)["d2"]}
 
     def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
         pai = _pai_da_heranca(a)
@@ -414,6 +438,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             sem_impacto=resp.get("d3") == SEM_IMPACTO,
         )
         calculadas = resumos(ligacoes.get(a.id, ()), funcoes_declaradas.get(a.id, ()), marcas)
+        calculadas = {**calculadas, **_d2_do_pai(a, resp, calculadas)}
         # "Não sei" não conta como respondida (refinamento de campos, §6.3).
         respondidas = respondidas_da_ficha(resp, calculadas)
         pedidas, aplicaveis = perguntas_de(a)

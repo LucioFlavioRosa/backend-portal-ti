@@ -393,6 +393,19 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         if pai
         else {}
     )
+    # A d2 do pai sai das ligações dele, como na ficha dele, e não de uma resposta gravada.
+    calculadas_do_pai: dict[str, str] = {}
+    if pai and "d2" in se_vazias:
+        marcas_do_pai = Marcas(sem_infra=_valor(do_pai.get("d2")) == SEM_INFRA)
+        g = dependencias_do_ativo(sessao, pai.id, marcas_do_pai)
+        calculadas_do_pai = dict(resumos(g.ligacoes, g.funcoes, marcas_do_pai))
+
+    def _valor_do_pai(pid: str) -> str | None:
+        r = do_pai.get(pid)
+        if r is not None and r.nao_sei:
+            return _valor(r)
+        return calculadas_do_pai.get(pid) or _valor(r)
+
     catalogo = catalogo_de_perguntas(sessao)
     pedidas = obrigatorias(catalogo, ctx)
     ids_pedidas = {p.id for p in pedidas}
@@ -467,7 +480,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             obrigatoria=p.id in ids_pedidas,
             opcional=p.id in ids_opcionais,
             motivo_da_dispensa=None,
-            resposta=_valor(do_pai_p),
+            resposta=_valor_do_pai(p.id),
             nao_sei=bool(tem and do_pai_p.nao_sei),
             # A versão é a do filho: é nela que a resposta própria grava.
             versao=gravada.versao if gravada else 0,
@@ -533,7 +546,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     para_divergencias = {pid: _valor(r) for pid, r in confirmadas.items()}
     para_divergencias |= {pid: _valor(do_pai.get(pid)) for pid in herdadas_aqui}
     para_divergencias |= {
-        pid: _valor(do_pai.get(pid)) for pid in se_vazias if not para_divergencias.get(pid)
+        pid: _valor_do_pai(pid) for pid in se_vazias if not _valor(respostas.get(pid))
     }
     divergencias = consultar_qualidade.divergencias_abertas(
         sessao, a, triagem, para_divergencias, hospedagens
@@ -548,11 +561,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     respondidas = respondidas_da_ficha({p: r.valor for p, r in confirmadas.items()}, calculadas)
     # Em branco no filho, a resposta do pai conta: a pendência fica só se nenhum respondeu.
     respondidas |= respondidas_da_ficha(
-        {
-            p: do_pai[p].valor
-            for p in se_vazias - respondidas
-            if p in do_pai and not _valor(respostas.get(p))
-        },
+        # A sugestão da varredura no filho segura a herança até ser confirmada ou descartada.
+        {p: _valor_do_pai(p) for p in se_vazias - respondidas if not _valor(respostas.get(p))},
         {},
     )
     pendencias += [
