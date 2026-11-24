@@ -66,6 +66,7 @@ from app.dominio.perguntas import (
     NIVEIS_DA_PROFUNDIDADE,
     ContextoDoAtivo,
     herdadas,
+    herdam_se_vazias,
     obrigatorias,
 )
 from app.dominio.politica import exigir_torre_ao_registrar
@@ -207,7 +208,11 @@ def _contexto_previsto(
         quem=r.quem,
         hospedagens=tuple(hospedagens),
         criticidade=criticidade,
-        herda_de=herda.nome if herda and herdadas(c.natureza, r.quem) else None,
+        herda_de=(
+            herda.nome
+            if herda and (herdadas(c.natureza, r.quem) or herdam_se_vazias(c.natureza))
+            else None
+        ),
     )
 
 

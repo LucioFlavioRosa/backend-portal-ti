@@ -98,6 +98,11 @@ Corpo do `POST /api/ativos`:
   "hospedagens": ["azure"], "ferramenta_id": "<opcional>", "sistemas_que_usam": [] }
 ```
 
+Herda se vazia (24/11/2026, REGRAS §6.1.1): no módulo e na extensão, a pergunta herdável
+traz `herda_se_vazia: true` e aceita resposta própria (antes, 422 ou dispensa). Em branco,
+`resposta` é a do pai e vêm `herdada_de_id`/`herdada_de_nome`; com resposta própria, os dois
+vêm nulos. Responder `""` volta a herdar.
+
 Ajustes pós-teste, PR B (REGRAS §2, §3, §6.1.1 e §13.2):
 
 - `t1` volta para a ficha (0026): sai de `restrita` e vem em `GET /api/perguntas` e na ficha

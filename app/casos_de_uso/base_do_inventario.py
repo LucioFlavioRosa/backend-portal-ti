@@ -73,7 +73,13 @@ from app.dominio.dependencias import (
 )
 from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
 from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
-from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, herdadas, obrigatorias, opcionais
+from app.dominio.perguntas import (
+    FERRAMENTA_DA_AUTOMACAO,
+    herdadas,
+    herdam_se_vazias,
+    obrigatorias,
+    opcionais,
+)
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import FatoDatado, Quebra, avaliar
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
@@ -263,7 +269,9 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             return proprias
         do_pai = respostas.get(pai, {})
         quem = (a.respostas_do_registro or {}).get("quem")
-        return {**proprias, **{p: do_pai.get(p) for p in herdadas(a.natureza, quem)}}
+        # Módulo e extensão: a resposta própria vence, e o pai preenche só o que está vazio.
+        vazias = {p: do_pai.get(p) for p in herdam_se_vazias(a.natureza) if not proprias.get(p)}
+        return {**proprias, **vazias, **{p: do_pai.get(p) for p in herdadas(a.natureza, quem)}}
 
     def perguntas_de(a: Ativo) -> tuple[frozenset[str], frozenset[str]]:
         pai = _pai_da_heranca(a)

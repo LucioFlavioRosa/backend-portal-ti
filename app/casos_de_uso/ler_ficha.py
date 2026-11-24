@@ -55,6 +55,7 @@ from app.dominio.perguntas import (
     Pergunta,
     Variante,
     herdadas,
+    herdam_se_vazias,
     le_o_respondido,
     natureza_casa,
     obrigatorias,
@@ -377,13 +378,14 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     ctx = contexto_do_ativo(a, hospedagens, pai.nome if pai else None)
     # O herdado é lido do pai agora, nunca copiado: muda junto quando o pai muda.
     herdadas_aqui = herdadas(a.natureza, ctx.quem) if pai else frozenset()
+    se_vazias = herdam_se_vazias(a.natureza) if pai else frozenset()
     do_pai = (
         {
             r.pergunta_id: r
             for r in sessao.scalars(
                 select(Resposta).where(
                     Resposta.ativo_id == pai.id,
-                    Resposta.pergunta_id.in_(herdadas_aqui),
+                    Resposta.pergunta_id.in_(herdadas_aqui | se_vazias),
                     Resposta.origem != ORIGEM_DA_VARREDURA,
                 )
             )
@@ -408,6 +410,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         # "Não sei" é da pessoa; fora isso, d1 a d4 dizem o que as ligações dizem.
         nao_sei = bool(tem_valor and gravada.nao_sei)
         calculada = calculadas.get(p.id) if not nao_sei else None
+        if p.id in se_vazias and not tem_valor and not calculada:
+            return _do_pai_se_vazia(p, gravada)
         r = reaproveitar(
             resolver(p, ctx),
             fonte,
@@ -443,6 +447,38 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             aceita_evidencia=p.aceita_evidencia,
             restrita=p.destino == "restrita",
             varredura=consultar_varredura.da_resposta(gravada) if tem_valor else None,
+            herda_se_vazia=p.id in se_vazias,
+        )
+
+    def _do_pai_se_vazia(p: Pergunta, gravada: Resposta | None) -> PerguntaDaFicha:
+        """Sem resposta própria, a do pai, editável: responder aqui passa a valer no lugar dela."""
+        r = resolver(p, ctx)
+        do_pai_p = do_pai.get(p.id)
+        tem = bool(_valor(do_pai_p))
+        return PerguntaDaFicha(
+            id=r.id,
+            texto=r.texto,
+            nivel=r.nivel,
+            tipo_resposta=r.tipo_resposta,
+            tipo_dependencia=r.tipo_dependencia,
+            opcoes=list(r.opcoes) if r.opcoes else None,
+            dica=r.dica,
+            exemplo=r.exemplo,
+            obrigatoria=p.id in ids_pedidas,
+            opcional=p.id in ids_opcionais,
+            motivo_da_dispensa=None,
+            resposta=_valor(do_pai_p),
+            nao_sei=bool(tem and do_pai_p.nao_sei),
+            # A versão é a do filho: é nela que a resposta própria grava.
+            versao=gravada.versao if gravada else 0,
+            evidencias=evidencias.get(p.id, []),
+            complemento=do_pai_p.complemento if tem else None,
+            rotulo_do_complemento=p.rotulo_do_complemento,
+            aceita_evidencia=p.aceita_evidencia,
+            restrita=p.destino == "restrita",
+            herdada_de_id=pai.id,
+            herdada_de_nome=pai.nome,
+            herda_se_vazia=True,
         )
 
     def _herdada(p: Pergunta) -> PerguntaDaFicha:
@@ -496,6 +532,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     # O herdado entra como a resposta do pai, igual à base.
     para_divergencias = {pid: _valor(r) for pid, r in confirmadas.items()}
     para_divergencias |= {pid: _valor(do_pai.get(pid)) for pid in herdadas_aqui}
+    para_divergencias |= {
+        pid: _valor(do_pai.get(pid)) for pid in se_vazias if not para_divergencias.get(pid)
+    }
     divergencias = consultar_qualidade.divergencias_abertas(
         sessao, a, triagem, para_divergencias, hospedagens
     )
@@ -507,6 +546,15 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     ]
     # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
     respondidas = respondidas_da_ficha({p: r.valor for p, r in confirmadas.items()}, calculadas)
+    # Em branco no filho, a resposta do pai conta: a pendência fica só se nenhum respondeu.
+    respondidas |= respondidas_da_ficha(
+        {
+            p: do_pai[p].valor
+            for p in se_vazias - respondidas
+            if p in do_pai and not _valor(respostas.get(p))
+        },
+        {},
+    )
     pendencias += [
         Pendencia(
             tipo="pergunta",

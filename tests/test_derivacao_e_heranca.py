@@ -12,6 +12,7 @@ from app.dominio.derivados import (
 from app.dominio.perguntas import (
     ContextoDoAtivo,
     herdadas,
+    herdam_se_vazias,
     motivo_da_dispensa,
     obrigatorias,
 )
@@ -123,8 +124,8 @@ def test_triagem_da_carga_nao_propoe_criticidade():
 @pytest.mark.parametrize(
     ("natureza", "quem", "esperadas"),
     [
-        ("modulo", None, {"o2", "i10", "d2", "s2", "s3", "s4"}),
-        ("extensao", None, {"d2", "s2", "s3", "s4"}),
+        ("modulo", None, set()),
+        ("extensao", None, set()),
         ("dados", None, {"s2", "s4"}),
         ("desenvolvida", "area", {"s2", "s4"}),
         ("desenvolvida", "ti", set()),
@@ -137,10 +138,36 @@ def test_o_que_cada_natureza_herda(natureza, quem, esperadas):
 
 def test_herdada_vira_dispensa_com_o_nome_do_pai():
     ctx = ContextoDoAtivo(
+        natureza="dados", profundidade="intermediaria", gestao="ti", herda_de="Power BI"
+    )
+    assert motivo_da_dispensa(POR_ID["s4"], ctx) == "herda de Power BI"
+    assert "s4" not in {p.id for p in obrigatorias(CATALOGO, ctx)}
+
+
+@pytest.mark.parametrize(
+    ("natureza", "esperadas"),
+    [
+        (
+            "modulo",
+            {"o2", "o3", "o4", "o5", "o8", "o9", "o10", "i4", "i5", "i10", "i11", "i12"}
+            | {"d2", "s2", "s3", "s4"},
+        ),
+        ("extensao", {"i4", "i5", "i11", "i12", "d2", "s2", "s3", "s4"}),
+        ("dados", set()),
+        ("desenvolvida", set()),
+    ],
+)
+def test_o_que_herda_quando_fica_em_branco(natureza, esperadas):
+    assert herdam_se_vazias(natureza) == esperadas
+
+
+def test_no_modulo_o_que_herda_se_vazio_e_pedido_e_se_responde():
+    """Decisão de 24/11/2026: o módulo pode responder; em branco, vale o do pai."""
+    ctx = ContextoDoAtivo(
         natureza="modulo", profundidade="intermediaria", gestao="ti", herda_de="ERP Exemplo"
     )
-    assert motivo_da_dispensa(POR_ID["s4"], ctx) == "herda de ERP Exemplo"
-    assert "s4" not in {p.id for p in obrigatorias(CATALOGO, ctx)}
+    assert motivo_da_dispensa(POR_ID["s4"], ctx) is None
+    assert "s4" in {p.id for p in obrigatorias(CATALOGO, ctx)}
 
 
 def test_sem_pai_ou_plataforma_conhecidos_nada_e_herdado():

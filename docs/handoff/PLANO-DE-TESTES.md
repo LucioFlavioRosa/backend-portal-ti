@@ -124,7 +124,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|
 | `test_derivacao_e_heranca.py` | derivados novos (d2, s2, s3, i6, o2), a criticidade proposta, a triagem 3 derivada no SaaS e o que cada natureza herda |
 | `test_oraculo_do_refinamento.py` | os casos A a F da §10 passam todos, com a herança |
-| `test_derivacao_e_heranca_na_ficha.py` | pela API: derivados no registro; criticidade proposta e confirmada; módulo lê do pai na hora, sem cópia e sem pendência; responder herdada é 422; a base conta igual à ficha. Provado por mutação |
+| `test_derivacao_e_heranca_na_ficha.py` | pela API: derivados no registro; criticidade proposta e confirmada; módulo lê do pai na hora, sem cópia; herda se vazia (24/11/2026): a resposta do módulo vence a do pai, limpar volta a herdar, pendência só sem resposta nos dois; dados seguem 422; a base conta igual à ficha. Provado por mutação |
 
 ### 3.4 Refinamento de campos, PR 4 — registro
 

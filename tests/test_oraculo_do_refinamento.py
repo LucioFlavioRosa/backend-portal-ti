@@ -1,7 +1,8 @@
 """Seção 10 do README de refinamento de campos: as obrigatórias esperadas na Intermediária.
 
 Os casos reais do teste E2E. Obrigatória é o que a pessoa responde mais o que vem derivado;
-o herdado do sistema principal ou da plataforma (`herda_de`, PR 3) sai.
+o herdado da plataforma (`herda_de`, PR 3) sai. No módulo e na extensão, o que herda quando
+fica em branco é pedido (24/11/2026): a resposta do pai é que tira a pendência, na ficha.
 """
 
 import pytest
@@ -32,7 +33,7 @@ CASOS = [
             criticidade="Alta",
             herda_de="ERP Exemplo",
         ),
-        {"d1", "d3", "m2", "s1", "i8"},
+        {"d1", "d3", "m2", "s1", "i8"} | {"o2", "o3", "i11", "i5", "s2", "s3", "s4"},
         id="B-contas-a-pagar",
     ),
     pytest.param(
@@ -44,7 +45,7 @@ CASOS = [
             criticidade="Alta",
             herda_de="ERP Exemplo",
         ),
-        {"d1", "d3", "o2", "o3", "e1", "i8", "s1"},
+        {"d1", "d3", "o2", "o3", "e1", "i8", "s1"} | {"i11", "i5", "s2", "s3", "s4"},
         id="C-captura-de-notas",
     ),
     pytest.param(
