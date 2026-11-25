@@ -129,3 +129,22 @@ def test_sem_sessao_valida_passa_direto():
 
 def test_a_aplicacao_usa_o_limite_por_pessoa():
     assert LimitePorPessoaMiddleware in [m.cls for m in aplicacao.user_middleware]
+
+
+def test_entrar_e_sair_nao_esperam_a_vez():
+    """Revisão do Codex: o logout preso na fila deixava a sessão valendo."""
+
+    async def cenario():
+        destino = Destino()
+        m = LimitePorPessoaMiddleware(destino, por_pessoa=1, espera_maxima=5)
+        cookie = _cookie()
+        ocupando = asyncio.create_task(m(_escopo(cookie), _receber, Resposta()))
+        await _deixar_andar()
+        sair = {**_escopo(cookie), "method": "POST", "path": "/api/auth/logout"}
+        saindo = asyncio.create_task(m(sair, _receber, Resposta()))
+        await _deixar_andar()
+        assert destino.andando == 2
+        destino.liberar.set()
+        await asyncio.gather(ocupando, saindo)
+
+    asyncio.run(cenario())

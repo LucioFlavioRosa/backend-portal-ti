@@ -47,6 +47,11 @@ class LimitePorPessoaMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        # Entrar e sair não esperam a vez: um logout preso atrás de leituras longas, ou em
+        # 503, deixaria a sessão valendo (revisão do Codex).
+        if scope.get("path", "").startswith("/api/auth/"):
+            await self.app(scope, receive, send)
+            return
         pessoa = _pessoa_do_cookie(scope)
         if pessoa is None:
             await self.app(scope, receive, send)

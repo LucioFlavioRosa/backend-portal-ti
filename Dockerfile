@@ -98,5 +98,9 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
 # Quem decide o endereço do cliente é `app/seguranca/limite_de_taxa.py`, e é o
 # único lugar que deve decidir. Para conferir: `curl -H "X-Forwarded-For:
 # 1.2.3.4"` não pode fazer o log de acesso mostrar aquele endereço.
+#
+# SEM o log de acesso do uvicorn: ele grava a linha do pedido com a query string crua,
+# e o retorno do login traz `code` e `state`. O log de requisição da aplicação
+# (`app/observabilidade.py`) registra o mesmo, com os parâmetros sigilosos mascarados.
 CMD ["uvicorn", "main:app", \
-     "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+     "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
