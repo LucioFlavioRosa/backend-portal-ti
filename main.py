@@ -24,6 +24,7 @@ from app.api import (
 )
 from app.api.erros import registrar_tratadores
 from app.api.invalidar_leituras import InvalidarLeiturasMiddleware
+from app.api.sessao_antes_do_corpo import SessaoAntesDoCorpoMiddleware
 
 # O SQLAlchemy só resolve chaves entre módulos depois de todas as tabelas importadas.
 from app.banco import (  # noqa: F401
@@ -56,7 +57,8 @@ def criar_app() -> FastAPI:
     )
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
-    # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, fila, invalidação, rotas.
+    # cabeçalhos, CORS, observabilidade, limite de taxa, sessão antes do corpo, limite de corpo,
+    # fila, invalidação, rotas.
     app.add_middleware(InvalidarLeiturasMiddleware)
     app.add_middleware(LimiteDeConcorrenciaMiddleware, simultaneos=PEDIDOS_SIMULTANEOS)
     app.add_middleware(
@@ -65,6 +67,8 @@ def criar_app() -> FastAPI:
     # A margem é o envelope do multipart; quem responde com a frase certa é a rota.
     maximo_de_upload=configuracao.blob_tamanho_maximo + configuracao.tamanho_maximo_do_corpo,
 )
+    # Fora do limite de corpo e da fila: rota de arquivo recusa sessão inválida antes de ler.
+    app.add_middleware(SessaoAntesDoCorpoMiddleware)
     if configuracao.limite_de_taxa_ligado:
         app.add_middleware(
             LimiteDeTaxaMiddleware,
