@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
-from app.configuracao import Configuracao
+from app.configuracao import AMBIENTES_LOCAIS, SEGREDO_PUBLICADO, Configuracao
 from app.observabilidade import obter_logger
 
 logger = obter_logger("configuracao")
@@ -164,7 +164,14 @@ def _origem_impropria(c: Configuracao) -> Achado | None:
 
 
 def _segredo_de_sessao_fraco(c: Configuracao) -> Achado | None:
-    if c.sessao_secreta == Configuracao.model_fields["sessao_secreta"].default:
+    if "sessao_secreta" not in c.model_fields_set:
+        return Achado(
+            "SESSAO_SECRETA",
+            "ausente: cada réplica sorteia o seu segredo, e as sessões caem a cada "
+            "reinício e a cada troca de réplica",
+            "um valor aleatório de pelo menos 32 bytes, guardado como secret do contêiner",
+        )
+    if c.sessao_secreta == SEGREDO_PUBLICADO:
         return Achado(
             "SESSAO_SECRETA",
             "o segredo padrão está no Git. Quem o conhece assina o cookie de "
@@ -405,13 +412,17 @@ AVISOS: tuple[Verificacao, ...] = (
 
 
 def conferir(configuracao: Configuracao) -> list[Achado]:
-    """Devolve os avisos; levanta se algo for grave. Só age em produção.
+    """Devolve os avisos; levanta se algo for grave. Só não age no ambiente local.
+
+    Local é só o que está em `AMBIENTES_LOCAIS`. `hml`, `dev` implantado ou `Producao`
+    com maiúscula passam pela conferência: antes, só o texto exato `producao` passava,
+    e qualquer outro nome subia com o mock e o segredo padrão sem aviso.
 
     A LISTA DO QUE SE CONFERE ESTÁ ESCRITA, em `GRAVES` e `AVISOS`: catorze
     `if` em sequência aqui dentro diriam a mesma coisa e só se leriam de cabo a
     rabo. Cada verificação tem nome, motivo e correção no lugar dela.
     """
-    if not configuracao.producao:
+    if configuracao.ambiente in AMBIENTES_LOCAIS:
         return []
 
     graves = [a for verificar in GRAVES if (a := verificar(configuracao))]

@@ -24,10 +24,11 @@ No Windows, a instalação do lock falha por causa do `uvloop`. Rode a API em co
 docker build -t backend-portal-ti:local .
 docker run --rm --network portal-ti_default -p 8000:8000 `
   -e BANCO_URL="postgresql+psycopg2://postgres:postgres@portal-ti-banco:5432/painel_tecnologia" `
-  -e AUTH_MOCK_PERFIL=plataforma backend-portal-ti:local
+  -e AUTH_MOCK=true -e AUTH_MOCK_PERFIL=plataforma backend-portal-ti:local
 ```
 
-Para trocar de papel, mude `AUTH_MOCK_PERFIL` e reinicie. Os códigos estão em `.env.example`.
+O mock vem desligado por padrão e só sobe com `AMBIENTE` local (`desenvolvimento`, que é o
+padrão, `local` ou `teste`). Para trocar de papel, mude `AUTH_MOCK_PERFIL` e reinicie. Os códigos estão em `.env.example`.
 
 As migrations rodam só na primeira subida do banco. Para recriá-lo: `docker compose down -v`.
 
