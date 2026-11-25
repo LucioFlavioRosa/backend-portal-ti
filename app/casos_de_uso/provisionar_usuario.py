@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -123,12 +123,15 @@ def provisionar(
 
     # Leitura para quem é do grupo e não é de fora (PR 7 do refinamento): só para quem nunca
     # teve papel concedido. Quem teve o papel revogado continua sem ele (revisão do Codex).
+    # Pela função do banco: `painel_app` não altera `papel_id` (migrations 0003 e 0036).
     nunca_teve_papel = registro.papel_id is None and registro.papel_concedido_em is None
     if membro_do_grupo and not externo and registro.ativo and nunca_teve_papel:
-        registro.papel_id = _id_do_papel(sessao, Perfil.LEITURA)
-        registro.acesso_irrestrito = True
-        registro.papel_concedido_em = agora
         sessao.flush()
+        sessao.execute(
+            text("select conceder_leitura_ao_membro_do_grupo(:alvo)"), {"alvo": registro.id}
+        )
+        # Sempre: num login simultâneo, quem concedeu pode ter sido o outro pedido.
+        sessao.refresh(registro)
 
     _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
