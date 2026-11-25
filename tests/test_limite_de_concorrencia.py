@@ -10,13 +10,14 @@ from fastapi.testclient import TestClient
 from app.banco.sessao import MAXIMO_EXTRA, PEDIDOS_SIMULTANEOS, TAMANHO_DO_POOL
 from app.seguranca.limite_de_concorrencia import (
     ARQUIVOS_SIMULTANEOS,
+    DOWNLOADS_SIMULTANEOS,
     LimiteDeConcorrenciaMiddleware,
 )
 from main import app as aplicacao
 
 
-def _escopo(caminho="/api/inicio"):
-    return {"type": "http", "method": "GET", "path": caminho, "headers": []}
+def _escopo(caminho="/api/inicio", metodo="GET"):
+    return {"type": "http", "method": metodo, "path": caminho, "headers": []}
 
 
 class Destino:
@@ -137,13 +138,19 @@ def test_a_sonda_nao_entra_em_fila():
     asyncio.run(cenario())
 
 
-@pytest.mark.parametrize("caminho", ["/api/ativos/abc/evidencias", "/api/ativos/abc/evidencias/d"])
-def test_arquivos_tem_fila_propria_e_nao_tomam_a_vaga_das_telas(caminho):
+@pytest.mark.parametrize(
+    ("caminho", "metodo"),
+    [("/api/ativos/abc/evidencias", "POST"), ("/api/ativos/abc/evidencias/d", "GET")],
+)
+def test_arquivos_tem_fila_propria_e_nao_tomam_a_vaga_das_telas(caminho, metodo):
     async def cenario():
         destino = Destino()
-        m = LimiteDeConcorrenciaMiddleware(destino, simultaneos=1, arquivos=2, espera_maxima=0.05)
+        m = LimiteDeConcorrenciaMiddleware(
+            destino, simultaneos=1, arquivos=2, downloads=2, espera_maxima=0.05
+        )
         arquivos = [
-            asyncio.create_task(m(_escopo(caminho), _receber, Resposta())) for _ in range(2)
+            asyncio.create_task(m(_escopo(caminho, metodo), _receber, Resposta()))
+            for _ in range(2)
         ]
         await _deixar_andar()
         assert destino.andando == 2
@@ -151,7 +158,7 @@ def test_arquivos_tem_fila_propria_e_nao_tomam_a_vaga_das_telas(caminho):
         # A terceira transferência espera e desiste; os arquivos lentos não passam do teto.
         terceira = Resposta()
         # Sem o teto ela entraria e ficaria presa: o limite faz o teste falhar em vez de travar.
-        await asyncio.wait_for(m(_escopo(caminho), _receber, terceira), 2)
+        await asyncio.wait_for(m(_escopo(caminho, metodo), _receber, terceira), 2)
         assert terceira.status == 503
         assert destino.andando == 2
 
@@ -189,9 +196,36 @@ def test_o_limite_cabe_no_threadpool():
         return anyio.to_thread.current_default_thread_limiter().total_tokens
 
     # Arquivo lento ocupa thread: somados, telas e arquivos precisam deixar folga no threadpool.
-    assert PEDIDOS_SIMULTANEOS + ARQUIVOS_SIMULTANEOS < asyncio.run(cenario())
+    total = PEDIDOS_SIMULTANEOS + ARQUIVOS_SIMULTANEOS + DOWNLOADS_SIMULTANEOS
+    assert total < asyncio.run(cenario())
 
 
 def test_a_aplicacao_usa_o_limite():
     assert LimiteDeConcorrenciaMiddleware in [m.cls for m in aplicacao.user_middleware]
     assert TestClient(aplicacao).get("/api/saude").status_code == 200
+
+
+def test_envios_parados_nao_tiram_a_vaga_de_baixar():
+    """Oito envios presos deixavam o download de evidência em 503 (auditoria de 25/11/2026)."""
+
+    async def cenario():
+        destino = Destino()
+        m = LimiteDeConcorrenciaMiddleware(
+            destino, simultaneos=1, arquivos=2, downloads=2, espera_maxima=0.05
+        )
+        envios = [
+            asyncio.create_task(
+                m(_escopo("/api/ativos/abc/evidencias", "POST"), _receber, Resposta())
+            )
+            for _ in range(2)
+        ]
+        await _deixar_andar()
+        baixar = asyncio.create_task(
+            m(_escopo("/api/ativos/abc/evidencias/e", "GET"), _receber, Resposta())
+        )
+        await _deixar_andar()
+        assert destino.andando == 3
+        destino.liberar.set()
+        await asyncio.gather(*envios, baixar)
+
+    asyncio.run(cenario())
