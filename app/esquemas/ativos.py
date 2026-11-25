@@ -305,9 +305,12 @@ class PerguntaDaFicha(BaseModel):
     aceita_evidencia: bool = False
     #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
     restrita: bool = False
-    #: Herdada do sistema principal ou da plataforma: a resposta é a dele, só para leitura.
+    #: A resposta mostrada é a do sistema principal ou da plataforma. Só para leitura, salvo
+    #: com `herda_se_vazia`.
     herdada_de_id: UUID | None = None
     herdada_de_nome: str | None = None
+    #: Módulo e extensão: a resposta própria vale; em branco, mostra a do pai (24/11/2026).
+    herda_se_vazia: bool = False
     #: Com `origem = varredura`: a fonte, a data e a evidência da sugestão a confirmar.
     varredura: VarreduraSaida | None = None
 

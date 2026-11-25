@@ -163,14 +163,14 @@ def test_perguntas_trazem_camada_nivel_dispensa_e_variante(cliente, sessao):
     assert i5["camada"] == 4
     assert i5["nivel"] in {"intermediaria", "profunda"}
     assert {v["codigo"] for v in i5["variantes"]} == {"fornecedor", "isolada"}
+    # O módulo saiu na 0035: ele responde o contrato, e o vazio vale o do sistema principal.
     assert {(d["por"], d["codigo"]) for d in perguntas["o3"]["dispensas"]} == {
-        ("natureza", "modulo"),
         ("natureza", "dados"),
         ("quem", "ti"),
         ("quem", "area"),
         ("quem", "livre"),
     }
-    assert {"por": "natureza", "codigo": "modulo", "motivo": "módulo: herda da plataforma-pai"} in (
+    assert {"por": "natureza", "codigo": "dados", "motivo": "dados e analytics"} in (
         perguntas["o3"]["dispensas"]
     )
     ordens = [p["ordem"] for p in perguntas.values()]

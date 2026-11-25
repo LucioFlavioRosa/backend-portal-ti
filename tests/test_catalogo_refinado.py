@@ -127,10 +127,16 @@ def test_critico_na_basica_continua_sem_perguntas():
 
 
 def test_critico_respeita_a_dispensa():
-    """Módulo herda a recuperação da plataforma-pai: crítico ou não, a i5 não vem."""
-    pedidas = ids(obrigatorias(CATALOGO, contexto("modulo", criticidade="Alta")))
+    """Automação não responde o backup: crítica ou não, a i5 não vem."""
+    pedidas = ids(obrigatorias(CATALOGO, contexto("automacao", criticidade="Alta")))
     assert "i5" not in pedidas
     assert "i8" in pedidas
+
+
+def test_modulo_critico_responde_o_backup():
+    """24/11/2026: o módulo responde; em branco, vale o do sistema principal."""
+    pedidas = ids(obrigatorias(CATALOGO, contexto("modulo", criticidade="Alta")))
+    assert {"i5", "i8"} <= pedidas
 
 
 def test_componente_dispensa_usuarios_login_contingencia_e_retencao():

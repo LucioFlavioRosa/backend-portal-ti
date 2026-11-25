@@ -102,10 +102,11 @@ def test_em_automacao_dez_gerais_deixam_de_valer_e_entram_as_de_robo():
     assert {"a2", "a4", "a6", "a7"} <= ids
 
 
-def test_modulo_herda_contrato_e_o_motivo_diz_isso():
+def test_modulo_responde_o_contrato():
+    """24/11/2026: antes dispensado; agora pedido, e em branco vale o do sistema principal."""
     ctx = contexto("modulo")
-    assert motivo_da_dispensa(POR_ID["o3"], ctx) == "módulo: herda da plataforma-pai"
-    assert "o3" not in {p.id for p in obrigatorias(CATALOGO, ctx)}
+    assert motivo_da_dispensa(POR_ID["o3"], ctx) is None
+    assert "o3" in {p.id for p in obrigatorias(CATALOGO, ctx)}
 
 
 @pytest.mark.parametrize(
@@ -165,8 +166,8 @@ def test_dica_pela_natureza():
 
 
 def test_resolver_traz_o_motivo_quando_dispensada():
-    r = resolver(POR_ID["o3"], contexto("modulo"))
-    assert r.motivo_da_dispensa == "módulo: herda da plataforma-pai"
+    r = resolver(POR_ID["o3"], contexto("dados"))
+    assert r.motivo_da_dispensa == "dados e analytics"
     assert resolver(POR_ID["o3"], contexto()).motivo_da_dispensa is None
 
 

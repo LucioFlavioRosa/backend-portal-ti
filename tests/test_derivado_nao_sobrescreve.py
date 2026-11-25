@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
+from app.banco.tabelas_ativos import Resposta
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -192,7 +193,8 @@ def test_quem_nao_declarou_dado_pessoal_nao_ganha_derivado_de_s1(cliente, csrf, 
     assert _pergunta(ficha, "s1")["resposta"] is None
 
 
-def test_derivado_nao_entra_em_pergunta_dispensada(cliente, csrf, sessao, area):
+def test_derivado_nao_entra_no_que_o_modulo_herda(cliente, csrf, sessao, area):
+    """O vazio do módulo vale a resposta do pai: um derivado gravado nele a esconderia."""
     pai = apoio.registrar(cliente, csrf, area.id)
     ficha = apoio.registrar(
         cliente,
@@ -207,5 +209,7 @@ def test_derivado_nao_entra_em_pergunta_dispensada(cliente, csrf, sessao, area):
         },
     )
     i11 = _pergunta(ficha, "i11")
-    assert i11["motivo_da_dispensa"]
-    assert i11["resposta"] is None
+    assert i11["motivo_da_dispensa"] is None
+    assert i11["herda_se_vazia"] is True
+    assert i11["herdada_de_id"] == pai["id"]
+    assert sessao.get(Resposta, (ficha["id"], "i11")) is None

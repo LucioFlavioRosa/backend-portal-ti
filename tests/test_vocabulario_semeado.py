@@ -235,13 +235,14 @@ def test_dispensas_batem_com_a_referencia_e_os_dois_casos_de_automacao():
     )} == esperado
 
 
-def test_toda_dispensa_tem_motivo_e_o_modulo_herda_da_plataforma():
+def test_toda_dispensa_tem_motivo_e_o_modulo_nao_tem_dispensa():
     motivos = {
         (linha.pergunta_id, linha.codigo): linha.motivo
         for linha in linhas("select * from pergunta_dispensa")
     }
     assert all(motivos.values())
-    assert motivos[("o3", "modulo")] == "módulo: herda da plataforma-pai"
+    # 0035: o módulo responde tudo, e o vazio vale o do sistema principal.
+    assert not [chave for chave in motivos if chave[1] == "modulo"]
     assert "quem percebe a falha" in motivos[("i6", "automacao")]
     assert "com qual usuário o robô entra" in motivos[("s7", "automacao")]
 

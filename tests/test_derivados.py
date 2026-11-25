@@ -141,9 +141,22 @@ def test_derivado_igual_ao_gravado_nao_regrava():
 
 
 def test_pergunta_dispensada_nao_recebe_derivado():
-    ctx = replace(CTX, natureza="modulo")
+    ctx = replace(CTX, natureza="automacao")
     plano = _aplicar(replace(FONTE, hospedagens=("saas",)), {}, ctx)
     assert "i4" not in plano.gravar
+
+
+def test_o_que_o_modulo_herda_nao_recebe_derivado():
+    """O vazio do módulo vale a resposta do pai: o derivado não a esconde."""
+    ctx = replace(CTX, natureza="modulo", herda_de="ERP Exemplo")
+    plano = _aplicar(replace(FONTE, hospedagens=("saas",)), {}, ctx)
+    assert not {"i4", "i5", "i11", "d2", "s3"} & plano.gravar.keys()
+
+
+def test_modulo_sem_pai_conhecido_recebe_derivado():
+    ctx = replace(CTX, natureza="modulo")
+    plano = _aplicar(replace(FONTE, hospedagens=("saas",)), {}, ctx)
+    assert "i4" in plano.gravar
 
 
 # -- §6.2: o que muda na pergunta, sem gravar -----------------------------------
@@ -208,11 +221,11 @@ def test_resposta_de_pessoa_nao_ganha_o_aviso():
 
 
 def test_derivado_em_pergunta_que_passou_a_ser_dispensada_e_apagado():
-    """Depois de uma reclassificação para módulo, `i11` não se aplica mais."""
+    """Depois de uma reclassificação para automação, `i11` não se aplica mais."""
     fonte = FonteDosDerivados(hospedagens=("saas",))
     saas = "Responsabilidade do fornecedor (SaaS)"
     gravadas = {"i11": RespostaGravada(saas, "derivada", "onde_roda")}
-    ctx = replace(CTX, natureza="modulo")
+    ctx = replace(CTX, natureza="automacao")
     plano = _aplicar(fonte, gravadas, ctx)
     assert "i11" in plano.apagar
     assert "i11" not in plano.gravar

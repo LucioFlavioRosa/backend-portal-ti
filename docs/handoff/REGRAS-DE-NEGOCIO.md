@@ -439,14 +439,24 @@ plataforma ligada pela ferramenta. Sem plataforma informada, a pergunta é feita
 
 | Pergunta | Módulo | Extensão | Dados / low-code / automação |
 |---|---|---|---|
-| o2, i10 | herda | — | — |
-| d2, s3 | herda | herda | — |
-| s2, s4 | herda | herda | herda |
+| o2, o3, o4, o5, o8, o9, o10, i10 | herda se vazia | — | — |
+| i4, i5, i11, i12, d2, s3 | herda se vazia | herda se vazia | — |
+| s2, s4 | herda se vazia | herda se vazia | herda |
 
-Herdar é uma dispensa com o motivo "herda de <nome>": a pergunta não é obrigatória, a
-ficha mostra o valor do pai (`herdada_de_id`, `herdada_de_nome`) só para leitura, e
-responder no filho é 422. **O valor é lido do pai na hora, nunca copiado**; sem resposta
-no pai, fica vazio e sem pendência. Sem pai ou plataforma conhecidos, nada é herdado.
+**Módulo e extensão: herda se vazia** (decisão do dono do produto, 24/11/2026). A
+pergunta aparece no filho e pode ser respondida; a resposta própria vale. Em branco, a
+ficha mostra a do pai (`herdada_de_id`, `herdada_de_nome`) e marca `herda_se_vazia`.
+"Limpar" a própria volta a herdar. A obrigatoriedade segue a profundidade, e a pendência
+só existe se nem o filho nem o pai responderam. O derivado não grava nessas perguntas
+(esconderia a resposta do pai). A migration 0035 tirou as dispensas "módulo: herda da
+plataforma-pai" (contrato e continuidade) e "extensão de plataforma" (continuidade).
+
+**Dados, low-code e automação: herda.** É uma dispensa com o motivo "herda de <nome>": a
+pergunta não é obrigatória, a ficha mostra o valor da plataforma só para leitura, e
+responder no filho é 422.
+
+Nos dois casos, **o valor é lido do pai na hora, nunca copiado**. Sem pai ou plataforma
+conhecidos, nada é herdado.
 Na ficha, a herdada aparece **aberta** na sua camada, fora do "responder mais" e do
 contador, com "Herdado de <pai>" e o link; sem resposta no pai, "—" e "Herdado de <pai>
 (ainda sem resposta)" (ajustes pós-teste, B2). Na Básica, as camadas 2 a 5 inteiras ficam

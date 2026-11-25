@@ -144,10 +144,8 @@ def motivo_da_dispensa(p: Pergunta, ctx: ContextoDoAtivo) -> str | None:
     return None
 
 
-#: §4.2 do README de refinamento de campos: o que vem do sistema principal ou da plataforma.
+#: §4.2 do README de refinamento de campos: o que vem da plataforma, só para leitura.
 _HERDADAS = {
-    "modulo": frozenset({"o2", "i10", "d2", "s2", "s3", "s4"}),
-    "extensao": frozenset({"d2", "s2", "s3", "s4"}),
     "dados": frozenset({"s2", "s4"}),
     # Robô sobre plataforma (Power Automate): como dados e low-code (ajustes pós-teste, B4).
     "automacao": frozenset({"s2", "s4"}),
@@ -161,6 +159,23 @@ def herdadas(natureza: str | None, quem: str | None) -> frozenset[str]:
     if natureza == "desenvolvida" and quem == "area":
         return _HERDADAS_DO_LOW_CODE
     return _HERDADAS.get(natureza or "", frozenset())
+
+
+#: Módulo e extensão respondem tudo; o que ficar em branco vale o do sistema principal
+#: (decisão do dono do produto, 24/11/2026). Antes, o contrato e a continuidade do módulo
+#: eram dispensados, e o resto vinha do pai só para leitura.
+_HERDAM_SE_VAZIAS = {
+    "modulo": frozenset(
+        {"o2", "o3", "o4", "o5", "o8", "o9", "o10", "i4", "i5", "i10", "i11", "i12"}
+        | {"d2", "s2", "s3", "s4"}
+    ),
+    "extensao": frozenset({"i4", "i5", "i11", "i12", "d2", "s2", "s3", "s4"}),
+}
+
+
+def herdam_se_vazias(natureza: str | None) -> frozenset[str]:
+    """A resposta própria vale; sem ela, a do pai. Pendência só se nenhum dos dois respondeu."""
+    return _HERDAM_SE_VAZIAS.get(natureza or "", frozenset())
 
 
 def _nao_se_aplica(p: Pergunta, ctx: ContextoDoAtivo) -> bool:

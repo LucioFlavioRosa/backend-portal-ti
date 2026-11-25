@@ -525,7 +525,6 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo",
     "dados"
    ],
    "nao_se_aplica_a_gestoes": null,
@@ -557,9 +556,7 @@
    "dica": null,
    "exemplo": "Ex.: assinatura anual com suporte 24×7",
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
@@ -586,7 +583,6 @@
    "exemplo": "Ex.: 1050",
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo",
     "automacao",
     "componente"
    ],
@@ -615,9 +611,7 @@
    "dica": null,
    "exemplo": "Ex.: R$ 480 mil/ano · CC 4100-TI",
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
@@ -651,9 +645,7 @@
    "dica": "Somando licença, sustentação e infraestrutura no ano.",
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
@@ -682,9 +674,7 @@
    "dica": null,
    "exemplo": "Ex.: 4100-TI",
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": null,
    "texto_por_gestao": null,
    "dica_por_gestao": null,
@@ -1002,9 +992,7 @@
    "dica": "Percentual do tempo em que o fornecedor se compromete a manter o sistema no ar. Ex.: 99,5% permite cerca de 3,6 horas fora do ar por mês.",
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": [
     "isolada"
    ],
@@ -1045,8 +1033,6 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo",
-    "extensao",
     "automacao",
     "dados"
    ],
@@ -1138,8 +1124,6 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo",
-    "extensao",
     "automacao"
    ],
    "nao_se_aplica_a_gestoes": [
@@ -1176,8 +1160,6 @@
    "exemplo": null,
    "so_para_naturezas": null,
    "nao_se_aplica_a_naturezas": [
-    "modulo",
-    "extensao",
     "automacao"
    ],
    "nao_se_aplica_a_gestoes": null,
@@ -1304,10 +1286,7 @@
    "dica": "Teste em que o sistema é restaurado em outro ambiente para provar que ele volta a funcionar.",
    "exemplo": null,
    "so_para_naturezas": null,
-   "nao_se_aplica_a_naturezas": [
-    "modulo",
-    "extensao"
-   ],
+   "nao_se_aplica_a_naturezas": null,
    "nao_se_aplica_a_gestoes": [
     "isolada"
    ],

@@ -13,6 +13,7 @@ from app.dominio.perguntas import (
     ContextoDoAtivo,
     Pergunta,
     PerguntaResolvida,
+    herdam_se_vazias,
     motivo_da_dispensa,
     natureza_casa,
 )
@@ -164,7 +165,9 @@ def aplicar(
         if pergunta in fora_da_ficha:
             continue
         p = por_id.get(pergunta)
-        if p is None or not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx):
+        # No módulo e na extensão, o vazio vale a resposta do pai: o derivado não a esconde.
+        do_pai = bool(ctx.herda_de) and pergunta in herdam_se_vazias(ctx.natureza)
+        if p is None or not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx) or do_pai:
             # Era derivado de quando a pergunta valia: não sobra numa pergunta que não se aplica.
             atual = gravadas.get(pergunta)
             if atual is not None and atual.origem == "derivada":

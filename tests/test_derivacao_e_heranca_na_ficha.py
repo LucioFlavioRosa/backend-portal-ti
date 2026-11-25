@@ -1,5 +1,7 @@
 """Derivação e herança pela API (README de refinamento de campos, PR 3)."""
 
+from datetime import date
+
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import Ativo, Resposta, Triagem
@@ -100,11 +102,17 @@ def test_modulo_le_do_pai_e_nao_tem_pendencia_do_herdado(cliente, sessao):  # no
     s4 = _perguntas(m)["s4"]
     assert s4["resposta"] == "SSO pelo Microsoft Entra ID"
     assert (s4["herdada_de_id"], s4["herdada_de_nome"]) == (pai["id"], pai["nome"])
-    assert s4["obrigatoria"] is False
-    assert s4["motivo_da_dispensa"] == f"herda de {pai['nome']}"
+    # 24/11/2026: pedida e editável; a resposta do pai é que tira a pendência.
+    assert (s4["obrigatoria"], s4["herda_se_vazia"]) == (True, True)
+    assert s4["motivo_da_dispensa"] is None
     assert sessao.get(Resposta, (m["id"], "s4")) is None, "herança não copia"
     pendentes = {p["chave"] for p in m["pendencias"]}
-    assert not pendentes & {"o2", "i10", "d2", "s2", "s3", "s4"}
+    assert "s4" not in pendentes
+    # Ninguém respondeu o contrato: ele aparece no módulo e fica pendente.
+    o3 = _perguntas(m)["o3"]
+    assert (o3["obrigatoria"], o3["herda_se_vazia"], o3["resposta"]) == (True, True, None)
+    assert "o3" in pendentes
+    assert _perguntas(m)["d2"]["herda_se_vazia"] is True
 
 
 def test_mudar_o_pai_muda_o_que_o_modulo_mostra(cliente, sessao):  # noqa: F811
@@ -120,11 +128,69 @@ def test_mudar_o_pai_muda_o_que_o_modulo_mostra(cliente, sessao):  # noqa: F811
     assert _perguntas(depois)["s4"]["resposta"] == "Senha própria do sistema"
 
 
-def test_responder_a_herdada_no_modulo_e_422(cliente, sessao):  # noqa: F811
-    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
-    m = _modulo_de(cliente, csrf, sessao, pai)
+def _responder(cliente, csrf, ativo_id, pergunta, valor, versao):  # noqa: F811
     r = cliente.put(
-        f"/api/ativos/{m['id']}/respostas/s4",
+        f"/api/ativos/{ativo_id}/respostas/{pergunta}",
+        json={"valor": valor, "nao_sei": False, "versao": versao},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_a_resposta_do_modulo_vence_a_do_pai_e_limpar_volta_a_herdar(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    _responder(cliente, csrf, pai["id"], "o3", "2027-03", 0)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    assert _perguntas(m)["o3"]["resposta"] == "2027-03"
+    assert "o3" not in {p["chave"] for p in m["pendencias"]}
+
+    proprio = _perguntas(_responder(cliente, csrf, m["id"], "o3", "2026-12", 0))["o3"]
+    assert proprio["resposta"] == "2026-12"
+    assert (proprio["herdada_de_id"], proprio["herda_se_vazia"]) == (None, True)
+    do_pai = _perguntas(cliente.get(f"/api/ativos/{pai['id']}").json())["o3"]
+    assert do_pai["resposta"] == "2027-03", "responder no módulo não muda o pai"
+
+    limpo = _perguntas(_responder(cliente, csrf, m["id"], "o3", "", proprio["versao"]))["o3"]
+    assert (limpo["resposta"], limpo["herdada_de_id"]) == ("2027-03", pai["id"])
+
+
+def test_a_extensao_responde_a_continuidade_e_herda_se_vazia(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    _responder(cliente, csrf, pai["id"], "i11", "Até 1 h", 0)
+    ext = apoio.registrar(
+        cliente,
+        csrf,
+        apoio.area(sessao).id,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "outro",
+            "quem": "fornecedor",
+        },
+        triagem=INTERMEDIARIA,
+    )
+    assert ext["classificacao"]["natureza"] == "extensao"
+    i11 = _perguntas(ext)["i11"]
+    assert i11["motivo_da_dispensa"] is None
+    assert (i11["resposta"], i11["herdada_de_id"], i11["herda_se_vazia"]) == (
+        "Até 1 h",
+        pai["id"],
+        True,
+    )
+    proprio = _perguntas(_responder(cliente, csrf, ext["id"], "i11", "Até 24 h", 0))["i11"]
+    assert (proprio["resposta"], proprio["herdada_de_id"]) == ("Até 24 h", None)
+
+
+def test_dados_seguem_herdando_da_plataforma_so_para_leitura(cliente, sessao):  # noqa: F811
+    plataforma, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    painel = apoio.registrar(
+        cliente, csrf, apoio.area(sessao).id, respostas_do_registro=DADOS, triagem=INTERMEDIARIA
+    )
+    _ferramenta(sessao, plataforma, painel)
+    r = cliente.put(
+        f"/api/ativos/{painel['id']}/respostas/s4",
         json={"valor": "SSO pelo Microsoft Entra ID", "nao_sei": False, "versao": 0},
         headers=csrf,
     )
@@ -199,6 +265,71 @@ def test_a_base_e_a_avaliacao_contam_o_herdado_do_pai(cliente, sessao):  # noqa:
 
     [linha] = [x for x in base_do_inventario.carregar(sessao) if str(x.id) == m["id"]]
     assert linha.respondeu("o2"), "o herdado conta como respondido"
+
+
+def _linha_da_base(sessao, ativo_id):  # noqa: F811
+    from app.casos_de_uso import base_do_inventario
+
+    [linha] = [x for x in base_do_inventario.carregar(sessao) if str(x.id) == ativo_id]
+    return linha
+
+
+def test_a_d2_calculada_das_ligacoes_do_pai_vale_no_modulo(cliente, sessao):  # noqa: F811
+    """Revisão do Codex: a d2 do pai não é resposta gravada, sai das ligações dele."""
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    provedor = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=INTERMEDIARIA)
+    r = cliente.put(
+        f"/api/ativos/{pai['id']}/dependencias",
+        json={
+            "versao": pai["versao"],
+            "ligacoes": [{"tipo": "infra", "origem_id": provedor["id"], "destino_id": pai["id"]}],
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    d2_do_pai = _perguntas(cliente.get(f"/api/ativos/{pai['id']}").json())["d2"]["resposta"]
+    assert provedor["nome"] in d2_do_pai
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    d2 = _perguntas(m)["d2"]
+    assert (d2["resposta"], d2["herdada_de_id"]) == (d2_do_pai, pai["id"])
+    assert _linha_da_base(sessao, m["id"]).respondeu("d2"), "a base conta igual à ficha"
+
+
+def test_a_sugestao_da_varredura_no_modulo_segura_a_heranca(cliente, sessao):  # noqa: F811
+    """Revisão do Codex: ficha e base tratam a sugestão do mesmo jeito."""
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    _responder(cliente, csrf, pai["id"], "o3", "2027-03", 0)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    sessao.add(
+        Resposta(
+            ativo_id=m["id"],
+            pergunta_id="o3",
+            valor="2026-01",
+            origem="varredura",
+            varredura_fonte="azure",
+            varredura_em=date(2026, 11, 20),
+            versao=1,
+        )
+    )
+    sessao.flush()
+    ficha = cliente.get(f"/api/ativos/{m['id']}").json()
+    o3 = _perguntas(ficha)["o3"]
+    assert (o3["resposta"], o3["origem"], o3["herdada_de_id"]) == ("2026-01", "varredura", None)
+    assert "o3" in {p["chave"] for p in ficha["pendencias"]}
+    linha = _linha_da_base(sessao, m["id"])
+    assert not linha.respondeu("o3")
+    assert linha.pendencias == len(ficha["pendencias"])
+
+
+def test_na_base_a_resposta_do_modulo_vence_a_do_pai(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
+    m = _modulo_de(cliente, csrf, sessao, pai)
+    _responder(cliente, csrf, m["id"], "o8", "99,5%", 0)
+    from app.casos_de_uso import base_do_inventario
+
+    base = {str(x.id): x for x in base_do_inventario.carregar(sessao)}
+    assert base[m["id"]].respondeu("o8"), "a resposta própria vale, mesmo sem a do pai"
+    assert not base[pai["id"]].respondeu("o8"), "e não sobe para o pai"
 
 
 def test_a_pergunta_3_derivada_nao_vira_resposta_de_pessoa(cliente, sessao):  # noqa: F811

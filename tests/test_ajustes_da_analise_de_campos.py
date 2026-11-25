@@ -39,7 +39,8 @@ def test_custo_vira_faixa_e_centro_de_custo_separados():
     for p in (faixa, centro):
         assert p.destino == "restrita" and set(p.restrita_a) == {"arquitetura", "plataforma"}
         assert p.nivel == "profunda"
-        assert any(d.codigo == "modulo" for d in p.dispensas)
+        # A dispensa do módulo saiu na 0035: o vazio vale o do sistema principal.
+        assert not any(d.codigo == "modulo" for d in p.dispensas)
 
 
 def test_quem_percebe_a_falha_vira_duas_respostas_fechadas():
