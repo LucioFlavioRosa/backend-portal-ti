@@ -411,6 +411,29 @@ AVISOS: tuple[Verificacao, ...] = (
 )
 
 
+def _exigir_local_declarado(configuracao: Configuracao) -> None:
+    """Mock só com `AMBIENTE` local escrito: esquecer a variável num deploy não abre a porta.
+
+    Sem `AMBIENTE`, o padrão é `desenvolvimento`, e a conferência seria pulada. Se o mock
+    estiver ligado nesse caso, a aplicação recusa subir (revisão do Codex).
+    """
+    if "ambiente" in configuracao.model_fields_set:
+        return
+    ligados = [
+        nome
+        for nome, ligado in (
+            ("AUTH_MOCK", configuracao.auth_mock),
+            ("DIRETORIO_MOCK", configuracao.diretorio_mock),
+        )
+        if ligado
+    ]
+    if ligados:
+        raise ConfiguracaoInsegura(
+            f"{' e '.join(ligados)} ligado sem AMBIENTE declarado. Em máquina local, "
+            "declare AMBIENTE=local (ou desenvolvimento, ou teste); implantado, desligue o mock."
+        )
+
+
 def conferir(configuracao: Configuracao) -> list[Achado]:
     """Devolve os avisos; levanta se algo for grave. Só não age no ambiente local.
 
@@ -423,6 +446,7 @@ def conferir(configuracao: Configuracao) -> list[Achado]:
     rabo. Cada verificação tem nome, motivo e correção no lugar dela.
     """
     if configuracao.ambiente in AMBIENTES_LOCAIS:
+        _exigir_local_declarado(configuracao)
         return []
 
     graves = [a for verificar in GRAVES if (a := verificar(configuracao))]

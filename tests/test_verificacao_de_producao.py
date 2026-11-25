@@ -435,3 +435,17 @@ def test_segredo_publicado_no_git_nao_sobe():
 def test_segredo_lido_do_ambiente_conta_como_configurado(monkeypatch):
     monkeypatch.setenv("SESSAO_SECRETA", "y" * 48)
     assert "sessao_secreta" in Configuracao(_env_file=None).model_fields_set
+
+
+def test_mock_sem_ambiente_declarado_nao_sobe():
+    """Revisão do Codex: sem AMBIENTE, o padrão local pulava a conferência com o mock ligado."""
+    with pytest.raises(ConfiguracaoInsegura, match="AMBIENTE"):
+        conferir(Configuracao(_env_file=None, auth_mock=True))
+    with pytest.raises(ConfiguracaoInsegura, match="DIRETORIO_MOCK"):
+        conferir(Configuracao(_env_file=None, diretorio_mock=True))
+
+
+def test_ambiente_lido_do_ambiente_conta_como_declarado(monkeypatch):
+    monkeypatch.setenv("AMBIENTE", "local")
+    monkeypatch.setenv("AUTH_MOCK", "true")
+    assert conferir(Configuracao(_env_file=None)) == []
