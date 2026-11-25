@@ -34,7 +34,7 @@ from app.dominio.erros import (
     RegraViolada,
     SessaoAusente,
 )
-from app.observabilidade import obter_logger
+from app.observabilidade import consulta_sanitizada, obter_logger
 from app.seguranca.limite_de_taxa import (
     ExcessoDeRequisicoes,
     resposta_de_excesso,
@@ -146,7 +146,7 @@ def registrar_tratadores(app: FastAPI) -> None:
                 "status": status,
                 "metodo": requisicao.method,
                 "rota": requisicao.url.path,
-                "consulta": str(requisicao.url.query) or "",
+                "consulta": consulta_sanitizada(str(requisicao.url.query)),
                 "referencia": referencia,
                 # `true` marca as respostas em que o usuário viu menos do que o
                 # log registra — é o filtro para investigar reclamação de

@@ -221,6 +221,7 @@ def _montar(sessao: Session, registro: Usuario) -> UsuarioAtual:
         externo=registro.externo,
         acesso_expira_em=registro.acesso_expira_em,
         ativo=registro.ativo,
+        sessoes_validas_desde=registro.sessoes_validas_desde,
     )
 
 

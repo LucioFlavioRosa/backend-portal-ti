@@ -74,6 +74,9 @@ class Sessao:
     #: da resposta.
     csrf: str
     tipo: str = TIPO_SESSAO
+    #: Milissegundos desde a época. Cookie emitido antes de quem saiu é recusado; o de
+    #: antes desta versão não tem o campo e conta como zero.
+    emitida_em_ms: int = 0
 
     @property
     def vencida(self) -> bool:
@@ -86,6 +89,7 @@ def nova_sessao(usuario_id: UUID, *, duracao: int = DURACAO_PADRAO) -> Sessao:
         expira_em=int(time.time()) + duracao,
         # 32 bytes de urandom. Token de CSRF previsível é token nenhum.
         csrf=secrets.token_urlsafe(32),
+        emitida_em_ms=int(time.time() * 1000),
     )
 
 
@@ -96,6 +100,7 @@ def assinar(sessao: Sessao, segredo: str) -> str:
             "e": sessao.expira_em,
             "c": sessao.csrf,
             "t": sessao.tipo,
+            "i": sessao.emitida_em_ms,
         }
     )
     return f"{corpo}.{_assinatura(corpo, segredo)}"
@@ -125,6 +130,7 @@ def ler(valor: str | None, segredo: str, *, tipo: str = TIPO_SESSAO) -> Sessao:
             expira_em=int(dados["e"]),
             csrf=str(dados["c"]),
             tipo=str(dados["t"]),
+            emitida_em_ms=int(dados.get("i", 0)),
         )
     except (ValueError, KeyError, TypeError) as erro:
         raise SessaoInvalida("Sessão ilegível.") from erro

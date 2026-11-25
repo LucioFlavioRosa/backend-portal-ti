@@ -50,7 +50,16 @@ LIMITE_DE_LENTIDAO_MS = 1500
 #: assunto sensível. O log registra que houve busca e o
 #: tamanho do termo — o suficiente para reproduzir "busca longa derrubou a
 #: tela" — sem guardar o que foi digitado.
-PARAMETROS_SIGILOSOS = frozenset({"q"})
+#:
+#: `code` e `state` são o retorno do Entra ID no callback de login: um só uso e presos ao
+#: PKCE, mas são credencial em trânsito e não têm o que fazer no log. `error_description`
+#: e `session_state` vêm do mesmo retorno (auditoria de segurança de 25/11/2026).
+PARAMETROS_SIGILOSOS = frozenset({"q", "code", "state", "session_state", "error_description"})
+
+
+def consulta_sanitizada(query: str) -> str:
+    """A query string que pode ir para o log. Use esta, nunca `request.url.query` cru."""
+    return _consulta_sanitizada(query)
 
 
 def _consulta_sanitizada(query: str) -> str:

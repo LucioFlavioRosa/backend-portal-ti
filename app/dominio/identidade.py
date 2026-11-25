@@ -7,7 +7,7 @@ A autorização mora no banco: o Entra ID diz quem é a pessoa; `papel` e
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -109,10 +109,18 @@ class UsuarioAtual:
     externo: bool = False
     acesso_expira_em: date | None = None
     ativo: bool = True
+    #: Sessão emitida antes disto foi encerrada por quem saiu.
+    sessoes_validas_desde: datetime | None = None
 
     @property
     def sem_autorizacao(self) -> bool:
         return self.papel is None
+
+    def sessao_encerrada(self, emitida_em_ms: int) -> bool:
+        """A sessão foi emitida antes de a pessoa sair?"""
+        if self.sessoes_validas_desde is None:
+            return False
+        return emitida_em_ms < int(self.sessoes_validas_desde.timestamp() * 1000)
 
     def acesso_vencido(self, hoje: date | None = None) -> bool:
         if self.acesso_expira_em is None:
