@@ -89,9 +89,8 @@ def test_desenvolvimento_nao_e_conferido():
 def test_auth_mock_em_producao_impede_a_subida():
     """O pior erro possível, e o mais fácil de cometer.
 
-    `AUTH_MOCK=true` é o padrão do código. Basta esquecer a variável no App
-    Service para que qualquer pessoa que alcance a URL entre como o usuário
-    fixo de desenvolvimento — com o papel dele, sobre o escopo dele.
+    Qualquer pessoa que alcance a URL entra como o usuário fixo de
+    desenvolvimento — com o papel dele, sobre o escopo dele.
     """
     with pytest.raises(ConfiguracaoInsegura, match="AUTH_MOCK"):
         conferir(producao(auth_mock=True))
@@ -381,3 +380,72 @@ def test_so_o_balde_do_usuario_invalido_e_acusado():
     mensagem = str(erro.value)
     assert "LIMITE_POR_USUARIO_CAPACIDADE" in mensagem
     assert "LIMITE_POR_IP" not in mensagem
+
+
+# -- o que não é local é conferido (auditoria de 25/11/2026) --------------------
+
+
+@pytest.mark.parametrize(
+    "ambiente", ["hml", "homologacao", "dev", "prod", "Producao", " producao ", "qualquer"]
+)
+def test_ambiente_que_nao_e_local_e_conferido(ambiente):
+    """Antes, só o texto exato `producao` era conferido: `hml` subia com o mock ligado."""
+    with pytest.raises(ConfiguracaoInsegura, match="AUTH_MOCK"):
+        conferir(producao(ambiente=ambiente, auth_mock=True))
+
+
+@pytest.mark.parametrize("ambiente", ["desenvolvimento", "local", "teste", " Local "])
+def test_ambiente_local_nao_e_conferido(ambiente):
+    assert conferir(Configuracao(_env_file=None, ambiente=ambiente, auth_mock=True)) == []
+
+
+def test_ambiente_nao_local_conta_como_producao_para_cookie_e_hsts():
+    """O cookie `Secure` e o HSTS seguem `producao`: valem também em hml."""
+    c = Configuracao(_env_file=None, ambiente="hml")
+    assert c.producao is True and c.hsts_ligado is True
+    assert Configuracao(_env_file=None).producao is False
+
+
+def test_mock_vem_desligado_por_padrao():
+    """Quem quer o mock pede: esquecer a variável não abre a porta."""
+    assert Configuracao(_env_file=None).auth_mock is False
+
+
+def test_segredo_ausente_nao_sobe_fora_do_local():
+    """Sem a variável cada réplica sorteia o seu; implantado, a variável é obrigatória."""
+    c = producao()
+    sem_segredo = Configuracao(
+        _env_file=None, **{k: getattr(c, k) for k in c.model_fields_set if k != "sessao_secreta"}
+    )
+    with pytest.raises(ConfiguracaoInsegura, match="SESSAO_SECRETA"):
+        conferir(sem_segredo)
+
+
+def test_segredo_sorteado_nao_e_previsivel():
+    um = Configuracao(_env_file=None).sessao_secreta
+    outro = Configuracao(_env_file=None).sessao_secreta
+    assert um != outro and len(um) >= 32
+
+
+def test_segredo_publicado_no_git_nao_sobe():
+    with pytest.raises(ConfiguracaoInsegura, match="SESSAO_SECRETA"):
+        conferir(producao(sessao_secreta="desenvolvimento-nao-use-em-producao"))
+
+
+def test_segredo_lido_do_ambiente_conta_como_configurado(monkeypatch):
+    monkeypatch.setenv("SESSAO_SECRETA", "y" * 48)
+    assert "sessao_secreta" in Configuracao(_env_file=None).model_fields_set
+
+
+def test_mock_sem_ambiente_declarado_nao_sobe():
+    """Revisão do Codex: sem AMBIENTE, o padrão local pulava a conferência com o mock ligado."""
+    with pytest.raises(ConfiguracaoInsegura, match="AMBIENTE"):
+        conferir(Configuracao(_env_file=None, auth_mock=True))
+    with pytest.raises(ConfiguracaoInsegura, match="DIRETORIO_MOCK"):
+        conferir(Configuracao(_env_file=None, diretorio_mock=True))
+
+
+def test_ambiente_lido_do_ambiente_conta_como_declarado(monkeypatch):
+    monkeypatch.setenv("AMBIENTE", "local")
+    monkeypatch.setenv("AUTH_MOCK", "true")
+    assert conferir(Configuracao(_env_file=None)) == []

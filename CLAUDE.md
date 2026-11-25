@@ -76,7 +76,8 @@ que não está pronta.
 
 ## Desenvolvimento local
 
-`AUTH_MOCK=true` provisiona um usuário pelo mesmo caminho do SSO real. Para
-trocar de papel, mude `AUTH_MOCK_PERFIL` e reinicie. O Blob local é o Azurite.
-Com `AMBIENTE=producao`, a conferência de subida recusa iniciar com mock ligado,
-segredo padrão, CORS aberto ou banco local.
+`AUTH_MOCK=true` provisiona um usuário pelo mesmo caminho do SSO real; o padrão é
+desligado. Para trocar de papel, mude `AUTH_MOCK_PERFIL` e reinicie. O Blob local é o
+Azurite. Só `AMBIENTE` local declarado (`desenvolvimento`, `local`, `teste`) pula a
+conferência de subida, e o mock exige que ele esteja escrito: qualquer outro valor, `hml` inclusive, recusa iniciar com mock ligado,
+segredo ausente ou publicado, CORS aberto ou banco local.

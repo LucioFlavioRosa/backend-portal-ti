@@ -5,14 +5,23 @@ Variável nova sem padrão seguro exige mudança no Terraform no mesmo ciclo.
 
 from __future__ import annotations
 
+import secrets
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: O requisito de pico. A premissa de uso está no spec, §12.
 PICO_DE_PESSOAS = 200
 REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3
+
+#: Onde valem os padrões de desenvolvimento. Qualquer outro `AMBIENTE` (hml, dev
+#: implantado, um erro de digitação) é tratado como produção: a conferência de subida
+#: roda e o cookie sai `Secure`. Errar o nome fecha, em vez de abrir.
+AMBIENTES_LOCAIS = frozenset({"desenvolvimento", "local", "teste"})
+
+#: O antigo padrão do código, publicado no Git. Recusado fora do ambiente local.
+SEGREDO_PUBLICADO = "desenvolvimento-nao-use-em-producao"
 
 
 class Configuracao(BaseSettings):
@@ -27,8 +36,9 @@ class Configuracao(BaseSettings):
     banco_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5434/painel_tecnologia"
     banco_echo: bool = False
 
-    #: Usuário de desenvolvimento, provisionado pelo mesmo caminho do SSO.
-    auth_mock: bool = True
+    #: Usuário de desenvolvimento, provisionado pelo mesmo caminho do SSO. Desligado por
+    #: padrão: quem quer o mock liga `AUTH_MOCK=true` (localhost, e2e, CI).
+    auth_mock: bool = False
     auth_mock_nome: str = "Pessoa de Desenvolvimento"
     auth_mock_perfil: str = "plataforma"
 
@@ -50,8 +60,10 @@ class Configuracao(BaseSettings):
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"
 
-    #: Assina o cookie de sessão. O padrão é público; a conferência de subida o recusa.
-    sessao_secreta: str = "desenvolvimento-nao-use-em-producao"
+    #: Assina o cookie de sessão. Sem a variável, cada processo sorteia o seu: nada
+    #: público assina cookie. Fora do ambiente local, a conferência de subida exige a
+    #: variável, porque o sorteio derruba as sessões a cada reinício e entre réplicas.
+    sessao_secreta: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
 
     origens_permitidas: list[str] = ["http://localhost:5173"]
 
@@ -110,9 +122,19 @@ class Configuracao(BaseSettings):
     def blob_ligado(self) -> bool:
         return bool(self.blob_url)
 
+    @field_validator("ambiente")
+    @classmethod
+    def _ambiente_normalizado(cls, valor: str) -> str:
+        return valor.strip().lower()
+
+    @property
+    def local(self) -> bool:
+        return self.ambiente in AMBIENTES_LOCAIS
+
     @property
     def producao(self) -> bool:
-        return self.ambiente == "producao"
+        """Implantado: tudo que não é explicitamente local (`AMBIENTES_LOCAIS`)."""
+        return not self.local
 
     @property
     def hsts_ligado(self) -> bool:

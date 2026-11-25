@@ -264,7 +264,7 @@ jobs:
 
           docker run -d --name api --network ci -p 8000:8000 \
             -e BANCO_URL="postgresql+psycopg2://postgres:x@banco:5432/painel" \
-            -e AUTH_MOCK=true \
+            -e AMBIENTE=teste -e AUTH_MOCK=true \
             -e SESSAO_SECRETA=ci-somente-para-teste-com-mais-de-32-caracteres \
             -e ORIGENS_PERMITIDAS='["http://localhost:5173"]' \
             backend-portal-ti:ci >/dev/null
