@@ -71,10 +71,11 @@ def _configuracao_do_app(scope: Scope) -> Configuracao:
 
 
 def _recusa(scope: Scope, configuracao: Configuracao) -> tuple[int, str] | None:
-    cabecalhos = {
-        nome.decode("latin-1").lower(): valor.decode("latin-1")
-        for nome, valor in scope.get("headers", [])
-    }
+    # O PRIMEIRO de cada nome, como `Request.headers.get` na dependência da rota: com o
+    # último, um cabeçalho repetido passava aqui e só caía depois do corpo lido (Codex).
+    cabecalhos: dict[str, str] = {}
+    for nome, valor in scope.get("headers", []):
+        cabecalhos.setdefault(nome.decode("latin-1").lower(), valor.decode("latin-1"))
     cookies = cookie_parser(cabecalhos.get("cookie", ""))
     try:
         atual = sessao_assinada.ler(

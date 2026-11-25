@@ -169,3 +169,20 @@ def test_a_aplicacao_recusa_o_anonimo_antes_do_corpo():
     assert resposta.status_code == 401
     assert resposta.headers["connection"] == "close"
     assert SessaoAntesDoCorpoMiddleware in [m.cls for m in aplicacao.user_middleware]
+
+
+def test_cabecalho_repetido_vale_o_primeiro_como_na_rota():
+    """Revisão do Codex: cookie ou token inválido seguido de um válido não passa daqui."""
+    cookie, csrf = _sessao_valida()
+    escopo = _escopo(cookie=cookie, csrf=csrf)
+    escopo["headers"] = [
+        (b"cookie", f"{sessao_assinada.NOME_DO_COOKIE}=lixo".encode()),
+        *escopo["headers"],
+    ]
+    rota, resposta, corpo = _rodar(escopo)
+    assert resposta.status == 401 and corpo.lidos == 0 and not rota.chamada
+
+    escopo = _escopo(cookie=cookie, csrf=csrf)
+    escopo["headers"] = [(b"x-csrf-token", b"errado"), *escopo["headers"]]
+    rota, resposta, corpo = _rodar(escopo)
+    assert resposta.status == 403 and corpo.lidos == 0 and not rota.chamada
