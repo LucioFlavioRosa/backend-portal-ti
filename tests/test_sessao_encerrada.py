@@ -8,6 +8,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from sqlalchemy import text
+
 from app.dominio.identidade import UsuarioAtual
 from app.seguranca import sessao_assinada
 from tests.test_acesso_http import (
@@ -18,6 +20,7 @@ from tests.test_acesso_http import (
     sessao,
     usuario,
 )
+from tests.test_papel_restrito import _dois_usuarios, engine_restrito, sessao_restrita
 
 
 def _entrar(cliente, cookie):
@@ -83,3 +86,11 @@ def test_regra_do_encerramento():
     assert saiu.sessao_encerrada(ms - 1)
     assert not saiu.sessao_encerrada(ms)
     assert not saiu.sessao_encerrada(int((agora + timedelta(seconds=1)).timestamp() * 1000))
+
+
+def test_a_aplicacao_encerra_a_propria_sessao(sessao_restrita):
+    """Sair grava `sessoes_validas_desde` (0037); a conta restrita precisa poder."""
+    _, alvo = _dois_usuarios(sessao_restrita)
+    sessao_restrita.execute(
+        text("update usuario set sessoes_validas_desde = now() where id = :a"), {"a": alvo}
+    )

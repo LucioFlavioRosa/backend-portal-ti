@@ -16,6 +16,7 @@ from app.api import (
     identificadores,
     importacao_da_varredura,
     leituras,
+    limite_por_pessoa,
     organizacao,
     qualidade,
     uso,
@@ -24,7 +25,6 @@ from app.api import (
 )
 from app.api.erros import registrar_tratadores
 from app.api.invalidar_leituras import InvalidarLeiturasMiddleware
-from app.api.limite_por_pessoa import LimitePorPessoaMiddleware
 
 # O SQLAlchemy só resolve chaves entre módulos depois de todas as tabelas importadas.
 from app.banco import (  # noqa: F401
@@ -57,12 +57,11 @@ def criar_app() -> FastAPI:
     )
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
-    # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, fila por pessoa, fila,
-    # invalidação, rotas.
+    # cabeçalhos, CORS, observabilidade, limite de taxa, limite de corpo, fila, invalidação, rotas.
     app.add_middleware(InvalidarLeiturasMiddleware)
     app.add_middleware(LimiteDeConcorrenciaMiddleware, simultaneos=PEDIDOS_SIMULTANEOS)
     # Fora da fila de todos: quem espera a própria vez não ocupa vaga dos outros.
-    app.add_middleware(LimitePorPessoaMiddleware)
+    app.add_middleware(limite_por_pessoa.LimitePorPessoaMiddleware)
     app.add_middleware(
     LimiteDeCorpoMiddleware,
     maximo=configuracao.tamanho_maximo_do_corpo,

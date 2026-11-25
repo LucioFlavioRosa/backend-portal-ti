@@ -332,11 +332,3 @@ def test_painel_app_nao_escreve_em_papel_nem_em_escopo(sessao_restrita):
                 text("select has_table_privilege('painel_app', :t, :d)"),
                 {"t": tabela, "d": direito},
             )
-
-
-def test_a_aplicacao_encerra_a_propria_sessao(sessao_restrita):
-    """Sair grava `sessoes_validas_desde` (0037); a conta restrita precisa poder."""
-    _, alvo = _dois_usuarios(sessao_restrita)
-    sessao_restrita.execute(
-        text("update usuario set sessoes_validas_desde = now() where id = :a"), {"a": alvo}
-    )
