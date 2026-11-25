@@ -11,7 +11,7 @@ create function conceder_leitura_ao_membro_do_grupo(alvo uuid)
 returns boolean
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   id_da_leitura smallint;
@@ -39,3 +39,24 @@ revoke all on function conceder_leitura_ao_membro_do_grupo(uuid) from public;
 grant execute on function conceder_leitura_ao_membro_do_grupo(uuid) to painel_app;
 
 revoke create on schema public from painel_concessao;
+
+-- `pg_temp` por último em TODA função com `search_path` fixo. Sem ele listado, o Postgres
+-- procura primeiro no schema temporário da sessão: `painel_app` pode criar uma tabela
+-- temporária `usuario` e a função `security definer` passa a ler e escrever nela, com o
+-- privilégio do dono (revisão do Codex). Vale também para as funções antigas (0002, 0004,
+-- 0007, 0011, 0012, 0014, 0019): migration aplicada não se edita, corrige-se aqui.
+do $$
+declare
+  f record;
+begin
+  for f in
+    select p.oid::regprocedure as assinatura
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proconfig is not null
+       and 'search_path=public' = any (p.proconfig)
+  loop
+    execute format('alter function %s set search_path = public, pg_temp', f.assinatura);
+  end loop;
+end $$;

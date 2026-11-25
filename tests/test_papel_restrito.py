@@ -350,7 +350,7 @@ def _provisionar_restrito(sessao_restrita, **kw):
 def _codigo_do_papel(sessao, usuario_id):
     return sessao.execute(
         text(
-            "select p.codigo from usuario u left join papel p on p.id = u.papel_id "
+            "select p.codigo from public.usuario u left join public.papel p on p.id = u.papel_id "
             "where u.id = :u"
         ),
         {"u": usuario_id},
@@ -414,3 +414,36 @@ def test_funcao_do_grupo_nao_e_executavel_por_public(sessao_restrita):
         )
     ).scalar()
     assert pode is False
+
+def test_tabela_temporaria_nao_engana_a_funcao_do_grupo(sessao_restrita):
+    """Revisão do Codex: sem `pg_temp` no fim, a função leria a `usuario` temporária."""
+    _, alvo = _dois_usuarios(sessao_restrita)
+    sessao_restrita.execute(
+        text(
+            "create temp table usuario (id uuid, ativo boolean, papel_id smallint, "
+            "acesso_irrestrito boolean, papel_concedido_em timestamptz) on commit drop"
+        )
+    )
+    sessao_restrita.execute(
+        text("insert into pg_temp.usuario values (:a, true, null, false, null)"), {"a": alvo}
+    )
+    sessao_restrita.execute(text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo})
+    assert _codigo_do_papel(sessao_restrita, alvo) == "leitura"
+    temporaria = sessao_restrita.execute(
+        text("select papel_id from pg_temp.usuario where id = :a"), {"a": alvo}
+    ).scalar()
+    assert temporaria is None
+
+
+def test_toda_funcao_com_search_path_fixo_termina_em_pg_temp(sessao_restrita):
+    """Inclusive as antigas (0002, 0004, 0011...): a próxima função nasce já assim."""
+    configs = sessao_restrita.execute(
+        text(
+            "select p.proname, c from pg_proc p "
+            "  join pg_namespace n on n.oid = p.pronamespace, unnest(p.proconfig) c "
+            " where n.nspname = 'public' and c like 'search_path=%'"
+        )
+    ).all()
+    assert configs
+    erradas = [nome for nome, c in configs if not c.replace(" ", "").endswith(",pg_temp")]
+    assert erradas == []

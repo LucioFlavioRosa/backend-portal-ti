@@ -127,11 +127,11 @@ def provisionar(
     nunca_teve_papel = registro.papel_id is None and registro.papel_concedido_em is None
     if membro_do_grupo and not externo and registro.ativo and nunca_teve_papel:
         sessao.flush()
-        concedeu = sessao.scalar(
+        sessao.execute(
             text("select conceder_leitura_ao_membro_do_grupo(:alvo)"), {"alvo": registro.id}
         )
-        if concedeu:
-            sessao.refresh(registro)
+        # Sempre: num login simultâneo, quem concedeu pode ter sido o outro pedido.
+        sessao.refresh(registro)
 
     _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
