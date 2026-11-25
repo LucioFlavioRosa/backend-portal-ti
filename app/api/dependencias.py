@@ -108,6 +108,10 @@ def _da_sessao(
             raise SessaoAusente()
         cache.guardar(usuario, marcador)
 
+    if usuario.sessao_encerrada(atual.emitida_em_ms):
+        # A pessoa saiu depois de este cookie ser emitido: cópia dele não vale mais.
+        raise SessaoAusente()
+
     marcar_autor_na_sessao(sessao, usuario.id)
     return usuario
 

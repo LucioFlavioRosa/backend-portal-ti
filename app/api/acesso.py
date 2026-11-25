@@ -48,6 +48,7 @@ from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import (
     administrar_acessos,
+    encerrar_sessoes,
     registrar_acesso,
 )
 from app.casos_de_uso.provisionar_usuario import provisionar
@@ -367,8 +368,11 @@ def callback(
 
 
 @rotas.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(requisicao: Request, configuracao: Config) -> Response:
-    """Apaga a sessão.
+def logout(requisicao: Request, sessao: Sessao, configuracao: Config) -> Response:
+    """Apaga a sessão, no navegador e no servidor.
+
+    No servidor, todo cookie desta pessoa emitido até agora deixa de valer
+    (`encerrar_sessoes`): antes, uma cópia do cookie continuava valendo até expirar.
 
     Não desloga do Entra ID de propósito: a pessoa costuma usar a mesma conta em
     outros sistemas da casa, e derrubar todos eles ao sair daqui seria uma
@@ -391,6 +395,7 @@ def logout(requisicao: Request, configuracao: Config) -> Response:
 
     if atual is not None and not configuracao.auth_mock:
         _exigir_csrf(requisicao, atual)
+        encerrar_sessoes.encerrar(sessao, atual.usuario_id)
 
     resposta = Response(status_code=status.HTTP_204_NO_CONTENT)
     resposta.delete_cookie(

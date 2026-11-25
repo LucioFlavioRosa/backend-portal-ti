@@ -33,7 +33,7 @@ A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
 | GET | `/api/saude` | público | `{"situacao":"ok","ambiente":…}`. É a sonda da infra |
 | GET | `/api/auth/login` | público | começa o OIDC |
 | GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
-| POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF |
+| POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF e invalida no servidor todo cookie da pessoa emitido até agora (`usuario.sessoes_validas_desde`, 0037) |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
 | GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
 | GET | `/api/acessos/diretorio?q=` | `administra_acessos` | membros do grupo do Entra ID que ainda não entram no portal: `[{oid, nome, email, pessoa_id, usuario_id, tem_acesso}]`. 503 com a frase se o grupo não estiver configurado (`ENTRA_GRUPO_ID`) ou a Graph não responder |

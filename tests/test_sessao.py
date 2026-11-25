@@ -120,9 +120,9 @@ def test_o_cookie_nao_carrega_papel_nem_escopo():
 
     corpo = cookie.partition(".")[0]
     dados = json.loads(base64.urlsafe_b64decode(corpo + "=" * (-len(corpo) % 4)))
-    # `t` separa cookie de sessão de cookie de pedido; nenhum dos quatro é
-    # permissão.
-    assert set(dados) == {"u", "e", "c", "t"}
+    # `t` separa cookie de sessão de cookie de pedido; `i` é quando foi emitido, para
+    # sair encerrar a sessão no servidor (0037). Nenhum dos cinco é permissão.
+    assert set(dados) == {"u", "e", "c", "t", "i"}
 
 
 def test_duracao_padrao_cobre_um_expediente():

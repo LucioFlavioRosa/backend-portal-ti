@@ -188,3 +188,13 @@ def test_requisicao_bem_sucedida_e_registrada(rota):
     registro = next(r for r in capturados if getattr(r, "rota", None) == rota)
     assert registro.status == 200
     assert registro.levelno == logging.INFO
+
+
+def test_callback_de_login_nao_deixa_code_nem_state_no_log():
+    """Credencial em trânsito do Entra ID (auditoria de segurança de 25/11/2026)."""
+    sanitizada = _consulta_sanitizada(
+        "code=0.AAAA-segredo&state=abc123&session_state=xyz&error_description=detalhe"
+    )
+    for valor in ("0.AAAA-segredo", "abc123", "xyz", "detalhe"):
+        assert valor not in sanitizada
+    assert {"code", "state", "session_state", "error_description"} <= PARAMETROS_SIGILOSOS

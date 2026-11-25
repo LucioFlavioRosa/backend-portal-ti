@@ -16,6 +16,7 @@ from app.api import (
     identificadores,
     importacao_da_varredura,
     leituras,
+    limite_por_pessoa,
     organizacao,
     qualidade,
     uso,
@@ -61,6 +62,8 @@ def criar_app() -> FastAPI:
     # fila, invalidação, rotas.
     app.add_middleware(InvalidarLeiturasMiddleware)
     app.add_middleware(LimiteDeConcorrenciaMiddleware, simultaneos=PEDIDOS_SIMULTANEOS)
+    # Fora da fila de todos: quem espera a própria vez não ocupa vaga dos outros.
+    app.add_middleware(limite_por_pessoa.LimitePorPessoaMiddleware)
     app.add_middleware(
     LimiteDeCorpoMiddleware,
     maximo=configuracao.tamanho_maximo_do_corpo,

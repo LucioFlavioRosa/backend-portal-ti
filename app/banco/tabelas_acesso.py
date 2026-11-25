@@ -93,6 +93,10 @@ class Usuario(Tabela):
     papel_concedido_em: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    #: Cookie de sessão emitido antes disto é recusado. Sair grava agora (0037).
+    sessoes_validas_desde: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class AcessoLog(Tabela):
