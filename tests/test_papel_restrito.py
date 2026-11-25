@@ -332,3 +332,85 @@ def test_painel_app_nao_escreve_em_papel_nem_em_escopo(sessao_restrita):
                 text("select has_table_privilege('painel_app', :t, :d)"),
                 {"t": tabela, "d": direito},
             )
+
+
+# --- Leitura para quem é do grupo, como a conta restrita (migration 0036) ---
+
+
+def _provisionar_restrito(sessao_restrita, **kw):
+    from app.casos_de_uso.provisionar_usuario import provisionar
+
+    s = uuid4().hex[:8]
+    kw.setdefault("entra_object_id", f"g-{s}")
+    kw.setdefault("email", f"g.{s}@exemplo.invalid")
+    kw.setdefault("nome", f"Grupo {s}")
+    return provisionar(sessao_restrita, **kw)
+
+
+def _codigo_do_papel(sessao, usuario_id):
+    return sessao.execute(
+        text(
+            "select p.codigo from usuario u left join papel p on p.id = u.papel_id "
+            "where u.id = :u"
+        ),
+        {"u": usuario_id},
+    ).scalar()
+
+
+def test_membro_do_grupo_entra_com_leitura_pela_conta_restrita(sessao_restrita):
+    """O primeiro login de quem é do grupo dava `permission denied` em `papel_id`."""
+    u = _provisionar_restrito(sessao_restrita, membro_do_grupo=True)
+    assert u.papel is not None and u.papel.codigo == "leitura"
+    assert _codigo_do_papel(sessao_restrita, u.id) == "leitura"
+
+
+def test_pre_cadastrado_do_grupo_entra_com_leitura_pela_conta_restrita(sessao_restrita):
+    from app.casos_de_uso.provisionar_usuario import pre_cadastrar
+
+    s = uuid4().hex[:8]
+    oid, email = f"pc-{s}", f"pc.{s}@exemplo.invalid"
+    pre_cadastrar(sessao_restrita, entra_object_id=oid, email=email, nome="Pré-cadastrado")
+    u = _provisionar_restrito(
+        sessao_restrita, entra_object_id=oid, email=email, membro_do_grupo=True
+    )
+    assert u.papel is not None and u.papel.codigo == "leitura"
+
+
+def test_a_concessao_do_grupo_fica_na_trilha(sessao_restrita):
+    u = _provisionar_restrito(sessao_restrita, membro_do_grupo=True)
+    campos = sessao_restrita.execute(
+        text("select campo from usuario_auditoria where usuario_id = :u"), {"u": u.id}
+    ).scalars().all()
+    assert {"papel_id", "acesso_irrestrito"} <= set(campos)
+
+
+def test_funcao_do_grupo_nao_troca_papel_nem_devolve_revogado(sessao_restrita):
+    """A regra mora também no banco: só age em conta ativa que nunca teve papel."""
+    concedente, alvo = _dois_usuarios(sessao_restrita)
+    _conceder(sessao_restrita, alvo, concedente, papel="arquitetura")
+    concedeu = sessao_restrita.execute(
+        text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo}
+    ).scalar()
+    assert concedeu is False
+    assert _codigo_do_papel(sessao_restrita, alvo) == "arquitetura"
+
+    sessao_restrita.execute(
+        text("select conceder_acesso(:a, :q, null, false, false, null, '{}'::text[], "
+             "(select papel_concedido_em from usuario where id = :a))"),
+        {"a": alvo, "q": concedente},
+    )
+    concedeu = sessao_restrita.execute(
+        text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo}
+    ).scalar()
+    assert concedeu is False
+    assert _codigo_do_papel(sessao_restrita, alvo) is None
+
+
+def test_funcao_do_grupo_nao_e_executavel_por_public(sessao_restrita):
+    pode = sessao_restrita.execute(
+        text(
+            "select has_function_privilege('public', "
+            "'conceder_leitura_ao_membro_do_grupo(uuid)', 'EXECUTE')"
+        )
+    ).scalar()
+    assert pode is False
