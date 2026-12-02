@@ -47,8 +47,6 @@
    `CHANGELOG`, use-o no lugar.
 6. Antes de abrir o PR, se o projeto tiver `quality-gates.toml`, rode `quality-gates` e
    corrija cada falha pela linha "Como corrigir".
-7. Não altere o quality-gates.toml, os contratos de arquitetura nem a chamada do pipeline
-   para fazer um gate passar.
 
 ## Ao revisar um PR
 
@@ -62,3 +60,8 @@
 4. Rode os testes que
    `npx @colbymchenry/codegraph@1.6.7 affected <arquivos alterados>` listar.
 <!-- /anti-duplicacao -->
+
+## Gates de qualidade
+
+Não altere o quality-gates.toml, os contratos de arquitetura nem a chamada do pipeline
+para fazer um gate passar.
