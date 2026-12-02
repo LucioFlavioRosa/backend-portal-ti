@@ -4,6 +4,8 @@ API do Portal de TI / Mapa de Tecnologia da Aegea. Lê-se antes de qualquer
 tarefa. A especificação está em `docs/handoff/`. O vocabulário está em
 `CONTEXT.md`, e os nomes de lá valem para código, rota, tabela e mensagem.
 
+@AGENTS.md
+
 ## Antes de escrever código
 
 - Leia a seção da `docs/handoff/REGRAS-DE-NEGOCIO.md` que a tarefa toca e as

@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "jscpd": {
+      "command": "npx",
+      "args": [
+        "--yes",
+        "-p",
+        "jscpd@5.4.3",
+        "jscpd",
+        "--mcp",
+        "app",
+        "--format",
+        "python"
+      ]
+    },
+    "codegraph": {
+      "command": "npx",
+      "args": [
+        "--yes",
+        "@colbymchenry/codegraph@1.6.7",
+        "serve",
+        "--mcp"
+      ],
+      "env": {
+        "CODEGRAPH_TELEMETRY": "0",
+        "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact"
+      }
+    }
+  }
+}
