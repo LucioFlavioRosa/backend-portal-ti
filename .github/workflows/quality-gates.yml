@@ -1,0 +1,61 @@
+# Gates de qualidade do kit de engenharia, na versao indicada depois do @.
+#
+# Os testes precisam de Postgres e de Azurite, e o workflow reutilizavel do kit nao recebe
+# servicos: aqui o kit entra como um passo dentro de um job deste projeto, que declara os
+# servicos. O mesmo arranjo do job `testes` do ci.yml.
+
+name: Gates de qualidade
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: painel_tecnologia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # As variaveis do job chegam ao comando de teste que os gates rodam.
+      BANCO_URL_TESTE: postgresql+psycopg2://postgres:postgres@localhost:5432/painel_tecnologia
+      # Sem banco a suite falha em vez de pular: um pulo esconderia os testes de banco.
+      EXIGIR_BANCO_NOS_TESTES: "1"
+      BLOB_URL_TESTE: UseDevelopmentStorage=true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # os gates comparam com o ponto em que a branch saiu da base
+
+      # Nao e `services`: o servico do Actions nao aceita trocar o comando, e o cliente novo
+      # do Storage precisa do `--skipApiVersionCheck`.
+      - name: Azurite
+        run: >-
+          docker run -d -p 10000:10000 mcr.microsoft.com/azure-storage/azurite:3.33.0
+          azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+
+      # 3.13 e a versao da imagem de producao e a do lock.
+      - uses: LucioFlavioRosa/kit_engfenharia/gates@v0
+        with:
+          python-version: "3.13"
+          install-command: >-
+            pip install --require-hashes -r requirements-dev.txt
+            && pip install --no-deps -e .

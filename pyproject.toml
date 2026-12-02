@@ -56,3 +56,37 @@ src = ["."]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "FAST"]
+
+# Contratos de arquitetura do gate `arquitetura` (import-linter), a mesma matriz de
+# `tests/test_as_camadas_sao_respeitadas.py`. Não se alteram para fazer um gate passar.
+[tool.importlinter]
+root_package = "app"
+
+# A dependência só desce. `comandos` é ponto de entrada e fica no topo: importa qualquer
+# camada, e nenhuma o importa. Na linha do meio, separadas por `|`, ficam as camadas que
+# só dependem do domínio e não se importam entre si.
+# `app.configuracao` e `app.observabilidade` ficam fora: são transversais.
+# `app.esquemas` também fica fora: sem `__init__.py` ele é pacote de namespace, que o
+# import-linter não enxerga. Enquanto isso, quem o cobra é o teste das camadas.
+[[tool.importlinter.contracts]]
+name = "Camadas: comandos > api > casos_de_uso > armazenamento|banco|seguranca > dominio"
+type = "layers"
+layers = [
+    "app.comandos",
+    "app.api",
+    "app.casos_de_uso",
+    "app.armazenamento | app.banco | app.seguranca",
+    "app.dominio",
+]
+# Obter token para falar com o Azure é infraestrutura: `banco` e `armazenamento` precisam.
+ignore_imports = [
+    "app.banco.** -> app.seguranca.identidade_azure",
+    "app.armazenamento.** -> app.seguranca.identidade_azure",
+]
+
+# Regra pura: o domínio não conhece nem as transversais, que o contrato de camadas não cobre.
+[[tool.importlinter.contracts]]
+name = "O dominio nao importa configuracao nem observabilidade"
+type = "forbidden"
+source_modules = ["app.dominio"]
+forbidden_modules = ["app.configuracao", "app.observabilidade"]
