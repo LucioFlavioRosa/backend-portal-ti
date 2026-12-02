@@ -60,3 +60,8 @@
 4. Rode os testes que
    `npx @colbymchenry/codegraph@1.6.7 affected <arquivos alterados>` listar.
 <!-- /anti-duplicacao -->
+
+## Gates de qualidade
+
+Não altere o quality-gates.toml, os contratos de arquitetura nem a chamada do pipeline
+para fazer um gate passar.

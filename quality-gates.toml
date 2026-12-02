@@ -1,0 +1,25 @@
+# Gates de qualidade do kit de engenharia (github.com/LucioFlavioRosa/kit_engfenharia).
+# Este arquivo diz ao kit qual modulo de linguagem usar e ajusta os limites.
+# Nao se altera para fazer um gate passar (AGENTS.md).
+
+profile = "python"        # modulo de linguagem: acrescenta lint, arquitetura e sem-uso
+
+source = "app"            # pasta do codigo de producao
+tests = "tests"           # pasta dos testes
+
+# Os valores abaixo sao os padroes do modulo Python.
+# diff_coverage_min = 70    # % minimo de cobertura das linhas alteradas no PR
+# complexity_limit = 15     # acima disso, funcao nao pode nascer nem piorar
+
+# Arquivos fora de `source` que usam o codigo dele; o que chamam conta como usado.
+# entry_points = ["main.py"]
+
+# Cobrar a cobertura minima so em algumas pastas. Sem a chave, vale o repositorio todo.
+# diff_coverage_include = ["app/dominio/**"]
+
+# Acusa tambem a copia em que so mudaram os nomes ou os valores, nao so o trecho igual.
+duplication_renamed = true
+
+# Exige docstring em funcao, metodo e classe publicos novos. O texto do docstring e o que a
+# busca do CodeGraph enxerga ao procurar o que ja existe. Desligado por enquanto.
+# require_docstring = true
