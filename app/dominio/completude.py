@@ -40,12 +40,13 @@ def respondidas_da_ficha(
     }
 
 
-#: Seis campos contam na completude (refinamento de campos, §6.1), quando aplicáveis.
+#: Sete campos contam na completude quando aplicáveis: os seis do §6.1 do refinamento de
+#: campos e as funções de negócio (Para que serve).
 NATUREZAS_SEM_TECNOLOGIAS = frozenset({"modulo", "extensao", "dados"})
 
 
 def campos_aplicaveis_da_camada_1(ctx: ContextoDoAtivo) -> tuple[str, ...]:
-    """O que fica fora: responsável de negócio no componente; tecnologias de base no SaaS,
+    """O que fica fora: responsável de negócio e funções no componente; tecnologias de base no SaaS,
     no módulo, na extensão, nos dados e no low-code (vêm do sistema principal ou da plataforma).
     """
     so_saas = set(ctx.hospedagens) == {"saas"}
@@ -56,6 +57,7 @@ def campos_aplicaveis_da_camada_1(ctx: ContextoDoAtivo) -> tuple[str, ...]:
         for campo, vale in (
             ("responsavel_tecnico", True),
             ("responsavel_negocio", ctx.natureza != "componente"),
+            ("funcoes", ctx.natureza != "componente"),
             ("n2", True),
             ("criticidade", True),
             ("tolerancia", True),
@@ -162,7 +164,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         # "Quem usa" saiu das regras: o campo fica na lista só para o front antigo não quebrar.
         "area": NAO_SE_APLICA,
         "situacao": OPCIONAL if p.situacao == "confirmar" else OK,
-        "funcoes": NAO_SE_APLICA if componente else _opcional(p.tem_funcoes),
+        "funcoes": NAO_SE_APLICA if componente else _preenchido(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.
         "onde_roda": (
             PROPOSTA
@@ -186,7 +188,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
 
 
 def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
-    """Os seis aplicáveis, e "onde roda" quando está a confirmar ou veio da varredura."""
+    """Os aplicáveis, e "onde roda" quando está a confirmar ou veio da varredura."""
     contam = [
         c for c in campos_aplicaveis_da_camada_1(_contexto(p)) if situacoes[c] != NAO_SE_APLICA
     ]

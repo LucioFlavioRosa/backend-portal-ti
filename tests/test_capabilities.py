@@ -2,6 +2,8 @@
 
 # ruff: noqa: F401, F811
 
+import pytest
+
 from tests import apoio_de_ativos as apoio
 from tests.test_uma_base_so import (
     MERCADO,
@@ -45,11 +47,24 @@ def test_a_funcao_escolhida_no_registro_poe_o_ativo_no_mapa(cliente, csrf, area)
     assert camada_1["funcoes"]["situacao"] == "ok"
 
 
-def test_registro_sem_funcao_continua_como_antes(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area)
-    assert a["id"] not in _no_mapa(cliente, "P001")["ativos"]
+@pytest.mark.parametrize("sem_funcao", ["vazia", "ausente"])
+def test_registro_sem_funcao_e_recusado(cliente, csrf, area, sem_funcao):
+    corpo = apoio.corpo_do_registro(area.id, respostas_do_registro=MERCADO, triagem=TRIAGEM)
+    if sem_funcao == "vazia":
+        corpo["funcoes"] = []
+    else:
+        del corpo["funcoes"]
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == "Escolha ao menos uma função de negócio no Mapa de Capabilities."
+
+
+def test_componente_registra_sem_funcao(cliente, csrf, area):
+    componente = {"campo": "nao", "dentro": "nao", "uso": "b"}
+    a = _ativo(cliente, csrf, area, respostas_do_registro=componente, funcoes=[])
+    assert a["classificacao"]["natureza"] == "componente"
     camada_1 = {c["chave"]: c for c in a["camada_1"]}
-    assert camada_1["funcoes"]["situacao"] != "ok"
+    assert camada_1["funcoes"]["situacao"] == "na"
 
 
 def test_funcao_que_nao_e_do_mapa_recusa_o_registro(cliente, csrf, area):

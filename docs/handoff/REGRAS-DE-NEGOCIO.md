@@ -170,7 +170,7 @@ manteve a decisão de 17/11 em 18/11/2026 (P32).
 |---|---|
 | Quem usa: áreas | ninguém: não se exige nem se mostra (dezembro de 2026); os vínculos que já existem ficam guardados |
 | **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
-| Para que serve: funções de negócio (opcional) | todos, menos componente |
+| Para que serve: funções de negócio (ao menos uma) | todos, menos componente |
 | **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
 | Onde roda | não se pergunta no módulo e na extensão (herdam do principal) nem na automação, nos dados e no low-code com ferramenta (vêm da plataforma). Com ferramenta, o ativo nasce com o onde roda da plataforma; mandar `hospedagens` junto → 422. **Com a ferramenta em branco**, "Onde ele roda?" aparece logo abaixo dela, na mesma tela, e grava a hospedagem (ajustes pós-teste, B5) |
 | **Produto digital** | uma pergunta, `produto` = `sim`/`nao`: "É gerido como produto digital, com uma pessoa que decide as prioridades?". Só para `desenvolvida`, onde é obrigatória |
@@ -183,7 +183,7 @@ reclassificação gravado antes da mudança ainda vale pelas três.
 
 **Prévia da ficha:** a rota da profundidade recebe o contexto do registro
 (respostas, gestão, onde roda, ferramenta) e devolve quantos campos da Camada 1
-contam (os seis da §5.1 que se aplicam) e quantas perguntas obrigatórias o
+contam (os sete da §5.1 que se aplicam) e quantas perguntas obrigatórias o
 ativo terá, em vez de um texto fixo.
 
 **Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
@@ -236,13 +236,14 @@ sobrescrita.
 
 ### 5.1 Camada 1 — Paisagem (campos do ativo)
 
-**Contam na completude seis campos, quando aplicáveis** (README de refinamento de
-campos, PR 5, §6.1):
+**Contam na completude sete campos, quando aplicáveis** (os seis do README de
+refinamento de campos, PR 5, §6.1, e as funções de negócio, desde dezembro de 2026):
 
 | Campo | Aplica-se |
 |---|---|
 | Responsável técnico | sempre (no gerido pelo negócio, é o ponto focal na TI) |
 | Responsável de negócio | menos componente |
+| Para que serve (funções de negócio) | menos componente |
 | N2 da torre | sempre |
 | Criticidade | sempre; a proposta da triagem (`derivada`) vale 0,5 |
 | Tolerância à parada | sempre |
@@ -370,7 +371,7 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 ### 5.3 Completude [`completude`]
 
 ```
-completude = ( Σ dos seis campos aplicáveis (+ onde roda "a confirmar")
+completude = ( Σ dos sete campos aplicáveis (+ onde roda "a confirmar")
                [ok = 1, proposta = 0,5, falta = 0]
              + nº de perguntas obrigatórias respondidas )
            / ( nº desses campos + nº de perguntas obrigatórias )
@@ -856,6 +857,8 @@ Os números, todos sobre a mesma base:
 **Quem usa e para que serve** (melhoria "quem usa / para que serve"): no registro, a etapa Alcance separa as duas perguntas em dois blocos, QUEM USA (`Quais equipes trabalham dentro dele?`, as áreas de Organização, obrigatória menos para componente) e PARA QUE SERVE (`Que funções de negócio ele sustenta? (opcional)`). Na ficha, os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)`; nos filtros e agrupamentos, `Área que usa`. Mensagens: `Marque ao menos uma equipe que trabalha nele.` (registro), `Escolha ao menos uma equipe que usa.` (ficha) e o motivo do selo `"Quem usa" alterado`. A tela Organização → Áreas não muda.
 
 **Sem quem usa** (dezembro de 2026, substitui o parágrafo acima no que trata de áreas): "Quem usa (áreas)" deixa de ser exigido no registro, na conclusão, no pedido de reclassificação, na aprovação e na ficha. `areas` é opcional na entrada. Ausente, nula ou vazia, ela deixa os vínculos do ativo como estão: na conclusão, no pedido de reclassificação (que guarda as áreas de hoje para a aprovação reaplicar) e na edição da ficha. No registro, ausente ou vazia faz o ativo nascer sem áreas; ali `null` continua 422. Lista com áreas ainda troca os vínculos, para o front atual seguir funcionando até a etapa final. O campo `area` da Camada 1 vale "não se aplica" e a dica da b1 não cita mais áreas. Nenhum dado nem a tabela `ativo_area` se apagam.
+
+**Funções de negócio obrigatórias** (dezembro de 2026): fora do componente, o registro (`POST /api/ativos`) e a ficha (`PUT /api/ativos/{id}/funcoes`) recusam a lista vazia com `Escolha ao menos uma função de negócio no Mapa de Capabilities.` (422). Natureza ainda não sabida também exige. Na Camada 1, `funcoes` sai de opcional para "Faltando" e conta na completude (§5.1); como o selo só aprova com a Camada 1 completa (§6.4), um selo novo não se aprova enquanto faltar função. O selo já aprovado não cai por isso: ele segue até a próxima quebra (§6.4). Concluir a classificação, pedir reclassificação, aprová-la e editar outros campos da ficha não exigem funções: o ativo antigo sem nenhuma segue esses caminhos.
 
 **Função de negócio** (melhoria das funções de negócio): o conceito tem um nome só em toda a tela, `Funções de negócio`; onde a pessoa escolhe ou vê as funções de um ativo, o rótulo é `Funções de negócio (Mapa de Capabilities)`. A escolha, no registro e na ficha, é num modal com o próprio Mapa de Capabilities (no celular, uma lista por bloco). O modal usa `GET /api/capabilities`, que traz todas as funções em qualquer filtro (o filtro só muda as contagens) e pede só `le`. Salvar na ficha segue a edição da paisagem com `versao`: marca `funcoes_confirmadas`, registra `Funções de negócio alteradas` e quebra o selo. Tabela, coluna, rota e campo continuam `funcao`, `funcoes` e `/api/capabilities`.
 
