@@ -61,7 +61,6 @@ class AtivoNaBase:
     hospedagem_confirmada: bool
     funcoes: tuple[str, ...]
     funcoes_confirmadas: bool
-    areas: tuple[str, ...]
     #: Com valor: resposta limpa não entra. O valor é JSON: pode ser lista.
     respostas: Mapping[str, object]
     #: O que a ficha pergunta a este ativo, obrigatório ou não.

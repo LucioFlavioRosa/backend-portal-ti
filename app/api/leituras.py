@@ -145,7 +145,7 @@ def tech_for_business(
     _usuario: QuemLe,
     recorte: RecorteDoPedido,
     cache: CacheDoPedido,
-    agrupar: Literal["org", "area", "resp", "natureza", "gestao", "status", "torre"] = "org",
+    agrupar: Literal["org", "resp", "natureza", "gestao", "status", "torre"] = "org",
 ) -> Response:
     # A estrutura editada aparece na hora, também na outra réplica: o carimbo muda a chave.
     carimbo = manter_organizacao.carimbo_da_estrutura(sessao) if agrupar == "org" else None

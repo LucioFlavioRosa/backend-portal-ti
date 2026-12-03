@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, Triagem
+from app.banco.tabelas_ativos import Ativo, AtivoArea, AtivoEvento, Triagem
 from app.configuracao import obter_configuracao
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -376,22 +376,16 @@ def test_corpo_invalido_e_422(cliente, sessao, ajuste):
     assert resposta.json()["detalhe"]
 
 
-def test_registra_sem_quem_usa(cliente, sessao):
+def test_registro_ignora_areas_e_nao_cria_vinculo(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    for ajuste in ({"areas": []}, {}):
-        corpo = apoio.corpo_do_registro(apoio.area(sessao).id)
-        corpo.pop("areas")
-        corpo |= ajuste
-        resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
-        assert resposta.status_code == 201, resposta.text
-        assert resposta.json()["paisagem"]["areas"] == []
-
-
-def test_area_inexistente_e_422(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    resposta = cliente.post("/api/ativos", json=apoio.corpo_do_registro(uuid4()), headers=csrf)
-    assert resposta.status_code == 422
-    assert resposta.json()["detalhe"] == "Escolha áreas cadastradas em Organização."
+    corpo = apoio.corpo_do_registro() | {"areas": [str(apoio.area(sessao).id)]}
+    resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert resposta.status_code == 201, resposta.text
+    assert "areas" not in resposta.json()["paisagem"]
+    vinculos = sessao.scalars(
+        select(AtivoArea).where(AtivoArea.ativo_id == resposta.json()["id"])
+    ).all()
+    assert vinculos == []
 
 
 DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}

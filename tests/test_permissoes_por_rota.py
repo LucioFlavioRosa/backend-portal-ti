@@ -90,7 +90,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     + "edita_ficha_da_torre,edita_qualquer_ficha",
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
-        for coisa in ("torres", "n2", "areas", "pessoas")
+        for coisa in ("torres", "n2", "pessoas")
         for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
     },
     # O grupo do Entra ID: escolher responsáveis e conceder acesso antes do login.

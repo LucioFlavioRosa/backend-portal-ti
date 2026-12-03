@@ -234,12 +234,12 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_registrar_ativo.py` | registro sem área é 422 com `Marque ao menos uma equipe que trabalha nele.`; área que não existe, `Escolha áreas cadastradas em Organização.` |
-| `test_sem_quem_usa.py` | registrar, concluir, pedir, corrigir pela divergência e aprovar sem áreas; nenhum desses caminhos apaga as áreas que o ativo já tem |
-| `test_camada_1.py` | editar a ficha mandando `areas: []` salva e não apaga as áreas com `Escolha ao menos uma equipe que usa.`; os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)` |
-| `test_selo.py` | trocar as áreas depois de aprovar derruba o selo com `"Quem usa" alterado` |
-| front `registro/__tests__/registro.test.tsx` | a etapa Alcance com os blocos QUEM USA e PARA QUE SERVE, perguntas, dicas e exemplos; sem equipe marcada, a mensagem nova |
-| front `e2e/quem-usa-para-que-serve.spec.ts` | em 375px os blocos ficam um embaixo do outro, sem rolagem lateral; no desktop, lado a lado; cadastrar pelos dois blocos e a ficha mostrar `Quem usa (áreas)`, `Para que serve (funções de negócio)` e o card `Para que serve` |
+| `test_registrar_ativo.py` | o registro ignora `areas` e não cria vínculo em `ativo_area` |
+| `test_camada_1.py` | a ficha não tem `Quem usa`: o `PATCH` com `areas` é 422 e o campo `Para que serve (funções de negócio)` continua |
+| `test_sem_quem_usa.py` | a API não recebe nem devolve áreas; concluir e reclassificar ignoram `areas` mandadas por cliente antigo; aprovar, inclusive pedido antigo com área que não existe mais, guarda os vínculos de `ativo_area` com a marca de principal |
+| `test_funcoes_obrigatorias.py` | funções obrigatórias no registro e na ficha fora do componente; ativo antigo sem função conclui, reclassifica e edita |
+| front `registro/__tests__/registro.test.tsx` | a etapa Alcance só com PARA QUE SERVE; sem função escolhida, `Escolha ao menos uma função de negócio no Mapa de Capabilities.` |
+| front `e2e/para-que-serve.spec.ts` | em 375px o bloco cabe sem rolagem lateral; sem função o registro não segue; com ela, a ficha mostra `Para que serve (funções de negócio)` e o card `Para que serve`, e não mostra `Quem usa` |
 | front `ficha/__tests__/ficha.test.tsx` | o histórico diz `"Quem usa" alterado` |
 
 ### 3.14 Daily de 19/11/2026

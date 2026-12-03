@@ -259,9 +259,9 @@ Quem responde pelo ativo do lado da área que usa: define criticidade, funções
 tolerância à parada.
 
 **Área usuária**:
-A área da Aegea que usa o ativo. Pode haver várias. Na tela: **Quem usa (áreas)**.
+A área da Aegea que usava o ativo. Podia haver várias. Na tela, era **Quem usa (áreas)**.
 É quem trabalha dentro do ativo, não para que ele serve (ver Função de negócio).
-Não se exige nem se mostra mais: os vínculos antigos ficam guardados, sem regra que os use.
+Saiu do sistema e da API: os vínculos antigos ficam guardados em `ativo_area`, sem tela nem regra que os use.
 
 **Usuário**:
 Quem entra no portal pelo SSO. Nem todo usuário responde por um ativo.

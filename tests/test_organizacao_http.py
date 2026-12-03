@@ -94,8 +94,6 @@ ESCRITAS = [
     ("put", "/api/organizacao/torres/x"),
     ("post", "/api/organizacao/n2"),
     ("put", "/api/organizacao/n2/x"),
-    ("post", "/api/organizacao/areas"),
-    ("put", f"/api/organizacao/areas/{uuid4()}"),
     ("post", "/api/organizacao/pessoas"),
     ("put", f"/api/organizacao/pessoas/{uuid4()}"),
 ]
@@ -193,18 +191,16 @@ def test_organizacao_nasce_vazia_e_mostra_o_que_foi_cadastrado(cliente, sessao):
     )
     assert n2.status_code == 201, n2.text
 
-    area = cliente.post(
-        "/api/organizacao/areas", json={"nome": f"Área {_sufixo()}", "sinonimos": ["  a  ", ""]},
-        headers=csrf,
-    )
-    assert area.status_code == 201, area.text
-    assert area.json()["sinonimos"] == ["a"]
-
     corpo = cliente.get("/api/organizacao").json()
     achada = next(t for t in corpo["torres"] if t["id"] == torre["id"])
     assert [n["nome"] for n in achada["n2"]] == ["Sustentação"]
     assert achada["n2"][0]["owner"] == "Pessoa Dona"
-    assert area.json()["id"] in {a["id"] for a in corpo["areas"]}
+    # Quem usa saiu do sistema: a organização não lista nem cadastra áreas.
+    assert "areas" not in corpo
+    assert cliente.post("/api/organizacao/areas", json={"nome": "X"}, headers=csrf).status_code in (
+        404,
+        405,
+    )
 
 
 def test_torre_com_nome_igual_e_409(cliente, sessao):
@@ -292,17 +288,6 @@ def test_n2_com_mesmo_nome_vale_em_outra_torre_e_nao_na_mesma(cliente, sessao):
     ).status_code == 201
     assert cliente.post(
         "/api/organizacao/n2", json={**corpo, "torre_id": uma["id"]}, headers=csrf
-    ).status_code == 409
-
-
-def test_area_com_nome_igual_ignorando_maiuscula_e_409(cliente, sessao):
-    csrf = _entra(cliente, sessao)
-    nome = f"Área {_sufixo()}"
-    assert cliente.post(
-        "/api/organizacao/areas", json={"nome": nome}, headers=csrf
-    ).status_code == 201
-    assert cliente.post(
-        "/api/organizacao/areas", json={"nome": nome.upper()}, headers=csrf
     ).status_code == 409
 
 

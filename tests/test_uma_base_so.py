@@ -30,7 +30,6 @@ TELAS = [
     "/api/inicio",
     "/api/capabilities",
     "/api/tech-for-business",
-    "/api/tech-for-business?agrupar=area",
     "/api/tech-for-tech/onde-roda",
     "/api/tech-for-tech/risco",
     "/api/tech-for-tech/plataformas",
@@ -135,7 +134,6 @@ def _a(situacao="em-uso", torre="t1") -> AtivoNaBase:
         hospedagem_confirmada=False,
         funcoes=(),
         funcoes_confirmadas=False,
-        areas=(),
         respostas={},
         perguntas_aplicaveis=frozenset(),
         tecnologias=(),
@@ -620,21 +618,9 @@ def test_negocio_mostra_quem_nao_tem_torre(cliente, csrf, area):
     assert a["id"] in [i["id"] for i in sem["sem_n2"]]
 
 
-def test_negocio_por_area_repete_quem_tem_duas(cliente, csrf, area, sessao):
-    outra = apoio.area(sessao)
-    a = apoio.registrar(
-        cliente,
-        csrf,
-        area.id,
-        triagem=TRIAGEM,
-        respostas_do_registro=MERCADO,
-        areas=[str(area.id), str(outra.id)],
-    )
-    grupos = cliente.get("/api/tech-for-business", params={"agrupar": "area"}).json()["agrupado"][
-        "grupos"
-    ]
-    com_ele = [g["chave"] for g in grupos if a["id"] in [i["id"] for i in g["ativos"]]]
-    assert sorted(com_ele) == sorted([area.nome, outra.nome])
+def test_agrupar_por_area_nao_existe_mais(cliente, csrf):  # o csrf abre a sessão
+    r = cliente.get("/api/tech-for-business", params={"agrupar": "area"})
+    assert r.status_code == 422
 
 
 def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):

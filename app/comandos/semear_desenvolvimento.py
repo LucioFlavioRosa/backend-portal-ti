@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_fabrica_de_sessao
 from app.banco.tabelas_ativos import Ativo
-from app.banco.tabelas_organizacao import Area, Torre
+from app.banco.tabelas_organizacao import Torre
 from app.casos_de_uso import registrar_ativo
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import Configuracao, obter_configuracao
@@ -25,7 +25,6 @@ from app.esquemas.ativos import RegistroDeAtivo
 #: Lista fechada: um nome qualquer sem ponto também pode ser um banco remoto.
 HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1", "banco", "portal-ti-banco"})
 TORRES = ("Torre de Exemplo Um", "Torre de Exemplo Dois")
-AREAS = ("Área de Exemplo Comercial", "Área de Exemplo Operacional")
 NAO_E_PRODUTO = {"produto": "nao"}
 TRIAGEM_INTERMEDIARIA = ["sim", "sim", "nao", "nao"]
 
@@ -46,26 +45,13 @@ def _garantir_torres(sessao: Session, autor_id) -> None:  # noqa: ANN001
     sessao.flush()
 
 
-def _garantir_areas(sessao: Session, autor_id) -> list:  # noqa: ANN001
-    ids = []
-    for nome in AREAS:
-        area = sessao.scalar(select(Area).where(Area.nome == nome))
-        if area is None:
-            area = Area(nome=nome, sinonimos=[], versao=1, criado_por=autor_id)
-            sessao.add(area)
-            sessao.flush()
-        ids.append(area.id)
-    return ids
-
-
-def _registrar_se_faltar(sessao: Session, autor, areas: list, **corpo) -> None:  # noqa: ANN001, ANN003
+def _registrar_se_faltar(sessao: Session, autor, **corpo) -> None:  # noqa: ANN001, ANN003
     if sessao.scalar(
         select(Ativo.id).where(Ativo.nome_normalizado == nome_normalizado(corpo["nome"]))
     ):
         return
     dados = RegistroDeAtivo(
         descricao="Ativo sintético para desenvolvimento",
-        areas=areas,
         # Para que serve é obrigatório: P001 (Novos Negócios) basta para o dado sintético.
         funcoes=["P001"],
         produto=NAO_E_PRODUTO,
@@ -85,13 +71,11 @@ def semear(sessao: Session) -> None:
         papel_inicial=Perfil.PLATAFORMA,
     )
     _garantir_torres(sessao, autor.id)
-    areas = _garantir_areas(sessao, autor.id)
     torre = codigo_do_nome(TORRES[0])
 
     _registrar_se_faltar(
         sessao,
         autor,
-        areas,
         nome="Sistema de Exemplo Comprado",
         torre_id=torre,
         modelo_gestao="ti",
@@ -105,7 +89,6 @@ def semear(sessao: Session) -> None:
     _registrar_se_faltar(
         sessao,
         autor,
-        areas,
         nome="Módulo de Exemplo",
         torre_id=torre,
         modelo_gestao="ti",
@@ -119,7 +102,6 @@ def semear(sessao: Session) -> None:
     _registrar_se_faltar(
         sessao,
         autor,
-        areas,
         nome="Robô de Exemplo",
         modelo_gestao="compartilhada",
         respostas_do_registro={"campo": "nao", "dentro": "nao", "uso": "a", "quem": "area"},
@@ -127,7 +109,6 @@ def semear(sessao: Session) -> None:
     _registrar_se_faltar(
         sessao,
         autor,
-        areas,
         nome="Sistema de Exemplo na Fila",
         modelo_gestao="ti",
         respostas_do_registro={"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ns"},

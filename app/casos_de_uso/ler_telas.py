@@ -117,7 +117,6 @@ COLUNAS_DE_RISCO = (
     ("sem-dado", "Tecnologias não informadas"),
 )
 ROTULOS_DE_AGRUPAMENTO = {
-    "area": "Área que usa",
     "resp": "Responsável técnico",
     "natureza": "Natureza do ativo",
     "gestao": "Modelo de gestão",
@@ -206,8 +205,6 @@ def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
         owner=a.owner,
         responsavel_tecnico=a.responsavel_tecnico,
         responsavel_negocio=a.responsavel_negocio,
-        area=a.areas[0] if a.areas else None,
-        areas=list(a.areas),
         cmdb_codigo=a.cmdb,
         criticidade=a.criticidade,
         tolerancia=a.tolerancia,
@@ -668,7 +665,6 @@ def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agr
         "status": {x.codigo: x.rotulo for x in sessao.scalars(select(SituacaoAtivo))},
     }.get(por, {})
     chaves = {
-        "area": lambda a: a.areas or ("",),
         "resp": lambda a: (a.responsavel_tecnico or "",),
         "natureza": lambda a: (a.natureza or "",),
         "gestao": lambda a: (a.modelo_gestao or "",),
@@ -1017,7 +1013,6 @@ def busca(
                 a.responsavel_tecnico or "",
                 a.responsavel_negocio or "",
                 *(t.nome for t in a.tecnologias),
-                *a.areas,
                 *(funcoes.get(f, "") for f in a.funcoes),
             )
         ):
@@ -1035,7 +1030,6 @@ def busca(
                 nome=a.nome,
                 descricao=a.descricao,
                 resp=a.responsavel_tecnico or "",
-                area=a.areas[0] if a.areas else "",
                 n2=a.n2_nome or "",
                 owner=a.owner or "",
                 torre=a.torre_nome or "",
