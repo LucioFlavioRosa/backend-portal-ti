@@ -89,14 +89,15 @@ owner de outro ativo, pelo comum, pelo responsável sem conta e pelo homônimo.
 
 ## 6. O primeiro superusuário e a recuperação
 
-- `SUPERUSUARIO_INICIAL_EMAIL` (configuração do servidor, nunca no código) promove a
+- `SUPERUSUARIO_INICIAL_EMAIL` (configuração do servidor, nunca no código) e o mesmo e-mail
+  na tabela `superusuario_inicial` (gravada só pelo administrador do banco) promovem a
   conta desse e-mail (sem diferença de maiúsculas) no login, **só enquanto não houver
-  nenhum superusuário ativo**. Depois que existe um, remover o perfil de uma conta não a
+  nenhum superusuário ativo**. Sem os dois iguais, ninguém é promovido. Depois que existe um, remover o perfil de uma conta não a
   faz voltar sozinha.
 - Conceder e remover superusuário fica em `usuario_auditoria` (quem, quando, para quem).
 - Ninguém altera o próprio acesso, e o último superusuário não sai (0004).
-- **Recuperação:** se não sobrar nenhum superusuário ativo, configurar
-  `SUPERUSUARIO_INICIAL_EMAIL` com uma conta de confiança e entrar de novo.
+- **Recuperação:** se não sobrar nenhum superusuário ativo, gravar o e-mail de uma conta
+  de confiança nos dois lugares e entrar de novo.
 
 ## Quem entra pelo grupo do Entra
 

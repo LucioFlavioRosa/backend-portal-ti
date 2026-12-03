@@ -93,6 +93,20 @@ update pergunta
  where cardinality(restrita_a) > 0
    and restrita_a is distinct from array['superusuario'];
 
+-- O e-mail do primeiro superusuário, gravado pelo administrador do banco no deploy. A
+-- aplicação não lê nem grava esta tabela: só a função de promoção a lê, e o e-mail do
+-- login precisa bater com ela e com `SUPERUSUARIO_INICIAL_EMAIL`. Uma credencial vazada
+-- da aplicação não promove ninguém.
+create table if not exists superusuario_inicial (
+  unica      boolean primary key default true check (unica),
+  email      citext not null check (btrim(email::text) <> ''),
+  gravado_em timestamptz not null default now()
+);
+comment on table superusuario_inicial is
+  'O e-mail do primeiro superusuário (0039). Só o administrador do banco grava.';
+revoke all on superusuario_inicial from public;
+grant select on superusuario_inicial to painel_concessao;
+
 grant create on schema public to painel_concessao;
 
 -- Quem é do grupo do Entra e não é de fora entra como Comum (no lugar da Leitura, 0036).
@@ -127,9 +141,10 @@ alter function conceder_comum_ao_membro_do_grupo(uuid) owner to painel_concessao
 revoke all on function conceder_comum_ao_membro_do_grupo(uuid) from public;
 grant execute on function conceder_comum_ao_membro_do_grupo(uuid) to painel_app;
 
--- O primeiro superusuário. Só age se não houver nenhum superusuário ativo: depois que
--- existe um, remover o perfil de uma conta não a faz voltar sozinha. Se todos se
--- perderem, reconfigurar o e-mail e entrar de novo recupera o acesso.
+-- O primeiro superusuário. Só age se o e-mail configurado no servidor bater com o de
+-- `superusuario_inicial` e se não houver nenhum superusuário ativo: depois que existe um,
+-- remover o perfil de uma conta não a faz voltar sozinha. Se todos se perderem, gravar o
+-- e-mail nos dois lugares e entrar de novo recupera o acesso.
 create or replace function promover_superusuario_inicial(alvo uuid, email_configurado text)
 returns boolean
 language plpgsql
@@ -138,8 +153,15 @@ set search_path = public, pg_temp
 as $$
 declare
   id_do_superusuario smallint;
+  email_do_banco     text;
 begin
   if nullif(trim(coalesce(email_configurado, '')), '') is null then
+    return false;
+  end if;
+
+  -- O que o administrador do banco gravou; o parâmetro sozinho não basta.
+  select lower(trim(email::text)) into email_do_banco from superusuario_inicial;
+  if email_do_banco is null or email_do_banco <> lower(trim(email_configurado)) then
     return false;
   end if;
 

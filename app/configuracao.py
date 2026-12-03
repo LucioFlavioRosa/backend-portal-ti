@@ -57,7 +57,8 @@ class Configuracao(BaseSettings):
     #: Membros inventados no lugar da Graph, para o ambiente local. Produção recusa.
     diretorio_mock: bool = False
     #: E-mail da conta que vira superusuário ao entrar, só enquanto não houver nenhum
-    #: superusuário. Também recupera o acesso se todos os superusuários se perderem.
+    #: superusuário e só se bater com o da tabela `superusuario_inicial`, que o
+    #: administrador do banco grava. Também recupera o acesso se todos se perderem.
     superusuario_inicial_email: str | None = None
 
     #: Para onde o navegador volta depois do login.

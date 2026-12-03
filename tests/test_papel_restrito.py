@@ -310,6 +310,11 @@ def test_nenhuma_trilha_e_gravavel_pela_aplicacao(sessao_restrita):
     assert not gravaveis, f"trilha gravável pela aplicação: {gravaveis}"
 
 
+#: Fora do alcance da aplicação de propósito: o e-mail do primeiro superusuário é gravado
+#: pelo administrador do banco e só a função de promoção o lê (0039).
+SEM_LEITURA_DE_PROPOSITO = ["superusuario_inicial"]
+
+
 def test_toda_tabela_e_legivel_pela_aplicacao(sessao_restrita):
     """Tabela sem `select` para `painel_app` só quebraria no ambiente implantado."""
     sem_direito = sessao_restrita.scalars(
@@ -319,7 +324,7 @@ def test_toda_tabela_e_legivel_pela_aplicacao(sessao_restrita):
             "and not has_table_privilege('painel_app', c.oid, 'SELECT')"
         )
     ).all()
-    assert sem_direito == []
+    assert sorted(sem_direito) == SEM_LEITURA_DE_PROPOSITO
 
 
 def test_painel_app_nao_escreve_em_papel_nem_em_escopo(sessao_restrita):

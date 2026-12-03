@@ -51,9 +51,21 @@ def _entra_pelo_sso(sessao, email: str, **ajustes) -> Usuario:
 # -- o primeiro superusuário -------------------------------------------------------------
 
 
+def _gravar_no_banco(sessao, email: str) -> None:
+    """O passo do administrador do banco no deploy (DEPLOY.md)."""
+    sessao.execute(
+        text(
+            "insert into superusuario_inicial (email) values (:e) "
+            "on conflict (unica) do update set email = excluded.email"
+        ),
+        {"e": email},
+    )
+
+
 def test_o_email_configurado_vira_superusuario_no_primeiro_login(sessao):
     _sem_superusuario(sessao)
     email = f"Primeira.{uuid4().hex[:6]}@Exemplo.Invalid"
+    _gravar_no_banco(sessao, email.upper())
     u = _entra_pelo_sso(sessao, email, superusuario_inicial_email=f"  {email.lower()} ")
     assert u.papel_id == _papel(sessao, "superusuario").id
     assert u.papel_concedido_em is not None
@@ -61,6 +73,7 @@ def test_o_email_configurado_vira_superusuario_no_primeiro_login(sessao):
 
 def test_outro_email_nao_vira_superusuario(sessao):
     _sem_superusuario(sessao)
+    _gravar_no_banco(sessao, "x@y.z")
     u = _entra_pelo_sso(
         sessao, f"outra.{uuid4().hex[:6]}@exemplo.invalid", superusuario_inicial_email="x@y.z"
     )
@@ -72,6 +85,7 @@ def test_com_um_superusuario_a_configuracao_nao_promove_de_novo(sessao):
     _sem_superusuario(sessao)
     apoio.usuario_com_papel(sessao, "superusuario")
     email = f"removida.{uuid4().hex[:6]}@exemplo.invalid"
+    _gravar_no_banco(sessao, email)
     u = _entra_pelo_sso(sessao, email, superusuario_inicial_email=email)
     assert u.papel_id is None
 
@@ -83,6 +97,7 @@ def test_sem_nenhum_superusuario_a_configuracao_recupera_o_acesso(sessao):
     oid = f"oid-{uuid4().hex}"
     u = _entra_pelo_sso(sessao, email, oid=oid)
     assert u.papel_id is None
+    _gravar_no_banco(sessao, email)
     u = _entra_pelo_sso(sessao, email, oid=oid, superusuario_inicial_email=email)
     assert u.papel_id == _papel(sessao, "superusuario").id
 
@@ -94,8 +109,30 @@ def test_conta_desativada_nao_vira_superusuario(sessao):
     u = _entra_pelo_sso(sessao, email, oid=oid)
     u.ativo = False
     sessao.flush()
+    _gravar_no_banco(sessao, email)
     u = _entra_pelo_sso(sessao, email, oid=oid, superusuario_inicial_email=email)
     assert u.papel_id is None
+
+
+def test_sem_o_email_gravado_no_banco_a_configuracao_nao_promove(sessao):
+    """O parâmetro vem da aplicação: sozinho, não promove (credencial vazada do app)."""
+    _sem_superusuario(sessao)
+    sessao.execute(text("delete from superusuario_inicial"))
+    email = f"sem.banco.{uuid4().hex[:6]}@exemplo.invalid"
+    oid = f"oid-{uuid4().hex}"
+    u = _entra_pelo_sso(sessao, email, oid=oid, superusuario_inicial_email=email)
+    assert u.papel_id is None
+    _gravar_no_banco(sessao, f"outro.{email}")
+    u = _entra_pelo_sso(sessao, email, oid=oid, superusuario_inicial_email=email)
+    assert u.papel_id is None
+
+
+def test_a_aplicacao_nao_le_nem_grava_o_email_do_banco(sessao):
+    for direito in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+        assert not sessao.scalar(
+            text("select has_table_privilege('painel_app', 'superusuario_inicial', :d)"),
+            {"d": direito},
+        )
 
 
 def test_membro_do_grupo_entra_como_comum(sessao):
