@@ -89,6 +89,7 @@ def test_correcao_pela_divergencia_guarda_as_areas_antigas(cliente, csrf, area, 
     assert r.status_code == 200, r.text
     pid = r.json()["reclassificacao_pendente"]["id"]
     assert sessao.get(PedidoDeReclassificacao, pid).areas == []
+    assert _areas_no_banco(sessao, a) == {(area.id, True)}
     r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
     assert r.status_code == 200, r.text
     assert _areas_no_banco(sessao, a) == {(area.id, True)}
