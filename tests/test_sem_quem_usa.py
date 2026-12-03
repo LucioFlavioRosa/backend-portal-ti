@@ -2,6 +2,9 @@
 """Quem usa (áreas) saiu da API: nada recebe nem devolve áreas. Os vínculos gravados antes
 (`ativo_area`) ficam no banco, e nenhum caminho os apaga."""
 
+from uuid import uuid4
+
+import pytest
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import AtivoArea, PedidoDeReclassificacao
@@ -29,7 +32,11 @@ def _com_area_antiga(sessao, a, area) -> None:
 
 
 def _areas_no_banco(sessao, a) -> set:
-    return set(sessao.scalars(select(AtivoArea.area_id).where(AtivoArea.ativo_id == a["id"])))
+    """Os vinculos de quem usa do ativo, com a marca de principal."""
+    linhas = sessao.execute(
+        select(AtivoArea.area_id, AtivoArea.principal).where(AtivoArea.ativo_id == a["id"])
+    )
+    return {tuple(linha) for linha in linhas}
 
 
 def test_ficha_nao_devolve_areas_nem_o_campo_quem_usa(cliente, csrf, area, sessao):
@@ -52,31 +59,35 @@ def test_base_e_busca_nao_devolvem_area(cliente, csrf, area, sessao):
 def test_concluir_guarda_as_areas_antigas(cliente, csrf, area, sessao):
     a = apoio.registrar(cliente, csrf, triagem=TRIAGEM, respostas_do_registro=SEM_SABER)
     _com_area_antiga(sessao, a, area)
-    corpo = _corpo(area) | {"areas": []}
+    # Um cliente antigo ainda manda outra area: ela e ignorada.
+    corpo = _corpo(area) | {"areas": [str(apoio.area(sessao).id)]}
     corpo.pop("justificativa")
     r = cliente.post(f"/api/ativos/{a['id']}/classificacao", json=corpo, headers=csrf)
     assert r.status_code == 200, r.text
-    assert _areas_no_banco(sessao, a) == {area.id}
+    assert _areas_no_banco(sessao, a) == {(area.id, True)}
 
 
 def test_reclassificar_e_aprovar_guarda_as_areas_antigas(cliente, csrf, area, sessao):
     a = apoio.registrar(cliente, csrf, triagem=TRIAGEM, respostas_do_registro=MERCADO)
     _com_area_antiga(sessao, a, area)
-    r = cliente.post(f"/api/ativos/{a['id']}/reclassificacoes", json=_corpo(area), headers=csrf)
+    corpo = _corpo(area) | {"areas": [str(apoio.area(sessao).id)]}
+    r = cliente.post(f"/api/ativos/{a['id']}/reclassificacoes", json=corpo, headers=csrf)
     assert r.status_code == 201, r.text
     pid = r.json()["reclassificacao_pendente"]["id"]
     assert sessao.get(PedidoDeReclassificacao, pid).areas == []
     r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
     assert r.status_code == 200, r.text
-    assert _areas_no_banco(sessao, a) == {area.id}
+    assert _areas_no_banco(sessao, a) == {(area.id, True)}
 
 
-def test_pedido_antigo_com_areas_ainda_e_aprovado(cliente, csrf, area, sessao):
+@pytest.mark.parametrize("gravada", ["existente", "apagada"])
+def test_pedido_antigo_com_areas_ainda_e_aprovado(cliente, csrf, area, sessao, gravada):
     a = apoio.registrar(cliente, csrf, triagem=TRIAGEM, respostas_do_registro=MERCADO)
     r = cliente.post(f"/api/ativos/{a['id']}/reclassificacoes", json=_corpo(area), headers=csrf)
     pid = r.json()["reclassificacao_pendente"]["id"]
-    # Pedido gravado antes desta etapa, com as áreas de então.
-    sessao.get(PedidoDeReclassificacao, pid).areas = [area.id]
+    # Pedido gravado antes desta etapa, com as áreas de então, que podem nem existir mais.
+    antiga = area.id if gravada == "existente" else uuid4()
+    sessao.get(PedidoDeReclassificacao, pid).areas = [antiga]
     sessao.flush()
     r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
     assert r.status_code == 200, r.text
