@@ -195,10 +195,7 @@ def test_funcao_aceita_torre_ativa_lendo_como_painel_concessao(sessao_restrita):
     torre = f"torre-{uuid4().hex[:8]}"
     sessao_restrita.execute(text("insert into torre (id, nome) values (:id, :id)"), {"id": torre})
     sessao_restrita.execute(
-        text(
-            "select conceder_acesso(:alvo, :quem, 'comum', false, false, null, "
-            "array[:torre])"
-        ),
+        text("select conceder_acesso(:alvo, :quem, 'comum', false, false, null, array[:torre])"),
         {"alvo": alvo, "quem": concedente, "torre": torre},
     )
     escopo = sessao_restrita.execute(
@@ -357,14 +354,14 @@ def _codigo_do_papel(sessao, usuario_id):
     ).scalar()
 
 
-def test_membro_do_grupo_entra_com_leitura_pela_conta_restrita(sessao_restrita):
+def test_membro_do_grupo_entra_como_comum_pela_conta_restrita(sessao_restrita):
     """O primeiro login de quem é do grupo dava `permission denied` em `papel_id`."""
     u = _provisionar_restrito(sessao_restrita, membro_do_grupo=True)
     assert u.papel is not None and u.papel.codigo == "comum"
     assert _codigo_do_papel(sessao_restrita, u.id) == "comum"
 
 
-def test_pre_cadastrado_do_grupo_entra_com_leitura_pela_conta_restrita(sessao_restrita):
+def test_pre_cadastrado_do_grupo_entra_como_comum_pela_conta_restrita(sessao_restrita):
     from app.casos_de_uso.provisionar_usuario import pre_cadastrar
 
     s = uuid4().hex[:8]
@@ -378,9 +375,13 @@ def test_pre_cadastrado_do_grupo_entra_com_leitura_pela_conta_restrita(sessao_re
 
 def test_a_concessao_do_grupo_fica_na_trilha(sessao_restrita):
     u = _provisionar_restrito(sessao_restrita, membro_do_grupo=True)
-    campos = sessao_restrita.execute(
-        text("select campo from usuario_auditoria where usuario_id = :u"), {"u": u.id}
-    ).scalars().all()
+    campos = (
+        sessao_restrita.execute(
+            text("select campo from usuario_auditoria where usuario_id = :u"), {"u": u.id}
+        )
+        .scalars()
+        .all()
+    )
     assert {"papel_id", "acesso_irrestrito"} <= set(campos)
 
 
@@ -389,31 +390,39 @@ def test_funcao_do_grupo_nao_troca_papel_nem_devolve_revogado(sessao_restrita):
     concedente, alvo = _dois_usuarios(sessao_restrita)
     _conceder(sessao_restrita, alvo, concedente, papel="comum")
     concedeu = sessao_restrita.execute(
-        text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo}
+        text("select conceder_comum_ao_membro_do_grupo(:a)"), {"a": alvo}
     ).scalar()
     assert concedeu is False
     assert _codigo_do_papel(sessao_restrita, alvo) == "comum"
 
     sessao_restrita.execute(
-        text("select conceder_acesso(:a, :q, null, false, false, null, '{}'::text[], "
-             "(select papel_concedido_em from usuario where id = :a))"),
+        text(
+            "select conceder_acesso(:a, :q, null, false, false, null, '{}'::text[], "
+            "(select papel_concedido_em from usuario where id = :a))"
+        ),
         {"a": alvo, "q": concedente},
     )
     concedeu = sessao_restrita.execute(
-        text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo}
+        text("select conceder_comum_ao_membro_do_grupo(:a)"), {"a": alvo}
     ).scalar()
     assert concedeu is False
     assert _codigo_do_papel(sessao_restrita, alvo) is None
 
 
-def test_funcao_do_grupo_nao_e_executavel_por_public(sessao_restrita):
+@pytest.mark.parametrize(
+    "funcao",
+    [
+        "conceder_comum_ao_membro_do_grupo(uuid)",
+        "conceder_leitura_ao_membro_do_grupo(uuid)",
+        "promover_superusuario_inicial(uuid, text)",
+    ],
+)
+def test_funcao_do_grupo_nao_e_executavel_por_public(sessao_restrita, funcao):
     pode = sessao_restrita.execute(
-        text(
-            "select has_function_privilege('public', "
-            "'conceder_leitura_ao_membro_do_grupo(uuid)', 'EXECUTE')"
-        )
+        text("select has_function_privilege('public', :f, 'EXECUTE')"), {"f": funcao}
     ).scalar()
     assert pode is False
+
 
 def test_tabela_temporaria_nao_engana_a_funcao_do_grupo(sessao_restrita):
     """Revisão do Codex: sem `pg_temp` no fim, a função leria a `usuario` temporária."""
@@ -427,7 +436,7 @@ def test_tabela_temporaria_nao_engana_a_funcao_do_grupo(sessao_restrita):
     sessao_restrita.execute(
         text("insert into pg_temp.usuario values (:a, true, null, false, null)"), {"a": alvo}
     )
-    sessao_restrita.execute(text("select conceder_leitura_ao_membro_do_grupo(:a)"), {"a": alvo})
+    sessao_restrita.execute(text("select conceder_comum_ao_membro_do_grupo(:a)"), {"a": alvo})
     assert _codigo_do_papel(sessao_restrita, alvo) == "comum"
     temporaria = sessao_restrita.execute(
         text("select papel_id from pg_temp.usuario where id = :a"), {"a": alvo}

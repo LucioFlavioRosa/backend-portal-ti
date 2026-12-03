@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_acesso import Papel
 from app.banco.tabelas_ativos import Ativo, PedidoDeReclassificacao, Triagem
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -549,16 +548,17 @@ def test_corrigir_a_gestao_reclassifica_com_a_gestao_indicada(cliente, csrf, are
 # -- revisão ---------------------------------------------------------------------------
 
 
-def test_correcao_que_reclassifica_exige_registra_ativo(cliente, csrf, area, sessao):
+def test_correcao_que_reclassifica_e_do_owner_deste_ativo(cliente, csrf, area, sessao):
     a = _com_divergencia_de_triagem(cliente, csrf, area)
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "superusuario")).one()
-    papel.registra_ativo = False
-    sessao.flush()
+    outro = _ativo(cliente, csrf, area)
     limpar_todos()
-    h = apoio.entra_com_papel(cliente, sessao)
+    h = apoio.entra(cliente, apoio.owner(sessao, outro["id"]))
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is False
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
     assert _ficha(cliente, a)["triagem"]["respostas"][0] == "nao"
+    h = apoio.entra(cliente, apoio.owner(sessao, a["id"], negocio=True))
+    assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is True
+    assert _corrigir(cliente, h, a, "tri0", "triagem").status_code != 403
 
 
 def test_concluir_fora_do_escopo_e_403(cliente, csrf, area, sessao):

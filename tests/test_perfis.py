@@ -152,19 +152,20 @@ def test_ninguem_remove_o_proprio_perfil(sessao):
 
 
 def test_o_ultimo_superusuario_nao_e_removido(sessao):
+    """Só um superusuário remove outro, e ninguém remove a si mesmo: o último fica.
+
+    A desativação da conta do último está em `test_desativar_conta.py`.
+    """
     _sem_superusuario(sessao)
     a = apoio.usuario_com_papel(sessao, "superusuario")
     b = apoio.usuario_com_papel(sessao, "superusuario")
     _conceder(sessao, b, a, "comum")
-    # `a` é o único: um comum não concede, e `a` não se remove.
+    # `a` é o único: o comum `b` não concede, e `a` não se remove.
     with pytest.raises(Exception, match="precisa administrar acessos"):
         _conceder(sessao, a, b, "comum")
-    sessao.get(Usuario, b.id).papel_id = _papel(sessao, "superusuario").id
-    sessao.flush()
-    sessao.get(Usuario, b.id).ativo = False
-    sessao.flush()
-    with pytest.raises(Exception, match="sem ninguém que administre acessos"):
-        _conceder(sessao, a, apoio.usuario_com_papel(sessao, "superusuario"), "comum")
+    with pytest.raises(Exception, match="Ninguém altera o próprio acesso"):
+        _conceder(sessao, a, a, "comum")
+    assert sessao.get(Usuario, a.id).papel_id == _papel(sessao, "superusuario").id
 
 
 # -- a migration 0039 ------------------------------------------------------------------

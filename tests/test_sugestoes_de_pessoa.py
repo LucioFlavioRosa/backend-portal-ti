@@ -131,11 +131,16 @@ def test_sem_texto_nao_sugere_ninguem(cliente, sessao):
     assert _sugestoes(cliente, "   ") == []
 
 
-def test_so_quem_preenche_pessoa_ve_as_contas(cliente, sessao):
-    """Estrutura, responsáveis e respostas: quem edita algum deles. A leitura não vê."""
+def test_so_superusuario_e_owner_veem_as_contas(cliente, sessao):
+    """Quem escolhe responsáveis: o superusuário e o owner de algum ativo. O comum não vê."""
+    from tests import apoio_de_ativos as apoio
+
     _entra(cliente, sessao, "comum")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 403
-    _entra(cliente, sessao, "comum")
+    _entra(cliente, sessao, "superusuario")
+    assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
+    a = apoio.registrar(cliente, apoio.entra_com_papel(cliente, sessao))
+    apoio.entra(cliente, apoio.owner(sessao, a["id"], negocio=True))
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
 
 

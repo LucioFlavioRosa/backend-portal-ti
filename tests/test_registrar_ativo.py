@@ -199,6 +199,7 @@ def test_i1_dois_pedidos_simultaneos_so_um_grava():
             == 1
         )
 
+
 def test_o_banco_recusa_nome_normalizado_repetido_mesmo_com_codigo_diferente(sessao):
     """Na corrida acima o `codigo` também colide; este prova o índice do nome sozinho."""
     colunas = "codigo, nome, nome_normalizado, descricao, situacao"
@@ -486,7 +487,7 @@ def test_sem_isso_a_hospedagem_nasce_a_confirmar(cliente, sessao):
 
 
 def test_funil_pela_api(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     r = cliente.post(
         "/api/registro/funil",
         json={
@@ -515,7 +516,7 @@ def test_funil_le_a_natureza_do_pai_real(cliente, sessao):
 
 
 def test_profundidade_prevista(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     r = cliente.post(
         "/api/registro/profundidade",
         json={"triagem": ["sim", "sim", "sim", "nao"]},
@@ -531,7 +532,7 @@ def test_profundidade_prevista(cliente, sessao):
 
 
 def test_triagem_invalida_na_previsao_e_422(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     resposta = cliente.post("/api/registro/profundidade", json={"triagem": ["sim"]}, headers=csrf)
     assert resposta.status_code == 422
 
@@ -553,9 +554,7 @@ RESPOSTAS_VALIDAS = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "forne
 def test_registro_recusa_resposta_fora_do_dominio(cliente, sessao, chave, valor):
     a = apoio.area(sessao)
     csrf = apoio.entra_com_papel(cliente, sessao)
-    corpo = apoio.corpo_do_registro(
-        a.id, respostas_do_registro={**RESPOSTAS_VALIDAS, chave: valor}
-    )
+    corpo = apoio.corpo_do_registro(a.id, respostas_do_registro={**RESPOSTAS_VALIDAS, chave: valor})
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert r.status_code == 422, r.text
     assert "resposta" in r.json()["detalhe"].lower()

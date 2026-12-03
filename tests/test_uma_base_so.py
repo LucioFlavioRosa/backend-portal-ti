@@ -217,6 +217,9 @@ def test_g2_fila_nao_conta_descontinuado(cliente, csrf, area, sessao):
 
 def test_g3_sem_responsavel_sai_ao_definir(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
+    # Quem registra já nasce responsável técnico; o ativo antigo pode não ter ninguém.
+    sessao.get(Ativo, a["id"]).responsavel_tecnico_id = None
+    sessao.flush()
     assert a["id"] in _inicio(cliente)["numeros"]["sem_responsavel"]["ids"]
     p = Pessoa(nome=f"Pessoa {apoio.sufixo()}", versao=1)
     sessao.add(p)

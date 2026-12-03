@@ -98,14 +98,20 @@ def test_id_e_nome_juntos_sao_recusados(cliente, sessao, ficha):
     assert r.status_code == 422, r.text
 
 
-def test_quem_nao_define_responsaveis_nao_cria_pessoa(cliente, sessao, ficha):
+def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
+    """Owner de outro ativo é recusado antes de a pessoa informada ser cadastrada."""
     u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(dono.id)).json()
+    outro = apoio.registrar(cliente, plataforma)
+    _paisagem(cliente, plataforma, outro, responsavel_tecnico_id=str(dono.id))
+    atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
 
     csrf = apoio.entra(cliente, u)
     nome = f"Tentativa {apoio.sufixo()}"
-    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado={"nome": nome})
+    email = f"tentativa.{apoio.sufixo()}@exemplo.invalid"
+    r = _paisagem(
+        cliente, csrf, atual, responsavel_negocio_informado={"nome": nome, "email": email}
+    )
     assert r.status_code == 403, r.text
     assert _quantas(sessao, nome=nome) == 0
