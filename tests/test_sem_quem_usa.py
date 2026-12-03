@@ -97,6 +97,27 @@ def test_concluir_sem_areas_mantem_as_existentes(cliente, csrf, area, sessao):
     assert _areas_no_banco(sessao, a) == {area.id}
 
 
+def test_concluir_com_lista_vazia_mantem_as_existentes(cliente, csrf, area, sessao):
+    a = apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=SEM_SABER)
+    corpo = _corpo(area, areas=[])
+    corpo.pop("justificativa")
+    r = cliente.post(f"/api/ativos/{a['id']}/classificacao", json=corpo, headers=csrf)
+    assert r.status_code == 200, r.text
+    assert _areas_no_banco(sessao, a) == {area.id}
+
+
+def test_pedido_com_lista_vazia_guarda_e_reaplica_as_areas_de_hoje(cliente, csrf, area, sessao):
+    a = apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=MERCADO)
+    r = cliente.post(
+        f"/api/ativos/{a['id']}/reclassificacoes", json=_corpo(area, areas=[]), headers=csrf
+    )
+    assert r.status_code == 201, r.text
+    pid = r.json()["reclassificacao_pendente"]["id"]
+    assert sessao.get(PedidoDeReclassificacao, pid).areas == [area.id]
+    assert _decidir(cliente, _arquitetura(cliente, sessao), pid).status_code == 200
+    assert _areas_no_banco(sessao, a) == {area.id}
+
+
 def test_concluir_ativo_sem_areas(cliente, csrf, area, sessao):
     a = _registrar_sem_areas(
         cliente, csrf, sessao, triagem=TRIAGEM, respostas_do_registro=SEM_SABER

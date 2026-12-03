@@ -296,7 +296,6 @@ def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao, ficha):
         {"n2_id": "nao-existe"},
         {"descricao": "abc"},
         {"responsavel_tecnico_id": str(uuid4())},
-        {"areas": []},
     ],
 )
 def test_valor_invalido_e_422(cliente, sessao, ficha, campos):
@@ -306,11 +305,12 @@ def test_valor_invalido_e_422(cliente, sessao, ficha, campos):
     assert resposta.json()["detalhe"]
 
 
-def test_quem_usa_vazio_diz_o_que_fazer(cliente, sessao, ficha):
+def test_quem_usa_vazio_salva_e_nao_apaga_as_areas(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
+    antes = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["areas"]
     r = _paisagem(cliente, csrf, ficha, areas=[])
-    assert r.status_code == 422
-    assert r.json()["detalhe"] == "Escolha ao menos uma equipe que usa."
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["areas"] == antes != []
     lida = cliente.get(f"/api/ativos/{ficha['id']}").json()
     nomes = {c["chave"]: c["nome"] for c in lida["camada_1"]}
     assert nomes["area"] == "Quem usa (áreas)"
