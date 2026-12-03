@@ -181,20 +181,18 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         )
     ):
         resolvidas[ativo_id].add((d, assinatura))
-    pendentes: set[UUID] = set()
-    for ativo_id, situacao, d, assinatura in sessao.execute(
+    # §8.5: o pedido aprovado antes da reclassificação direta também resolveu a divergência.
+    for ativo_id, d, assinatura in sessao.execute(
         select(
             PedidoDeReclassificacao.ativo_id,
-            PedidoDeReclassificacao.situacao,
             PedidoDeReclassificacao.divergencia_id,
             PedidoDeReclassificacao.divergencia_assinatura,
+        ).where(
+            PedidoDeReclassificacao.situacao == "aprovado",
+            PedidoDeReclassificacao.divergencia_id.is_not(None),
         )
     ):
-        if situacao == "pendente":
-            pendentes.add(ativo_id)
-        # §8.5: só o pedido aprovado resolve; o pendente deixa a divergência contando.
-        if situacao == "aprovado" and d:
-            resolvidas[ativo_id].add((d, assinatura))
+        resolvidas[ativo_id].add((d, assinatura))
 
     em_conflito: dict[UUID, list[SugestaoEmConflito]] = defaultdict(list)
     for s in sessao.scalars(select(SugestaoEmConflito)):
@@ -475,7 +473,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 usam_como_ferramenta=tuple(ferramenta_de.get(a.id, ())),
                 na_fila=esta_na_fila(a),
                 motivo_da_fila=motivo_da_fila(a),
-                reclassificacao_pendente=a.id in pendentes,
                 completude=completude(paisagem, obrigatorias=pedidas, respondidas=respondidas),
                 pendencias=faltam + len(pedidas - respondidas),
                 divergencias=titulos,

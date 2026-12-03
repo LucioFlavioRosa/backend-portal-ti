@@ -26,13 +26,13 @@ datas". Fechar essa falha é o principal ganho do back.
 | Bandeira | Libera |
 |---|---|
 | `le_inventario` | todas as telas de leitura, fichas, Impacto, Avaliação, Catálogo |
-| `registra_ativo` | registrar ativo novo; pedir reclassificação |
+| `registra_ativo` | registrar ativo novo; reclassificar (com a edição da ficha) |
 | `edita_ficha_propria` | editar a Camada 1 e as respostas dos ativos em que a pessoa é responsável técnica ou de negócio |
 | `edita_ficha_da_torre` | editar qualquer ficha das torres do escopo |
 | `edita_qualquer_ficha` | editar qualquer ficha |
 | `define_responsaveis` | trocar responsável técnico e de negócio, torre e N2 |
 | `classifica_fila` | concluir a classificação de ativo da fila |
-| `decide_reclassificacao` | aprovar ou recusar pedido |
+| `decide_reclassificacao` | ver todos os pedidos de reclassificação antigos (não há mais decisão) |
 | `aprova_selo_de_qualquer_ficha` | aprovar o selo sem ser o aprovador (contingência) |
 | `certifica_ficha` | aprovar o selo sendo o aprovador do ativo. Vale para todos, menos `levantamento` |
 | `cadastra_tecnologia` | cadastrar e editar versão e datas no catálogo |
@@ -64,9 +64,8 @@ mora em `dominio/politica.py`, porque depende de dado do agregado.
 
 ## 4. Separação de funções que o desenho garante
 
-- Quem **pede** a reclassificação não a **decide**, a não ser pelo papel
-  `plataforma`. Mesmo com o papel, pedir e decidir o mesmo pedido é recusado
-  (409).
+- A reclassificação vale na hora para quem edita o ativo e tem `registra_ativo`:
+  não há pedido nem decisão. O histórico guarda quem mudou, quando, antes e depois.
 - Quem **levanta** (papel `levantamento`) não aprova selo.
 - O **radar** e a **exceção** são da Arquitetura; a **data** é de quem mantém o
   catálogo. Mudar a data que derruba o selo de outros ativos é auditado.

@@ -134,7 +134,12 @@ class ClassificacaoEntrada(BaseModel):
 
 
 class PedidoEntrada(ClassificacaoEntrada):
-    justificativa: str
+    """A reclassificação, que vale na hora (reclassificar, mudar classificação).
+
+    `justificativa` é opcional: escrita, vai para o histórico do ativo.
+    """
+
+    justificativa: str = ""
 
 
 class PaisagemEdicao(BaseModel):

@@ -14,7 +14,7 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 1. **Formulário, não descoberta.** O servidor nunca cria resposta que uma
    pessoa não deu. As exceções são os derivados da §6, e eles ficam marcados.
 2. **A classificação nasce no registro.** Depois dele, só muda por
-   reclassificação aprovada pela Arquitetura (§10).
+   reclassificação (§10), que vale na hora.
 3. **Tecnologia tem um caminho só: o Catálogo** (§11). O inventário guarda
    ativos.
 4. **Uma base só para todos os números** (§13).
@@ -430,7 +430,7 @@ com a divergência da §8.1.
 - Triagem com origem `padrao` (carga) **não** gera derivado. É a correção do v54:
   antes, 154 ativos ganhavam `s1 = Não` sem ninguém ter respondido.
 - Os derivados são reaplicados no registro, na conclusão da fila, na
-  reclassificação aprovada e ao salvar a Camada 1.
+  reclassificação e ao salvar a Camada 1.
 
 ### 6.1.1 Herança do sistema principal ou da plataforma (refinamento de campos, PR 3)
 
@@ -597,8 +597,8 @@ Só vale com a gestão confirmada.
 | `fornecedor` | "Equipe interna da Aegea", "AMS (sustentação terceirizada)" |
 | `isolada` | "AMS", "Fornecedor do produto", "Misto: interna + terceiros" |
 
-As correções são: mudar `o2` para o valor sugerido da gestão, ou **pedir
-reclassificação** para a gestão que `o2` indica. A gestão não muda direto.
+As correções são: mudar `o2` para o valor sugerido da gestão, ou
+**reclassificar** para a gestão que `o2` indica (§10).
 
 ### 8.4 Tolerância × Q2 da carga (`tol-q2`)
 
@@ -613,17 +613,15 @@ Uma divergência sai de "aberta" de três jeitos:
 - aplicando uma correção;
 - com justificativa de 10+ caracteres, que grava
   `divergencia_resolvida(assinatura, justificativa, por, quando)`;
-- por um pedido de reclassificação aceito.
+- por uma correção que reclassifica (`via = reclassificacao`).
 
 **A resolução vale para aquela assinatura.** Se os dados mudam e a divergência
 volta com outra assinatura, ela reabre.
 
-**Enquanto o pedido de reclassificação está pendente, a divergência continua
-aberta**, com o estado "aguardando a Arquitetura" (`aguardando_reclassificacao`),
-e continua contando no Início e na Avaliação. Recusado o pedido, ela continua
-aberta e volta a aceitar correção. As opções que viram pedido dizem isso no
-rótulo: "Pedir reclassificação (pergunta 3 = Sim)". Origem: README de
-refinamento de campos (16/11/2026), B3.
+**As correções `triagem` e `reclassificacao` reclassificam na hora** (§10): a
+triagem ou a gestão muda, o resto da classificação fica, e a divergência fica
+resolvida. O rótulo diz isso: "Reclassificar (pergunta 3 = Sim)".
+`aguardando_reclassificacao` continua na resposta, sempre falso.
 
 - [ ] Ficha com divergência aberta não pode ser aprovada.
 - [ ] Justificativa com menos de 10 caracteres é recusada (422).
@@ -653,32 +651,36 @@ Concluir a classificação de um ativo da fila:
 
 ---
 
-## 10. Reclassificação [`openReg('reclass')`, `decideReclass`]
+## 10. Reclassificação [`openReg('reclass')`]
 
-**Pedir:** qualquer pessoa que edita a ficha. O pedido refaz o registro com as
-respostas novas e calcula natureza, gestão, profundidade e áreas. Ele exige
-justificativa de 10+ caracteres e fica `pendente`. **Um pendente por ativo.**
+**Quem reclassifica:** quem edita a ficha daquele ativo e tem `registra_ativo`.
+A reclassificação refaz o registro com as respostas novas, calcula natureza,
+gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
+justificativa é opcional; escrita, vai para o histórico.
 
-**Enquanto pendente:** a ficha mantém a classificação atual e o selo **não pode
-ser aprovado** ("Há um pedido de reclassificação aguardando a Arquitetura:
-aprove depois da decisão.").
+Ao reclassificar:
 
-**Aprovar** (só `decide_reclassificacao`):
-
-- a natureza, a gestão (confirmada), a profundidade e as áreas viram as do
-  pedido;
+- a natureza, a gestão (confirmada) e a profundidade viram as calculadas;
 - a triagem anterior vai para o histórico, e a nova é gravada com origem
   `declarada`;
 - a camada de arquitetura é recalculada (§2.4);
 - os derivados são reaplicados;
 - `classificacao_origem = reclassificada`;
-- **o selo quebra** com "Classificação alterada (reclassificação aprovada pela
-  Arquitetura)";
-- o histórico registra "natureza antes → depois · profundidade antes → depois".
+- **o selo quebra** com "Classificação alterada (reclassificação)";
+- o histórico registra quem, quando e "natureza · gestão · profundidade antes →
+  depois", e a trilha guarda cada campo com o valor anterior e o novo.
 
-**Recusar:** registra no histórico e reabre a divergência que gerou o pedido.
+Ativo na fila não é reclassificado: conclui-se a classificação (§9). As travas
+de ciclo (o ativo dentro dele mesmo) e de principal desativado continuam.
 
-- [ ] A natureza só muda depois da aprovação.
+**Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
+reclassificação passou a valer na hora foram **arquivados sem aplicar**
+(situação `arquivado`, com data e motivo), e cada ativo ganhou um evento no
+histórico. Nada foi apagado. Os aprovados e recusados ficam como estavam. O sistema não lê mais
+pedido pendente: um que uma versão antiga ainda grave durante a implantação não
+bloqueia o selo nem aparece na ficha, na base ou no Início.
+
+- [ ] Reclassificar muda a natureza na hora e aparece no histórico com antes e depois.
 - [ ] A ficha não tem rota que mude a natureza diretamente (`PATCH` com `natureza` → 422).
 
 ---
@@ -781,7 +783,6 @@ Pode aprovar o **aprovador** do ativo (§3), ou quem tem
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
 | na fila | "Bloqueado: classificação na fila da Peers" |
-| reclassificação pendente | "Bloqueado: reclassificação pendente na Arquitetura" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 
@@ -794,7 +795,7 @@ apaga as quebras anteriores: só as posteriores a ela contam.
 - **Aprovado:** última aprovação sem nenhum motivo abaixo.
 - **Verificação necessária:** há um ou mais motivos:
   - quebras gravadas depois da aprovação (edição de campo da Camada 1 ou de
-    resposta, reclassificação aprovada);
+    resposta, reclassificação);
   - divergência aberta;
   - prazo vencido: `aprovado_em + 12 meses` (Básica e Intermediária) ou
     `+ 6 meses` (Profunda);
@@ -837,11 +838,9 @@ Os números, todos sobre a mesma base:
 - sem responsável técnico;
 - com divergência aberta;
 - selo (aprovado, verificar, nunca);
-- reclassificações pendentes: quem decide vê todos os pendentes, e o que não pode decidir vem
-  sem os botões, com "Aguardando outra pessoa da Arquitetura: quem pede não decide o próprio
-  pedido" (o próprio pedido) ou "Fora das torres em que você decide." (P51). Quem não decide
-  vê só os próprios pedidos, também na API; sem nenhum, o cartão não aparece. "Nenhum pedido aguardando" só
-  com a lista vazia (ajustes pós-teste, C1);
+- reclassificações pendentes: sempre zero desde que a reclassificação vale na hora (§10); o
+  número continua na resposta para o front em produção. Quem não decide vê só os próprios
+  pedidos antigos, também na API;
 - tecnologias sem suporte em ativo crítico;
 - completude média.
 
@@ -945,7 +944,8 @@ conta do banco). Os fatos de domínio entram em `ativo_evento`, em frase de
 gente:
 
 - "Selo aprovado por …";
-- "Reclassificação aprovada pela Arquitetura: … → …";
+- "Reclassificação feita por …: … → …" (e, nos pedidos de antes, "Pedido de reclassificação
+  arquivado sem aplicar…");
 - "Divergência resolvida com justificativa".
 
 A tela da ficha mostra os dois, do mais novo para o mais antigo.

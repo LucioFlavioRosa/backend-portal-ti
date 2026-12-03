@@ -97,7 +97,6 @@ def test_selo_bloqueia_com_pendencias():
     comum = {
         "situacao": "em-uso",
         "na_fila": False,
-        "reclassificacao_pendente": False,
         "divergencias_abertas": 0,
     }
     assert bloqueio(**comum, pendentes=3) == "Bloqueado: 3 perguntas obrigatórias pendentes"

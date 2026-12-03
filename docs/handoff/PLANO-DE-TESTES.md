@@ -35,7 +35,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | A0 | sem erro na carga | `test_carga_do_inventario.py`: o comando termina com a conferência batendo |
 | B1 | 81 combinações → profundidade | `test_a_profundidade_pela_triagem.py` |
 | B2 | Básica = só Camada 1; Intermediária 13 gerais; Profunda 32 | `test_perguntas_aplicaveis.py` (contra o seed de `pergunta`) |
-| B3 | na Básica, d1–d3 opcionais | `test_perguntas_aplicaveis.py` |
+| B3 | `test_reclassificacao.py` (`test_corrigir_a_triagem_reclassifica_na_hora_e_resolve`, `test_divergencia_nao_aguarda_reclassificacao`, `test_a_opcao_de_triagem_diz_que_reclassifica`) | a correção que muda a classificação reclassifica na hora e resolve a divergência (`via = reclassificacao`) |
 | B4, C5b | "não sei" conta como "não"; 4 "não sei" → Básica | `test_a_profundidade_pela_triagem.py`, isolado num teste com o nome da decisão para mudar junto com ela |
 | C1 | sem nome, descrição e autor não registra | `test_registrar_ativo.py` (422; o autor vem da sessão e sem sessão é 401) |
 | C2 | "SQL Server 2019" avisa e bloqueia; instância própria libera | `test_nome_que_parece_tecnologia.py` |
@@ -59,8 +59,8 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | F4, I4 | ficha válida para as 24 combinações | `test_ficha_por_natureza_e_profundidade.py` (propriedade) |
 | F5 | divergência aberta bloqueia o selo | `test_selo.py` (409) |
 | F6 | aprovar e depois editar → verificar | `test_selo.py` |
-| F7 | justificativa com 10+ caracteres | `test_reclassificacao.py` |
-| F8 | natureza só muda depois da aprovação | `test_reclassificacao.py` |
+| F7 | justificativa opcional, guardada no histórico | `test_reclassificacao.py` (`test_a_justificativa_e_opcional_e_vai_para_o_historico`) |
+| F8 | reclassificar vale na hora, com quem, quando, antes e depois no histórico | `test_reclassificacao.py` (`test_reclassificar_vale_na_hora_e_aplica_tudo`, `test_o_historico_guarda_quem_quando_antes_e_depois`) |
 | F9 | sem campo de natureza na ficha | `test_reclassificacao.py`: `PATCH /paisagem` com `natureza` → 422 |
 | G1–G4 | Início = base = Tech for Business; fila; sem responsável | `test_uma_base_so.py` (152 / 41 / 21 na carga) |
 | G5 | toda dependência de infra está na simulação | `test_simulacao_de_parada.py` |
@@ -160,6 +160,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | Arquivo | O que prova |
 |---|---|
 | `test_reclassificacao.py`, front `reclassificacoesPendentes.test.tsx` | C1: `pedido_por_mim` na lista; o pedido que a pessoa não decide aparece sem botões, com o aviso certo; "Nenhum pedido aguardando" só com a lista vazia |
+| `test_reclassificacao.py` (seção dos pedidos de antes) | migration 0038: o pendente vira `arquivado` sem aplicar, com data, motivo e evento no histórico; rodar de novo não repete; aprovado e recusado ficam; o banco recusa arquivado com quem decidiu; a rota de decisão saiu |
 | `test_situacao_de_suporte.py`, `test_ajustes_pos_teste_catalogo.py`, front `tecnologias.test.tsx` | C2: matriz situação de suporte × proposta (só estendido é "evitar"); a 0027 corrige a proposta antiga e não toca na decisão; aviso diferente para proposta e decisão |
 | `test_ajustes_pos_teste_catalogo.py`, front `catalogoPage.test.tsx` | C3: versão com marcador de atualização é 422 (domínio e rota); excluir sem ativos (204, inativa, evento), com ativos (409), sem bandeira (403), versão velha (409); a tela pede confirmação e manda a versão |
 | `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura; convidado de fora sem papel; textos da tela de Acessos |
@@ -236,7 +237,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|
 | `test_registrar_ativo.py` | o registro ignora `areas` e não cria vínculo em `ativo_area` |
 | `test_camada_1.py` | a ficha não tem `Quem usa`: o `PATCH` com `areas` é 422 e o campo `Para que serve (funções de negócio)` continua |
-| `test_sem_quem_usa.py` | a API não recebe nem devolve áreas; concluir e reclassificar ignoram `areas` mandadas por cliente antigo; aprovar, inclusive pedido antigo com área que não existe mais, guarda os vínculos de `ativo_area` com a marca de principal |
+| `test_sem_quem_usa.py` | a API não recebe nem devolve áreas; concluir, reclassificar e corrigir divergência ignoram `areas` mandadas por cliente antigo e guardam os vínculos antigos; o pedido antigo com área que não existe mais é arquivado sem mexer neles |
 | `test_funcoes_obrigatorias.py` | funções obrigatórias no registro e na ficha fora do componente; ativo antigo sem função conclui, reclassifica e edita |
 | front `registro/__tests__/registro.test.tsx` | a etapa Alcance só com PARA QUE SERVE; sem função escolhida, `Escolha ao menos uma função de negócio no Mapa de Capabilities.` |
 | front `e2e/para-que-serve.spec.ts` | em 375px o bloco cabe sem rolagem lateral; sem função o registro não segue; com ela, a ficha mostra `Para que serve (funções de negócio)` e o card `Para que serve`, e não mostra `Quem usa` |

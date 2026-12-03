@@ -95,7 +95,6 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
     [
         ({"situacao": "desativado"}, "Bloqueado: sistema descontinuado"),
         ({"na_fila": True}, "Bloqueado: classificação na fila da Peers"),
-        ({"reclassificacao_pendente": True}, "Bloqueado: reclassificação pendente"),
         ({"divergencias_abertas": 1}, "Bloqueado: divergências abertas"),
     ],
 )
@@ -103,7 +102,6 @@ def test_bloqueios(ajuste, frase):
     base = {
         "situacao": "em-uso",
         "na_fila": False,
-        "reclassificacao_pendente": False,
         "divergencias_abertas": 0,
     }
     assert frase in bloqueio(**{**base, **ajuste})
@@ -698,7 +696,7 @@ def test_corrigir_resposta_de_quem_sustenta(cliente, csrf, area, sessao):
     assert o2["resposta"] == "Fornecedor do produto"
 
 
-def test_correcao_que_muda_a_classificacao_nao_muda_direto(cliente, csrf, area, sessao):
+def test_correcao_que_muda_a_classificacao_reclassifica_na_hora(cliente, csrf, area, sessao):
     a = apoio.registrar(cliente, csrf, area.id, triagem=["nao", "nao_sei", "nao_sei", "nao_sei"])
     f = _paisagem(cliente, csrf, a, criticidade="Alta")
     assert "tri0" in [d["id"] for d in f["divergencias"]]
@@ -708,9 +706,10 @@ def test_correcao_que_muda_a_classificacao_nao_muda_direto(cliente, csrf, area, 
         headers=csrf,
     )
     assert r.status_code == 200, r.text
-    assert r.json()["reclassificacao_pendente"]["divergencia_id"] == "tri0"
+    assert r.json()["reclassificacao_pendente"] is None
+    assert "tri0" not in [d["id"] for d in r.json()["divergencias"]]
     t = sessao.scalars(select(Triagem).where(Triagem.ativo_id == a["id"], Triagem.vigente)).one()
-    assert t.respostas[0] == "nao"
+    assert t.respostas[0] == "sim"
 
 
 def test_opcao_inexistente_e_422(cliente, csrf, area):
