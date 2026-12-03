@@ -13,9 +13,12 @@
 
 begin;
 
+-- Os papéis que a 0039 inativou: os de toda atribuição copiada, mais os do catálogo antigo.
 update papel set ativo = true
- where codigo in ('leitura', 'responsavel', 'gestor_torre', 'levantamento',
-                  'arquitetura', 'catalogo', 'plataforma')
+ where (codigo in (select papel_codigo from papel_atribuicao_anterior)
+        or codigo in ('leitura', 'responsavel', 'gestor_torre', 'levantamento',
+                      'arquitetura', 'catalogo', 'plataforma'))
+   and codigo not in ('superusuario', 'comum')
    and not ativo;
 
 update usuario u

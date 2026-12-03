@@ -359,6 +359,22 @@ def test_a_reversao_preserva_o_acesso_mudado_depois_da_migration(sessao):
     assert sessao.get(Usuario, intacto.id).papel_id == _papel(sessao, "arquitetura").id
 
 
+def test_a_reversao_reativa_o_papel_que_devolve_mesmo_fora_da_lista(sessao):
+    """Um papel antigo que não está no catálogo conhecido volta ativo com a conta."""
+    codigo = f"legado_{uuid4().hex[:6]}"
+    sessao.execute(
+        text("insert into papel (codigo, nome, le_inventario) values (:c, :c, true)"),
+        {"c": codigo},
+    )
+    conta = _com_papel_antigo(sessao, codigo)
+    _migrar(sessao)
+    assert not _papel(sessao, codigo).ativo
+    sessao.execute(text(REVERSAO))
+    sessao.expire_all()
+    assert _papel(sessao, codigo).ativo
+    assert sessao.get(Usuario, conta.id).papel_id == _papel(sessao, codigo).id
+
+
 # -- perguntas restritas: só superusuário -----------------------------------------------
 
 
