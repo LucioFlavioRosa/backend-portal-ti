@@ -9,9 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia, Resposta
-from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.consultar_dependencias import PREFIXO_DA_FICHA
-from app.casos_de_uso.edicao_de_ativo import carimbar, para_editar, quebrar_selo
+from app.casos_de_uso.edicao_de_ativo import carimbar, conferir_funcoes, para_editar, quebrar_selo
 from app.casos_de_uso.ler_ficha import montar_ficha
 from app.casos_de_uso.responder_ficha import esvaziar
 from app.dominio.dependencias import (
@@ -66,8 +65,7 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
         raise RegraViolada("A mesma função foi informada duas vezes.")
     if any(f.grau not in GRAUS for f in dados.funcoes_afetadas):
         raise RegraViolada("O grau é para ou degrada.")
-    if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(pedidas)))) != pedidas:
-        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
+    conferir_funcoes(sessao, pedidas, exige_uma=False)
 
     tipos = {x.tipo for x in dados.ligacoes}
     derruba = any(x.tipo == "para" and x.origem_id == a.id for x in dados.ligacoes)

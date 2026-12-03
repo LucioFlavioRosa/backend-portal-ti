@@ -66,6 +66,8 @@ def _registrar_se_faltar(sessao: Session, autor, areas: list, **corpo) -> None: 
     dados = RegistroDeAtivo(
         descricao="Ativo sintético para desenvolvimento",
         areas=areas,
+        # Para que serve é obrigatório: P001 (Novos Negócios) basta para o dado sintético.
+        funcoes=["P001"],
         produto=NAO_E_PRODUTO,
         triagem=TRIAGEM_INTERMEDIARIA,
         situacao="em-uso",

@@ -93,6 +93,8 @@ def corpo_do_registro(area_id, **ajustes) -> dict:
         },
         "modelo_gestao": "ti",
         "areas": [str(area_id)],
+        # Para que serve é obrigatório fora do componente: P001 é Novos Negócios.
+        "funcoes": ["P001"],
         "produto": {"produto": "nao"},
         "situacao": "em-uso",
         "triagem": ["sim", "nao", "nao_sei", "nao"],
