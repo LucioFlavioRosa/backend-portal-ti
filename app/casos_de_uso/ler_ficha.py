@@ -538,7 +538,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     divergencias = consultar_qualidade.divergencias_abertas(
         sessao, a, triagem, para_divergencias, hospedagens
     )
-    pedido = consultar_qualidade.pedido_pendente(sessao, a.id)
     situacoes = situacao_dos_campos(paisagem)
     pendencias = [
         Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
@@ -575,7 +574,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tecnico=tecnico,
         negocio=negocio,
         na_fila=esta_na_fila(a),
-        reclassificacao_pendente=pedido is not None,
         abertas_agora=divergencias,
         tecnologias=do_catalogo.tecnologias,
         tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
@@ -690,9 +688,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         suporte=do_catalogo.suporte,
         divergencias=divergencias,
         selo=selo,
-        reclassificacao_pendente=(
-            consultar_qualidade.saida_do_pedido(sessao, pedido, a, usuario) if pedido else None
-        ),
+        # A reclassificação vale na hora: não há pedido aguardando (§10).
+        reclassificacao_pendente=None,
     )
 
 

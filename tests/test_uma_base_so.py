@@ -140,7 +140,6 @@ def _a(situacao="em-uso", torre="t1") -> AtivoNaBase:
         usam_como_ferramenta=(),
         na_fila=False,
         motivo_da_fila=None,
-        reclassificacao_pendente=False,
         completude=0.0,
         pendencias=0,
         divergencias=(),

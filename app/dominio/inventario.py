@@ -70,7 +70,6 @@ class AtivoNaBase:
     usam_como_ferramenta: tuple[UUID, ...]
     na_fila: bool
     motivo_da_fila: str | None
-    reclassificacao_pendente: bool
     completude: float
     pendencias: int
     divergencias: tuple[str, ...]

@@ -48,7 +48,6 @@ def bloqueio(
     *,
     situacao: str,
     na_fila: bool,
-    reclassificacao_pendente: bool,
     divergencias_abertas: int,
     pendentes: int = 0,
 ) -> str | None:
@@ -56,8 +55,6 @@ def bloqueio(
         return "Bloqueado: sistema descontinuado"
     if na_fila:
         return "Bloqueado: classificação na fila da Peers"
-    if reclassificacao_pendente:
-        return "Bloqueado: reclassificação pendente na Arquitetura"
     if divergencias_abertas:
         return "Bloqueado: divergências abertas"
     # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.

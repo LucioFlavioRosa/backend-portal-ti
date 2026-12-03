@@ -389,6 +389,17 @@ def test_a_migration_arquiva_o_pendente_sem_aplicar(cliente, csrf, area, sessao)
     assert any("arquivado sem aplicar" in t for t in _historico(cliente, a))
 
 
+def test_pendente_gravado_depois_da_migration_nao_bloqueia_nem_aparece(cliente, csrf, area, sessao):
+    """Uma instância antiga ainda no ar pode gravar um pendente depois do arquivamento."""
+    a = _ativo(cliente, csrf, area)
+    _pedido_antigo(sessao, a)
+    f = _ficha(cliente, a)
+    assert f["reclassificacao_pendente"] is None
+    assert f["selo"]["bloqueio"] is None or "reclassificação" not in f["selo"]["bloqueio"]
+    assert cliente.get("/api/inicio").json()["numeros"]["reclassificacoes_pendentes"]["n"] == 0
+    assert _reclassificar(cliente, csrf, a, area).status_code == 201
+
+
 def test_a_migration_rodada_de_novo_nao_repete_nada(cliente, csrf, area, sessao):
     from app.banco.tabelas_ativos import AtivoEvento
 

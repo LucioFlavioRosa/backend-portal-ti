@@ -48,15 +48,6 @@ _SISTEMA = RelogioDoSistema()
 SEM_CONTAR_COMO_LIGADA = "exemplo"
 
 
-def pedido_pendente(sessao: Session, ativo_id: UUID) -> PedidoDeReclassificacao | None:
-    return sessao.scalar(
-        select(PedidoDeReclassificacao).where(
-            PedidoDeReclassificacao.ativo_id == ativo_id,
-            PedidoDeReclassificacao.situacao == "pendente",
-        )
-    )
-
-
 def _nome_do_usuario(sessao: Session, id: UUID | None) -> str | None:
     u = sessao.get(Usuario, id) if id else None
     return u.nome if u else None
@@ -190,12 +181,6 @@ def divergencias_abertas(
     respostas: Mapping[str, str | None],
     hospedagens: Sequence[str],
 ) -> list[DivergenciaSaida]:
-    pedido = pedido_pendente(sessao, a.id)
-    aguarda = (
-        (pedido.divergencia_id, pedido.divergencia_assinatura)
-        if pedido and pedido.divergencia_id
-        else None
-    )
     return [
         DivergenciaSaida(
             id=d.id,
@@ -208,7 +193,6 @@ def divergencias_abertas(
                 OpcaoDeCorrecaoSaida(id=o.id, tipo=o.tipo, rotulo=o.rotulo, patch=dict(o.patch))
                 for o in d.opcoes
             ],
-            aguardando_reclassificacao=aguarda == (d.id, d.assinatura),
         )
         for d in _abertas(sessao, a, triagem, respostas, hospedagens)
     ]
@@ -246,7 +230,6 @@ def selo_do_ativo(
     tecnico: Pessoa | None,
     negocio: Pessoa | None,
     na_fila: bool,
-    reclassificacao_pendente: bool,
     abertas_agora: Sequence[DivergenciaSaida],
     tecnologias: Sequence[TecnologiaDaFicha],
     tecnologias_se_aplicam: bool,
@@ -299,7 +282,6 @@ def selo_do_ativo(
         bloqueio=bloqueio(
             situacao=a.situacao,
             na_fila=na_fila,
-            reclassificacao_pendente=reclassificacao_pendente,
             divergencias_abertas=len(abertas_agora),
             pendentes=pendentes,
         ),

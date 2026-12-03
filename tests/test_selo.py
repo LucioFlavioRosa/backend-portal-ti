@@ -95,7 +95,6 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
     [
         ({"situacao": "desativado"}, "Bloqueado: sistema descontinuado"),
         ({"na_fila": True}, "Bloqueado: classificação na fila da Peers"),
-        ({"reclassificacao_pendente": True}, "Bloqueado: reclassificação pendente"),
         ({"divergencias_abertas": 1}, "Bloqueado: divergências abertas"),
     ],
 )
@@ -103,7 +102,6 @@ def test_bloqueios(ajuste, frase):
     base = {
         "situacao": "em-uso",
         "na_fila": False,
-        "reclassificacao_pendente": False,
         "divergencias_abertas": 0,
     }
     assert frase in bloqueio(**{**base, **ajuste})

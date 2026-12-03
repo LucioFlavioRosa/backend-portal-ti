@@ -676,7 +676,9 @@ de ciclo (o ativo dentro dele mesmo) e de principal desativado continuam.
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
 reclassificação passou a valer na hora foram **arquivados sem aplicar**
 (situação `arquivado`, com data e motivo), e cada ativo ganhou um evento no
-histórico. Nada foi apagado. Os aprovados e recusados ficam como estavam.
+histórico. Nada foi apagado. Os aprovados e recusados ficam como estavam. O sistema não lê mais
+pedido pendente: um que uma versão antiga ainda grave durante a implantação não
+bloqueia o selo nem aparece na ficha, na base ou no Início.
 
 - [ ] Reclassificar muda a natureza na hora e aparece no histórico com antes e depois.
 - [ ] A ficha não tem rota que mude a natureza diretamente (`PATCH` com `natureza` → 422).
@@ -781,7 +783,6 @@ Pode aprovar o **aprovador** do ativo (§3), ou quem tem
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
 | na fila | "Bloqueado: classificação na fila da Peers" |
-| reclassificação pendente (só pedido de antes da §10 atual; a migration 0038 arquivou todos) | "Bloqueado: reclassificação pendente na Arquitetura" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 

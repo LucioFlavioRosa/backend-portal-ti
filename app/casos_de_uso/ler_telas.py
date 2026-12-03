@@ -424,7 +424,8 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
             selo_aprovado=_numero([a for a in visiveis if a.selo == "aprovado"]),
             selo_verificar=_numero([a for a in visiveis if a.selo == "verificar"]),
             selo_nunca=_numero([a for a in visiveis if a.selo == "nunca"]),
-            reclassificacoes_pendentes=_numero([a for a in visiveis if a.reclassificacao_pendente]),
+            # A reclassificação vale na hora: o número fica para o front em produção (§10).
+            reclassificacoes_pendentes=_numero([]),
             criticos_sem_suporte=_numero(criticos_sem_suporte),
             completude_media=_media(visiveis),
             sugestoes_da_varredura=_numero([a for a in visiveis if a.a_confirmar]),
