@@ -15,7 +15,9 @@ from tests.test_reclassificacao import (  # noqa: F401
     TRIAGEM,
     _arquitetura,
     _cache_limpo,
+    _com_divergencia_de_triagem,
     _corpo,
+    _corrigir,
     _decidir,
     _ficha,
     area,
@@ -73,6 +75,18 @@ def test_reclassificar_e_aprovar_guarda_as_areas_antigas(cliente, csrf, area, se
     corpo = _corpo(area) | {"areas": [str(apoio.area(sessao).id)]}
     r = cliente.post(f"/api/ativos/{a['id']}/reclassificacoes", json=corpo, headers=csrf)
     assert r.status_code == 201, r.text
+    pid = r.json()["reclassificacao_pendente"]["id"]
+    assert sessao.get(PedidoDeReclassificacao, pid).areas == []
+    r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
+    assert r.status_code == 200, r.text
+    assert _areas_no_banco(sessao, a) == {(area.id, True)}
+
+
+def test_correcao_pela_divergencia_guarda_as_areas_antigas(cliente, csrf, area, sessao):
+    a = _com_divergencia_de_triagem(cliente, csrf, area)
+    _com_area_antiga(sessao, a, area)
+    r = _corrigir(cliente, csrf, a, "tri0", "triagem")
+    assert r.status_code == 200, r.text
     pid = r.json()["reclassificacao_pendente"]["id"]
     assert sessao.get(PedidoDeReclassificacao, pid).areas == []
     r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
