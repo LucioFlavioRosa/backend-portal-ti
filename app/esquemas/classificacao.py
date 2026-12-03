@@ -1,4 +1,4 @@
-"""Saída da fila e do pedido de reclassificação."""
+"""Saída da fila e dos pedidos de reclassificação gravados antes da reclassificação direta."""
 
 from __future__ import annotations
 
@@ -14,11 +14,6 @@ class ItemDaFila(BaseModel):
     torre_id: str | None
     situacao: str
     motivo: str | None
-
-
-class DecisaoEntrada(BaseModel):
-    aprovar: bool
-    motivo: str | None = None
 
 
 class PedidoDeReclassificacaoSaida(BaseModel):

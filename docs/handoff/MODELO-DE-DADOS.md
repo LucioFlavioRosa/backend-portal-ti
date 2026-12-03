@@ -56,6 +56,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0032_uso_medido.sql` | `uso_do_ativo` (uso medido, com data e origem), com gatilho de auditoria |
 | `0033_detalhes_da_varredura.sql` | `detalhe_da_varredura`: a fotografia dos objetos da varredura por ligação (D1) |
 | `0034_importacao_da_varredura_pela_tela.sql` | `importacao_da_varredura` (select, insert e update; não se apaga) e a bandeira `papel.importa_varredura` (Plataforma) (U1) |
+| `0038_reclassificacao_direta.sql` | `pedido_de_reclassificacao` aceita `arquivado` (com `decidido_em`, sem `decidido_por`); os pendentes são arquivados sem aplicar, com motivo e evento `reclassificacao_arquivada` no histórico | reclassificação direta |
 
 **Cada migration concede os próprios direitos e nenhuma é reeditada entre etapas.** O job
 `caj-migracoes` aplica tudo com a conta administrativa (Entra) e no fim concede
@@ -378,10 +379,10 @@ create table pedido_de_reclassificacao (
   triagem text[] not null, profundidade text not null references profundidade(codigo), areas uuid[] not null,
   justificativa text not null check (length(trim(justificativa)) >= 10),
   divergencia_id text, divergencia_assinatura text,  -- a divergência que motivou o pedido
-  situacao text not null default 'pendente' check (situacao in ('pendente','aprovado','recusado')),
+  situacao text not null default 'pendente' check (situacao in ('pendente','aprovado','recusado','arquivado')),  -- 0038
   pedido_por uuid not null references usuario(id), pedido_em timestamptz not null default now(),
   decidido_por uuid references usuario(id), decidido_em timestamptz, motivo_da_decisao text,
-  constraint decisao_completa check ((situacao = 'pendente') = (decidido_em is null) and (situacao = 'pendente') = (decidido_por is null))
+  constraint decisao_completa check ((situacao = 'pendente') = (decidido_em is null) and (situacao in ('pendente','arquivado')) = (decidido_por is null))
 );
 create unique index um_pedido_pendente on pedido_de_reclassificacao (ativo_id) where situacao = 'pendente';
 
@@ -396,7 +397,7 @@ create table ativo_auditoria (
 
 create table ativo_evento (
   id bigserial primary key, ativo_id uuid not null references ativo(id),
-  tipo text not null,          -- 'registrado' | 'selo_aprovado' | 'selo_quebrado' | 'reclassificacao_pedida' | ... 
+  tipo text not null,          -- 'registrado' | 'selo_aprovado' | 'selo_quebrado' | 'reclassificacao_feita' | 'reclassificacao_arquivada' | ... 
   texto text not null,         -- frase de gente, sem HTML
   dados jsonb not null default '{}', por uuid references usuario(id), ocorrido_em timestamptz not null default now()
 );

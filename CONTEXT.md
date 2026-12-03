@@ -118,10 +118,12 @@ conclui a classificação. Ativo na fila não pode receber selo.
 _Evite_: backlog, pendentes
 
 **Reclassificação**:
-O pedido para mudar natureza, gestão ou profundidade de um ativo já
-classificado. Exige justificativa de 10 caracteres ou mais e só vale depois de
-a Arquitetura aprovar. Enquanto o pedido está pendente, a ficha continua com a
-classificação antiga e não pode ser aprovada.
+A mudança de natureza, gestão ou profundidade de um ativo já classificado, feita
+por quem edita o ativo. Vale na hora, sem pedido nem aprovação, e fica no
+histórico com quem, quando, antes e depois. A justificativa é opcional.
+Os pedidos que esperavam aprovação quando a regra mudou ficaram arquivados sem
+aplicar.
+_Evite_: pedido de reclassificação, aprovação da Arquitetura
 
 ## A profundidade e a ficha
 
@@ -185,7 +187,7 @@ _Evite_: certificação, validação, aprovação (é o gesto, não o estado)
 
 **Quebra do selo**:
 Um fato que, depois da aprovação, tira a ficha de "Aprovado": edição da ficha,
-reclassificação aprovada, divergência nova, prazo vencido, exceção vencida,
+reclassificação, divergência nova, prazo vencido, exceção vencida,
 tecnologia que perdeu o suporte.
 
 **Aprovador**:

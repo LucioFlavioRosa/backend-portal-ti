@@ -1,4 +1,4 @@
-"""A fila de classificação e o pedido de reclassificação."""
+"""A fila de classificação e a reclassificação, que vale na hora."""
 
 from __future__ import annotations
 
@@ -12,18 +12,13 @@ from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import classificar_ativo
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.ativos import ClassificacaoEntrada, Ficha, PedidoEntrada
-from app.esquemas.classificacao import (
-    DecisaoEntrada,
-    ItemDaFila,
-    PedidoDeReclassificacaoSaida,
-)
+from app.esquemas.classificacao import ItemDaFila, PedidoDeReclassificacaoSaida
 
 rotas = APIRouter(prefix="/api", tags=["fila e reclassificação"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 QuemClassifica = Annotated[UsuarioAtual, Depends(exigir_bandeira("classifica_fila"))]
 QuemPede = Annotated[UsuarioAtual, Depends(exigir_bandeira("registra_ativo"))]
-QuemDecide = Annotated[UsuarioAtual, Depends(exigir_bandeira("decide_reclassificacao"))]
 
 
 @rotas.get("/fila-de-classificacao")
@@ -39,19 +34,16 @@ def concluir(
 
 
 @rotas.post("/ativos/{id}/reclassificacoes", status_code=201)
-def pedir(sessao: SessaoDoPedido, usuario: QuemPede, id: UUID, dados: PedidoEntrada) -> Ficha:
-    return classificar_ativo.pedir(sessao, id, dados, usuario)
+def reclassificar(
+    sessao: SessaoDoPedido, usuario: QuemPede, id: UUID, dados: PedidoEntrada
+) -> Ficha:
+    return classificar_ativo.reclassificar(sessao, id, dados, usuario)
 
 
 @rotas.get("/reclassificacoes")
 def pedidos(
     sessao: SessaoDoPedido,
     usuario: QuemLe,
-    situacao: Literal["pendente", "aprovado", "recusado"] | None = None,
+    situacao: Literal["pendente", "aprovado", "recusado", "arquivado"] | None = None,
 ) -> list[PedidoDeReclassificacaoSaida]:
     return classificar_ativo.listar_pedidos(sessao, situacao, usuario)
-
-
-@rotas.post("/reclassificacoes/{pid}/decisao")
-def decidir(sessao: SessaoDoPedido, usuario: QuemDecide, pid: UUID, dados: DecisaoEntrada) -> Ficha:
-    return classificar_ativo.decidir(sessao, pid, dados, usuario)

@@ -1,15 +1,13 @@
-"""Concluir a classificação da fila, pedir e decidir a reclassificação (§9 e §10)."""
+"""Concluir a classificação da fila e reclassificar na hora, sem aprovação (§9 e §10)."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
@@ -41,34 +39,23 @@ from app.casos_de_uso.registrar_ativo import (
     sistemas_que_usam,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.classificacao import e_produto_digital, falta_saber, produto_vigente
+from app.dominio.classificacao import falta_saber, produto_vigente
 from app.dominio.derivados import origens_da_triagem
-from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
-from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
+from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import (
-    exigir_edicao_da_ficha,
     exigir_no_escopo,
     exigir_pedir_reclassificacao,
 )
-from app.dominio.profundidade import profundidade_da_triagem
 from app.esquemas.ativos import ClassificacaoEntrada, Ficha, PedidoEntrada
 from app.esquemas.classificacao import (
-    DecisaoEntrada,
     ItemDaFila,
     PedidoDeReclassificacaoSaida,
 )
 
-JA_HA_PEDIDO = "Já existe um pedido de reclassificação aguardando a Arquitetura para este ativo."
-QUEM_PEDE_NAO_DECIDE = "Quem pediu a reclassificação não decide sobre ela. Peça a outra pessoa."
-JA_DECIDIDO = "Este pedido já foi decidido. Recarregue a página."
-PRIMEIRO_CONCLUA = "Este ativo ainda está na fila: conclua a classificação em vez de pedir."
+PRIMEIRO_CONCLUA = "Este ativo ainda está na fila: conclua a classificação em vez de reclassificar."
 FORA_DA_FILA = "Este ativo não está na fila de classificação."
-REABRE_A_DIVERGENCIA = ": a divergência que gerou o pedido volta a ficar aberta"
-PEDIDO_ENVELHECEU = (
-    "A classificação mudou desde o pedido, porque o sistema principal foi alterado. "
-    "Recuse e peça de novo."
-)
+MOTIVO_DA_QUEBRA = "Classificação alterada (reclassificação)"
 
 
 def _conferir_sem_ciclo(sessao: Session, a: Ativo, calc: ClassificacaoCalculada) -> None:
@@ -95,35 +82,32 @@ def _principal_atual(a: Ativo) -> str | None:
 def _aplicar(
     sessao: Session,
     a: Ativo,
+    calc: ClassificacaoCalculada,
     *,
-    natureza: str | None,
-    pai_id: UUID | None,
-    subtipo: str | None,
-    parte_de_id: UUID | None,
-    respostas: dict,
-    gestao: str,
-    produto_digital: bool,
-    profundidade: str,
-    camada: str,
     triagem: list[str],
     origem: str,
-    respondida_por: UUID,
-    principal: Ativo | None,
-    decidida_por: UUID,
+    autor_id: UUID,
 ) -> None:
-    a.natureza = natureza
-    a.natureza_confirmada = bool(natureza)
-    a.pai_id = pai_id
-    a.subtipo_extensao = subtipo
-    a.parte_de_id = parte_de_id
-    a.produto_digital = produto_digital
-    a.respostas_do_registro = respostas
-    a.modelo_gestao = gestao
+    """Grava no ativo a classificação calculada (natureza, gestão, profundidade, triagem).
+
+    Args:
+        triagem: as quatro respostas da triagem que passam a valer.
+        origem: `fila` (conclusão) ou `reclassificada`.
+        autor_id: quem respondeu e decidiu; vai para a triagem e para as quebras de selo.
+    """
+    a.natureza = calc.natureza
+    a.natureza_confirmada = bool(calc.natureza)
+    a.pai_id = calc.pai_id
+    a.subtipo_extensao = calc.subtipo
+    a.parte_de_id = calc.parte_de_id
+    a.produto_digital = calc.produto_digital
+    a.respostas_do_registro = calc.respostas
+    a.modelo_gestao = calc.gestao
     a.gestao_confirmada = True
-    a.profundidade = profundidade
+    a.profundidade = calc.profundidade
     # A criticidade Alta ou Crítica pede no mínimo a Intermediária também aqui (§6.2).
-    elevar_o_ativo(sessao, a, decidida_por)
-    a.camada_arquitetura = camada
+    elevar_o_ativo(sessao, a, autor_id)
+    a.camada_arquitetura = calc.camada
     a.classificacao_origem = origem
     # A anterior fica no histórico; o índice só aceita uma vigente, então ela sai antes.
     anterior = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
@@ -136,13 +120,12 @@ def _aplicar(
             respostas=list(triagem),
             # A pergunta 3 marcada pelo SaaS segue derivada, como no registro (§4.3).
             origens=origens_da_triagem(triagem, _hospedagens(sessao, a.id)),
-            profundidade=profundidade,
-            respondida_por=respondida_por,
+            profundidade=calc.profundidade,
+            respondida_por=autor_id,
             vigente=True,
         )
     )
-    # Quem respondeu é quem pediu; a mudança só acontece quando alguém decide aplicar.
-    _herdar_onde_roda(sessao, a, principal, decidida_por)
+    _herdar_onde_roda(sessao, a, _principal(calc), autor_id)
     carimbar(a)
     sessao.flush()
     reaplicar_derivados(sessao, a)
@@ -202,9 +185,7 @@ def listar_fila(sessao: Session) -> list[ItemDaFila]:
     ]
 
 
-def concluir(
-    sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual
-) -> Ficha:
+def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
     exigir_no_escopo(autor, a.torre_id)
     if not esta_na_fila(a):
@@ -223,35 +204,13 @@ def concluir(
         raise RegraViolada(f"Para concluir, responda sem “Não sei”. {falta}")
     quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, calc.natureza)
     marcar_autor_na_sessao(sessao, autor.id)
-    _aplicar(
-        sessao,
-        a,
-        natureza=calc.natureza,
-        pai_id=calc.pai_id,
-        subtipo=calc.subtipo,
-        parte_de_id=calc.parte_de_id,
-        respostas=calc.respostas,
-        gestao=calc.gestao,
-        produto_digital=calc.produto_digital,
-        profundidade=calc.profundidade,
-        camada=calc.camada,
-        triagem=dados.triagem,
-        origem="fila",
-        respondida_por=autor.id,
-        principal=_principal(calc),
-        decidida_por=autor.id,
-    )
+    _aplicar(sessao, a, calc, triagem=dados.triagem, origem="fila", autor_id=autor.id)
     ligar_quem_usa(sessao, a, quem_usa, autor)
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
             tipo="classificacao_concluida",
-            texto=(
-                f"Classificação concluída por {autor.nome}: "
-                f"{_rotulo(sessao, Natureza, a.natureza)} "
-                f"· {_rotulo(sessao, ModeloGestao, a.modelo_gestao)} "
-                f"· {_rotulo(sessao, Profundidade, a.profundidade)}"
-            ),
+            texto=f"Classificação concluída por {autor.nome}: {_classificacao_em_texto(sessao, a)}",
             por=autor.id,
         )
     )
@@ -259,71 +218,75 @@ def concluir(
     return montar_ficha(sessao, a, autor)
 
 
-def _gravar_pedido(
+def _classificacao_em_texto(sessao: Session, a: Ativo) -> str:
+    """Escreve a classificação do ativo em frase (natureza, gestão, profundidade, resumo)."""
+    return (
+        f"{_rotulo(sessao, Natureza, a.natureza)} "
+        f"· {_rotulo(sessao, ModeloGestao, a.modelo_gestao)} "
+        f"· {_rotulo(sessao, Profundidade, a.profundidade)}"
+    )
+
+
+def _reclassificar(
     sessao: Session,
     a: Ativo,
     calc: ClassificacaoCalculada,
     triagem: list[str],
-    justificativa: str,
     autor: UsuarioAtual,
     *,
-    divergencia_id: str | None = None,
-    divergencia_assinatura: str | None = None,
+    justificativa: str | None,
 ) -> None:
+    """Aplica a nova classificação na hora (reclassificar, mudar natureza, gestão, triagem).
+
+    Sem pedido nem aprovação. A trilha do banco guarda cada campo que mudou, com o valor
+    anterior, o novo, quem e quando; o evento resume a mudança em frase.
+
+    Args:
+        triagem: as quatro respostas da triagem que passam a valer.
+        justificativa: o porquê escrito por quem reclassifica; vazio fica fora do histórico.
+    Raises:
+        Conflito: o ativo ainda está na fila de classificação.
+        RegraViolada: o ativo ficaria dentro dele mesmo.
+    """
     if esta_na_fila(a):
         raise Conflito(PRIMEIRO_CONCLUA)
     _conferir_sem_ciclo(sessao, a, calc)
     marcar_autor_na_sessao(sessao, autor.id)
-    inserir(
-        sessao,
-        PedidoDeReclassificacao(
-            ativo_id=a.id,
-            respostas_do_registro=calc.respostas,
-            natureza=calc.natureza,
-            pai_id=calc.pai_id,
-            subtipo_extensao=calc.subtipo,
-            parte_de_id=calc.parte_de_id,
-            modelo_gestao=calc.gestao,
-            triagem=list(triagem),
-            profundidade=calc.profundidade,
-            # A coluna é antiga e obrigatória: quem usa saiu do sistema, o pedido não leva áreas.
-            areas=[],
-            justificativa=justificativa,
-            divergencia_id=divergencia_id,
-            divergencia_assinatura=divergencia_assinatura,
-            situacao="pendente",
-            pedido_por=autor.id,
-        ),
-        ao_colidir=JA_HA_PEDIDO,
-    )
+    antes = _classificacao_em_texto(sessao, a)
+    _aplicar(sessao, a, calc, triagem=triagem, origem="reclassificada", autor_id=autor.id)
+    quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA], autor.id, veio_de_fora=True)
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
-            tipo="reclassificacao_pedida",
+            tipo="reclassificacao_feita",
             texto=(
-                f"Reclassificação pedida por {autor.nome}: "
-                f"{_rotulo(sessao, Natureza, calc.natureza)} "
-                f"· {_rotulo(sessao, ModeloGestao, calc.gestao)} "
-                f"· {_rotulo(sessao, Profundidade, calc.profundidade)}. Aguarda a Arquitetura"
+                f"Reclassificação feita por {autor.nome}: "
+                f"{antes} → {_classificacao_em_texto(sessao, a)}"
             ),
-            dados={"justificativa": justificativa},
+            dados={"justificativa": justificativa} if justificativa else {},
             por=autor.id,
         )
     )
     sessao.flush()
 
 
-def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) -> Ficha:
+def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) -> Ficha:
+    """Reclassifica o ativo na hora, sem aprovação (reclassificação direta, mudar classificação).
+
+    Quem pode editar o ativo reclassifica. A justificativa é opcional.
+
+    Args:
+        dados: respostas do registro, modelo de gestão, triagem e, se houver, o porquê.
+    Raises:
+        NaoAutorizado: quem chama não pode reclassificar este ativo.
+        RegraViolada: a reclassificação leva os sistemas que usam o componente.
+    """
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-    justificativa = dados.justificativa.strip()
-    if len(justificativa) < MINIMO_DA_JUSTIFICATIVA:
-        raise RegraViolada("Explique o pedido, com ao menos 10 caracteres.")
+    exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
     if dados.sistemas_que_usam:
-        # O pedido espera a Arquitetura; as ligações se declaram na ficha (P36).
         raise RegraViolada(
-            "O pedido não leva os sistemas que usam o componente. "
-            "Depois da aprovação, ligue-os em Dependências, na ficha."
+            "A reclassificação não leva os sistemas que usam o componente: "
+            "ligue-os em Dependências, na ficha."
         )
     calc = calcular_classificacao(
         sessao,
@@ -333,21 +296,27 @@ def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) 
         dados.triagem,
     )
     exigir_principal_em_uso(calc.pai, _principal_atual(a))
-    _gravar_pedido(sessao, a, calc, dados.triagem, justificativa, autor)
+    _reclassificar(
+        sessao, a, calc, dados.triagem, autor, justificativa=dados.justificativa.strip() or None
+    )
     return montar_ficha(sessao, a, autor)
 
 
-def pedir_pela_divergencia(
-    sessao: Session,
-    a: Ativo,
-    *,
-    titulo: str,
-    divergencia_id: str,
-    assinatura: str,
-    patch: dict,
-    autor: UsuarioAtual,
-) -> Ficha:
-    """A correção muda a classificação: o resto do pedido é o que o ativo já tem."""
+def reclassificar_pela_divergencia(
+    sessao: Session, a: Ativo, *, patch: dict, autor: UsuarioAtual
+) -> None:
+    """Aplica na hora a correção de divergência que muda a classificação (triagem, gestão).
+
+    O resto da classificação é o que o ativo já tem: muda só a resposta da triagem ou o
+    modelo de gestão que a correção indica.
+
+    Args:
+        a: o ativo, já travado por quem chama.
+        patch: `pergunta` e `valor` da triagem, ou `modelo_gestao`.
+    Raises:
+        NaoAutorizado: quem chama não pode reclassificar este ativo.
+        RegraViolada: o ativo não tem triagem para completar.
+    """
     exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
     guardadas = dict(a.respostas_do_registro or {})
     produto = produto_vigente(guardadas.pop("produto", None) or {})
@@ -355,7 +324,7 @@ def pedir_pela_divergencia(
     # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
     if vigente is None:
         raise RegraViolada(
-            "Este ativo não tem triagem: peça a reclassificação respondendo as quatro perguntas."
+            "Este ativo não tem triagem: reclassifique respondendo as quatro perguntas."
         )
     triagem = list(vigente.respostas)
     if "pergunta" in patch:
@@ -363,17 +332,7 @@ def pedir_pela_divergencia(
     gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
     calc = calcular_classificacao(sessao, guardadas, produto, gestao, triagem)
     exigir_principal_em_uso(calc.pai, _principal_atual(a))
-    _gravar_pedido(
-        sessao,
-        a,
-        calc,
-        triagem,
-        f"Gerado ao resolver divergência: {titulo}.",
-        autor,
-        divergencia_id=divergencia_id,
-        divergencia_assinatura=assinatura,
-    )
-    return montar_ficha(sessao, a, autor)
+    _reclassificar(sessao, a, calc, triagem, autor, justificativa=None)
 
 
 def listar_pedidos(
@@ -391,100 +350,3 @@ def listar_pedidos(
     if not usuario.pode("decide_reclassificacao"):
         consulta = consulta.where(PedidoDeReclassificacao.pedido_por == usuario.id)
     return [saida_do_pedido(sessao, p, a, usuario) for p, a in sessao.execute(consulta)]
-
-
-def decidir(sessao: Session, pid: UUID, dados: DecisaoEntrada, autor: UsuarioAtual) -> Ficha:
-    ativo_id = sessao.scalar(
-        select(PedidoDeReclassificacao.ativo_id).where(PedidoDeReclassificacao.id == pid)
-    )
-    if ativo_id is None:
-        raise NaoEncontrado("Registro não encontrado.")
-    # A trava do ativo fecha a corrida entre duas decisões e com a edição da ficha.
-    a = buscar_ativo(sessao, ativo_id, trava=True)
-    exigir_no_escopo(autor, a.torre_id)
-    p = sessao.get(PedidoDeReclassificacao, pid, populate_existing=True)
-    if p.situacao != "pendente":
-        raise Conflito(JA_DECIDIDO)
-    if p.pedido_por == autor.id:
-        raise Conflito(QUEM_PEDE_NAO_DECIDE)
-    marcar_autor_na_sessao(sessao, autor.id)
-    agora = datetime.now(UTC)
-    p.situacao = "aprovado" if dados.aprovar else "recusado"
-    p.decidido_por = autor.id
-    p.decidido_em = agora
-    p.motivo_da_decisao = (dados.motivo or "").strip() or None
-    sessao.flush()
-    if dados.aprovar:
-        _aprovar(sessao, a, p, autor)
-    else:
-        sessao.add(
-            AtivoEvento(
-                ativo_id=a.id,
-                tipo="reclassificacao_recusada",
-                texto=(
-                    f"Reclassificação recusada por {autor.nome}"
-                    + (REABRE_A_DIVERGENCIA if p.divergencia_id else "")
-                ),
-                dados={"motivo": p.motivo_da_decisao},
-                por=autor.id,
-            )
-        )
-        sessao.flush()
-    return montar_ficha(sessao, a, autor)
-
-
-def _aprovar(
-    sessao: Session, a: Ativo, p: PedidoDeReclassificacao, autor: UsuarioAtual
-) -> None:
-    natureza_antes = _rotulo(sessao, Natureza, a.natureza)
-    profundidade_antes = _rotulo(sessao, Profundidade, a.profundidade)
-    respostas = dict(p.respostas_do_registro)
-    # Pedido gravado antes do refinamento de campos tem as três respostas antigas.
-    produto = produto_vigente(respostas.pop("produto", None) or {})
-    calc = calcular_classificacao(sessao, respostas, produto, p.modelo_gestao, list(p.triagem))
-    # A Arquitetura decide sobre o que viu: se o cálculo de hoje diverge, não aplica às cegas.
-    if (calc.natureza, calc.pai_id, calc.parte_de_id, calc.subtipo) != (
-        p.natureza,
-        p.pai_id,
-        p.parte_de_id,
-        p.subtipo_extensao,
-    ):
-        raise Conflito(PEDIDO_ENVELHECEU)
-    _aplicar(
-        sessao,
-        a,
-        natureza=p.natureza,
-        pai_id=p.pai_id,
-        subtipo=p.subtipo_extensao,
-        parte_de_id=p.parte_de_id,
-        respostas=p.respostas_do_registro,
-        gestao=p.modelo_gestao,
-        produto_digital=e_produto_digital(p.natureza, produto),
-        profundidade=profundidade_da_triagem(p.triagem),
-        camada=calc.camada,
-        triagem=list(p.triagem),
-        origem="reclassificada",
-        respondida_por=p.pedido_por,
-        principal=_principal(calc),
-        decidida_por=autor.id,
-    )
-    quebrar_selo(
-        sessao,
-        a.id,
-        ["Classificação alterada (reclassificação aprovada pela Arquitetura)"],
-        autor.id,
-        veio_de_fora=True,
-    )
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="reclassificacao_aprovada",
-            texto=(
-                f"Reclassificação aprovada por {autor.nome}: "
-                f"{natureza_antes} → {_rotulo(sessao, Natureza, a.natureza)} · "
-                f"{profundidade_antes} → {_rotulo(sessao, Profundidade, a.profundidade)}"
-            ),
-            por=autor.id,
-        )
-    )
-    sessao.flush()

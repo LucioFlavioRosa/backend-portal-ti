@@ -124,7 +124,6 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/ativos/{id}/classificacao"): "classifica_fila",
     ("POST", "/api/ativos/{id}/reclassificacoes"): "registra_ativo+" + EDICAO,
     ("GET", "/api/reclassificacoes"): "le_inventario",
-    ("POST", "/api/reclassificacoes/{pid}/decisao"): "decide_reclassificacao",
     ("GET", "/api/ativos/{id}/divergencias"): "le_inventario",
     ("POST", "/api/ativos/{id}/divergencias/{did}/resolucao"): "resolve_divergencia+" + EDICAO,
     ("POST", "/api/ativos/{id}/divergencias/{did}/correcao"): EDICAO,

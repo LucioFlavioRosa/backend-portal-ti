@@ -186,17 +186,18 @@ no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
 |---|---|---|---|
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
 | POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
-| POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | pedido: respostas do registro, gestão, áreas, triagem e justificativa (10+). 409 se já houver um pendente |
-| GET | `/api/reclassificacoes?situacao=pendente` | `le` | a caixa da Arquitetura, com antes → depois. Cada pedido traz `pode_decidir` e `pedido_por_mim` (o pedido é de quem lê: a tela explica por que não decide). Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
-| POST | `/api/reclassificacoes/{pid}/decisao` | `decide_reclassificacao` | `{aprovar: bool, motivo?}`. Aprovar aplica §10 das regras. 409 se quem decide é quem pediu |
+| POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
+| GET | `/api/reclassificacoes?situacao=…` | `le` | os pedidos gravados antes da reclassificação direta, só para leitura. `situacao`: `pendente`, `aprovado`, `recusado` ou `arquivado`. Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
+
+A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovação (405).
 
 ## Divergências e selo
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` é verdadeiro quando há um pedido pendente gerado por esta divergência: ela continua aberta e contando (README de refinamento de campos, B3) |
+| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso: a correção que reclassifica vale na hora |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` criam um pedido de reclassificação, e a divergência só sai de aberta quando ele é aprovado. 409 se já houver um pendente |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` reclassificam na hora (mesmas permissões de `POST /reclassificacoes`) e resolvem a divergência |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
 

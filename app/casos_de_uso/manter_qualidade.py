@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
-from app.banco.tabelas_ativos import AtivoEvento, DivergenciaResolvida, Resposta, SeloAprovacao
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoEvento,
+    DivergenciaResolvida,
+    Resposta,
+    SeloAprovacao,
+)
 from app.casos_de_uso import classificar_ativo, ligacoes_por_resposta
 from app.casos_de_uso.editar_paisagem import editar_hospedagem, editar_paisagem
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
@@ -32,6 +38,37 @@ def _aberta(ficha: Ficha, did: str) -> DivergenciaSaida:
     raise Conflito(DIVERGENCIA_MUDOU)
 
 
+def _marcar_resolvida(
+    sessao: Session,
+    a: Ativo,
+    d: DivergenciaSaida,
+    autor: UsuarioAtual,
+    *,
+    via: str,
+    justificativa: str | None = None,
+) -> None:
+    """Grava a divergência como resolvida (fechada, tratada, baixada) para esta assinatura.
+
+    Args:
+        via: `justificativa` (mantida com o porquê) ou `reclassificacao` (corrigida mudando
+            a classificação).
+    Raises:
+        Conflito: a divergência mudou ou já foi resolvida por outra pessoa.
+    """
+    inserir(
+        sessao,
+        DivergenciaResolvida(
+            ativo_id=a.id,
+            divergencia_id=d.id,
+            assinatura=d.assinatura,
+            justificativa=justificativa,
+            via=via,
+            resolvida_por=autor.id,
+        ),
+        ao_colidir=DIVERGENCIA_MUDOU,
+    )
+
+
 def resolver(
     sessao: Session, id: UUID, did: str, dados: ResolucaoEntrada, autor: UsuarioAtual
 ) -> Ficha:
@@ -44,18 +81,7 @@ def resolver(
     if d.assinatura != dados.assinatura:
         raise Conflito(DIVERGENCIA_MUDOU)
     marcar_autor_na_sessao(sessao, autor.id)
-    inserir(
-        sessao,
-        DivergenciaResolvida(
-            ativo_id=a.id,
-            divergencia_id=d.id,
-            assinatura=d.assinatura,
-            justificativa=justificativa,
-            via="justificativa",
-            resolvida_por=autor.id,
-        ),
-        ao_colidir=DIVERGENCIA_MUDOU,
-    )
+    _marcar_resolvida(sessao, a, d, autor, via="justificativa", justificativa=justificativa)
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
@@ -119,16 +145,12 @@ def corrigir(
             autor,
         )
     else:
-        # Muda a classificação: a ficha fica como está até a Arquitetura decidir.
-        return classificar_ativo.pedir_pela_divergencia(
-            sessao,
-            a,
-            titulo=d.titulo,
-            divergencia_id=d.id,
-            assinatura=d.assinatura,
-            patch=opcao.patch,
-            autor=autor,
+        # Muda a classificação: vale na hora, e a divergência fica resolvida por ela (§8.5).
+        classificar_ativo.reclassificar_pela_divergencia(
+            sessao, a, patch=dict(opcao.patch), autor=autor
         )
+        _marcar_resolvida(sessao, a, d, autor, via="reclassificacao")
+        ficha = None
     sessao.add(
         AtivoEvento(
             ativo_id=a.id,
@@ -139,7 +161,7 @@ def corrigir(
         )
     )
     sessao.flush()
-    return ficha
+    return ficha if ficha is not None else montar_ficha(sessao, a, autor)
 
 
 def aprovar_selo(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ficha:

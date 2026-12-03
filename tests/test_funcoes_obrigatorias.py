@@ -11,10 +11,8 @@ from tests.test_reclassificacao import (  # noqa: F401
     MERCADO,
     SEM_SABER,
     TRIAGEM,
-    _arquitetura,
     _cache_limpo,
     _corpo,
-    _decidir,
     _ficha,
     area,
     cliente,
@@ -53,14 +51,12 @@ def test_concluir_ativo_antigo_sem_funcao(cliente, csrf, area, sessao):
     assert r.status_code == 200, r.text
 
 
-def test_reclassificar_e_aprovar_ativo_antigo_sem_funcao(cliente, csrf, area, sessao):
+def test_reclassificar_ativo_antigo_sem_funcao(cliente, csrf, area, sessao):
     a = apoio.registrar(cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=MERCADO)
     _sem_funcoes(sessao, a)
     r = cliente.post(f"/api/ativos/{a['id']}/reclassificacoes", json=_corpo(area), headers=csrf)
     assert r.status_code == 201, r.text
-    pid = r.json()["reclassificacao_pendente"]["id"]
-    r = _decidir(cliente, _arquitetura(cliente, sessao), pid)
-    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["origem"] == "reclassificada"
     assert r.json()["paisagem"]["funcoes"] == []
 
 
