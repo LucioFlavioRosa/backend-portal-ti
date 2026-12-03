@@ -33,6 +33,7 @@ COMPLETA = PaisagemDoAtivo(
     tolerancia="4h",
     hospedagens=("azure",),
     origens_das_tecnologias=("pessoa",),
+    tem_funcoes=True,
 )
 
 
@@ -43,7 +44,7 @@ def _com(**ajuste) -> PaisagemDoAtivo:
 # -- domínio -------------------------------------------------------------------------
 
 
-def test_seis_campos_contam_e_os_do_registro_nao():
+def test_os_campos_contam_e_os_do_registro_nao():
     s = situacao_dos_campos(COMPLETA)
     assert s["cmdb"] == OPCIONAL, "o código na CMDB é opcional, sem Faltando"
     assert s["acesso_suporte"] == OPCIONAL
@@ -255,14 +256,31 @@ def test_descontinuado_nao_tem_a_profundidade_elevada(cliente, sessao):  # noqa:
     assert r.json()["classificacao"]["profundidade"] == "basica"
 
 
-def test_salvar_funcoes_vazias_tambem_confirma(cliente, sessao):  # noqa: F811
+def test_salvar_funcoes_confirma_mesmo_sem_a_caixa(cliente, sessao):  # noqa: F811
+    f, csrf = _registrar(cliente, sessao)
+    # Parte de funções não confirmadas, para o PUT provar que confirma.
+    sessao.get(Ativo, f["id"]).funcoes_confirmadas = False
+    sessao.flush()
+    r = cliente.put(
+        f"/api/ativos/{f['id']}/funcoes",
+        json={"versao": f["versao"], "funcoes": ["P002"], "funcoes_confirmadas": False},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["funcoes_confirmadas"] is True
+    assert r.json()["paisagem"]["funcoes"] == ["P002"]
+
+
+def test_esvaziar_as_funcoes_e_recusado_fora_do_componente(cliente, sessao):  # noqa: F811
     f, csrf = _registrar(cliente, sessao)
     r = cliente.put(
         f"/api/ativos/{f['id']}/funcoes",
-        json={"versao": f["versao"], "funcoes": [], "funcoes_confirmadas": False},
+        json={"versao": f["versao"], "funcoes": [], "funcoes_confirmadas": True},
         headers=csrf,
     )
-    assert r.json()["paisagem"]["funcoes_confirmadas"] is True
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == "Escolha ao menos uma função de negócio no Mapa de Capabilities."
+    assert sorted(cliente.get(f"/api/ativos/{f['id']}").json()["paisagem"]["funcoes"]) == ["P001"]
 
 
 def test_o_banco_recusa_o_link_que_a_api_recusa(sessao):  # noqa: F811

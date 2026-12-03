@@ -66,6 +66,7 @@ def test_componente_e_sempre_da_ti_e_o_modulo_escolhe():
             {
                 "responsavel_tecnico",
                 "responsavel_negocio",
+                "funcoes",
                 "n2",
                 "criticidade",
                 "tolerancia",
@@ -74,7 +75,14 @@ def test_componente_e_sempre_da_ti_e_o_modulo_escolhe():
         ),
         (
             ContextoDoAtivo(natureza="produto_mercado", hospedagens=("saas",)),
-            {"responsavel_tecnico", "responsavel_negocio", "n2", "criticidade", "tolerancia"},
+            {
+                "responsavel_tecnico",
+                "responsavel_negocio",
+                "funcoes",
+                "n2",
+                "criticidade",
+                "tolerancia",
+            },
         ),
         (
             ContextoDoAtivo(natureza="componente", hospedagens=("onprem",)),
@@ -82,15 +90,29 @@ def test_componente_e_sempre_da_ti_e_o_modulo_escolhe():
         ),
         (
             ContextoDoAtivo(natureza="desenvolvida", quem="area", hospedagens=("azure",)),
-            {"responsavel_tecnico", "responsavel_negocio", "n2", "criticidade", "tolerancia"},
+            {
+                "responsavel_tecnico",
+                "responsavel_negocio",
+                "funcoes",
+                "n2",
+                "criticidade",
+                "tolerancia",
+            },
         ),
         (
             ContextoDoAtivo(natureza="modulo", hospedagens=("onprem",)),
-            {"responsavel_tecnico", "responsavel_negocio", "n2", "criticidade", "tolerancia"},
+            {
+                "responsavel_tecnico",
+                "responsavel_negocio",
+                "funcoes",
+                "n2",
+                "criticidade",
+                "tolerancia",
+            },
         ),
     ],
 )
-def test_os_seis_campos_da_camada_1_quando_aplicaveis(ctx, esperados):
+def test_os_campos_da_camada_1_quando_aplicaveis(ctx, esperados):
     assert set(campos_aplicaveis_da_camada_1(ctx)) == esperados
 
 
@@ -229,7 +251,7 @@ def test_previa_conta_os_campos_e_as_perguntas_do_contexto(cliente, sessao):  # 
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["profundidade"] == "intermediaria"
-    assert d["campos_da_camada_1"] == 6
+    assert d["campos_da_camada_1"] == 7
     # As obrigatórias da Intermediária no contexto (oráculo da seção 10, caso de desenvolvida).
     assert d["perguntas_obrigatorias"] > 0
     saas = cliente.post(
@@ -242,7 +264,7 @@ def test_previa_conta_os_campos_e_as_perguntas_do_contexto(cliente, sessao):  # 
         },
         headers=csrf,
     ).json()
-    assert saas["campos_da_camada_1"] == 5
+    assert saas["campos_da_camada_1"] == 6
     # O componente dispensa o5, s4 e i8 (PR 2): a contagem segue o contexto, não um número fixo.
     componente = cliente.post(
         "/api/registro/profundidade",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
+from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo
-from app.dominio.erros import Conflito
+from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import exigir_edicao_da_ficha
 
@@ -23,6 +24,25 @@ def conferir_versao(a: Ativo, versao: int) -> None:
             "Alguém alterou esta ficha enquanto você editava. "
             "Recarregue a página e confira antes de salvar."
         )
+
+
+FALTA_FUNCAO = "Escolha ao menos uma função de negócio no Mapa de Capabilities."
+
+
+def conferir_funcoes(sessao: Session, ids: Collection[str], *, exige_uma: bool) -> None:
+    """Confere as funções de negócio escolhidas (capability, Para que serve, mapa, validação).
+
+    Args:
+        ids: códigos das funções do Mapa de Capabilities.
+        exige_uma: recusa a lista vazia; vale para todo ativo que não é componente.
+    Raises:
+        RegraViolada: lista vazia quando `exige_uma`, ou função que não está no mapa.
+    """
+    if exige_uma and not ids:
+        raise RegraViolada(FALTA_FUNCAO)
+    pedidas = set(ids)
+    if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(pedidas)))) != pedidas:
+        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
 
 
 def carimbar(a: Ativo) -> None:

@@ -278,7 +278,11 @@ def test_aprovar_de_novo_zera_as_quebras(cliente, csrf, area):
     [
         # O apoio deixa a ficha no Azure e com uma função: mudar o que existe derruba.
         ("hospedagem", {"hospedagens": ["onprem"], "hospedagem_confirmada": True}, "Onde roda"),
-        ("funcoes", {"funcoes": [], "funcoes_confirmadas": True}, "Funções de negócio alteradas"),
+        (
+            "funcoes",
+            {"funcoes": ["P002"], "funcoes_confirmadas": True},
+            "Funções de negócio alteradas",
+        ),
     ],
 )
 def test_outras_rotas_da_camada_1_derrubam(cliente, csrf, area, rota, corpo, motivo):
