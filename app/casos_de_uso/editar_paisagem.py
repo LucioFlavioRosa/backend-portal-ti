@@ -11,12 +11,11 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoArea,
     AtivoEvento,
     AtivoFuncao,
     AtivoHospedagem,
 )
-from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Hospedagem,
@@ -143,7 +142,6 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     _conferir_valores(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
-    areas_antes = areas_de(sessao, a) if "areas" in enviados else None
 
     if "descricao" in enviados:
         a.descricao = (dados.descricao or "").strip()
@@ -162,17 +160,12 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         a.tolerancia = dados.tolerancia
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
-    # Lista vazia não apaga: quem usa saiu das regras, e os vínculos antigos ficam guardados.
-    if "areas" in enviados and dados.areas:
-        trocar_areas(sessao, a, dados.areas)
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
     sessao.flush()
     # Preencher o que estava vazio não derruba o selo; mudar um valor que existia, sim (§12.2).
     motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)]
-    if areas_antes and areas_antes != areas_de(sessao, a):
-        motivos.append("\"Quem usa\" alterado")
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
@@ -203,17 +196,6 @@ def _responsaveis_informados(
         else:
             achados[campo_do_id] = pessoa_id
     return dados.model_copy(update=achados), a_cadastrar
-
-
-def areas_de(sessao: Session, a: Ativo) -> list:
-    """Em ordem: a primeira é a principal, e trocá-la é mudança."""
-    return list(
-        sessao.scalars(
-            select(AtivoArea.area_id)
-            .where(AtivoArea.ativo_id == a.id)
-            .order_by(AtivoArea.principal.desc(), AtivoArea.area_id)
-        )
-    )
 
 
 def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
@@ -248,10 +230,6 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
             raise RegraViolada("Escolha uma pessoa cadastrada.")
         if not escolhida.email and pessoa_id != getattr(a, campo):
             raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
-    if "areas" in enviados and dados.areas:
-        conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(dados.areas))))
-        if conhecidas != set(dados.areas):
-            raise RegraViolada("Escolha áreas cadastradas em Organização.")
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
@@ -270,21 +248,6 @@ def _aplicar_responsabilidade(
         n2 = sessao.get(N2, a.n2_id)
         if n2 is not None and n2.torre_id != a.torre_id:
             a.n2_id = None
-
-
-def trocar_areas(sessao: Session, a: Ativo, areas: list[UUID]) -> None:
-    desejadas = list(dict.fromkeys(areas))
-    atuais = {
-        v.area_id: v for v in sessao.scalars(select(AtivoArea).where(AtivoArea.ativo_id == a.id))
-    }
-    for area_id, vinculo in atuais.items():
-        if area_id not in desejadas:
-            sessao.delete(vinculo)
-    for i, area_id in enumerate(desejadas):
-        if area_id in atuais:
-            atuais[area_id].principal = i == 0
-        else:
-            sessao.add(AtivoArea(ativo_id=a.id, area_id=area_id, principal=i == 0))
 
 
 def _trocar_filhos(sessao: Session, modelo, coluna, a: Ativo, desejados: set[str]) -> None:  # noqa: ANN001

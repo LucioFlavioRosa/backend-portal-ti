@@ -14,15 +14,12 @@ from app.banco.busca_por_palavras import contem_todas
 from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
 from app.banco.tabelas_ativos import Ativo
-from app.banco.tabelas_organizacao import N2, Area, LiderDaTi, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTi, Pessoa, Torre
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
 from app.esquemas.organizacao import (
-    AreaEdicao,
-    AreaNova,
-    AreaSaida,
     BusinessPartnerNovo,
     LiderEdicao,
     LiderSaida,
@@ -48,7 +45,6 @@ _GRUPO_FIXO = "O grupo dos Business Partners é fixo: edite, mova ou remova cada
 
 _TORRE_REPETIDA = "Já existe uma torre com este nome. Use outro nome ou edite a existente."
 _N2_REPETIDO = "Já existe um N2 com este nome nesta torre. Use outro nome ou edite o existente."
-_AREA_REPETIDA = "Já existe uma área com este nome. Use outro nome ou edite a existente."
 _PESSOA_REPETIDA = "Já existe uma pessoa com este e-mail. Procure por ele e edite o cadastro."
 
 
@@ -66,9 +62,6 @@ def consultar(sessao: Session) -> OrganizacaoSaida:
         torres=[
             _torre_saida(t, n2_por_torre.get(t.id, []))
             for t in sessao.scalars(select(Torre).order_by(*ORDEM_DA_TORRE))
-        ],
-        areas=[
-            AreaSaida.model_validate(a) for a in sessao.scalars(select(Area).order_by(Area.nome))
         ],
     )
 
@@ -262,25 +255,6 @@ def editar_n2(sessao: Session, id: str, dados: N2Edicao) -> N2Saida:
         _carimbar(registro)
 
     return N2Saida.model_validate(alterar(sessao, registro, mudanca, ao_colidir=_N2_REPETIDO))
-
-
-# -- áreas --------------------------------------------------------------------
-
-
-def cadastrar_area(sessao: Session, dados: AreaNova, autor: UsuarioAtual) -> AreaSaida:
-    registro = Area(nome=dados.nome, sinonimos=dados.sinonimos, versao=1, criado_por=autor.id)
-    return AreaSaida.model_validate(inserir(sessao, registro, ao_colidir=_AREA_REPETIDA))
-
-
-def editar_area(sessao: Session, id: UUID, dados: AreaEdicao) -> AreaSaida:
-    registro = _para_editar(sessao, Area, id, dados.versao)
-
-    def mudanca() -> None:
-        registro.nome = dados.nome
-        registro.sinonimos = dados.sinonimos
-        _carimbar(registro)
-
-    return AreaSaida.model_validate(alterar(sessao, registro, mudanca, ao_colidir=_AREA_REPETIDA))
 
 
 # -- pessoas ------------------------------------------------------------------

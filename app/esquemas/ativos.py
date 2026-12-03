@@ -17,10 +17,6 @@ from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 from app.esquemas.uso import UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
-#: Áreas que usam o ativo: aceitas e conferidas, nunca exigidas. Nulo (o padrão) deixa os
-#: vínculos que o ativo já tem como estão.
-AreasOpcionais = Annotated[list[UUID], Field(max_length=50)] | None
-
 
 class IdentificacaoEntrada(BaseModel):
     nome: str
@@ -109,8 +105,6 @@ class RegistroDeAtivo(BaseModel):
     respostas_do_registro: dict[str, str | None]
     #: Obrigatório, menos no componente técnico, que é sempre da TI (o caso de uso confere).
     modelo_gestao: str | None = None
-    #: Opcional: o ativo novo não tem vínculo a preservar, então ausente é o mesmo que vazia.
-    areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
@@ -133,7 +127,6 @@ class ClassificacaoEntrada(BaseModel):
 
     respostas_do_registro: dict[str, str | None]
     modelo_gestao: str | None = None
-    areas: AreasOpcionais = None
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.
@@ -163,7 +156,6 @@ class PaisagemEdicao(BaseModel):
     #: Em vez do id: nome (e e-mail, se veio de uma conta). O servidor acha ou cadastra.
     responsavel_tecnico_informado: PessoaNova | None = None
     responsavel_negocio_informado: PessoaNova | None = None
-    areas: list[UUID] | None = None
 
 
 class FuncoesEdicao(BaseModel):
@@ -220,12 +212,6 @@ class TriagemSaida(BaseModel):
     respondida_em: datetime
 
 
-class AreaDoAtivo(BaseModel):
-    id: UUID
-    nome: str
-    principal: bool
-
-
 class PaisagemSaida(BaseModel):
     descricao: str
     situacao: str
@@ -245,7 +231,6 @@ class PaisagemSaida(BaseModel):
     criticidade_origem: str | None
     tolerancia: str | None
     tolerancia_origem: str | None
-    areas: list[AreaDoAtivo]
     hospedagens: list[str]
     hospedagem_confirmada: bool
     #: Onde roda sugerido pela varredura, ainda não confirmado (V2).

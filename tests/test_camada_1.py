@@ -305,15 +305,15 @@ def test_valor_invalido_e_422(cliente, sessao, ficha, campos):
     assert resposta.json()["detalhe"]
 
 
-def test_quem_usa_vazio_salva_e_nao_apaga_as_areas(cliente, sessao, ficha):
+def test_a_ficha_nao_tem_quem_usa_e_recusa_areas(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    antes = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["areas"]
     r = _paisagem(cliente, csrf, ficha, areas=[])
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["areas"] == antes != []
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == "Campo desconhecido: areas."
     lida = cliente.get(f"/api/ativos/{ficha['id']}").json()
+    assert "areas" not in lida["paisagem"]
     nomes = {c["chave"]: c["nome"] for c in lida["camada_1"]}
-    assert nomes["area"] == "Quem usa (áreas)"
+    assert "area" not in nomes
     assert nomes["funcoes"] == "Para que serve (funções de negócio)"
 
 
@@ -474,7 +474,7 @@ def test_o_registro_deixa_trilha_em_todas_as_tabelas(cliente, sessao, ficha):
     tabelas = set(
         sessao.scalars(select(AtivoAuditoria.tabela).where(AtivoAuditoria.ativo_id == ficha["id"]))
     )
-    assert {"ativo", "ativo_area", "ativo_hospedagem", "triagem"} <= tabelas
+    assert {"ativo", "ativo_hospedagem", "triagem"} <= tabelas
 
 
 def test_historico_do_mais_novo_para_o_mais_antigo_e_com_frase(cliente, sessao, ficha):
