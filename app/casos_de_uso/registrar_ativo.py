@@ -517,8 +517,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
 
     sessao.add_all(
-        AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0)
-        for i, area in enumerate(areas or [])
+        AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0) for i, area in enumerate(areas)
     )
     onde_roda = (
         sorted(hospedagens)

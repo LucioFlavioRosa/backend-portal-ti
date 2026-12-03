@@ -378,8 +378,10 @@ def test_corpo_invalido_e_422(cliente, sessao, ajuste):
 
 def test_registra_sem_quem_usa(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    for areas in ([], None):
-        corpo = apoio.corpo_do_registro(apoio.area(sessao).id, areas=areas)
+    for ajuste in ({"areas": []}, {}):
+        corpo = apoio.corpo_do_registro(apoio.area(sessao).id)
+        corpo.pop("areas")
+        corpo |= ajuste
         resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
         assert resposta.status_code == 201, resposta.text
         assert resposta.json()["paisagem"]["areas"] == []

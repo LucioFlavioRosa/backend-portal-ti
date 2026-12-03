@@ -109,7 +109,8 @@ class RegistroDeAtivo(BaseModel):
     respostas_do_registro: dict[str, str | None]
     #: Obrigatório, menos no componente técnico, que é sempre da TI (o caso de uso confere).
     modelo_gestao: str | None = None
-    areas: AreasOpcionais = None
+    #: Opcional: o ativo novo não tem vínculo a preservar, então ausente é o mesmo que vazia.
+    areas: list[UUID] = Field(default_factory=list, max_length=50)
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
