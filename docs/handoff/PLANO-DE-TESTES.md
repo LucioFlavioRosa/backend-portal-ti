@@ -19,7 +19,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|---|
 | regra pura | `tests/test_<regra>.py` sobre `app/dominio/*` | não |
 | caso de uso | contra o Postgres de teste (`painel_tecnologia_teste`, criado e migrado pela suíte) | sim |
-| rota | `TestClient` com `AUTH_MOCK` por papel: quem pode, quem não pode, fora do escopo | sim |
+| rota | `TestClient` com `AUTH_MOCK` por perfil: superusuário, owner do ativo, owner de outro, comum, responsável sem conta, homônimo | sim |
 | propriedade | combinações exaustivas (2.400 do registro, 81 da triagem, 24 natureza × profundidade) | não |
 | conferência da carga | carrega os JSONs de `referencias/` e confere os números | sim |
 | plataforma | os testes copiados do back-reputacional (`ARQUITETURA.md` §1.1) | parte |
@@ -72,7 +72,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | I3 | nomes que citam linguagem não são tecnologia | `test_nome_que_parece_tecnologia.py` |
 | I5 | concluir da fila tira dela e atualiza o Início | `test_concluir_classificacao.py` |
 | I6 | pedido pendente bloqueia o selo | `test_selo.py` |
-| **I8** | **perfis controlam selo, reclassificação e datas** | `test_permissoes_por_rota.py`: a matriz inteira de `API.md` × papéis. **Era a única falha do protótipo** |
+| **I8** | **perfis controlam selo, reclassificação e datas** | `test_permissoes_por_rota.py`: a matriz inteira de `API.md` × perfis, e cada rota de um ativo com owner de verdade. **Era a única falha do protótipo** |
 | J1–J8 | reaproveitamento e derivados | `test_derivados.py` (cada linha da tabela §6.1 e §6.2) |
 | J9 | `a1`, `m1`, `i3` não existem | `test_perguntas_aplicaveis.py` (o seed não as tem) |
 | K1 | plataformas mostram módulos e extensões; módulo novo aparece no pai certo | `test_plataformas.py` |
@@ -163,7 +163,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_reclassificacao.py` (seção dos pedidos de antes) | migration 0038: o pendente vira `arquivado` sem aplicar, com data, motivo e evento no histórico; rodar de novo não repete; aprovado e recusado ficam; o banco recusa arquivado com quem decidiu; a rota de decisão saiu |
 | `test_situacao_de_suporte.py`, `test_ajustes_pos_teste_catalogo.py`, front `tecnologias.test.tsx` | C2: matriz situação de suporte × proposta (só estendido é "evitar"); a 0027 corrige a proposta antiga e não toca na decisão; aviso diferente para proposta e decisão |
 | `test_ajustes_pos_teste_catalogo.py`, front `catalogoPage.test.tsx` | C3: versão com marcador de atualização é 422 (domínio e rota); excluir sem ativos (204, inativa, evento), com ativos (409), sem bandeira (403), versão velha (409); a tela pede confirmação e manda a versão |
-| `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura; convidado de fora sem papel; textos da tela de Acessos |
+| `test_ajustes_pos_teste_acessos.py`, front `grupo.test.tsx`, e2e `grupo-do-entra.spec.ts` | C5: login de membro do grupo entra com Leitura (Comum desde a 0039, `test_perfis.py`); convidado de fora sem papel; textos da tela de Acessos |
 
 ### 3.4.4 Ajustes pós-teste, PR D — acabamento
 
@@ -258,6 +258,14 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 |---|---|
 | `test_camada_1_e_selo_do_refinamento.py` | os seis campos e os opcionais; onde roda "a confirmar" como pendência; "Não sei" vale zero e vira "A confirmar"; pergunta 1 = sim é no mínimo Intermediária; criticidade Alta/Crítica sobe a Básica, com histórico, e não desce; o comando com `--simular`; o selo recusa com pendências; preencher o vazio não derruba o selo e mudar derruba; o link de acesso ou suporte; salvar funções e onde roda confirma |
 | `test_completude.py`, `test_a_profundidade_pela_triagem.py`, `test_selo.py` | as tabelas antigas com a regra nova; `apoio.deixar_aprovavel` completa a ficha antes de aprovar |
+
+### 3.15 Perfis superusuário, comum e owner (0039)
+
+| Arquivo | O que prova |
+|---|---|
+| `test_permissoes_por_rota.py` | toda rota na matriz; cada perfil leva 403 exatamente onde falta a bandeira; os perfis semeados e os papéis antigos inativos; cada rota de escrita de um ativo (paisagem, responsáveis, respostas, funções, hospedagem, dependências, tecnologias, desativação, classificação, reclassificação, exceções, identificadores, divergências, uso, varredura, evidência) para superusuário, owner técnico, owner de negócio, owner de outro ativo, comum, responsável sem conta e homônimo; registrar, sugestões de pessoa e `/eu` |
+| `test_politica.py` | a regra sem banco: superusuário, owner técnico ou de negócio, owner de outro, sem conta, sem perfil ou desativado; o aprovador do selo |
+| `test_perfis.py` | o primeiro superusuário (só sem nenhum ativo, sem caixa, sem voltar depois de removido, recuperação, conta desativada); grupo do Entra vira Comum e externo fica sem; conceder e remover no histórico; ninguém se remove; o último superusuário fica; a 0039 copia o papel e as torres, deixa Comum, roda de novo sem mudar, não mexe em superusuário nem em quem não tem papel, e a aplicação não altera a cópia; a janela do deploy (Comum ativa para o código antigo; o grupo pela função antiga não prende ninguém); a reversão; perguntas restritas só do superusuário; quem registra vira responsável técnico e owner; o histórico da troca de responsável; o relatório |
 
 ## 4. Critério de pronto
 

@@ -1,22 +1,21 @@
-"""I8: a matriz inteira de `API.md` × papéis.
+"""I8: a matriz inteira de `API.md` × perfis (superusuário, comum e owner do ativo).
 
-Era a única falha do protótipo: qualquer pessoa aprovava selo, decidia
-reclassificação e mudava datas. Três conferências:
+Três conferências:
 
 1. toda rota do app está na matriz, e a matriz não tem rota que o app não tenha;
 2. a bandeira que o código cobra na dependência é a da matriz;
-3. cada papel chama as rotas de verdade e leva 403 exatamente onde a matriz diz.
+3. cada perfil chama as rotas de verdade e leva 403 exatamente onde a matriz diz; nas
+   rotas de um ativo, o superusuário, o owner daquele ativo, o owner de outro ativo, o
+   comum, o responsável sem conta e o homônimo.
 
-O selo, a resolução e a correção de divergência e o pedido de reclassificação
-precisam de estado próprio (aprovador, divergência aberta, pedido pendente) e
-têm os testes HTTP de permissão em `test_selo.py` e `test_reclassificacao.py`. A
-evidência, em `test_evidencia_no_blob.py`.
+O selo tem o aprovador como regra e o teste fica no fim deste arquivo e em `test_selo.py`.
 """
 
 # ruff: noqa: F401, F811
 
 import inspect
 import re
+from datetime import date
 from uuid import uuid4
 
 import pytest
@@ -34,37 +33,30 @@ from tests.rotas_do_app import rotas_do_app
 from tests.test_acesso_http import configuracao_real
 from tests.test_camada_1 import _cache_limpo, sessao
 
-# -- os papéis (PERFIS-E-PERMISSOES.md §3) --------------------------------------------
+# -- os perfis (PERFIS-E-PERMISSOES.md §3) --------------------------------------------
 
-_RESPONSAVEL = {"le_inventario", "registra_ativo", "edita_ficha_propria", "resolve_divergencia"}
-PAPEIS: dict[str, set[str]] = {
-    "leitura": {"le_inventario"},
-    "responsavel": _RESPONSAVEL,
-    "gestor_torre": _RESPONSAVEL | {"edita_ficha_da_torre", "define_responsaveis"},
-    "levantamento": _RESPONSAVEL
-    | {"edita_qualquer_ficha", "classifica_fila", "define_responsaveis"},
-    "arquitetura": {
-        "le_inventario",
-        "decide_reclassificacao",
-        "define_radar",
-        "aceita_excecao",
-        "classifica_fila",
-        "mantem_identificadores",
-    },
-    "catalogo": {"le_inventario", "cadastra_tecnologia"},
-    "plataforma": set(BANDEIRAS),
+PERFIS: dict[str, set[str]] = {
+    "superusuario": set(BANDEIRAS),
+    "comum": {"le_inventario"},
 }
-#: `certifica_ficha` vale para todos, menos `levantamento` (§2): quem levanta não certifica.
-for _codigo in PAPEIS:
-    if _codigo != "levantamento":
-        PAPEIS[_codigo].add("certifica_ficha")
+PAPEIS_ANTIGOS = {
+    "leitura",
+    "responsavel",
+    "gestor_torre",
+    "levantamento",
+    "arquitetura",
+    "catalogo",
+    "plataforma",
+}
 
 # -- a matriz (API.md, coluna "Quem") --------------------------------------------------
 
 PUBLICO = "publico"
 LOGADO = "logado"
+#: Superusuário ou owner daquele ativo (`politica.pode_editar_ficha`).
 EDICAO = "edicao"
-DEFINE_RESPONSAVEIS = "define_responsaveis+escopo"
+#: Superusuário ou owner de algum ativo (`registrar_ativo.pode_registrar`).
+REGISTRA = "registra"
 APROVADOR = "aprovador"
 
 MATRIZ: dict[tuple[str, str], str] = {
@@ -85,9 +77,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/organizacao"): "le_inventario",
     ("GET", "/api/pessoas"): "le_inventario",
     # Escrita aqui, e não importada do código: a matriz confere o código, não o repete.
-    ("GET", "/api/organizacao/sugestoes-de-pessoa"): "alguma:"
-    + "administra_dicionarios,define_responsaveis,edita_ficha_propria,"
-    + "edita_ficha_da_torre,edita_qualquer_ficha",
+    # Lista contas com acesso: só quem escolhe responsáveis (superusuário ou owner).
+    ("GET", "/api/organizacao/sugestoes-de-pessoa"): REGISTRA,
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
         for coisa in ("torres", "n2", "pessoas")
@@ -106,26 +97,26 @@ MATRIZ: dict[tuple[str, str], str] = {
         for caixa in ("torres", "n2")
         for metodo, sufixo in (("POST", "/mover"), ("DELETE", ""))
     },
-    ("POST", "/api/registro/identificacao"): "registra_ativo",
-    ("POST", "/api/registro/funil"): "registra_ativo",
-    ("POST", "/api/registro/profundidade"): "registra_ativo",
-    ("POST", "/api/ativos"): "registra_ativo",
+    ("POST", "/api/registro/identificacao"): REGISTRA,
+    ("POST", "/api/registro/funil"): REGISTRA,
+    ("POST", "/api/registro/profundidade"): REGISTRA,
+    ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",
     ("GET", "/api/ativos/{id}"): "le_inventario",
     ("PATCH", "/api/ativos/{id}/paisagem"): EDICAO,
     ("PUT", "/api/ativos/{id}/respostas/{pergunta_id}"): EDICAO,
     ("PUT", "/api/ativos/{id}/funcoes"): EDICAO,
     ("PUT", "/api/ativos/{id}/hospedagem"): EDICAO,
-    ("POST", "/api/ativos/{id}/desativacao"): DEFINE_RESPONSAVEIS,
+    ("POST", "/api/ativos/{id}/desativacao"): EDICAO,
     ("GET", "/api/ativos/{id}/historico"): "le_inventario",
     ("POST", "/api/ativos/{id}/evidencias"): EDICAO,
     ("GET", "/api/ativos/{id}/evidencias/{evidencia_id}"): "le_inventario",
     ("GET", "/api/fila-de-classificacao"): "le_inventario",
-    ("POST", "/api/ativos/{id}/classificacao"): "classifica_fila",
-    ("POST", "/api/ativos/{id}/reclassificacoes"): "registra_ativo+" + EDICAO,
+    ("POST", "/api/ativos/{id}/classificacao"): EDICAO,
+    ("POST", "/api/ativos/{id}/reclassificacoes"): EDICAO,
     ("GET", "/api/reclassificacoes"): "le_inventario",
     ("GET", "/api/ativos/{id}/divergencias"): "le_inventario",
-    ("POST", "/api/ativos/{id}/divergencias/{did}/resolucao"): "resolve_divergencia+" + EDICAO,
+    ("POST", "/api/ativos/{id}/divergencias/{did}/resolucao"): EDICAO,
     ("POST", "/api/ativos/{id}/divergencias/{did}/correcao"): EDICAO,
     ("POST", "/api/ativos/{id}/varredura/confirmacao"): EDICAO,
     ("POST", "/api/ativos/{id}/varredura/descarte"): EDICAO,
@@ -146,11 +137,13 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/tecnologias"): "cadastra_tecnologia",
     ("PATCH", "/api/tecnologias/{tid}"): "cadastra_tecnologia",
     ("DELETE", "/api/tecnologias/{tid}"): "cadastra_tecnologia",
-    ("GET", "/api/ativos/{id}/identificadores"): "mantem_identificadores",
-    ("POST", "/api/ativos/{id}/identificadores"): "mantem_identificadores",
-    ("DELETE", "/api/ativos/{id}/identificadores/{iid}"): "mantem_identificadores",
+    ("GET", "/api/ativos/{id}/identificadores"): EDICAO,
+    ("POST", "/api/ativos/{id}/identificadores"): EDICAO,
+    ("DELETE", "/api/ativos/{id}/identificadores/{iid}"): EDICAO,
+    # O mapa de todos os ativos é global: só o superusuário.
     ("GET", "/api/identificadores"): "mantem_identificadores",
-    ("GET", "/api/identificadores/tipos"): "mantem_identificadores",
+    # Só serve a quem edita identificadores: superusuário ou owner de algum ativo.
+    ("GET", "/api/identificadores/tipos"): REGISTRA,
     ("POST", "/api/importacoes-da-varredura"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura/{iid}"): "importa_varredura",
@@ -158,8 +151,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/importacoes-da-varredura/{iid}/relatorio"): "importa_varredura",
     ("PUT", "/api/tecnologias/{tid}/radar"): "define_radar",
     ("PUT", "/api/ativos/{id}/tecnologias"): EDICAO,
-    ("POST", "/api/ativos/{id}/excecoes"): "aceita_excecao",
-    ("DELETE", "/api/ativos/{id}/excecoes/{eid}"): "aceita_excecao",
+    ("POST", "/api/ativos/{id}/excecoes"): EDICAO,
+    ("DELETE", "/api/ativos/{id}/excecoes/{eid}"): EDICAO,
     **{
         ("GET", f"/api/{tela}"): "le_inventario"
         for tela in (
@@ -179,7 +172,7 @@ MATRIZ: dict[tuple[str, str], str] = {
 
 #: As de acesso conferem dentro da rota, e por isso precisam de corpo válido.
 CORPOS: dict[tuple[str, str], dict] = {
-    ("PUT", "/api/acessos/{id}"): {"papel": "leitura", "versao_vista": None},
+    ("PUT", "/api/acessos/{id}"): {"papel": "comum", "versao_vista": None},
     ("PATCH", "/api/acessos/{id}/situacao"): {"ativo": True},
     ("POST", "/api/acessos/do-diretorio"): {"oid": "fora-do-grupo"},
 }
@@ -215,9 +208,6 @@ def _esperado_na_dependencia(regra: str) -> set[str]:
         return set()
     if regra.startswith("alguma:"):
         return {LOGADO, regra}
-    # Junto com o escopo, que depende da torre do ativo: só dá para conferir na rota.
-    if regra == DEFINE_RESPONSAVEIS:
-        return {LOGADO}
     bandeira = regra.split("+")[0]
     # `administra_acessos` é conferida dentro de cada rota de acesso.
     if bandeira in BANDEIRAS and bandeira != "administra_acessos":
@@ -243,12 +233,20 @@ def test_a_bandeira_cobrada_pelo_codigo_e_a_da_matriz():
     assert divergentes == {}
 
 
-def test_os_papeis_semeados_sao_os_da_documentacao(sessao):
+def test_os_perfis_semeados_sao_os_da_documentacao(sessao):
     semeados = {
         p.codigo: {b for b in BANDEIRAS if getattr(p, b)}
-        for p in sessao.scalars(select(Papel).where(Papel.codigo.in_(PAPEIS)))
+        for p in sessao.scalars(select(Papel).where(Papel.ativo))
     }
-    assert semeados == PAPEIS
+    assert semeados == PERFIS
+
+
+def test_os_papeis_antigos_ficam_inativos_sem_sumir(sessao):
+    antigos = {
+        p.codigo: p.ativo
+        for p in sessao.scalars(select(Papel).where(Papel.codigo.in_(PAPEIS_ANTIGOS)))
+    }
+    assert antigos == dict.fromkeys(PAPEIS_ANTIGOS, False)
 
 
 # -- 3: cada papel, de verdade -------------------------------------------------------
@@ -270,8 +268,8 @@ def _url(caminho: str) -> str:
     return re.sub(r"\{[^}]+\}", lambda _: str(uuid4()), caminho)
 
 
-@pytest.mark.parametrize("papel", [*PAPEIS, None])
-def test_cada_papel_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, papel):
+@pytest.mark.parametrize("papel", [*PERFIS, None])
+def test_cada_perfil_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, papel):
     csrf = apoio.entra(cliente, apoio.usuario_com_papel(sessao, papel))
     erradas = {}
     for (metodo, caminho), regra in sorted(MATRIZ.items()):
@@ -281,7 +279,7 @@ def test_cada_papel_leva_403_exatamente_onde_falta_a_bandeira(cliente, sessao, p
         resposta = cliente.request(
             metodo, _url(caminho), json=CORPOS.get((metodo, caminho), {}), headers=csrf
         )
-        pode = papel is not None and bool(bandeiras & PAPEIS[papel])
+        pode = papel is not None and bool(bandeiras & PERFIS[papel])
         # Para quem pode, a autorização roda antes de validar caminho e corpo: o 404 ou o
         # 422 que vier depois prova que ela deixou passar. Para quem não pode, o 403
         # precisa ser o da bandeira, e não de CSRF, conta ou escopo.
@@ -310,37 +308,56 @@ def _motivo_esperado(regra: str, papel: str | None) -> str:
     return f"permissão {regra}"
 
 
-# -- 3: edição da ficha, com ativo e escopo de verdade ---------------------------------
+# -- 3: as rotas de um ativo, com owner de verdade -------------------------------------
 
-PODE_EDITAR = {"responsavel_da_ficha", "gestor_da_torre", "levantamento", "plataforma"}
-PODE_DEFINIR = {"gestor_da_torre", "levantamento", "plataforma"}
+#: Quem altera o ativo: o superusuário e os dois owners (técnico e de negócio).
+PODEM = {"superusuario", "owner_tecnico", "owner_de_negocio"}
 CASOS = [
-    "leitura",
-    "arquitetura",
-    "catalogo",
-    "responsavel_alheio",
-    "responsavel_da_ficha",
-    "gestor_da_torre",
-    "gestor_de_outra_torre",
-    "levantamento",
-    "plataforma",
+    *sorted(PODEM),
+    "owner_de_outro_ativo",
+    "comum",
+    "responsavel_sem_conta",
+    "homonimo",
 ]
-EDICOES = {
-    "paisagem": ("PATCH", "paisagem", PODE_EDITAR),
-    "respostas": ("PUT", "respostas/{q}", PODE_EDITAR),
-    "funcoes": ("PUT", "funcoes", PODE_EDITAR),
-    "hospedagem": ("PUT", "hospedagem", PODE_EDITAR),
-    "dependencias": ("PUT", "dependencias", PODE_EDITAR),
-    "tecnologias": ("PUT", "tecnologias", PODE_EDITAR),
-    "desativacao": ("POST", "desativacao", PODE_DEFINIR),
+#: rota -> (método, sufixo). Corpos válidos: a autorização do caso de uso vem depois do
+#: corpo, e um 422 de corpo esconderia o 403.
+ROTAS_DO_ATIVO = {
+    "paisagem": ("PATCH", "paisagem"),
+    "responsaveis": ("PATCH", "paisagem"),
+    "respostas": ("PUT", "respostas/{q}"),
+    "funcoes": ("PUT", "funcoes"),
+    "hospedagem": ("PUT", "hospedagem"),
+    "dependencias": ("PUT", "dependencias"),
+    "tecnologias": ("PUT", "tecnologias"),
+    "desativacao": ("POST", "desativacao"),
+    "classificacao": ("POST", "classificacao"),
+    "reclassificacoes": ("POST", "reclassificacoes"),
+    "excecoes": ("POST", "excecoes"),
+    "revogar_excecao": ("DELETE", "excecoes/{uuid}"),
+    "identificadores": ("POST", "identificadores"),
+    "ler_identificadores": ("GET", "identificadores"),
+    "remover_identificador": ("DELETE", "identificadores/{uuid}"),
+    "resolucao": ("POST", "divergencias/x/resolucao"),
+    "correcao": ("POST", "divergencias/x/correcao"),
+    "uso": ("PUT", "uso"),
+    "confirmacao": ("POST", "varredura/confirmacao"),
+    "descarte": ("POST", "varredura/descarte"),
+}
+CLASSIFICACAO = {
+    "respostas_do_registro": {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
+    "modelo_gestao": "ti",
+    "produto": {"produto": "nao"},
+    "triagem": ["sim", "nao", "nao_sei", "nao"],
 }
 
 
-def _corpo(rota: str, versao: int) -> dict:
+def _corpo(rota: str, versao: int, quem: str) -> dict | None:
+    item = [{"alvo": "resposta", "ref": "s4"}]
     return {
         "paisagem": {"versao": versao, "descricao": "Descrição pela matriz de permissões"},
+        "responsaveis": {"versao": versao, "responsavel_negocio_id": None},
         "respostas": {"valor": None, "nao_sei": False, "versao": 0},
-        "funcoes": {"versao": versao, "funcoes": [], "funcoes_confirmadas": False},
+        "funcoes": {"versao": versao, "funcoes": ["P001"], "funcoes_confirmadas": True},
         "hospedagem": {"versao": versao, "hospedagens": ["saas"], "hospedagem_confirmada": False},
         "dependencias": {
             "versao": versao,
@@ -352,52 +369,119 @@ def _corpo(rota: str, versao: int) -> dict:
         },
         "tecnologias": {"versao": versao, "tecnologias": []},
         "desativacao": {"versao": versao},
-    }[rota]
+        "classificacao": CLASSIFICACAO,
+        "reclassificacoes": CLASSIFICACAO,
+        "excecoes": {
+            "tecnologia_id": str(uuid4()),
+            "valida_ate": date(2030, 1, 1).isoformat(),
+            "justificativa": "Exceção pedida pela matriz de permissões",
+        },
+        "identificadores": {"tipo": "azure_tag_aplicacao", "valor": f"MATRIZ-{quem}"},
+        "resolucao": {"assinatura": "x", "justificativa": "Justificativa pela matriz"},
+        "correcao": {"opcao": "x"},
+        "uso": {"sem_uso_90d": False, "versao": 0},
+        "confirmacao": {"versao": versao, "todos": True},
+        "descarte": {"versao": versao, "itens": item},
+    }.get(rota)
 
 
-def _quem(sessao, caso: str, torre: str, outra: str, dono):
-    if caso == "responsavel_da_ficha":
-        return dono
-    if caso.startswith("gestor"):
-        u = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
-        sessao.execute(
-            text(
-                "insert into usuario_escopo (usuario_id, dimensao, valor) values (:u, 'torre', :t)"
-            ),
-            {"u": u.id, "t": torre if caso == "gestor_da_torre" else outra},
+def _cenario(cliente, sessao, caso: str):
+    """Um ativo com os dois owners e quem pede, conforme o caso. Devolve a ficha e quem."""
+    su = apoio.usuario_com_papel(sessao, "superusuario")
+    admin = apoio.entra(cliente, su)
+    tecnico = apoio.usuario_com_papel(sessao, "comum")
+    negocio = apoio.usuario_com_papel(sessao, "comum")
+    quem = apoio.usuario_com_papel(sessao, "comum")
+    quem.nome = f"Fulano {uuid4().hex[:6]}"
+    sessao.flush()
+    p_tecnico = apoio.pessoa(sessao, usuario=tecnico)
+    p_negocio = apoio.pessoa(sessao, usuario=negocio)
+    if caso == "responsavel_sem_conta":
+        # O responsável de negócio tem o nome de quem pede, mas nenhuma conta ligada.
+        p_negocio = apoio.pessoa(sessao, nome=quem.nome)
+    if caso == "homonimo":
+        # O técnico tem o mesmo nome de quem pede, mas é outra conta.
+        tecnico.nome = quem.nome
+        p_tecnico.nome = quem.nome
+        sessao.flush()
+    ficha = apoio.registrar(cliente, admin)
+    ficha = cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={
+            "versao": ficha["versao"],
+            "responsavel_tecnico_id": str(p_tecnico.id),
+            "responsavel_negocio_id": str(p_negocio.id),
+        },
+        headers=admin,
+    ).json()
+    if caso == "owner_de_outro_ativo":
+        outro = apoio.registrar(cliente, admin)
+        cliente.patch(
+            f"/api/ativos/{outro['id']}/paisagem",
+            json={
+                "versao": outro["versao"],
+                "responsavel_tecnico_id": str(apoio.pessoa(sessao, usuario=quem).id),
+            },
+            headers=admin,
         )
-        return u
-    papel = "responsavel" if caso == "responsavel_alheio" else caso
-    return apoio.usuario_com_papel(sessao, papel, irrestrito=papel != "responsavel")
+    pede = {
+        "superusuario": su,
+        "owner_tecnico": tecnico,
+        "owner_de_negocio": negocio,
+    }.get(caso, quem)
+    return ficha, pede
 
 
 @pytest.mark.parametrize("caso", CASOS)
-@pytest.mark.parametrize("rota", EDICOES)
-def test_edicao_da_ficha_segue_dono_escopo_e_papel(cliente, sessao, rota, caso):
-    torre, outra = apoio.torre(sessao), apoio.torre(sessao)
-    dono = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
-    pessoa = apoio.pessoa(sessao, usuario=dono)
-    plataforma = apoio.entra_com_papel(cliente, sessao)
-    ficha = apoio.registrar(cliente, plataforma, apoio.area(sessao).id, torre_id=torre.id)
-    ficha = cliente.patch(
-        f"/api/ativos/{ficha['id']}/paisagem",
-        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(pessoa.id)},
-        headers=plataforma,
-    ).json()
+@pytest.mark.parametrize("rota", ROTAS_DO_ATIVO)
+def test_rota_do_ativo_so_para_superusuario_e_owner(cliente, sessao, rota, caso):
+    ficha, pede = _cenario(cliente, sessao, caso)
     livre = next(
         p["id"] for c in ficha["camadas"] for p in c["perguntas"] if not p["motivo_da_dispensa"]
     )
-
     limpar_todos()
-    csrf = apoio.entra(cliente, _quem(sessao, caso, torre.id, outra.id, dono))
-    metodo, sufixo, podem = EDICOES[rota]
+    csrf = apoio.entra(cliente, pede)
+    metodo, sufixo = ROTAS_DO_ATIVO[rota]
+    caminho = sufixo.replace("{q}", livre).replace("{uuid}", str(uuid4()))
     resposta = cliente.request(
         metodo,
-        f"/api/ativos/{ficha['id']}/{sufixo.replace('{q}', livre)}",
-        json=_corpo(rota, ficha["versao"]),
+        f"/api/ativos/{ficha['id']}/{caminho}",
+        json=_corpo(rota, ficha["versao"], caso),
         headers=csrf,
     )
-    if caso in podem:
+    if caso in PODEM:
         assert resposta.status_code != 403, resposta.text
     else:
         assert resposta.status_code == 403, resposta.text
+        assert "Só os responsáveis deste ativo" in resposta.json()["detalhe"]
+
+
+@pytest.mark.parametrize("caso", CASOS)
+def test_evidencia_so_para_superusuario_e_owner(cliente, sessao, caso):
+    ficha, pede = _cenario(cliente, sessao, caso)
+    limpar_todos()
+    csrf = apoio.entra(cliente, pede)
+    resposta = cliente.post(
+        f"/api/ativos/{ficha['id']}/evidencias",
+        data={"pergunta_id": "i10"},
+        files={"arquivo": ("x.txt", b"conteudo", "text/plain")},
+        headers=csrf,
+    )
+    assert (resposta.status_code == 403) == (caso not in PODEM), resposta.text
+
+
+@pytest.mark.parametrize("caso", CASOS)
+def test_registrar_e_escolher_responsavel_so_superusuario_e_owner_de_algum(cliente, sessao, caso):
+    _ficha, pede = _cenario(cliente, sessao, caso)
+    limpar_todos()
+    csrf = apoio.entra(cliente, pede)
+    # O owner de outro ativo também já responde por algum: registra.
+    registra = caso in PODEM | {"owner_de_outro_ativo"}
+    registro = cliente.post("/api/ativos", json=apoio.corpo_do_registro(), headers=csrf)
+    sugestoes = cliente.get("/api/organizacao/sugestoes-de-pessoa", headers=csrf)
+    tipos = cliente.get("/api/identificadores/tipos", headers=csrf)
+    eu = cliente.get("/api/eu").json()
+    assert (registro.status_code == 201) == registra, registro.text
+    assert (sugestoes.status_code == 200) == registra, sugestoes.text
+    assert (tipos.status_code == 200) == registra, tipos.text
+    assert eu["bandeiras"]["registra_ativo"] == registra

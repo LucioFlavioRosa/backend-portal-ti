@@ -47,7 +47,7 @@ def adm(cliente, sessao):
 def test_lista_diz_o_que_cada_membro_ja_e_no_portal(cliente, sessao, grupo, adm):
     m1, m2, m3 = grupo.lista
     sessao.add(Pessoa(nome="Já cadastrada", email=m1.email.upper(), versao=1))
-    u = apoio.usuario_com_papel(sessao, "leitura")
+    u = apoio.usuario_com_papel(sessao, "comum")
     u.entra_object_id, u.email = m2.oid, m2.email
     sessao.flush()
 
@@ -65,7 +65,7 @@ def test_lista_diz_o_que_cada_membro_ja_e_no_portal(cliente, sessao, grupo, adm)
 def test_quem_trocou_de_email_no_entra_continua_cadastrado(cliente, sessao, grupo, adm):
     """A pessoa está ligada ao usuário do mesmo `oid`, com o e-mail antigo."""
     m2 = grupo.lista[1]
-    u = apoio.usuario_com_papel(sessao, "leitura")
+    u = apoio.usuario_com_papel(sessao, "comum")
     u.entra_object_id = m2.oid
     sessao.flush()
     p = Pessoa(nome="Nome antigo", email=f"antigo.{u.email}", usuario_id=u.id, versao=1)
@@ -81,7 +81,7 @@ def test_quem_trocou_de_email_no_entra_continua_cadastrado(cliente, sessao, grup
 
 def test_conta_de_mesmo_email_e_outro_oid_nao_e_o_membro(cliente, sessao, grupo, adm):
     m1 = grupo.lista[0]
-    outra = apoio.usuario_com_papel(sessao, "leitura")
+    outra = apoio.usuario_com_papel(sessao, "comum")
     outra.email = m1.email
     sessao.flush()
     [x] = [x for x in cliente.get("/api/diretorio/membros").json() if x["oid"] == m1.oid]
@@ -113,10 +113,10 @@ def test_graph_fora_do_ar_vira_503_com_frase_para_gente(cliente, adm):
 def test_cadastrar_todos_nao_duplica_e_liga_quem_ja_entrou(cliente, sessao, grupo, adm):
     m1, m2, m3 = grupo.lista
     sessao.add(Pessoa(nome="Já cadastrada", email=m1.email, versao=1))
-    u = apoio.usuario_com_papel(sessao, "leitura")
+    u = apoio.usuario_com_papel(sessao, "comum")
     u.entra_object_id, u.email = m2.oid, m2.email
     # Mesmo e-mail, outro `oid`: outra conta. Ligar por e-mail daria a pessoa a ela.
-    outra = apoio.usuario_com_papel(sessao, "leitura")
+    outra = apoio.usuario_com_papel(sessao, "comum")
     outra.email = m3.email
     sessao.flush()
 
@@ -162,7 +162,7 @@ def test_conceder_antes_do_login_e_o_login_chega_com_o_papel(cliente, sessao, gr
     )
 
     concedido = cliente.put(
-        f"/api/acessos/{usuario_id}", json={"papel": "leitura", "versao_vista": None}, headers=adm
+        f"/api/acessos/{usuario_id}", json={"papel": "comum", "versao_vista": None}, headers=adm
     )
     assert concedido.status_code == 204, concedido.text
     assert m1.oid not in {x["oid"] for x in cliente.get("/api/acessos/diretorio").json()}
@@ -171,7 +171,7 @@ def test_conceder_antes_do_login_e_o_login_chega_com_o_papel(cliente, sessao, gr
     limpar_todos()
     entrou = provisionar(sessao, entra_object_id=m1.oid, email=m1.email, nome=m1.nome)
     assert str(entrou.id) == usuario_id
-    assert entrou.papel is not None and entrou.papel.codigo == "leitura"
+    assert entrou.papel is not None and entrou.papel.codigo == "comum"
 
 
 def test_preparar_de_novo_devolve_o_mesmo_usuario(cliente, grupo, adm):
@@ -198,10 +198,10 @@ def test_preparar_quem_nao_e_do_grupo_ou_tem_email_de_outra_conta(cliente, sessa
 @pytest.mark.parametrize(
     ("metodo", "rota", "corpo", "papel_sem", "papel_com"),
     [
-        ("GET", "/api/diretorio/membros", None, "gestor_torre", "plataforma"),
-        ("POST", "/api/organizacao/pessoas/do-diretorio", {}, "gestor_torre", "plataforma"),
-        ("GET", "/api/acessos/diretorio", None, "arquitetura", "plataforma"),
-        ("POST", "/api/acessos/do-diretorio", {"oid": "x"}, "arquitetura", "plataforma"),
+        ("GET", "/api/diretorio/membros", None, "comum", "superusuario"),
+        ("POST", "/api/organizacao/pessoas/do-diretorio", {}, "comum", "superusuario"),
+        ("GET", "/api/acessos/diretorio", None, "comum", "superusuario"),
+        ("POST", "/api/acessos/do-diretorio", {"oid": "x"}, "comum", "superusuario"),
     ],
 )
 def test_so_quem_administra_ve_e_mexe_no_grupo(

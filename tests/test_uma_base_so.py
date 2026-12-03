@@ -794,7 +794,7 @@ def test_toda_tela_pede_sessao(cliente, rota):
 
 @pytest.mark.parametrize("rota", TELAS)
 def test_quem_so_le_ve_todas_as_telas(cliente, sessao, rota):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(rota).status_code == 200
 
 

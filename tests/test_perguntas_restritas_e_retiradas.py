@@ -31,7 +31,7 @@ def _responder(cliente, csrf, a, pid, **corpo):  # noqa: F811
 
 def _responsavel_da_ficha(cliente, sessao, a, csrf):  # noqa: F811
     """Quem edita só a própria ficha, sem papel de Arquitetura nem Plataforma."""
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     atual = cliente.get(f"/api/ativos/{a['id']}").json()
     r = cliente.patch(
@@ -105,7 +105,7 @@ def test_gravar_restrita_com_o_papel_vale(cliente, sessao):  # noqa: F811
 
 def test_i9_so_a_plataforma(cliente, sessao):  # noqa: F811
     a, _ = _profunda(cliente, sessao)
-    arquitetura = apoio.entra_com_papel(cliente, sessao, "arquitetura")
+    arquitetura = apoio.entra_com_papel(cliente, sessao, "comum")
     assert "i9" not in _perguntas(cliente.get(f"/api/ativos/{a['id']}").json())
     assert _responder(cliente, arquitetura, a, "i9", valor="Risco").status_code == 403
 
@@ -195,7 +195,7 @@ def test_critico_na_intermediaria_pede_i5_e_i8(cliente, sessao):  # noqa: F811
 
 
 def test_o_catalogo_so_traz_a_restrita_para_quem_ve(cliente, sessao):  # noqa: F811
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     ids = {p["id"] for p in cliente.get("/api/perguntas").json()}
     assert not ids & {"d4", "o10", "i9", "c2", "i2"}
     assert "o4" in ids

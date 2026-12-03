@@ -43,10 +43,7 @@ from app.dominio.classificacao import falta_saber, produto_vigente
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import (
-    exigir_no_escopo,
-    exigir_pedir_reclassificacao,
-)
+from app.dominio.politica import exigir_edicao_da_ficha
 from app.esquemas.ativos import ClassificacaoEntrada, Ficha, PedidoEntrada
 from app.esquemas.classificacao import (
     ItemDaFila,
@@ -187,7 +184,7 @@ def listar_fila(sessao: Session) -> list[ItemDaFila]:
 
 def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_no_escopo(autor, a.torre_id)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     if not esta_na_fila(a):
         raise Conflito(FORA_DA_FILA)
     calc = calcular_classificacao(
@@ -289,7 +286,7 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
         RegraViolada: a reclassificação leva os sistemas que usam o componente.
     """
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     if dados.sistemas_que_usam:
         raise RegraViolada(
             "A reclassificação não leva os sistemas que usam o componente: "
@@ -324,7 +321,7 @@ def reclassificar_pela_divergencia(
         NaoAutorizado: quem chama não pode reclassificar este ativo.
         RegraViolada: o ativo não tem triagem para completar.
     """
-    exigir_pedir_reclassificacao(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     guardadas = dict(a.respostas_do_registro or {})
     produto = produto_vigente(guardadas.pop("produto", None) or {})
     vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencias import exigir_bandeira
+from app.api.dependencias import QuemEOwner, UsuarioLogado, exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import consultar_identificadores, manter_identificadores
 from app.dominio.identidade import UsuarioAtual
@@ -22,29 +22,33 @@ from app.esquemas.identificadores import (
 
 rotas = APIRouter(prefix="/api", tags=["identificadores técnicos"])
 
+#: O mapa de todos os identificadores é global: só o superusuário.
 QuemMantem = Annotated[UsuarioAtual, Depends(exigir_bandeira("mantem_identificadores"))]
 
 
 @rotas.get("/identificadores/tipos")
-def tipos(sessao: SessaoDoPedido, _usuario: QuemMantem) -> list[TipoDeIdentificadorSaida]:
-    """Fora de `/api/dicionarios`, que todos leem: quem não tem a bandeira não sabe que existe."""
+def tipos(sessao: SessaoDoPedido, _usuario: QuemEOwner) -> list[TipoDeIdentificadorSaida]:
+    """Lista os tipos de identificador técnico (hostname, IP, código) para escolher no ativo.
+
+    Para quem pode ter identificadores a editar: superusuário ou owner de algum ativo.
+    """
     return consultar_identificadores.tipos(sessao)
 
 
 @rotas.get("/ativos/{id}/identificadores")
-def listar(sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID) -> list[IdentificadorSaida]:
-    return manter_identificadores.listar(sessao, id)
+def listar(sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID) -> list[IdentificadorSaida]:
+    return manter_identificadores.listar(sessao, id, usuario)
 
 
 @rotas.post("/ativos/{id}/identificadores", status_code=status.HTTP_201_CREATED)
 def adicionar(
-    sessao: SessaoDoPedido, usuario: QuemMantem, id: UUID, dados: IdentificadorEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: IdentificadorEntrada
 ) -> IdentificadorCriado:
     return manter_identificadores.adicionar(sessao, id, dados, usuario)
 
 
 @rotas.delete("/ativos/{id}/identificadores/{iid}", status_code=status.HTTP_204_NO_CONTENT)
-def remover(sessao: SessaoDoPedido, usuario: QuemMantem, id: UUID, iid: UUID) -> None:
+def remover(sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, iid: UUID) -> None:
     manter_identificadores.remover(sessao, id, iid, usuario)
 
 

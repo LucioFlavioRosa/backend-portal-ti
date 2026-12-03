@@ -9,21 +9,48 @@ A infra está no Terraform de `infra-painel-tecnologia`. `azure-pipelines.yml` f
 3. Preencha `entra_client_id` no `terraform.tfvars` e rode `terraform apply` de novo.
 4. Publique as imagens e aponte os apps com os comandos de `terraform output comandos`.
 5. Dispare as migrations: `az containerapp job start -g <rg> -n caj-migracoes-painel-tec-dev`.
-6. Entre pelo SSO e conceda o papel ao primeiro administrador.
+6. Configure `SUPERUSUARIO_INICIAL_EMAIL` no Container App da API e entre pelo SSO com essa conta.
 
-## Primeiro administrador
+## Primeiro superusuário
 
-O primeiro login cria o usuário sem papel. Depois dele, rode como administrador Entra do Postgres:
+`SUPERUSUARIO_INICIAL_EMAIL` (variável do Container App da API) é o e-mail da conta que
+vira superusuário no login, sem diferença de maiúsculas, **só enquanto não houver nenhum
+superusuário ativo**. Depois disso a variável não promove ninguém, e remover o perfil de
+uma conta não a faz voltar. Os demais perfis se concedem pela administração de acessos.
 
-```sql
-update usuario
-   set papel_id = (select id from papel where codigo = 'plataforma'),
-       acesso_irrestrito = true,
-       papel_concedido_em = clock_timestamp()
- where email = '<e-mail da pessoa>';
-```
+**Recuperação:** se não sobrar nenhum superusuário ativo, aponte a variável para uma conta
+de confiança, reinicie a revisão e entre com ela.
 
-Os demais acessos se concedem pela administração de acessos.
+## Implantação da 0039 (perfis superusuário, comum e owner)
+
+**Antes:** rode `python -m app.comandos.relatorio_de_perfis` (só lê) para ver o papel
+antigo e o perfil novo de cada pessoa e quantos ativos estão sem responsável com conta.
+Configure `SUPERUSUARIO_INICIAL_EMAIL` **antes** de apontar o app para a imagem nova.
+
+**A janela.** O pipeline roda as migrations e só depois aponta o app; entre os dois, e até
+a revisão nova assumir (Container Apps troca a revisão em poucos minutos), o **código
+antigo** atende com o **banco novo**:
+
+- quem tinha papel antigo já é **Comum**, que está ativa: continua entrando e lendo, mas
+  **ninguém edita** (nenhum superusuário existe ainda, e o código antigo não conhece owner);
+- quem tinha o papel antigo no cache de autorização (até 5 minutos) ainda pode gravar com
+  ele nesse intervalo;
+- quem entra pela primeira vez pelo grupo do Entra fica sem perfil (a função antiga procura
+  a Leitura, que está inativa) e recebe Comum no login seguinte, já com o código novo;
+- as perguntas restritas somem para todos, porque o código antigo só as mostra a
+  `arquitetura` e `plataforma`.
+
+Ninguém perde a **leitura** na janela. A **escrita** fica parada até o código novo subir
+e a conta de `SUPERUSUARIO_INICIAL_EMAIL` entrar; depois disso, os owners editam os
+próprios ativos, e os ativos sem responsável com conta só o superusuário edita até alguém
+preencher os responsáveis.
+
+**Se o app não subir** (as migrations passaram e a imagem nova falhou), o código antigo
+segue no ar só com leitura. Ou se corrige e se implanta de novo, ou se volta atrás com
+`scripts/reverter_0039.sql`, como administrador do Postgres: reativa os papéis antigos,
+devolve a cada pessoa que está como Comum o papel e as torres que tinha (pela cópia em
+`papel_atribuicao_anterior`) e devolve as perguntas restritas a quem as lia. Quem já
+tinha virado superusuário continua. Nada se apaga, e o script pode rodar de novo.
 
 ## Grupo do Entra ID
 

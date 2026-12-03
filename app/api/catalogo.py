@@ -30,7 +30,6 @@ rotas = APIRouter(prefix="/api", tags=["catálogo de tecnologias"])
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 QuemCadastra = Annotated[UsuarioAtual, Depends(exigir_bandeira("cadastra_tecnologia"))]
 QuemDefineRadar = Annotated[UsuarioAtual, Depends(exigir_bandeira("define_radar"))]
-QuemAceitaExcecao = Annotated[UsuarioAtual, Depends(exigir_bandeira("aceita_excecao"))]
 
 
 @rotas.get("/tecnologias")
@@ -95,13 +94,13 @@ def ligar(
 
 @rotas.post("/ativos/{id}/excecoes", status_code=status.HTTP_201_CREATED)
 def aceitar_excecao(
-    sessao: SessaoDoPedido, usuario: QuemAceitaExcecao, id: UUID, dados: ExcecaoEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: ExcecaoEntrada
 ) -> Ficha:
     return manter_catalogo.aceitar_excecao(sessao, id, dados, usuario)
 
 
 @rotas.delete("/ativos/{id}/excecoes/{eid}")
 def revogar_excecao(
-    sessao: SessaoDoPedido, usuario: QuemAceitaExcecao, id: UUID, eid: UUID
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, eid: UUID
 ) -> Ficha:
     return manter_catalogo.revogar_excecao(sessao, id, eid, usuario)

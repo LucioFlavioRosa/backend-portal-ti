@@ -38,7 +38,7 @@ def test_c5_membro_do_grupo_entra_com_leitura(com_grupo, sessao, marca, monkeypa
     r = _chamar_callback(com_grupo, monkeypatch, identidade)
     assert r.status_code in (302, 303, 307), r.text
     assert "erro=" not in r.headers["location"]
-    assert _papel(sessao, email) == "leitura"
+    assert _papel(sessao, email) == "comum"
 
 
 def test_c5_convidado_de_fora_entra_sem_papel(com_grupo, sessao, marca, monkeypatch):

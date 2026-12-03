@@ -23,8 +23,11 @@ O corpo de erro é `{"detalhe": "<frase>", "campo": "<opcional>", "referencia": 
 
 **Escrita** exige `X-CSRF-Token`. `PATCH` exige `versao` no corpo.
 
-A coluna "Quem" usa as bandeiras de `PERFIS-E-PERMISSOES.md`. `le` =
-`le_inventario`.
+A coluna "Quem" usa os perfis de `PERFIS-E-PERMISSOES.md`: `le` = qualquer perfil
+(`le_inventario`, o comum já tem); uma bandeira = só o superusuário (é ele quem tem as
+outras); **edição** = superusuário ou owner **daquele** ativo (responsável técnico ou de
+negócio com conta ligada); **owner** = superusuário ou owner de **algum** ativo. A
+escrita sempre confere no servidor; se a permissão não puder ser calculada, nega.
 
 ## Plataforma (reaproveitado)
 
@@ -74,7 +77,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
-| GET | `/api/organizacao/sugestoes-de-pessoa?q=` | qualquer uma de `administra_dicionarios`, `define_responsaveis`, `edita_ficha_propria`, `edita_ficha_da_torre`, `edita_qualquer_ficha` | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia |
+| GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia |
 
 ## Registro (o assistente de 6 passos)
 
@@ -83,10 +86,10 @@ O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| POST | `/api/registro/identificacao` | `registra_ativo` | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
-| POST | `/api/registro/funil` | `registra_ativo` | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
-| POST | `/api/registro/profundidade` | `registra_ativo` | `{triagem: [4], respostas_do_registro?, modelo_gestao?, hospedagens?, ferramenta_id?}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo, campos_da_camada_1, perguntas_obrigatorias}`. Os dois últimos são contados para o contexto mandado (README de refinamento de campos, PR 4): "Ficha intermediária: 6 campos e 5 perguntas" | |
-| POST | `/api/ativos` | `registra_ativo` | **conclui o registro.** O corpo e a resposta estão abaixo |
+| POST | `/api/registro/identificacao` | owner | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}` |
+| POST | `/api/registro/funil` | owner | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
+| POST | `/api/registro/profundidade` | owner | `{triagem: [4], respostas_do_registro?, modelo_gestao?, hospedagens?, ferramenta_id?}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo, campos_da_camada_1, perguntas_obrigatorias}`. Os dois últimos são contados para o contexto mandado (README de refinamento de campos, PR 4): "Ficha intermediária: 6 campos e 5 perguntas" | |
+| POST | `/api/ativos` | owner | **conclui o registro.** Quem registra vira o responsável técnico, e portanto owner (com a pessoa do mesmo e-mail, ou uma nova ligada à conta). O corpo e a resposta estão abaixo |
 
 Corpo do `POST /api/ativos`:
 
@@ -137,8 +140,8 @@ depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422. No 
 reclassificação, não (422, P36). A prévia aceita `produto` e conta `p1`/`p2` quando é produto
 digital; ferramenta descontinuada é ignorada nela.
 
-`torre_id` é opcional, como no protótipo: fora do escopo de quem registra é 403, e sem ele a
-torre vem depois, por quem tem `define_responsaveis` (P14 de `PENDENCIAS.md`). O funil aceita
+`torre_id` é opcional, como no protótipo: sem ele, a torre vem depois, por quem edita o
+ativo (P14 de `PENDENCIAS.md`). O funil aceita
 também `antes` e `ultima`, de onde sai `descartadas_pela_ultima`.
 
 `funcoes`: as funções de negócio, caixas do Mapa de Capabilities (ids de `GET /api/funcoes`). Fora do
@@ -167,26 +170,27 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/ativos?torre=&situacao=&natureza=&camada=&hospedagem=&q=&pagina=` | `le` | lista da base (§13 das regras), com resumo: natureza, gestão, profundidade, completude, selo, pendências, divergências. Também `limite`, para quem só escolhe um ativo. Sem recorte, traz todas as situações. `plataforma=true` (ajustes pós-teste, D6) deixa só quem pode ser plataforma — fora módulo, extensão, dados e quem ainda não tem natureza —, com componentes e produtos de mercado primeiro, antes do `limite` |
-| GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente, o nome dos responsáveis e do sistema principal, e `permissoes: {editar_ficha, definir_responsaveis}`, que valem para quem pediu. **Refinamento de campos (PR 2):** pergunta retirada não vem; restrita só vem para os papéis de `restrita_a`, com `restrita: true`, e nunca é obrigatória. Cada pergunta traz também `complemento`, `rotulo_do_complemento` e `aceita_evidencia`. **PR 3:** pergunta herdada do sistema principal ou da plataforma traz `herdada_de_id` e `herdada_de_nome`, com a resposta do pai (lida na hora) e `motivo_da_dispensa` "herda de <nome>"; `paisagem.criticidade_origem = derivada` é a proposta que sai da triagem. A tela usa para esconder o que não pode; a escrita confere de novo |
-| PATCH | `/api/ativos/{id}/paisagem` | edição* | edita os campos da Camada 1; mudar responsáveis, torre ou N2 exige também `define_responsaveis`. O responsável vai por id (`responsavel_tecnico_id`) **ou** por nome (`responsavel_tecnico_informado: {nome, email?}`; os dois juntos é 422): com e-mail, usa a pessoa desse e-mail ou a cadastra ligada à conta; sem e-mail, usa a pessoa de mesmo nome (sem acento nem caixa) ou a cadastra só com o nome; dois homônimos é 422 "escolha na lista". A pessoa só é cadastrada depois de conferida a permissão. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `camada_arquitetura`, `pai_id` e `triagem` (422 "A classificação muda por pedido de reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
-| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição* | **Refinamento de campos (PR 2):** pergunta retirada é 422 ("saiu da ficha"); restrita sem o papel de `restrita_a` é 403; `numero` (o5) aceita só inteiro, com ou sem separador de milhar, e grava o número limpo (422 com texto); `sim_nao` aceita só as opções da pergunta; `complemento` só nas que têm `rotulo_do_complemento` (senão 422) e só fica gravado com "Sim". `{valor, nao_sei, versao, complemento?}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
-| PUT | `/api/ativos/{id}/funcoes` | edição* | funções de negócio e `funcoes_confirmadas`; fora do componente, lista vazia é 422 |
-| PUT | `/api/ativos/{id}/hospedagem` | edição* | lista de hospedagens e `hospedagem_confirmada` |
-| POST | `/api/ativos/{id}/desativacao` | `define_responsaveis` + escopo | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). **Descontinuar é definitivo** (P23): `PATCH .../paisagem` com outra situação num ativo descontinuado é 422 |
+| GET | `/api/ativos/{id}` | `le` | a **ficha inteira**: dados da Camada 1 com a situação de cada campo (`ok`/`proposta`/`falta`/`na`, quem responde), classificação, triagem vigente com origens, camadas 2–5 com as perguntas **já resolvidas para este ativo**, respostas e origens, pendências, completude, divergências abertas, selo, tecnologias e situação de suporte, dependências, pedido de reclassificação pendente, o nome dos responsáveis e do sistema principal, e `permissoes: {editar_ficha, definir_responsaveis, ...}`, que valem para quem pediu (todas iguais: superusuário ou owner). **Refinamento de campos (PR 2):** pergunta retirada não vem; restrita só vem para o superusuário (`restrita_a = {superusuario}`, 0039), com `restrita: true`, e nunca é obrigatória. Cada pergunta traz também `complemento`, `rotulo_do_complemento` e `aceita_evidencia`. **PR 3:** pergunta herdada do sistema principal ou da plataforma traz `herdada_de_id` e `herdada_de_nome`, com a resposta do pai (lida na hora) e `motivo_da_dispensa` "herda de <nome>"; `paisagem.criticidade_origem = derivada` é a proposta que sai da triagem. A tela usa para esconder o que não pode; a escrita confere de novo |
+| PATCH | `/api/ativos/{id}/paisagem` | edição | edita os campos da Camada 1, inclusive responsáveis, torre e N2 (escolhidos entre os já cadastrados; o histórico guarda quem, quando, antes e depois). O responsável vai por id (`responsavel_tecnico_id`) **ou** por nome (`responsavel_tecnico_informado: {nome, email?}`; os dois juntos é 422): com e-mail, usa a pessoa desse e-mail ou a cadastra ligada à conta; sem e-mail, usa a pessoa de mesmo nome (sem acento nem caixa) ou a cadastra só com o nome; dois homônimos é 422 "escolha na lista". A pessoa só é cadastrada depois de conferida a permissão. **Recusa** `natureza`, `modelo_gestao`, `profundidade`, `camada_arquitetura`, `pai_id` e `triagem` (422 "A classificação muda pela reclassificação."). Grava a quebra do selo se ele estava aprovado e reaplica os derivados |
+| PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição | **Refinamento de campos (PR 2):** pergunta retirada é 422 ("saiu da ficha"); restrita para quem não é superusuário é 403; `numero` (o5) aceita só inteiro, com ou sem separador de milhar, e grava o número limpo (422 com texto); `sim_nao` aceita só as opções da pergunta; `complemento` só nas que têm `rotulo_do_complemento` (senão 422) e só fica gravado com "Sim". `{valor, nao_sei, versao, complemento?}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
+| PUT | `/api/ativos/{id}/funcoes` | edição | funções de negócio e `funcoes_confirmadas`; fora do componente, lista vazia é 422 |
+| PUT | `/api/ativos/{id}/hospedagem` | edição | lista de hospedagens e `hospedagem_confirmada` |
+| POST | `/api/ativos/{id}/desativacao` | edição | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). **Descontinuar é definitivo** (P23): `PATCH .../paisagem` com outra situação num ativo descontinuado é 422 |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo. As respostas de pergunta restrita só aparecem para os papéis de `restrita_a` (refinamento de campos, PR 2) |
-| POST | `/api/ativos/{id}/evidencias` | edição* | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui |
-| GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API. Evidência de pergunta restrita só para os papéis de `restrita_a` (403); o histórico também esconde o evento dela (refinamento de campos, PR 2) |
+| POST | `/api/ativos/{id}/evidencias` | edição | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui |
+| GET | `/api/ativos/{id}/evidencias/{eid}` | `le` | download pela API. Evidência de pergunta restrita só para o superusuário (403); o histórico também esconde o evento dela (refinamento de campos, PR 2) |
 
-\* **edição** é `edita_qualquer_ficha`, ou `edita_ficha_da_torre` com o ativo
-no escopo, ou `edita_ficha_propria` sendo responsável pelo ativo.
+**edição** é superusuário ou owner daquele ativo (`politica.pode_editar_ficha`). Responsável
+sem conta (nome em texto) não dá permissão a ninguém, e a ligação é pela conta, nunca pelo
+nome: um homônimo não é owner.
 
 ## Classificação, fila e reclassificação
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
-| POST | `/api/ativos/{id}/classificacao` | `classifica_fila` | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
-| POST | `/api/ativos/{id}/reclassificacoes` | `registra_ativo` + edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
+| POST | `/api/ativos/{id}/classificacao` | edição | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
+| POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
 | GET | `/api/reclassificacoes?situacao=…` | `le` | os pedidos gravados antes da reclassificação direta, só para leitura. `situacao`: `pendente`, `aprovado`, `recusado` ou `arquivado`. Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
 
 A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovação (405).
@@ -196,10 +200,10 @@ A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovaçã
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso: a correção que reclassifica vale na hora |
-| POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | `resolve_divergencia` + edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
+| POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
 | POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` reclassificam na hora (mesmas permissões de `POST /reclassificacoes`) e resolvem a divergência |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
-| POST | `/api/ativos/{id}/selo` | aprovador ou `aprova_selo_de_qualquer_ficha` | aprova. 409 com a mensagem do bloqueio |
+| POST | `/api/ativos/{id}/selo` | o aprovador (owner técnico dentro da TI, de negócio fora) ou superusuário | aprova. 409 com a mensagem do bloqueio |
 
 ## Dependências e impacto
 
@@ -223,25 +227,25 @@ A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovaçã
 | PATCH | `/api/tecnologias/{tid}` | `cadastra_tecnologia` | datas e fonte, com `versao_registro`. Radar decidido fica; proposta acompanha as datas. Mudar a data quebra o selo de quem usa a tecnologia; `selos_que_mudam` diz quantos estavam aprovados |
 | PUT | `/api/tecnologias/{tid}/radar` | `define_radar` | `{versao_registro, radar, fonte}`. Radar nulo é "a definir": também é decisão, e a proposta não volta |
 | PUT | `/api/ativos/{id}/tecnologias` | edição | `{versao, tecnologias: [ids]}`, com a versão do ativo. Liga e desliga. Devolve a ficha. 422 se o ativo é só SaaS ou módulo; 409 se `proibido` em ativo novo sem exceção |
-| POST | `/api/ativos/{id}/excecoes` | `aceita_excecao` | `{tecnologia_id, valida_ate, justificativa}`. Vale antes da ligação: é ela que libera ligar uma tecnologia proibida. 409 se já há uma válida. Devolve a ficha |
-| DELETE | `/api/ativos/{id}/excecoes/{eid}` | `aceita_excecao` | revoga (`revogada_em`). Devolve a ficha |
+| POST | `/api/ativos/{id}/excecoes` | edição | `{tecnologia_id, valida_ate, justificativa}`. Vale antes da ligação: é ela que libera ligar uma tecnologia proibida. 409 se já há uma válida. Devolve a ficha |
+| DELETE | `/api/ativos/{id}/excecoes/{eid}` | edição | revoga (`revogada_em`). Devolve a ficha |
 
 ## Identificadores técnicos (varreduras, V1)
 
-Todas com `mantem_identificadores`, sem recorte de torre (REGRAS §15.1).
+Os de um ativo: quem edita o ativo (superusuário ou owner). O mapa de todos: só o superusuário (REGRAS §15.1).
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/identificadores` | `mantem_identificadores` | `[{id, tipo, rotulo, valor, observacao, criado_em, outros_ativos: [{id, nome}]}]` |
-| POST | `/api/ativos/{id}/identificadores` | `mantem_identificadores` | `{tipo, valor, observacao?}` → 201 com o item e `avisos: [{ativo_id, nome}]`. Formato errado ou tipo desconhecido → 422; repetido no ativo → 409 |
-| DELETE | `/api/ativos/{id}/identificadores/{iid}` | `mantem_identificadores` | 204. Identificador de outro ativo → 404 |
-| GET | `/api/identificadores/tipos` | `mantem_identificadores` | `[{codigo, rotulo, exemplo}]`, na ordem. Fica fora de `/api/dicionarios`, que todos leem |
+| GET | `/api/ativos/{id}/identificadores` | edição | `[{id, tipo, rotulo, valor, observacao, criado_em, outros_ativos: [{id, nome}]}]` |
+| POST | `/api/ativos/{id}/identificadores` | edição | `{tipo, valor, observacao?}` → 201 com o item e `avisos: [{ativo_id, nome}]`. Formato errado ou tipo desconhecido → 422; repetido no ativo → 409 |
+| DELETE | `/api/ativos/{id}/identificadores/{iid}` | edição | 204. Identificador de outro ativo → 404 |
+| GET | `/api/identificadores/tipos` | owner | `[{codigo, rotulo, exemplo}]`, na ordem. Fica fora de `/api/dicionarios`, que todos leem |
 | GET | `/api/identificadores?tipo=&formato=csv` | `mantem_identificadores` | o mapa: `[{ativo_id, codigo, nome, tipo, valor}]`. Com `formato=csv`, arquivo `;` em UTF-8 com BOM; célula que começa com `=`, `+`, `-` ou `@` sai com apóstrofo, para o Excel não a ler como fórmula |
 
 A ficha (`GET /api/ativos/{id}` e toda resposta que devolve a ficha) traz `identificadores`
-só para quem tem a bandeira; para os outros a chave não existe, nem como lista vazia. Mexer
+só para quem edita o ativo; para os outros a chave não existe, nem como lista vazia. Mexer
 nos identificadores não muda a `versao` do ativo nem quebra o selo. `GET /api/eu` traz
-`bandeiras.mantem_identificadores`.
+`bandeiras.mantem_identificadores` (o mapa, só o superusuário).
 
 ## Sugestão da varredura (varreduras, V2)
 
@@ -333,3 +337,32 @@ Todas são `le`.
 ## Exportação
 
 Fora de escopo agora: o front não tem o botão (T3).
+
+## O que mudou para o comum (perfis, 0039)
+
+O comum (todo papel antigo vira Comum na 0039) passa a levar **403** onde antes o papel
+antigo deixava. Quem é owner de um ativo continua podendo nas rotas daquele ativo.
+
+| Rota | Antes | Agora, para o comum que não é owner |
+|---|---|---|
+| `POST /api/registro/identificacao`, `/funil`, `/profundidade`, `POST /api/ativos` | `registra_ativo` (responsável, gestor, levantamento) | 403 "Registra ativo novo quem já responde por algum ativo" |
+| `GET /api/organizacao/sugestoes-de-pessoa` | quem preenchia pessoa (edição ou dicionários) | 403 |
+| `PATCH .../paisagem`, `PUT .../respostas/*`, `/funcoes`, `/hospedagem`, `/dependencias`, `/tecnologias`, `/uso`, `POST .../evidencias`, varredura (confirmação, descarte), correção de divergência | edição por torre ou `edita_qualquer_ficha` | 403 "Só os responsáveis deste ativo..." |
+| `POST .../classificacao` | `classifica_fila` (arquitetura, levantamento) | 403 |
+| `POST .../reclassificacoes`, `POST .../divergencias/*/resolucao` | `registra_ativo`/`resolve_divergencia` + edição | 403 |
+| `POST .../desativacao` | `define_responsaveis` + escopo | 403 |
+| `POST`/`DELETE .../excecoes` | `aceita_excecao` (arquitetura) | 403 |
+| `GET`/`POST`/`DELETE .../identificadores` | `mantem_identificadores` (arquitetura) | 403 |
+| `PUT /api/tecnologias/{tid}/radar` | `define_radar` (arquitetura) | 403 (só superusuário) |
+| `POST`/`PATCH`/`DELETE /api/tecnologias`, pré-checagem | `cadastra_tecnologia` (catálogo) | 403 (só superusuário) |
+| `GET /api/identificadores` (mapa) | `mantem_identificadores` (arquitetura) | 403 (só superusuário) |
+| `GET /api/identificadores/tipos` | `mantem_identificadores` (arquitetura) | 403 (superusuário ou owner de algum ativo) |
+| `POST /api/ativos/{id}/selo` | aprovador com `certifica_ficha` | sem mudança para o aprovador; o selo passa a ser só do aprovador ou do superusuário |
+| organização, acessos, importação da varredura | já eram só da Plataforma | 403 (só superusuário) |
+| perguntas restritas (ficha, `PUT .../respostas`, evidência) | Arquitetura e Plataforma | não aparecem; gravar é 403 |
+
+`GET /api/identificadores/tipos` passa de `mantem_identificadores` (Arquitetura e
+Plataforma) a owner: o owner precisa dos tipos para cadastrar identificadores no próprio
+ativo; o comum continua sem acesso. Na ficha, `permissoes.*` vem todo `false` para quem não edita, e `/api/eu` traz
+`bandeiras.registra_ativo` calculado (owner de algum ativo ou superusuário).
+

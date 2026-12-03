@@ -559,81 +559,78 @@ def test_a_aplicacao_so_apaga_a_ligacao(sessao):
     assert pode("tecnologia") is False
     assert pode("excecao_de_tecnologia") is False
 
+
 # -- permissões -------------------------------------------------------------------------
 
 
-def test_catalogo_cadastra_e_nao_decide_radar_nem_excecao(cliente, sessao, csrf, area):
-    a = apoio.registrar(cliente, csrf, area.id)
-    h = apoio.entra_com_papel(cliente, sessao, "catalogo")
-    t = _cadastrar(cliente, h)
-    r = cliente.put(
-        f"/api/tecnologias/{t['id']}/radar",
-        json={"versao_registro": t["versao_registro"], "radar": "evitar"},
-        headers=h,
+def _nao_cadastra_nem_decide_radar(cliente, h, t) -> None:
+    assert cliente.post("/api/tecnologias", json=_corpo(), headers=h).status_code == 403
+    pre = {"produto": "x", "versao": "1"}
+    assert cliente.post("/api/tecnologias/pre-checagem", json=pre, headers=h).status_code == 403
+    edicao = {"versao_registro": t["versao_registro"]}
+    assert cliente.patch(f"/api/tecnologias/{t['id']}", json=edicao, headers=h).status_code == 403
+    radar = {"versao_registro": t["versao_registro"], "radar": "evitar"}
+    assert (
+        cliente.put(f"/api/tecnologias/{t['id']}/radar", json=radar, headers=h).status_code == 403
     )
-    assert r.status_code == 403
+
+
+def test_comum_nao_cadastra_nem_decide_radar_nem_aceita_excecao(cliente, sessao, csrf, area):
+    t = _cadastrar(cliente, csrf)
+    a = apoio.registrar(cliente, csrf, area.id)
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
+    _nao_cadastra_nem_decide_radar(cliente, h, t)
     assert _excecao(cliente, h, a, t).status_code == 403
 
 
-def test_arquitetura_decide_radar_e_excecao_e_nao_cadastra(cliente, sessao, csrf, area):
+def test_owner_aceita_excecao_do_proprio_ativo_e_nao_mexe_no_catalogo(cliente, sessao, csrf, area):
+    """Escolher para o ativo é do owner; criar ou editar o catálogo e o radar, do superusuário."""
     t = _cadastrar(cliente, csrf)
     a = apoio.registrar(cliente, csrf, area.id)
-    h = apoio.entra_com_papel(cliente, sessao, "arquitetura")
-    assert cliente.post("/api/tecnologias", json=_corpo(), headers=h).status_code == 403
-    assert (
-        cliente.post(
-            "/api/tecnologias/pre-checagem", json={"produto": "x", "versao": "1"}, headers=h
-        ).status_code
-        == 403
-    )
-    assert (
-        cliente.patch(
-            f"/api/tecnologias/{t['id']}",
-            json={"versao_registro": t["versao_registro"]},
-            headers=h,
-        ).status_code
-        == 403
-    )
-    _radar(cliente, h, t, "evitar")
+    h = apoio.entra(cliente, apoio.owner(sessao, a["id"]))
+    _nao_cadastra_nem_decide_radar(cliente, h, t)
     assert _excecao(cliente, h, a, t).status_code == 201
 
 
 def test_quem_so_le_ve_e_nao_escreve(cliente, sessao, csrf, area):
     t = _cadastrar(cliente, csrf)
     a = apoio.registrar(cliente, csrf, area.id)
-    h = apoio.entra_com_papel(cliente, sessao, "leitura")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get("/api/tecnologias").status_code == 200
     assert cliente.get(f"/api/tecnologias/{t['id']}").status_code == 200
     assert _ligar(cliente, h, a, t).status_code == 403
 
 
-def test_gestor_fora_da_torre_nao_liga(cliente, sessao, csrf, area):
-    x = apoio.torre(sessao)
+def test_owner_de_outro_ativo_nao_liga(cliente, sessao, csrf, area):
     t = _cadastrar(cliente, csrf)
-    a = apoio.registrar(cliente, csrf, area.id, torre_id=x.id)
-    h = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    a = apoio.registrar(cliente, csrf, area.id)
+    outro = apoio.registrar(cliente, csrf, area.id)
+    h = apoio.entra(cliente, apoio.owner(sessao, outro["id"]))
     assert _ligar(cliente, h, a, t).status_code == 403
+    assert _ligar(cliente, h, outro, t).status_code == 200
 
 
 def test_sem_sessao_e_401(cliente):
     assert cliente.get("/api/tecnologias").status_code == 401
 
 
-def test_excecao_fora_do_escopo_e_403(cliente, sessao, csrf, area):
-    x = apoio.torre(sessao)
+def test_excecao_de_quem_nao_e_owner_deste_ativo_e_403(cliente, sessao, csrf, area):
     t = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSADO)
-    a = apoio.registrar(cliente, csrf, area.id, torre_id=x.id)
+    a = apoio.registrar(cliente, csrf, area.id)
+    outro = apoio.registrar(cliente, csrf, area.id)
     _ligar(cliente, csrf, a, t)
     eid = _excecao(cliente, csrf, a, t).json()["tecnologias"][0]["excecao"]["id"]
-    outra = _cadastrar(cliente, csrf)
-    h = apoio.entra_com_papel(cliente, sessao, "arquitetura", irrestrito=False)
-    assert _excecao(cliente, h, a, outra).status_code == 403
+    nova = _cadastrar(cliente, csrf)
+    dono, alheio = apoio.owner(sessao, a["id"]), apoio.owner(sessao, outro["id"])
+    h = apoio.entra(cliente, alheio)
+    assert _excecao(cliente, h, a, nova).status_code == 403
     assert cliente.delete(f"/api/ativos/{a['id']}/excecoes/{eid}", headers=h).status_code == 403
     assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is False
-    apoio.entra_com_papel(cliente, sessao, "arquitetura")
+    apoio.entra(cliente, dono)
     assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is True
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(f"/api/ativos/{a['id']}").json()["permissoes"]["aceitar_excecao"] is False
+
 
 def test_a_definir_tambem_e_decisao_e_a_proposta_nao_volta(cliente, csrf):
     t = _radar(cliente, csrf, _cadastrar(cliente, csrf), None)

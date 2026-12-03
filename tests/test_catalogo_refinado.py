@@ -50,13 +50,15 @@ def test_retirada_e_restrita_nunca_sao_obrigatorias_nem_opcionais(natureza):
         assert not pedidas & (RETIRADAS | RESTRITAS)
 
 
-def test_so_os_papeis_da_restrita_veem():
-    assert pode_ver(POR_ID["d4"], "arquitetura") and pode_ver(POR_ID["d4"], "plataforma")
-    assert not pode_ver(POR_ID["d4"], "responsavel")
+def test_so_o_superusuario_ve_a_restrita():
+    assert pode_ver(POR_ID["d4"], "superusuario") and pode_ver(POR_ID["i9"], "superusuario")
+    assert not pode_ver(POR_ID["d4"], "comum")
+    assert not pode_ver(POR_ID["i9"], "comum")
     assert not pode_ver(POR_ID["d4"], None)
-    assert pode_ver(POR_ID["i9"], "plataforma") and not pode_ver(POR_ID["i9"], "arquitetura")
+    # Os códigos antigos não abrem mais nada.
+    assert not pode_ver(POR_ID["d4"], "arquitetura") and not pode_ver(POR_ID["i9"], "plataforma")
     assert pode_ver(POR_ID["d1"], None)
-    assert not pode_ver(POR_ID["c2"], "plataforma"), "retirada não aparece para ninguém"
+    assert not pode_ver(POR_ID["c2"], "superusuario"), "retirada não aparece para ninguém"
 
 
 @pytest.mark.parametrize("quem", ["ti", "area", "livre"])

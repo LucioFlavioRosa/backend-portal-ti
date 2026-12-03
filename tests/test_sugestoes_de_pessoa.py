@@ -17,7 +17,7 @@ from tests.test_organizacao_http import _cache_limpo, _entra, _sufixo, cliente, 
 ROTA = "/api/organizacao/sugestoes-de-pessoa"
 
 
-def _conta(sessao, nome: str, *, papel: str | None = "leitura", ativo: bool = True) -> Usuario:
+def _conta(sessao, nome: str, *, papel: str | None = "comum", ativo: bool = True) -> Usuario:
     p = sessao.scalars(select(Papel).where(Papel.codigo == papel)).first() if papel else None
     u = Usuario(
         entra_object_id=f"oid-{uuid4().hex}",
@@ -81,12 +81,12 @@ def test_conta_vencida_ou_de_papel_desativado_nao_e_sugerida(cliente, sessao):
     _entra(cliente, sessao)
     marca = _sufixo()
     hoje = datetime.now(UTC).date()
-    # Outro papel: o "leitura" é desativado logo abaixo.
-    vencida = _conta(sessao, f"Vencida {marca}", papel="plataforma")
+    # Outro perfil: o "comum" é desativado logo abaixo.
+    vencida = _conta(sessao, f"Vencida {marca}", papel="superusuario")
     vencida.acesso_expira_em = hoje - timedelta(days=1)
-    _conta(sessao, f"Vence Hoje {marca}", papel="plataforma").acesso_expira_em = hoje
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).one()
-    _conta(sessao, f"Papel Desativado {marca}", papel="leitura")
+    _conta(sessao, f"Vence Hoje {marca}", papel="superusuario").acesso_expira_em = hoje
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).one()
+    _conta(sessao, f"Papel Desativado {marca}", papel="comum")
     papel.ativo = False
     sessao.flush()
     assert [s["nome"] for s in _sugestoes(cliente, marca)] == [f"Vence Hoje {marca}"]
@@ -133,9 +133,9 @@ def test_sem_texto_nao_sugere_ninguem(cliente, sessao):
 
 def test_so_quem_preenche_pessoa_ve_as_contas(cliente, sessao):
     """Estrutura, responsáveis e respostas: quem edita algum deles. A leitura não vê."""
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 403
-    _entra(cliente, sessao, "responsavel")
+    _entra(cliente, sessao, "comum")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
 
 
@@ -154,7 +154,7 @@ def test_pessoa_cadastrada_vem_com_o_id_e_a_conta_sem(cliente, sessao):
 
 def test_busca_de_pessoas_tambem_e_por_palavras(cliente, sessao):
     """Os responsáveis dos ativos usam `/api/pessoas`: mesma regra de busca."""
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     marca = _sufixo()
     sessao.add(Pessoa(nome=f"Pessoa do Cadastro {marca}"))
     sessao.flush()

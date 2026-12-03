@@ -179,7 +179,7 @@ def test_filtro_sem_uso_na_base(cliente, csrf, area):
 
 def test_quem_nao_edita_nao_grava_o_uso(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
-    alheio = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False))
+    alheio = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "comum", irrestrito=False))
     assert _uso(cliente, alheio, a).status_code == 403
 
 

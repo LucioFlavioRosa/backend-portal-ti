@@ -44,7 +44,7 @@ from app.dominio.catalogo import (
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import nome_normalizado
-from app.dominio.politica import exigir_aceitar_excecao
+from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.esquemas.ativos import Ficha
 from app.esquemas.catalogo import (
@@ -388,7 +388,7 @@ def aceitar_excecao(
 ) -> Ficha:
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     # Sem trava na tecnologia: travá-la depois do ativo poria a decisão de radar na fila de
     # quem segura o ativo (`test_catalogo_em_paralelo`). Uma exclusão confirmada no meio deixa,
     # no máximo, uma exceção sem efeito numa tecnologia que nenhum ativo usa.
@@ -426,7 +426,7 @@ def aceitar_excecao(
 
 def revogar_excecao(sessao: Session, id: UUID, eid: UUID, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_aceitar_excecao(autor, alvo_da_edicao(sessao, a).torre_id)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     e = sessao.get(ExcecaoDeTecnologia, eid)
     if e is None or e.ativo_id != a.id or e.revogada_em is not None:
         raise NaoEncontrado("Registro não encontrado.")

@@ -21,8 +21,8 @@ def pessoa(papel: Papel | None, escopo: Escopo | None = None, **ajustes) -> Usua
     )
 
 
-LEITURA = Papel(codigo="leitura", nome="Leitura", le_inventario=True)
-PLATAFORMA = Papel(codigo="plataforma", nome="Plataforma", **dict.fromkeys(BANDEIRAS, True))
+LEITURA = Papel(codigo="comum", nome="Comum", le_inventario=True)
+PLATAFORMA = Papel(codigo="superusuario", nome="Superusuário", **dict.fromkeys(BANDEIRAS, True))
 
 
 def test_sem_prazo_nao_vence():

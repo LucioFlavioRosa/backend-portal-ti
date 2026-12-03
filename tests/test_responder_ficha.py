@@ -275,7 +275,7 @@ def test_ferramenta_da_automacao_alimenta_a_camada_1(cliente, sessao):
 
 
 def test_quem_so_le_nao_responde(cliente, sessao, ficha):
-    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _responder(cliente, csrf, ficha["id"], "o4", valor="x").status_code == 403
 
 
@@ -300,12 +300,12 @@ def test_gestor_fora_da_torre_nao_responde(cliente, sessao, ficha):
         headers=plataforma,
     )
     assert r.status_code == 200, r.text
-    csrf = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     assert _responder(cliente, csrf, ficha["id"], "o4", valor="x").status_code == 403
 
 
 def test_responsavel_responde_a_propria(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = cliente.patch(
@@ -332,7 +332,7 @@ def _trilha(sessao, ativo_id):
 
 
 def test_a_trilha_diz_a_pergunta_quem_e_o_valor(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "plataforma")
+    u = apoio.usuario_com_papel(sessao, "superusuario")
     csrf = apoio.entra(cliente, u)
     _responder(cliente, csrf, ficha["id"], "o4", valor="um")
     _responder(cliente, csrf, ficha["id"], "o4", valor="dois", versao=1)

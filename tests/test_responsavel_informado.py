@@ -22,7 +22,7 @@ def _quantas(sessao, **filtro) -> int:
 
 
 def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, sessao, ficha):
-    conta = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(
         cliente,
@@ -40,7 +40,7 @@ def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, s
 
 
 def test_email_de_pessoa_ja_cadastrada_usa_o_cadastro(cliente, sessao, ficha):
-    conta = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     existente = apoio.pessoa(sessao, usuario=conta)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(
@@ -99,7 +99,7 @@ def test_id_e_nome_juntos_sao_recusados(cliente, sessao, ficha):
 
 
 def test_quem_nao_define_responsaveis_nao_cria_pessoa(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(dono.id)).json()

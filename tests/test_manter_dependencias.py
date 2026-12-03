@@ -343,7 +343,7 @@ def test_a_trilha_registra_em_palavras(cliente, csrf, area, sessao):
 
 def test_quem_so_le_ve_e_nao_salva(cliente, sessao, csrf, area):
     a = _ativo(cliente, csrf, area)
-    leitura = apoio.entra_com_papel(cliente, sessao, "leitura")
+    leitura = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _salvar(cliente, leitura, a).status_code == 403
     assert cliente.get(f"/api/ativos/{a['id']}/dependencias").status_code == 200
     assert cliente.get("/api/dependencias").status_code == 200
@@ -360,7 +360,7 @@ def test_sem_sessao_e_401(cliente, csrf, area):
 def test_gestor_fora_da_torre_nao_salva(cliente, sessao, csrf, area):
     t = apoio.torre(sessao)
     a = _ativo(cliente, csrf, area, torre_id=t.id)
-    gestor = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    gestor = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     assert _salvar(cliente, gestor, a).status_code == 403
 
 

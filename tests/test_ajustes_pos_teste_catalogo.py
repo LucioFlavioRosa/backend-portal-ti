@@ -142,7 +142,7 @@ def test_c3_tecnologia_ligada_a_ativo_nao_e_excluida(cliente, csrf, sessao):
 
 def test_c3_excluir_pede_a_bandeira_de_cadastrar(cliente, csrf, sessao):
     t = _cadastrar(cliente, csrf)
-    leitura = apoio.entra_com_papel(cliente, sessao, "leitura")
+    leitura = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _excluir(cliente, leitura, t).status_code == 403
 
 

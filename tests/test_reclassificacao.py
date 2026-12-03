@@ -97,7 +97,7 @@ def _reclassificar(cliente, csrf, a, area, **ajustes):
 
 
 def _arquitetura(cliente, sessao):
-    return apoio.entra_com_papel(cliente, sessao, "arquitetura")
+    return apoio.entra_com_papel(cliente, sessao, "comum")
 
 
 def _historico(cliente, a):
@@ -178,7 +178,7 @@ def test_a_recusa_de_concluir_lista_todas_as_respostas_nao_sei(cliente, csrf, ar
 
 def test_concluir_pede_a_bandeira(cliente, csrf, area, sessao):
     a = _na_fila(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "leitura")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _concluir(cliente, h, a, area).status_code == 403
 
 
@@ -288,9 +288,9 @@ def test_f9_paisagem_continua_recusando_a_classificacao(cliente, csrf, area):
 
 def test_reclassificar_pede_a_bandeira_e_a_edicao(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "leitura")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _reclassificar(cliente, h, a, area).status_code == 403
-    h = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    h = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     assert _reclassificar(cliente, h, a, area).status_code == 403
     assert _ficha(cliente, a)["classificacao"]["natureza"] == "produto_mercado"
 
@@ -337,7 +337,7 @@ def test_permissoes_na_ficha(cliente, csrf, area, sessao):
     p = _ficha(cliente, a)["permissoes"]
     assert p["pedir_reclassificacao"] is True
     assert p["concluir_classificacao"] is True
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     p = _ficha(cliente, a)["permissoes"]
     assert p["pedir_reclassificacao"] is False
     assert p["concluir_classificacao"] is False
@@ -551,7 +551,7 @@ def test_corrigir_a_gestao_reclassifica_com_a_gestao_indicada(cliente, csrf, are
 
 def test_correcao_que_reclassifica_exige_registra_ativo(cliente, csrf, area, sessao):
     a = _com_divergencia_de_triagem(cliente, csrf, area)
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "plataforma")).one()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "superusuario")).one()
     papel.registra_ativo = False
     sessao.flush()
     limpar_todos()
@@ -566,7 +566,7 @@ def test_concluir_fora_do_escopo_e_403(cliente, csrf, area, sessao):
     a = apoio.registrar(
         cliente, csrf, area.id, triagem=TRIAGEM, respostas_do_registro=SEM_SABER, torre_id=x.id
     )
-    u = apoio.usuario_com_papel(sessao, "arquitetura", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     h = apoio.entra(cliente, u)
     assert _ficha(cliente, a)["permissoes"]["concluir_classificacao"] is False
     assert _concluir(cliente, h, a, area).status_code == 403
@@ -689,7 +689,7 @@ def test_quebra_propagada_pela_reclassificacao_e_de_quem_reclassificou(cliente, 
         )
     )
     sessao.flush()
-    u = apoio.usuario_com_papel(sessao, "plataforma")
+    u = apoio.usuario_com_papel(sessao, "superusuario")
     h = apoio.entra(cliente, u)
     r = _reclassificar(cliente, h, a, area, respostas_do_registro=_dentro(destino))
     assert r.status_code == 201, r.text
@@ -766,7 +766,7 @@ def test_c1_quem_nao_decide_ve_so_os_proprios_pedidos(cliente, csrf, area, sessa
     """Revisão do Codex: a caixa da Arquitetura não sai pela API para quem só lê."""
     a = _ativo(cliente, csrf, area)
     p = {"id": str(_pedido_antigo(sessao, a).id)}
-    leitura = apoio.entra_com_papel(cliente, sessao, "leitura")
+    leitura = apoio.entra_com_papel(cliente, sessao, "comum")
     assert leitura
     lista = cliente.get("/api/reclassificacoes", params={"situacao": "pendente"}).json()
     ids = {x["id"] for x in lista}

@@ -97,7 +97,7 @@ def test_envia_baixa_e_a_ficha_mostra(cliente, sessao, ficha, blob_ligado):
     atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
     assert [e["id"] for e in _pergunta(atual, "i5")["evidencias"]] == [ev["id"]]
 
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     baixado = cliente.get(f"/api/ativos/{ficha['id']}/evidencias/{ev['id']}")
     assert baixado.status_code == 200
     assert baixado.content == PDF
@@ -142,7 +142,7 @@ def test_evidencia_de_outro_ativo_e_404(cliente, sessao, ficha, blob_ligado):
 
 
 def test_quem_so_le_nao_envia(cliente, sessao, ficha, blob_ligado):
-    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _enviar(cliente, csrf, ficha["id"]).status_code == 403
     assert sessao.scalar(select(Evidencia).where(Evidencia.ativo_id == ficha["id"])) is None
 
@@ -162,7 +162,7 @@ def test_gestor_fora_da_torre_nao_envia(cliente, sessao, ficha, blob_ligado):
         headers=plataforma,
     )
     assert r.status_code == 200, r.text
-    csrf = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     assert _enviar(cliente, csrf, ficha["id"]).status_code == 403
 
 
@@ -265,7 +265,7 @@ def test_quem_nao_pode_recebe_403_mesmo_sem_armazenamento(cliente, sessao, ficha
     monkeypatch.setattr(
         blob, "obter_configuracao", lambda: Configuracao(_env_file=None, blob_url="")
     )
-    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _enviar(cliente, csrf, ficha["id"]).status_code == 403
 
 

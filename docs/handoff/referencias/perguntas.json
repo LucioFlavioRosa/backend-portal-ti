@@ -248,10 +248,7 @@
    "dica_por_natureza": null,
    "ordem": 4,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -372,10 +369,7 @@
    "dica_por_natureza": null,
    "ordem": 8,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -618,10 +612,7 @@
    "dica_por_natureza": null,
    "ordem": 16,
    "destino": "retirada",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -652,10 +643,7 @@
    "dica_por_natureza": null,
    "ordem": 16,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -681,10 +669,7 @@
    "dica_por_natureza": null,
    "ordem": 17,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -813,10 +798,7 @@
    "dica_por_natureza": null,
    "ordem": 20,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -909,10 +891,7 @@
    "dica_por_natureza": null,
    "ordem": 23,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -1447,9 +1426,7 @@
    "dica_por_natureza": null,
    "ordem": 39,
    "destino": "restrita",
-   "restrita_a": [
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -1669,10 +1646,7 @@
    "dica_por_natureza": null,
    "ordem": 45,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,
@@ -1737,10 +1711,7 @@
    "dica_por_natureza": null,
    "ordem": 47,
    "destino": "restrita",
-   "restrita_a": [
-    "arquitetura",
-    "plataforma"
-   ],
+   "restrita_a": ["superusuario"],
    "nao_se_aplica_a_quem": null,
    "texto_por_natureza": null,
    "aceita_evidencia": false,

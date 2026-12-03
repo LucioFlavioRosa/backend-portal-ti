@@ -1,4 +1,8 @@
-"""Quem pode o quê num ativo (`PERFIS-E-PERMISSOES.md`). Lê bandeiras, nunca o nome do papel."""
+"""Quem pode o quê num ativo (`PERFIS-E-PERMISSOES.md`): superusuário, owner ou comum.
+
+Superusuário altera tudo. Owner é o responsável técnico ou de negócio do ativo que tem
+conta ligada (`pessoa.usuario_id`), e altera aquele ativo. Comum só lê. Na dúvida, nega.
+"""
 
 from __future__ import annotations
 
@@ -9,106 +13,82 @@ from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.selo import RESPONSAVEL_DE_NEGOCIO, papel_do_aprovador
 
+SO_O_OWNER = (
+    "Só os responsáveis deste ativo com conta no portal, ou um superusuário, alteram esta "
+    "ficha. Peça a um deles."
+)
+
 
 @dataclass(frozen=True)
 class AlvoDaEdicao:
+    """O ativo do ponto de vista da permissão: quem são as contas dos responsáveis."""
+
     torre_id: str | None = None
-    #: Quem está ligado às pessoas responsáveis pelo ativo.
+    #: A conta ligada à pessoa responsável técnica; nula sem responsável ou sem conta.
     usuario_tecnico: UUID | None = None
+    #: A conta ligada à pessoa responsável de negócio; nula sem responsável ou sem conta.
     usuario_de_negocio: UUID | None = None
 
 
+def e_superusuario(u: UsuarioAtual) -> bool:
+    """Diz se a pessoa é superusuário (administra tudo, acessos e perfis, admin geral)."""
+    return u.pode("administra_acessos")
+
+
+def e_owner(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
+    """Diz se a pessoa é owner do ativo (dono, responsável com conta, técnico ou negócio).
+
+    A ligação é pela conta (`usuario_id`), nunca pelo nome: responsável sem conta e
+    homônimo não são owner.
+    """
+    if u.papel is None or not u.ativo:
+        return False
+    return u.id in {x for x in (alvo.usuario_tecnico, alvo.usuario_de_negocio) if x}
+
+
 def pode_editar_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
-    if u.pode("edita_qualquer_ficha"):
-        return True
-    if u.pode("edita_ficha_da_torre") and u.escopo.alcanca(alvo.torre_id):
-        return True
-    return u.pode("edita_ficha_propria") and u.id in (alvo.usuario_tecnico, alvo.usuario_de_negocio)
+    """Diz se a pessoa altera este ativo (editar ficha, owner, superusuário, permissão).
+
+    Vale para tudo o que é do ativo: campos, respostas, responsáveis, torre e N2,
+    classificação, dependências, tecnologias e exceções, identificadores, divergências,
+    evidências, uso e varredura.
+    """
+    return e_superusuario(u) or e_owner(u, alvo)
 
 
 def exigir_edicao_da_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
+    """Barra quem não é superusuário nem owner deste ativo.
+
+    Raises:
+        NaoAutorizado: a pessoa só lê este ativo.
+    """
     if not pode_editar_ficha(u, alvo):
-        raise NaoAutorizado(
-            "Você só edita fichas de que é responsável ou das torres do seu escopo. "
-            "Peça a quem administra o portal."
-        )
-
-
-def pode_resolver_divergencia(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
-    return u.pode("resolve_divergencia") and pode_editar_ficha(u, alvo)
-
-
-def pode_pedir_reclassificacao(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
-    return u.pode("registra_ativo") and pode_editar_ficha(u, alvo)
-
-
-def exigir_pedir_reclassificacao(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
-    if not pode_pedir_reclassificacao(u, alvo):
-        raise NaoAutorizado("Você não pode pedir a reclassificação deste ativo.")
-
-
-def pode_concluir_classificacao(u: UsuarioAtual, torre_id: str | None) -> bool:
-    return u.pode("classifica_fila") and alcanca_o_ativo(u, torre_id)
-
-
-def pode_decidir_reclassificacao(u: UsuarioAtual, torre_id: str | None) -> bool:
-    return u.pode("decide_reclassificacao") and alcanca_o_ativo(u, torre_id)
-
-
-def pode_definir_responsaveis(u: UsuarioAtual, torre_id: str | None) -> bool:
-    if not u.pode("define_responsaveis"):
-        return False
-    return u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)
-
-
-def exigir_definir_responsaveis(u: UsuarioAtual, *torres: str | None) -> None:
-    """Vale para a torre de agora e para a de destino: mover exige alcançar as duas."""
-    if not u.pode("define_responsaveis"):
-        raise NaoAutorizado("Você não pode trocar responsáveis, torre e N2 deste ativo.")
-    if u.pode("edita_qualquer_ficha"):
-        return
-    if not all(u.escopo.alcanca(t) for t in torres):
-        raise NaoAutorizado("Esta torre não está no seu escopo.")
-
-
-def alcanca_o_ativo(u: UsuarioAtual, torre_id: str | None) -> bool:
-    return u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)
-
-
-def exigir_no_escopo(u: UsuarioAtual, torre_id: str | None) -> None:
-    if not alcanca_o_ativo(u, torre_id):
-        raise NaoAutorizado("Esta torre não está no seu escopo.")
-
-
-def pode_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> bool:
-    return u.pode("aceita_excecao") and alcanca_o_ativo(u, torre_id)
-
-
-def exigir_aceitar_excecao(u: UsuarioAtual, torre_id: str | None) -> None:
-    if not pode_aceitar_excecao(u, torre_id):
-        raise NaoAutorizado("Esta torre não está no seu escopo.")
+        raise NaoAutorizado(SO_O_OWNER)
 
 
 def pode_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> bool:
-    """A regra não é bandeira: é ser a pessoa ligada ao aprovador daquele ativo."""
-    if u.pode("aprova_selo_de_qualquer_ficha"):
+    """Diz se a pessoa aprova o selo (certificar, conferir a ficha, aprovação).
+
+    Aprova o superusuário ou o owner que é o aprovador daquele ativo: o responsável de
+    negócio fora da TI, o técnico dentro dela.
+    """
+    if e_superusuario(u):
         return True
-    # Quem levanta não certifica o próprio levantamento, nem sendo o responsável.
-    if not u.pode("certifica_ficha"):
+    if u.papel is None or not u.ativo:
         return False
     fora_da_ti = papel_do_aprovador(gestao) == RESPONSAVEL_DE_NEGOCIO
-    return u.id == (alvo.usuario_de_negocio if fora_da_ti else alvo.usuario_tecnico)
+    aprovador = alvo.usuario_de_negocio if fora_da_ti else alvo.usuario_tecnico
+    return aprovador is not None and u.id == aprovador
 
 
 def exigir_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> None:
+    """Barra quem não aprova o selo deste ativo.
+
+    Raises:
+        NaoAutorizado: a pessoa não é o aprovador nem superusuário.
+    """
     if not pode_aprovar_selo(u, alvo, gestao):
         raise NaoAutorizado(
             f"Só o {papel_do_aprovador(gestao)} deste ativo aprova o selo. "
             "Peça a ele a conferência da ficha."
         )
-
-
-def exigir_torre_ao_registrar(u: UsuarioAtual, torre_id: str | None) -> None:
-    """Registrar sem torre é permitido: quem define a torre vem depois."""
-    if torre_id and not (u.pode("edita_qualquer_ficha") or u.escopo.alcanca(torre_id)):
-        raise NaoAutorizado("Esta torre não está no seu escopo.")
