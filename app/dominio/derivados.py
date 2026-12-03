@@ -200,7 +200,6 @@ def reaproveitar(
     *,
     resposta: RespostaGravada | None = None,
     fornecedor: str | None = None,
-    areas: Sequence[str] = (),
     resumo_do_impacto: str | None = None,
 ) -> PerguntaResolvida:
     """§6.2: o que muda na pergunta, sem gravar nada."""
@@ -220,12 +219,6 @@ def reaproveitar(
             r,
             f"Fornecedor informado no registro: {fornecedor}. "
             "Complete com o tipo de contrato e o contato.",
-        )
-    if r.id == "b1" and areas:
-        r = _com_dica(
-            r,
-            f"Áreas informadas no registro: {', '.join(areas)}. "
-            "Diga quem mais usa (diretoria, comitês, relatórios externos).",
         )
     if r.id == "i2" and resumo_do_impacto:
         r = _com_dica(

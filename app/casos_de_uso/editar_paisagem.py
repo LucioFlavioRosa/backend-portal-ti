@@ -163,8 +163,9 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         a.tolerancia = dados.tolerancia
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
-    if "areas" in enviados:
-        trocar_areas(sessao, a, dados.areas or [])
+    # Lista vazia não apaga: quem usa saiu das regras, e os vínculos antigos ficam guardados.
+    if "areas" in enviados and dados.areas:
+        trocar_areas(sessao, a, dados.areas)
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -248,12 +249,9 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
             raise RegraViolada("Escolha uma pessoa cadastrada.")
         if not escolhida.email and pessoa_id != getattr(a, campo):
             raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
-    if "areas" in enviados:
-        areas = dados.areas or []
-        if not areas:
-            raise RegraViolada("Escolha ao menos uma equipe que usa.")
-        conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
-        if conhecidas != set(areas):
+    if "areas" in enviados and dados.areas:
+        conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(dados.areas))))
+        if conhecidas != set(dados.areas):
             raise RegraViolada("Escolha áreas cadastradas em Organização.")
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)

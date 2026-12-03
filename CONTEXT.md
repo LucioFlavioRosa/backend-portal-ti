@@ -261,6 +261,7 @@ tolerância à parada.
 **Área usuária**:
 A área da Aegea que usa o ativo. Pode haver várias. Na tela: **Quem usa (áreas)**.
 É quem trabalha dentro do ativo, não para que ele serve (ver Função de negócio).
+Não se exige nem se mostra mais: os vínculos antigos ficam guardados, sem regra que os use.
 
 **Usuário**:
 Quem entra no portal pelo SSO. Nem todo usuário responde por um ativo.

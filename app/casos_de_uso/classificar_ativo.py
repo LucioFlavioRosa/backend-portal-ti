@@ -106,7 +106,7 @@ def _aplicar(
     produto_digital: bool,
     profundidade: str,
     camada: str,
-    areas: list[UUID],
+    areas: list[UUID] | None,
     triagem: list[str],
     origem: str,
     respondida_por: UUID,
@@ -127,7 +127,9 @@ def _aplicar(
     elevar_o_ativo(sessao, a, decidida_por)
     a.camada_arquitetura = camada
     a.classificacao_origem = origem
-    trocar_areas(sessao, a, areas)
+    # Sem áreas (nulas ou vazias), as que o ativo tem ficam: classificar nunca apaga quem usa.
+    if areas:
+        trocar_areas(sessao, a, areas)
     # A anterior fica no histórico; o índice só aceita uma vigente, então ela sai antes.
     anterior = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
     if anterior is not None:
@@ -291,7 +293,8 @@ def _gravar_pedido(
             modelo_gestao=calc.gestao,
             triagem=list(triagem),
             profundidade=calc.profundidade,
-            areas=calc.areas,
+            # O pedido guarda as áreas de hoje: aprovar reaplica as mesmas, sem apagar nada.
+            areas=calc.areas or areas_de(sessao, a),
             justificativa=justificativa,
             divergencia_id=divergencia_id,
             divergencia_assinatura=divergencia_assinatura,
