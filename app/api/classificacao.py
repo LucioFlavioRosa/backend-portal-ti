@@ -37,6 +37,10 @@ def concluir(
 def reclassificar(
     sessao: SessaoDoPedido, usuario: QuemPede, id: UUID, dados: PedidoEntrada
 ) -> Ficha:
+    """Reclassifica o ativo na hora, sem aprovação (mudar natureza, gestão, profundidade).
+
+    Responde 201 com a ficha já reclassificada, como o front em produção espera.
+    """
     return classificar_ativo.reclassificar(sessao, id, dados, usuario)
 
 

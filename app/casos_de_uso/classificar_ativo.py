@@ -206,16 +206,28 @@ def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: Usua
     marcar_autor_na_sessao(sessao, autor.id)
     _aplicar(sessao, a, calc, triagem=dados.triagem, origem="fila", autor_id=autor.id)
     ligar_quem_usa(sessao, a, quem_usa, autor)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="classificacao_concluida",
-            texto=f"Classificação concluída por {autor.nome}: {_classificacao_em_texto(sessao, a)}",
-            por=autor.id,
-        )
+    _anotar_no_historico(
+        sessao,
+        a,
+        autor,
+        "classificacao_concluida",
+        f"Classificação concluída por {autor.nome}: {_classificacao_em_texto(sessao, a)}",
     )
-    sessao.flush()
     return montar_ficha(sessao, a, autor)
+
+
+def _anotar_no_historico(
+    sessao: Session, a: Ativo, autor: UsuarioAtual, tipo: str, texto: str, dados: dict | None = None
+) -> None:
+    """Grava o evento da classificação no histórico do ativo (linha do tempo, registro, log).
+
+    Args:
+        tipo: código do evento, como `classificacao_concluida` ou `reclassificacao_feita`.
+        texto: a frase que a ficha mostra.
+        dados: o que não cabe na frase, como a justificativa.
+    """
+    sessao.add(AtivoEvento(ativo_id=a.id, tipo=tipo, texto=texto, dados=dados or {}, por=autor.id))
+    sessao.flush()
 
 
 def _classificacao_em_texto(sessao: Session, a: Ativo) -> str:
@@ -255,19 +267,14 @@ def _reclassificar(
     antes = _classificacao_em_texto(sessao, a)
     _aplicar(sessao, a, calc, triagem=triagem, origem="reclassificada", autor_id=autor.id)
     quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA], autor.id, veio_de_fora=True)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="reclassificacao_feita",
-            texto=(
-                f"Reclassificação feita por {autor.nome}: "
-                f"{antes} → {_classificacao_em_texto(sessao, a)}"
-            ),
-            dados={"justificativa": justificativa} if justificativa else {},
-            por=autor.id,
-        )
+    _anotar_no_historico(
+        sessao,
+        a,
+        autor,
+        "reclassificacao_feita",
+        f"Reclassificação feita por {autor.nome}: {antes} → {_classificacao_em_texto(sessao, a)}",
+        {"justificativa": justificativa} if justificativa else None,
     )
-    sessao.flush()
 
 
 def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) -> Ficha:
