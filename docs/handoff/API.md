@@ -128,7 +128,7 @@ Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id
 
 Refinamento de campos, PR 4 (REGRAS §1 e §3), com a daily de 19/11/2026: `situacao` é opcional e só
 aceita `em-uso` (o padrão); outro valor é 422 "Só se registram ativos em produção.". `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
-`areas` pode ir vazia só no componente, que grava gestão `ti` seja qual for a mandada.
+`areas` é opcional: vazia ou ausente, o ativo nasce sem áreas. O componente grava gestão `ti` seja qual for a mandada. Na conclusão e no pedido de reclassificação, `areas` ausente deixa as áreas do ativo como estão.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a
 depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422. No componente,

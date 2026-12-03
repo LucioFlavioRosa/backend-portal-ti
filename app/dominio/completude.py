@@ -97,7 +97,6 @@ class PaisagemDoAtivo:
     cmdb: str | None = None
     acesso_suporte: str | None = None
     n2: str | None = None
-    tem_area: bool = False
     situacao: str | None = None
     funcoes_confirmadas: bool = False
     tem_funcoes: bool = False
@@ -160,7 +159,8 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "cmdb": NAO_SE_APLICA if p.gestao == "isolada" else _opcional(p.cmdb),
         "acesso_suporte": _opcional(p.acesso_suporte),
         "n2": _preenchido(p.n2),
-        "area": NAO_SE_APLICA if componente else _opcional(p.tem_area),
+        # "Quem usa" saiu das regras: o campo fica na lista só para o front antigo não quebrar.
+        "area": NAO_SE_APLICA,
         "situacao": OPCIONAL if p.situacao == "confirmar" else OK,
         "funcoes": NAO_SE_APLICA if componente else _opcional(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.

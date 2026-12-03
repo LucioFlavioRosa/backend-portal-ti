@@ -415,7 +415,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             cmdb=a.cmdb_codigo,
             acesso_suporte=a.acesso_suporte_url,
             n2=a.n2_id,
-            tem_area=bool(areas.get(a.id)),
             situacao=a.situacao,
             funcoes_confirmadas=a.funcoes_confirmadas,
             tem_funcoes=bool(funcoes.get(a.id)),

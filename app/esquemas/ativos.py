@@ -17,7 +17,9 @@ from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
 from app.esquemas.uso import UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
-ListaDeAreas = Annotated[list[UUID], Field(min_length=1)]
+#: Áreas que usam o ativo: aceitas e conferidas, nunca exigidas. Nulo (o padrão) deixa os
+#: vínculos que o ativo já tem como estão.
+AreasOpcionais = Annotated[list[UUID], Field(max_length=50)] | None
 
 
 class IdentificacaoEntrada(BaseModel):
@@ -107,8 +109,7 @@ class RegistroDeAtivo(BaseModel):
     respostas_do_registro: dict[str, str | None]
     #: Obrigatório, menos no componente técnico, que é sempre da TI (o caso de uso confere).
     modelo_gestao: str | None = None
-    #: Obrigatórias, menos no componente técnico (o caso de uso confere).
-    areas: list[UUID] = Field(default_factory=list, max_length=50)
+    areas: AreasOpcionais = None
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só `em-uso` (daily de 19/11/2026); opcional, para não quebrar quem ainda manda o campo.
@@ -131,7 +132,7 @@ class ClassificacaoEntrada(BaseModel):
 
     respostas_do_registro: dict[str, str | None]
     modelo_gestao: str | None = None
-    areas: list[UUID] = Field(default_factory=list, max_length=50)
+    areas: AreasOpcionais = None
     produto: dict[str, str] = {}
     triagem: list[str]
     #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.

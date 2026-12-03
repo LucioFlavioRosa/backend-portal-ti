@@ -13,7 +13,6 @@ COMPLETA = PaisagemDoAtivo(
     responsavel_tecnico="Pessoa",
     cmdb="CI-1",
     n2="Equipe",
-    tem_area=True,
     situacao="em-uso",
     funcoes_confirmadas=True,
     tem_funcoes=True,
@@ -36,8 +35,10 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     assert s.pop("ferramenta_da_automacao") == "na"
     # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
     assert s.pop("acesso_suporte") == "opcional"
+    # "Quem usa" saiu das regras: não se aplica a nenhum ativo.
+    assert s.pop("area") == "na"
     assert set(s.values()) == {"ok"}
-    assert len(s) == 12
+    assert len(s) == 11
 
 
 @pytest.mark.parametrize(
@@ -49,7 +50,7 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
         ({"cmdb": None}, "cmdb", "opcional"),
         ({"cmdb": None, "gestao": "isolada"}, "cmdb", "na"),
         ({"n2": None}, "n2", "falta"),
-        ({"tem_area": False}, "area", "opcional"),
+        ({"natureza": "desenvolvida"}, "area", "na"),
         ({"situacao": "confirmar"}, "situacao", "opcional"),
         ({"funcoes_confirmadas": False}, "funcoes", "ok"),
         ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "opcional"),

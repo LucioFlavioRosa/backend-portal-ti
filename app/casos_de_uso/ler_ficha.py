@@ -359,7 +359,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         cmdb=a.cmdb_codigo,
         acesso_suporte=a.acesso_suporte_url,
         n2=a.n2_id,
-        tem_area=bool(areas),
         situacao=a.situacao,
         funcoes_confirmadas=a.funcoes_confirmadas,
         tem_funcoes=bool(funcoes),
@@ -412,7 +411,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     ids_opcionais = {p.id for p in opcionais(catalogo, ctx)}
 
     fonte = fonte_dos_derivados(sessao, a)
-    nomes_das_areas = tuple(nome for _, nome in areas)
     fornecedor = a.respostas_do_registro.get("fornecedor")
 
     def _pergunta(p: Pergunta) -> PerguntaDaFicha:
@@ -434,7 +432,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
                 else None
             ),
             fornecedor=fornecedor,
-            areas=nomes_das_areas,
         )
         return PerguntaDaFicha(
             id=r.id,

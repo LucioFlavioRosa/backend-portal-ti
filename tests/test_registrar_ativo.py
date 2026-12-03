@@ -360,7 +360,6 @@ def test_pergunta_faltando_nao_registra(cliente, sessao):
 @pytest.mark.parametrize(
     "ajuste",
     [
-        {"areas": []},
         {"modelo_gestao": "inventada"},
         {"modelo_gestao": None},
         {"triagem": ["sim", "nao"]},
@@ -377,12 +376,13 @@ def test_corpo_invalido_e_422(cliente, sessao, ajuste):
     assert resposta.json()["detalhe"]
 
 
-def test_sem_quem_usa_diz_o_que_fazer(cliente, sessao):
+def test_registra_sem_quem_usa(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    corpo = apoio.corpo_do_registro(apoio.area(sessao).id, areas=[])
-    resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
-    assert resposta.status_code == 422
-    assert resposta.json()["detalhe"] == "Marque ao menos uma equipe que trabalha nele."
+    for areas in ([], None):
+        corpo = apoio.corpo_do_registro(apoio.area(sessao).id, areas=areas)
+        resposta = cliente.post("/api/ativos", json=corpo, headers=csrf)
+        assert resposta.status_code == 201, resposta.text
+        assert resposta.json()["paisagem"]["areas"] == []
 
 
 def test_area_inexistente_e_422(cliente, sessao):

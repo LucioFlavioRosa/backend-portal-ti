@@ -196,8 +196,8 @@ def test_o4_com_fornecedor_informado():
     assert "ACME Software" in _reaproveitada("o4", fornecedor="ACME Software").dica
 
 
-def test_b1_com_areas():
-    assert "Área Um, Área Dois" in _reaproveitada("b1", areas=("Área Um", "Área Dois")).dica
+def test_b1_nao_cita_quem_usa():
+    assert "Áreas informadas" not in (_reaproveitada("b1").dica or "")
 
 
 def test_i2_com_resumo_de_impacto():

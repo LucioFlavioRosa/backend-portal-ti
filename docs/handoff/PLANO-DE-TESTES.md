@@ -235,7 +235,8 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | Arquivo | O que prova |
 |---|---|
 | `test_registrar_ativo.py` | registro sem área é 422 com `Marque ao menos uma equipe que trabalha nele.`; área que não existe, `Escolha áreas cadastradas em Organização.` |
-| `test_camada_1.py` | ficha sem área é 422 com `Escolha ao menos uma equipe que usa.`; os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)` |
+| `test_sem_quem_usa.py` | registrar, concluir, pedir, corrigir pela divergência e aprovar sem áreas; nenhum desses caminhos apaga as áreas que o ativo já tem |
+| `test_camada_1.py` | editar a ficha mandando `areas: []` ainda é 422 com `Escolha ao menos uma equipe que usa.`; os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)` |
 | `test_selo.py` | trocar as áreas depois de aprovar derruba o selo com `"Quem usa" alterado` |
 | front `registro/__tests__/registro.test.tsx` | a etapa Alcance com os blocos QUEM USA e PARA QUE SERVE, perguntas, dicas e exemplos; sem equipe marcada, a mensagem nova |
 | front `e2e/quem-usa-para-que-serve.spec.ts` | em 375px os blocos ficam um embaixo do outro, sem rolagem lateral; no desktop, lado a lado; cadastrar pelos dois blocos e a ficha mostrar `Quem usa (áreas)`, `Para que serve (funções de negócio)` e o card `Para que serve` |

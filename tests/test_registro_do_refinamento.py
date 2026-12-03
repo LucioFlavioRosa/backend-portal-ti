@@ -164,11 +164,10 @@ def test_sistemas_que_usam_so_para_componente(cliente, sessao):  # noqa: F811
     assert r.status_code == 422
 
 
-def test_quem_nao_e_componente_precisa_de_area(cliente, sessao):  # noqa: F811
+def test_quem_nao_e_componente_registra_sem_area(cliente, sessao):  # noqa: F811
     csrf = _entrar(cliente, sessao)
     r = _post(cliente, csrf, sessao, areas=[])
-    assert r.status_code == 422
-    assert r.json()["detalhe"] == "Marque ao menos uma equipe que trabalha nele."
+    assert r.status_code == 201, r.text
 
 
 def test_ferramenta_liga_o_painel_a_plataforma_e_traz_onde_roda(cliente, sessao):  # noqa: F811

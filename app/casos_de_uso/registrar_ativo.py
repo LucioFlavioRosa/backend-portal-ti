@@ -299,7 +299,8 @@ class ClassificacaoCalculada:
     subtipo: str | None
     parte_de_id: UUID | None
     gestao: str
-    areas: list[UUID]
+    #: Nulo quando o pedido não trouxe áreas: os vínculos do ativo ficam como estão.
+    areas: list[UUID] | None
     produto_digital: bool
     profundidade: str
     camada: str
@@ -310,7 +311,7 @@ def calcular_classificacao(
     respostas_brutas: dict,
     produto: dict,
     modelo_gestao: str | None,
-    areas_pedidas: list[UUID],
+    areas_pedidas: list[UUID] | None,
     triagem: list[str],
 ) -> ClassificacaoCalculada:
     conferir_respostas(respostas_brutas)
@@ -328,12 +329,11 @@ def calcular_classificacao(
     gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
     if gestao is None:
         raise RegraViolada("Escolha o modelo de gestão.")
-    areas = list(dict.fromkeys(areas_pedidas))
-    if not areas and c.natureza != "componente":
-        raise RegraViolada("Marque ao menos uma equipe que trabalha nele.")
-    conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
-    if len(conhecidas) != len(areas):
-        raise RegraViolada("Escolha áreas cadastradas em Organização.")
+    areas = None if areas_pedidas is None else list(dict.fromkeys(areas_pedidas))
+    if areas:
+        conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(areas))))
+        if len(conhecidas) != len(areas):
+            raise RegraViolada("Escolha áreas cadastradas em Organização.")
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
         raise RegraViolada("Responda se ele é gerido como produto digital.")
     profundidade = profundidade_da_triagem(triagem)
@@ -517,7 +517,8 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
 
     sessao.add_all(
-        AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0) for i, area in enumerate(areas)
+        AtivoArea(ativo_id=ativo.id, area_id=area, principal=i == 0)
+        for i, area in enumerate(areas or [])
     )
     onde_roda = (
         sorted(hospedagens)

@@ -168,7 +168,7 @@ manteve a decisão de 17/11 em 18/11/2026 (P32).
 
 | Campo | Para quem |
 |---|---|
-| Quem usa: áreas (uma ou mais) | todos, menos componente (nele, pode ir vazio) |
+| Quem usa: áreas | ninguém: não se exige nem se mostra (dezembro de 2026); os vínculos que já existem ficam guardados |
 | **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
 | Para que serve: funções de negócio (opcional) | todos, menos componente |
 | **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
@@ -854,6 +854,8 @@ Os números, todos sobre a mesma base:
 **Busca** (PR 8): acha também pela área que usa e pela função de negócio.
 
 **Quem usa e para que serve** (melhoria "quem usa / para que serve"): no registro, a etapa Alcance separa as duas perguntas em dois blocos, QUEM USA (`Quais equipes trabalham dentro dele?`, as áreas de Organização, obrigatória menos para componente) e PARA QUE SERVE (`Que funções de negócio ele sustenta? (opcional)`). Na ficha, os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)`; nos filtros e agrupamentos, `Área que usa`. Mensagens: `Marque ao menos uma equipe que trabalha nele.` (registro), `Escolha ao menos uma equipe que usa.` (ficha) e o motivo do selo `"Quem usa" alterado`. A tela Organização → Áreas não muda.
+
+**Sem quem usa** (dezembro de 2026, substitui o parágrafo acima no que trata de áreas): "Quem usa (áreas)" deixa de ser exigido no registro, na conclusão, no pedido de reclassificação, na aprovação e na ficha. `areas` é opcional na entrada; nulo, o padrão, deixa os vínculos do ativo como estão, e o pedido de reclassificação guarda as áreas que o ativo já tem, para a aprovação não apagar nada. O campo `area` da Camada 1 vale "não se aplica" e a dica da b1 não cita mais áreas. Nenhum dado nem a tabela `ativo_area` se apagam.
 
 **Função de negócio** (melhoria das funções de negócio): o conceito tem um nome só em toda a tela, `Funções de negócio`; onde a pessoa escolhe ou vê as funções de um ativo, o rótulo é `Funções de negócio (Mapa de Capabilities)`. A escolha, no registro e na ficha, é num modal com o próprio Mapa de Capabilities (no celular, uma lista por bloco). O modal usa `GET /api/capabilities`, que traz todas as funções em qualquer filtro (o filtro só muda as contagens) e pede só `le`. Salvar na ficha segue a edição da paisagem com `versao`: marca `funcoes_confirmadas`, registra `Funções de negócio alteradas` e quebra o selo. Tabela, coluna, rota e campo continuam `funcao`, `funcoes` e `/api/capabilities`.
 
