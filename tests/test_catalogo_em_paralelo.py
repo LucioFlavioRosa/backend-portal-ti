@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import (
     Ativo,
+    AtivoFuncao,
     AtivoHospedagem,
     AtivoTecnologia,
     SeloQuebra,
@@ -228,7 +229,7 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
     with Session(bind=_engine) as s:
         a = s.get(Ativo, ativo_id)
         a.natureza, a.modelo_gestao, a.profundidade = "produto_mercado", "ti", "basica"
-        # Os seis campos da Camada 1: sem eles o selo não aprova (refinamento de campos, §6.4).
+        # Os campos da Camada 1, funções incluídas: sem eles o selo não aprova (§6.4).
         torre = apoio.torre(s)
         a.torre_id, a.n2_id = torre.id, apoio.n2(s, torre.id).id
         a.responsavel_tecnico_id = apoio.pessoa(s).id
@@ -236,6 +237,7 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
         a.criticidade, a.tolerancia = "Média", "1 dia útil"
         s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
         a.hospedagem_confirmada = True
+        s.add(AtivoFuncao(ativo_id=ativo_id, funcao_id="P001"))
         s.add(
             AtivoTecnologia(
                 ativo_id=ativo_id,

@@ -281,11 +281,12 @@ def test_nao_sei_em_dependencia_grava_e_conta(cliente, csrf, area):
 
 def test_funcoes_declaradas_entram_na_simulacao(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
-    funcao = cliente.get("/api/funcoes").json()[0]
+    # Uma função que o próprio ativo não sustenta: a dele (P001) cairia junto e viraria "para".
+    funcao = next(f for f in cliente.get("/api/funcoes").json() if f["id"] != "P001")
     r = _salvar(cliente, csrf, a, funcoes_afetadas=[{"funcao_id": funcao["id"], "grau": "degrada"}])
     assert r.status_code == 200, r.text
     assert r.json()["dependencias"]["funcoes_afetadas"][0]["funcao_id"] == funcao["id"]
-    f = _impacto(cliente, a["id"])["funcoes"][0]
+    f = next(x for x in _impacto(cliente, a["id"])["funcoes"] if x["id"] == funcao["id"])
     assert (f["id"], f["nome"], f["estado"], f["declarada"]) == (
         funcao["id"],
         funcao["nome"],

@@ -4,7 +4,12 @@ from dataclasses import replace
 
 import pytest
 
-from app.dominio.completude import PaisagemDoAtivo, completude, situacao_dos_campos
+from app.dominio.completude import (
+    PaisagemDoAtivo,
+    campos_em_falta,
+    completude,
+    situacao_dos_campos,
+)
 
 COMPLETA = PaisagemDoAtivo(
     natureza="produto_mercado",
@@ -53,7 +58,7 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
         ({"natureza": "desenvolvida"}, "area", "na"),
         ({"situacao": "confirmar"}, "situacao", "opcional"),
         ({"funcoes_confirmadas": False}, "funcoes", "ok"),
-        ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "opcional"),
+        ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "falta"),
         ({"hospedagem_confirmada": False}, "onde_roda", "ok"),
         ({"hospedagem_confirmada": False, "hospedagens": ("confirmar",)}, "onde_roda", "falta"),
         ({"hospedagem_confirmada": False, "hospedagens": ()}, "onde_roda", "ok"),
@@ -99,9 +104,20 @@ def test_completude_total():
 
 def test_a_formula_com_proposta_e_pergunta_sem_resposta():
     p = replace(COMPLETA, criticidade_origem="derivada", tolerancia=None, cmdb=None)
-    # Os seis que contam (§6.1): 4 ok + 0,5 da criticidade proposta + 0 da tolerância; a CMDB
-    # vazia não pesa. 2 perguntas, 1 respondida.
-    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(5.5 / 8)
+    # Os sete que contam (§6.1 e as funções): 5 ok + 0,5 da criticidade proposta + 0 da
+    # tolerância; a CMDB vazia não pesa. 2 perguntas, 1 respondida.
+    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(6.5 / 9)
+
+
+def test_sem_funcao_de_negocio_e_faltando_e_pesa_na_completude():
+    p = replace(COMPLETA, tem_funcoes=False)
+    assert "funcoes" in campos_em_falta(p)
+    assert completude(p, obrigatorias=(), respondidas=()) == pytest.approx(6 / 7)
+
+
+def test_componente_nao_tem_funcoes_na_conta():
+    p = replace(COMPLETA, natureza="componente", tem_funcoes=False)
+    assert "funcoes" not in campos_em_falta(p)
 
 
 def test_quem_nao_foi_pedida_nao_soma():

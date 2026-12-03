@@ -19,12 +19,11 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
-    Funcao,
     Hospedagem,
     SituacaoAtivo,
     ToleranciaParada,
 )
-from app.casos_de_uso import achar_ou_cadastrar_pessoa
+from app.casos_de_uso import achar_ou_cadastrar_pessoa, edicao_de_ativo
 from app.casos_de_uso.edicao_de_ativo import (
     carimbar,
     conferir_versao,
@@ -305,9 +304,7 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
-    conhecidas = set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(desejadas))))
-    if conhecidas != desejadas:
-        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
+    edicao_de_ativo.conferir_funcoes(sessao, desejadas, exige_uma=a.natureza != "componente")
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Funções de negócio alteradas"], autor.id)

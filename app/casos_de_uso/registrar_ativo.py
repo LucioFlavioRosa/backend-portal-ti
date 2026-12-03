@@ -21,7 +21,6 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_organizacao import Area, Torre
 from app.banco.tabelas_vocabulario import (
-    Funcao,
     Hospedagem,
     ModeloGestao,
     Natureza,
@@ -30,6 +29,7 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
     catalogo_de_perguntas,
@@ -448,8 +448,6 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     if dados.torre_id is not None and sessao.get(Torre, dados.torre_id) is None:
         raise RegraViolada("Escolha uma torre cadastrada.")
     funcoes = set(dados.funcoes)
-    if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(funcoes)))) != funcoes:
-        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
     hospedagens = set(dados.hospedagens)
     # "A confirmar" é a falta de resposta: quem não sabe não manda nada.
     respostas_de_onde_roda = set(
@@ -470,6 +468,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         dados.triagem,
     )
     c, respostas, pai, areas = calc.c, calc.respostas_lidas, calc.pai, calc.areas
+    conferir_funcoes(sessao, funcoes, exige_uma=c.natureza != "componente")
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
