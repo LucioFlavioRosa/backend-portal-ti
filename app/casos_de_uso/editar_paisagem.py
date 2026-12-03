@@ -33,11 +33,11 @@ from app.casos_de_uso.edicao_de_ativo import (
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.erros import Conflito, RegraViolada
+from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
-from app.dominio.politica import exigir_edicao_da_ficha
+from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -51,6 +51,10 @@ RESPONSAVEL_SEM_EMAIL = (
     "Empresa ou equipe de suporte vai em "
     "Quem dá suporte"
     " ou no fornecedor."
+)
+SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
+    "Esta pessoa ainda não está cadastrada, e só um superusuário cadastra pessoa nova. "
+    "Escolha uma pessoa da lista ou peça o cadastro a um superusuário."
 )
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
@@ -110,6 +114,9 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
     enviados |= informados
+    if a_cadastrar and not e_superusuario(autor):
+        # O owner escolhe quem já existe; criar a pessoa (organização, global) não é dele.
+        raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA)
     if a_cadastrar:
         # A mesma pessoa nos dois campos é um cadastro só.
         por_chave: dict[str, UUID] = {}

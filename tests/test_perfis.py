@@ -305,6 +305,23 @@ def test_a_reversao_devolve_papeis_torres_e_perguntas_restritas(sessao):
     assert depois == {k: copia.get(k, v) for k, v in antes.items()}
 
 
+def test_a_reversao_preserva_o_acesso_mudado_depois_da_migration(sessao):
+    """Quem foi rebaixado ou promovido depois da 0039 não volta ao papel antigo."""
+    admin = apoio.usuario_com_papel(sessao, "superusuario")
+    rebaixado = _com_papel_antigo(sessao, "plataforma")
+    promovido = _com_papel_antigo(sessao, "responsavel")
+    intacto = _com_papel_antigo(sessao, "arquitetura")
+    _migrar(sessao)
+    # Uma concessão nova (mesmo para Comum) muda o carimbo: é decisão posterior.
+    _conceder(sessao, sessao.get(Usuario, rebaixado.id), admin, "comum")
+    _conceder(sessao, sessao.get(Usuario, promovido.id), admin, "superusuario")
+    sessao.execute(text(REVERSAO))
+    sessao.expire_all()
+    assert sessao.get(Usuario, rebaixado.id).papel_id == _papel(sessao, "comum").id
+    assert sessao.get(Usuario, promovido.id).papel_id == _papel(sessao, "superusuario").id
+    assert sessao.get(Usuario, intacto.id).papel_id == _papel(sessao, "arquitetura").id
+
+
 # -- perguntas restritas: só superusuário -----------------------------------------------
 
 

@@ -56,7 +56,8 @@ def listar(sessao: Session, ativo_id: UUID, autor: UsuarioAtual) -> list[Identif
 def adicionar(
     sessao: Session, ativo_id: UUID, dados: IdentificadorEntrada, autor: UsuarioAtual
 ) -> IdentificadorCriado:
-    a = buscar_ativo(sessao, ativo_id)
+    # Travado: a troca de responsável não passa entre a permissão e a gravação.
+    a = buscar_ativo(sessao, ativo_id, trava=True)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
@@ -103,7 +104,7 @@ def adicionar(
 
 
 def remover(sessao: Session, ativo_id: UUID, iid: UUID, autor: UsuarioAtual) -> None:
-    a = buscar_ativo(sessao, ativo_id)
+    a = buscar_ativo(sessao, ativo_id, trava=True)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     item = sessao.get(AtivoIdentificador, iid)
     if item is None or item.ativo_id != a.id:

@@ -35,8 +35,12 @@ create table if not exists papel_atribuicao_anterior (
   torres              text[] not null default '{}',
   papel_concedido_por uuid references usuario(id),
   papel_concedido_em  timestamptz,
-  copiada_em          timestamptz not null default now()
+  copiada_em          timestamptz not null default now(),
+  -- O carimbo da concessão Comum feita por esta migration: a reversão só devolve o papel
+  -- antigo a quem ainda está exatamente com ela.
+  comum_concedido_em  timestamptz
 );
+alter table papel_atribuicao_anterior add column if not exists comum_concedido_em timestamptz;
 comment on table papel_atribuicao_anterior is
   'O papel de cada pessoa antes dos perfis superusuário, comum e owner (0039). Para voltar atrás.';
 grant select on papel_atribuicao_anterior to painel_app;
@@ -59,6 +63,13 @@ update usuario
    set papel_id           = (select id from papel where codigo = 'comum'),
        papel_concedido_em = clock_timestamp()
  where papel_id in (select id from papel where codigo not in ('superusuario', 'comum'));
+
+update papel_atribuicao_anterior c
+   set comum_concedido_em = u.papel_concedido_em
+  from usuario u
+ where u.id = c.usuario_id
+   and u.papel_id = (select id from papel where codigo = 'comum')
+   and c.comum_concedido_em is null;
 
 update papel set ativo = false where codigo not in ('superusuario', 'comum') and ativo;
 

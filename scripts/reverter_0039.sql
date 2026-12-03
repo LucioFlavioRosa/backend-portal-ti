@@ -3,18 +3,20 @@
 -- desfeito. Não apaga nada: as cópias da 0039 continuam onde estão.
 --
 --   * os papéis antigos voltam a valer;
---   * quem está como Comum e tinha papel antigo volta ao papel antigo, com as torres;
---   * quem virou superusuário depois do deploy continua superusuário (o código antigo
---     lê as bandeiras, e o superusuário tem todas);
+--   * só volta ao papel antigo quem ainda está com a concessão Comum que a 0039 fez (o
+--     carimbo em `comum_concedido_em`). Quem teve o acesso mudado depois (promovido,
+--     rebaixado, outras torres) fica como está: a decisão posterior vale;
+--   * as torres não se mexem: a 0039 não as tocou, e mudar o escopo é nova concessão, que
+--     muda o carimbo e tira a conta da reversão;
 --   * as perguntas restritas voltam a quem as lia antes.
 -- Rodar de novo não muda nada.
 
 begin;
 
 update papel set ativo = true
- where codigo in (select distinct papel_codigo from papel_atribuicao_anterior)
-    or codigo in ('leitura', 'responsavel', 'gestor_torre', 'levantamento',
-                  'arquitetura', 'catalogo', 'plataforma');
+ where codigo in ('leitura', 'responsavel', 'gestor_torre', 'levantamento',
+                  'arquitetura', 'catalogo', 'plataforma')
+   and not ativo;
 
 update usuario u
    set papel_id           = p.id,
@@ -23,15 +25,8 @@ update usuario u
   from papel_atribuicao_anterior c
   join papel p on p.codigo = c.papel_codigo
  where u.id = c.usuario_id
-   and u.papel_id = (select id from papel where codigo = 'comum');
-
-insert into usuario_escopo (usuario_id, dimensao, valor)
-select c.usuario_id, 'torre', t
-  from papel_atribuicao_anterior c, unnest(c.torres) t
- where not exists (
-   select 1 from usuario_escopo e
-    where e.usuario_id = c.usuario_id and e.dimensao = 'torre' and e.valor = t
- );
+   and u.papel_id = (select id from papel where codigo = 'comum')
+   and u.papel_concedido_em = c.comum_concedido_em;
 
 update pergunta q
    set restrita_a = r.restrita_a

@@ -115,3 +115,25 @@ def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
     )
     assert r.status_code == 403, r.text
     assert _quantas(sessao, nome=nome) == 0
+
+
+def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, ficha):
+    """Escolher para o ativo é do owner; cadastrar a pessoa (organização) é do superusuário."""
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    dono = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(dono.id)).json()
+
+    csrf = apoio.entra(cliente, u)
+    nome = f"Nova {apoio.sufixo()}"
+    nova = {"nome": nome, "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
+    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=nova)
+    assert r.status_code == 403, r.text
+    assert "só um superusuário cadastra pessoa nova" in r.json()["detalhe"]
+    assert _quantas(sessao, nome=nome) == 0
+
+    ja = apoio.pessoa(sessao)
+    existente = {"nome": ja.nome, "email": ja.email}
+    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=existente)
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["responsavel_negocio_nome"] == ja.nome

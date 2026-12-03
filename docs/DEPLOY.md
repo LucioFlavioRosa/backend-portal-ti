@@ -26,6 +26,9 @@ de confiança, reinicie a revisão e entre com ela.
 **Antes:** rode `python -m app.comandos.relatorio_de_perfis` (só lê) para ver o papel
 antigo e o perfil novo de cada pessoa e quantos ativos estão sem responsável com conta.
 Configure `SUPERUSUARIO_INICIAL_EMAIL` **antes** de apontar o app para a imagem nova.
+Na revisão que está no ar (imagem antiga), ponha `AUTORIZACAO_CACHE_SEGUNDOS=0` e espere a
+revisão nova dela assumir: sem o cache, o código antigo relê o papel a cada pedido e para de
+gravar no instante em que a 0039 roda. Depois do deploy, a imagem nova volta ao padrão.
 
 **A janela.** O pipeline roda as migrations e só depois aponta o app; entre os dois, e até
 a revisão nova assumir (Container Apps troca a revisão em poucos minutos), o **código
@@ -33,8 +36,8 @@ antigo** atende com o **banco novo**:
 
 - quem tinha papel antigo já é **Comum**, que está ativa: continua entrando e lendo, mas
   **ninguém edita** (nenhum superusuário existe ainda, e o código antigo não conhece owner);
-- quem tinha o papel antigo no cache de autorização (até 5 minutos) ainda pode gravar com
-  ele nesse intervalo;
+- com o cache de autorização desligado no passo anterior, ninguém grava com o papel
+  antigo; sem esse passo, quem o tivesse no cache (até 5 minutos) ainda gravaria;
 - quem entra pela primeira vez pelo grupo do Entra fica sem perfil (a função antiga procura
   a Leitura, que está inativa) e recebe Comum no login seguinte, já com o código novo;
 - as perguntas restritas somem para todos, porque o código antigo só as mostra a
@@ -48,9 +51,10 @@ preencher os responsáveis.
 **Se o app não subir** (as migrations passaram e a imagem nova falhou), o código antigo
 segue no ar só com leitura. Ou se corrige e se implanta de novo, ou se volta atrás com
 `scripts/reverter_0039.sql`, como administrador do Postgres: reativa os papéis antigos,
-devolve a cada pessoa que está como Comum o papel e as torres que tinha (pela cópia em
-`papel_atribuicao_anterior`) e devolve as perguntas restritas a quem as lia. Quem já
-tinha virado superusuário continua. Nada se apaga, e o script pode rodar de novo.
+devolve o papel antigo (pela cópia em `papel_atribuicao_anterior`) só a quem ainda está com
+a concessão Comum que a 0039 fez, e devolve as perguntas restritas a quem as lia. Quem teve
+o acesso mudado depois (promovido, rebaixado) fica como está, e as torres não se mexem (a
+0039 não as tocou). Nada se apaga, e o script pode rodar de novo.
 
 ## Grupo do Entra ID
 
