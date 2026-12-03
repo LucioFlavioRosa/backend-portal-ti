@@ -13,16 +13,13 @@ def _ids(r) -> set[str]:
     return {x["id"] for x in r.json()["resultados"]}
 
 
-def test_busca_acha_pela_area_e_pela_funcao(cliente, sessao):
+def test_busca_acha_pela_funcao_e_nao_pela_area(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    area = apoio.area(sessao)
     funcao = sessao.scalars(select(Funcao).order_by(Funcao.ordem)).first()
-    pela_area = apoio.registrar(cliente, csrf, area.id)
-    pela_funcao = apoio.registrar(cliente, csrf, apoio.area(sessao).id, funcoes=[funcao.id])
-    r = cliente.get("/api/busca", params={"q": area.nome})
-    assert pela_area["id"] in _ids(r)
+    pela_funcao = apoio.registrar(cliente, csrf, funcoes=[funcao.id])
     r = cliente.get("/api/busca", params={"q": funcao.nome})
     assert pela_funcao["id"] in _ids(r)
+    assert all("area" not in x for x in r.json()["resultados"])
 
 
 def test_plataforma_mostra_o_painel_e_o_app_low_code_da_ferramenta(cliente, sessao):

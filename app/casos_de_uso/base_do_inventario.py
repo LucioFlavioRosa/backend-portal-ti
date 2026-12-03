@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoArea,
     AtivoFuncao,
     AtivoHospedagem,
     AtivoImpactoFuncao,
@@ -31,7 +30,7 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Funcao,
@@ -113,13 +112,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     torres = {t.id: t.nome for t in sessao.scalars(select(Torre))}
     n2s = {n.id: n for n in sessao.scalars(select(N2))}
     pessoas = {i: n for i, n in sessao.execute(select(Pessoa.id, Pessoa.nome))}
-    areas = _agrupar(
-        sessao.execute(
-            select(AtivoArea.ativo_id, Area.nome)
-            .join(Area, Area.id == AtivoArea.area_id)
-            .order_by(AtivoArea.principal.desc(), Area.nome)
-        )
-    )
     hospedagens = _agrupar(
         sessao.execute(
             select(AtivoHospedagem.ativo_id, AtivoHospedagem.hospedagem).order_by(
@@ -473,7 +465,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 hospedagem_confirmada=a.hospedagem_confirmada,
                 funcoes=tuple(funcoes.get(a.id, ())),
                 funcoes_confirmadas=a.funcoes_confirmadas,
-                areas=tuple(areas.get(a.id, ())),
                 # O "Não sei" gravado não some sob o texto calculado: a Avaliação lê como a ficha.
                 respostas={
                     **resp,

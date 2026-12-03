@@ -79,7 +79,6 @@ def _corpo(area, **ajustes):
     return {
         "respostas_do_registro": DESENVOLVIDA,
         "modelo_gestao": "ti",
-        "areas": [str(area.id)],
         "produto": PRODUTO,
         "triagem": ["sim", "sim", "sim", "nao_sei"],
         "justificativa": JUSTIFICATIVA,
@@ -290,14 +289,11 @@ def test_quem_pede_nao_decide(cliente, csrf, area):
 
 def test_aprovar_aplica_tudo(cliente, csrf, area, sessao):
     a, p = _pedido(cliente, csrf, area)
-    outra = apoio.area(sessao)
     h = _arquitetura(cliente, sessao)
     assert _ficha(cliente, a)["reclassificacao_pendente"]["pode_decidir"] is True
     # Ajustes pós-teste, C1: a lista diz de quem é o pedido, para a tela explicar quem decide.
     lista = cliente.get("/api/reclassificacoes", params={"situacao": "pendente"}).json()
     assert {x["id"]: x["pedido_por_mim"] for x in lista}[p["id"]] is False
-    x = sessao.get(PedidoDeReclassificacao, p["id"])
-    x.areas = [outra.id]
     sessao.get(Ativo, a["id"]).gestao_confirmada = False
     sessao.flush()
     r = _decidir(cliente, h, p["id"])
@@ -309,7 +305,7 @@ def test_aprovar_aplica_tudo(cliente, csrf, area, sessao):
     assert c["gestao_confirmada"] is True
     assert c["profundidade"] == "profunda"
     assert c["origem"] == "reclassificada"
-    assert [ar["id"] for ar in f["paisagem"]["areas"]] == [str(outra.id)]
+    assert "areas" not in f["paisagem"]
     assert f["triagem"]["respostas"] == ["sim", "sim", "sim", "nao_sei"]
     assert f["triagem"]["origens"] == ["declarada"] * 4
     assert f["reclassificacao_pendente"] is None
@@ -772,7 +768,7 @@ def test_concluir_como_componente_liga_os_sistemas_que_o_usam(cliente, csrf, are
 
     a = _na_fila(cliente, csrf, area)
     usuario = _ativo(cliente, csrf, area)
-    corpo = _corpo(area, respostas_do_registro=COMPONENTE, areas=[], produto={})
+    corpo = _corpo(area, respostas_do_registro=COMPONENTE, produto={})
     corpo.pop("justificativa")
     corpo.pop("modelo_gestao")
     corpo["sistemas_que_usam"] = [usuario["id"]]
@@ -794,7 +790,6 @@ def test_pedido_nao_leva_sistemas_que_usam(cliente, csrf, area):
         a,
         area,
         respostas_do_registro=COMPONENTE,
-        areas=[],
         sistemas_que_usam=[outro["id"]],
     )
     assert r.status_code == 422

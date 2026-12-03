@@ -21,8 +21,6 @@ class AtivoDaBase(BaseModel):
     owner: str | None
     responsavel_tecnico: str | None
     responsavel_negocio: str | None
-    area: str | None
-    areas: list[str]
     cmdb_codigo: str | None
     criticidade: str | None
     tolerancia: str | None
@@ -415,7 +413,6 @@ class ResultadoDaBusca(BaseModel):
     nome: str
     descricao: str
     resp: str
-    area: str
     n2: str
     owner: str
     torre: str

@@ -80,7 +80,8 @@ def pessoa(sessao, *, usuario: Usuario | None = None, email=_SEM) -> Pessoa:
     return registro
 
 
-def corpo_do_registro(area_id, **ajustes) -> dict:
+def corpo_do_registro(_area_id=None, **ajustes) -> dict:
+    """O corpo de um registro válido. `_area_id` sobra de quando o registro levava quem usa."""
     return {
         "nome": f"Sistema {sufixo()}",
         "descricao": "Faz o trabalho de teste",
@@ -92,7 +93,6 @@ def corpo_do_registro(area_id, **ajustes) -> dict:
             "quem": "fornecedor",
         },
         "modelo_gestao": "ti",
-        "areas": [str(area_id)],
         # Para que serve é obrigatório fora do componente: P001 é Novos Negócios.
         "funcoes": ["P001"],
         "produto": {"produto": "nao"},
@@ -102,7 +102,7 @@ def corpo_do_registro(area_id, **ajustes) -> dict:
     }
 
 
-def registrar(cliente, csrf, area_id, **ajustes) -> dict:
+def registrar(cliente, csrf, area_id=None, **ajustes) -> dict:
     resposta = cliente.post("/api/ativos", json=corpo_do_registro(area_id, **ajustes), headers=csrf)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()

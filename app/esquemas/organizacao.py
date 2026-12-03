@@ -25,19 +25,10 @@ def _email_valido(valor: str | None) -> str | None:
     return limpo
 
 
-def _sinonimos_limpos(valores: list[str]) -> list[str]:
-    return list(dict.fromkeys(limpo for v in valores if (limpo := v.strip())))
-
-
 TextoOpcional = Annotated[
     str | None, Field(default=None, max_length=200), AfterValidator(_vazio_e_nulo)
 ]
 Email = Annotated[str | None, Field(default=None), AfterValidator(_email_valido)]
-Sinonimos = Annotated[
-    list[Annotated[str, StringConstraints(max_length=200)]],
-    Field(default_factory=list, max_length=50),
-    AfterValidator(_sinonimos_limpos),
-]
 
 
 class TorreNova(BaseModel):
@@ -77,15 +68,6 @@ class Movimento(BaseModel):
     direcao: Literal["anterior", "seguinte"]
 
 
-class AreaNova(BaseModel):
-    nome: Nome
-    sinonimos: Sinonimos
-
-
-class AreaEdicao(AreaNova):
-    versao: int
-
-
 class PessoaNova(BaseModel):
     nome: Nome
     email: Email
@@ -119,13 +101,6 @@ class TorreSaida(_DoBanco):
     n2: list[N2Saida] = []
 
 
-class AreaSaida(_DoBanco):
-    id: UUID
-    nome: str
-    sinonimos: list[str]
-    versao: int
-
-
 class SugestaoDePessoa(BaseModel):
     """Um nome para os campos de pessoa: da estrutura, dos responsáveis e das respostas."""
 
@@ -156,4 +131,3 @@ class OrganizacaoSaida(BaseModel):
     lider: LiderSaida | None
     #: Na ordem da página: as áreas da esquerda para a direita, e o grupo de BPs por último.
     torres: list[TorreSaida]
-    areas: list[AreaSaida]

@@ -6,7 +6,6 @@ from sqlalchemy import select, text
 from app.banco.tabelas_ativos import Ativo, AtivoEvento
 from app.dominio.completude import (
     FALTA,
-    NAO_SE_APLICA,
     OK,
     OPCIONAL,
     PaisagemDoAtivo,
@@ -48,7 +47,7 @@ def test_os_campos_contam_e_os_do_registro_nao():
     s = situacao_dos_campos(COMPLETA)
     assert s["cmdb"] == OPCIONAL, "o código na CMDB é opcional, sem Faltando"
     assert s["acesso_suporte"] == OPCIONAL
-    assert s["area"] == NAO_SE_APLICA, "quem usa saiu das regras"
+    assert "area" not in s, "quem usa saiu do sistema"
     assert completude(COMPLETA, obrigatorias=[], respondidas=[]) == 1.0
 
 

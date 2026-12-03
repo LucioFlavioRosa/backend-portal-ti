@@ -41,7 +41,7 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
     assert s.pop("acesso_suporte") == "opcional"
     # "Quem usa" saiu das regras: não se aplica a nenhum ativo.
-    assert s.pop("area") == "na"
+    assert "area" not in s
     assert set(s.values()) == {"ok"}
     assert len(s) == 11
 
@@ -55,7 +55,6 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
         ({"cmdb": None}, "cmdb", "opcional"),
         ({"cmdb": None, "gestao": "isolada"}, "cmdb", "na"),
         ({"n2": None}, "n2", "falta"),
-        ({"natureza": "desenvolvida"}, "area", "na"),
         ({"situacao": "confirmar"}, "situacao", "opcional"),
         ({"funcoes_confirmadas": False}, "funcoes", "ok"),
         ({"funcoes_confirmadas": False, "tem_funcoes": False}, "funcoes", "falta"),

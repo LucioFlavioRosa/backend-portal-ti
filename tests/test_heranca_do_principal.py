@@ -27,8 +27,7 @@ def _dentro(principal: dict, quem_dentro: str) -> dict:
 
 def _concluir(cliente, csrf, ativo: dict, respostas: dict) -> dict:
     corpo = apoio.corpo_do_registro(None, respostas_do_registro=respostas, triagem=TRIAGEM)
-    corpo["areas"] = [x["id"] for x in ativo["paisagem"]["areas"]]
-    chaves = ("respostas_do_registro", "modelo_gestao", "areas", "produto", "triagem")
+    chaves = ("respostas_do_registro", "modelo_gestao", "produto", "triagem")
     entrada = {k: corpo[k] for k in chaves}
     r = cliente.post(f"/api/ativos/{ativo['id']}/classificacao", json=entrada, headers=csrf)
     assert r.status_code == 200, r.text

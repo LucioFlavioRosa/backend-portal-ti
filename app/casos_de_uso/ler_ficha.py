@@ -12,7 +12,6 @@ from app.armazenamento import blob
 from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoArea,
     AtivoAuditoria,
     AtivoEvento,
     AtivoFuncao,
@@ -23,7 +22,7 @@ from app.banco.tabelas_ativos import (
     Resposta,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, Area, Pessoa
+from app.banco.tabelas_organizacao import N2, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.casos_de_uso import (
@@ -77,7 +76,6 @@ from app.dominio.relogio import RelogioDoSistema
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.dominio.varredura import PENDENCIA as PENDENCIA_DA_VARREDURA
 from app.esquemas.ativos import (
-    AreaDoAtivo,
     AtivoLigado,
     CamadaDaFichaSaida,
     CampoDaCamada1,
@@ -304,14 +302,6 @@ def pergunta_que_vale(
 
 
 def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
-    areas = list(
-        sessao.execute(
-            select(AtivoArea, Area.nome)
-            .join(Area, Area.id == AtivoArea.area_id)
-            .where(AtivoArea.ativo_id == a.id)
-            .order_by(AtivoArea.principal.desc(), Area.nome)
-        )
-    )
     # Onde roda sugerido pela varredura aparece na ficha, mas não vale para regra nenhuma
     # (suporte, perguntas que se aplicam, divergências) até uma pessoa confirmar.
     hospedagens_na_tela = _hospedagens_de(sessao, a)
@@ -643,10 +633,6 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             criticidade_origem=a.criticidade_origem,
             tolerancia=a.tolerancia,
             tolerancia_origem=a.tolerancia_origem,
-            areas=[
-                AreaDoAtivo(id=vinculo.area_id, nome=nome, principal=vinculo.principal)
-                for vinculo, nome in areas
-            ],
             hospedagens=list(hospedagens_na_tela),
             hospedagem_confirmada=a.hospedagem_confirmada,
             hospedagem_varredura=consultar_varredura.da_hospedagem(a),

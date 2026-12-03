@@ -168,7 +168,7 @@ manteve a decisão de 17/11 em 18/11/2026 (P32).
 
 | Campo | Para quem |
 |---|---|
-| Quem usa: áreas | ninguém: não se exige nem se mostra (dezembro de 2026); os vínculos que já existem ficam guardados |
+| Quem usa: áreas | ninguém: saiu do sistema e da API (dezembro de 2026); os vínculos que já existem ficam guardados em `ativo_area` |
 | **Sistemas que usam o componente** | só componente. Cada sistema escolhido ganha uma ligação de infraestrutura *componente → sistema* (`fonte = registro:componente`), que alimenta a simulação de parada. Para outra natureza → 422 |
 | Para que serve: funções de negócio (ao menos uma) | todos, menos componente |
 | **Ferramenta** | automação, dados e desenvolvida com `quem` = `area` (low-code). É um ativo do inventário (a plataforma): a escolha grava a ligação *plataforma → ativo* (`fonte = registro:ferramenta`), que vale para a herança (§6.1.1) como a `a3`. Para outra natureza → 422 |
@@ -852,11 +852,13 @@ Os números, todos sobre a mesma base:
 
 **Componentes técnicos à parte** (refinamento de campos, PR 8): ficam no bloco "Tecnologia (componentes de TI)" (`componentes` em `GET /api/capabilities`), fora da leitura de sobreposição e lacuna.
 
-**Busca** (PR 8): acha também pela área que usa e pela função de negócio.
+**Busca** (PR 8): acha também pela função de negócio (pela área que usa, até dezembro de 2026).
 
 **Quem usa e para que serve** (melhoria "quem usa / para que serve"): no registro, a etapa Alcance separa as duas perguntas em dois blocos, QUEM USA (`Quais equipes trabalham dentro dele?`, as áreas de Organização, obrigatória menos para componente) e PARA QUE SERVE (`Que funções de negócio ele sustenta? (opcional)`). Na ficha, os campos se chamam `Quem usa (áreas)` e `Para que serve (funções de negócio)`; nos filtros e agrupamentos, `Área que usa`. Mensagens: `Marque ao menos uma equipe que trabalha nele.` (registro), `Escolha ao menos uma equipe que usa.` (ficha) e o motivo do selo `"Quem usa" alterado`. A tela Organização → Áreas não muda.
 
 **Sem quem usa** (dezembro de 2026, substitui o parágrafo acima no que trata de áreas): "Quem usa (áreas)" deixa de ser exigido no registro, na conclusão, no pedido de reclassificação, na aprovação e na ficha. `areas` é opcional na entrada. Ausente, nula ou vazia, ela deixa os vínculos do ativo como estão: na conclusão, no pedido de reclassificação (que guarda as áreas de hoje para a aprovação reaplicar) e na edição da ficha. No registro, ausente ou vazia faz o ativo nascer sem áreas; ali `null` continua 422. Lista com áreas ainda troca os vínculos, para o front atual seguir funcionando até a etapa final. O campo `area` da Camada 1 vale "não se aplica" e a dica da b1 não cita mais áreas. Nenhum dado nem a tabela `ativo_area` se apagam.
+
+**API sem áreas** (dezembro de 2026, etapa final do "Sem quem usa"; substitui o parágrafo acima, que descreve a etapa anterior): `areas`/`area` saem das entradas e saídas (registro, conclusão, reclassificação, ficha, base, busca), o agrupamento `agrupar=area` e as rotas `POST`/`PUT /api/organizacao/areas`; a organização não devolve mais `areas`. O campo `area` sai da Camada 1. Registro, conclusão e pedido de reclassificação ainda aceitam a chave `areas` de um cliente antigo e a ignoram: os vínculos do ativo ficam como estão. O `PATCH /api/ativos/{id}/paisagem` recusa a chave com 422 (`Campo desconhecido: areas.`), como qualquer campo desconhecido. O pedido de reclassificação grava `areas = []` na coluna antiga, e a aprovação não lê nem aplica áreas, nem as dos pedidos gravados antes. As tabelas `area` e `ativo_area` e os dados delas ficam.
 
 **Funções de negócio obrigatórias** (dezembro de 2026): fora do componente, o registro (`POST /api/ativos`) e a ficha (`PUT /api/ativos/{id}/funcoes`) recusam a lista vazia com `Escolha ao menos uma função de negócio no Mapa de Capabilities.` (422). Natureza ainda não sabida também exige. Na Camada 1, `funcoes` sai de opcional para "Faltando" e conta na completude (§5.1); como o selo só aprova com a Camada 1 completa (§6.4), um selo novo não se aprova enquanto faltar função. O selo já aprovado não cai por isso: ele segue até a próxima quebra (§6.4). Concluir a classificação, pedir reclassificação, aprová-la e editar outros campos da ficha não exigem funções: o ativo antigo sem nenhuma segue esses caminhos.
 

@@ -66,9 +66,9 @@ responde 503, porque ninguém deveria chegar a ele.
 | GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
 | GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes. Sem as retiradas e sem as restritas que o papel de quem pede não vê (refinamento de campos, PR 2) |
 | GET | `/api/funcoes` | `le` | as funções de negócio, para escolher na Camada 1: `[{id, nome, bloco, grupo}]`, na ordem do mapa. O mapa com os ativos é `GET /api/capabilities` |
-| GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}], areas: [{id, nome, sinonimos, versao}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
-| POST | `/api/organizacao/{torres,n2,areas,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
-| PUT | `/api/organizacao/{torres,n2,areas,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Torre inativa não recebe concessão nova. Renomear o grupo dos BPs é 422 |
+| GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
+| POST | `/api/organizacao/{torres,n2,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
+| PUT | `/api/organizacao/{torres,n2,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Torre inativa não recebe concessão nova. Renomear o grupo dos BPs é 422 |
 | PUT | `/api/organizacao/lider` | `administra_dicionarios` | `{nome, cargo, versao}`: a caixa fixa do topo do organograma. `versao` 0 cadastra; desatualizada é 409 |
 | POST | `/api/organizacao/business-partners` | `administra_dicionarios` | `{nome, owner}`: cadastra um BP e devolve o N2 (201). O primeiro cria o grupo "Business Partners" |
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
@@ -93,7 +93,7 @@ Corpo do `POST /api/ativos`:
 ```json
 { "nome": "…", "descricao": "…", "instancia_propria": false,
   "respostas_do_registro": {"campo":"nao","dentro":"nao","uso":"a","quem":"area","fornecedor":""},
-  "modelo_gestao": "compartilhada", "areas": ["<id>"], "produto": {"produto":"nao"}, "situacao": "em-uso",
+  "modelo_gestao": "compartilhada", "produto": {"produto":"nao"}, "situacao": "em-uso",
   "triagem": ["sim","nao","nao_sei","nao"], "torre_id": "<opcional>", "funcoes": ["P001"],
   "hospedagens": ["azure"], "ferramenta_id": "<opcional>", "sistemas_que_usam": [] }
 ```
@@ -128,7 +128,7 @@ Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id
 
 Refinamento de campos, PR 4 (REGRAS §1 e §3), com a daily de 19/11/2026: `situacao` é opcional e só
 aceita `em-uso` (o padrão); outro valor é 422 "Só se registram ativos em produção.". `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
-`areas` é opcional: vazia ou ausente, o ativo nasce sem áreas. O componente grava gestão `ti` seja qual for a mandada. Na conclusão, no pedido de reclassificação e no `PATCH` da paisagem, `areas` ausente, nula ou vazia deixa as áreas do ativo como estão.
+Quem usa (áreas) saiu da API: o registro, a conclusão e o pedido de reclassificação ignoram `areas`, e o `PATCH` da paisagem recusa o campo (422 `Campo desconhecido: areas.`). A ficha, a base (`GET /api/ativos`) e a busca não devolvem mais `area`/`areas`. O componente grava gestão `ti` seja qual for a mandada.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a
 depender dele. Ativo inexistente ou descontinuado nesses dois campos é 422. No componente,
@@ -319,7 +319,7 @@ situações. As telas podem atrasar poucos segundos em relação a uma escrita
 |---|---|---|
 | GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique), mais indicadores, sinais e fichas a completar |
 | GET | `/api/capabilities` | blocos → funções, com `ativos[]` e a contagem; `?impacto=<id>` acrescenta `estado` |
-| GET | `/api/tech-for-business?agrupar=org\|area\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado` |
+| GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado` |
 | GET | `/api/tech-for-tech/onde-roda` | por hospedagem, confirmado × proposto |
 | GET | `/api/tech-for-tech/risco` | tecnologia × situação × radar, com os ativos e as exceções |
 | GET | `/api/tech-for-tech/plataformas` | por plataforma-pai: módulos, extensões de terceiro, customizações, partes e automações, cada um com os riscos |

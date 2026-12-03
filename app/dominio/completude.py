@@ -74,7 +74,6 @@ CAMPOS_DA_CAMADA_1 = {
     "cmdb": ("Código na CMDB", "Responsável técnico"),
     "acesso_suporte": ("Como pedir acesso ou suporte", "Responsável técnico"),
     "n2": ("N2 da torre e owner", "Gestor da torre"),
-    "area": ("Quem usa (áreas)", "Gestor da torre"),
     "situacao": ("Status", "Responsável técnico"),
     "funcoes": ("Para que serve (funções de negócio)", "Responsável de negócio"),
     "onde_roda": ("Onde roda", "Responsável técnico"),
@@ -161,8 +160,6 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "cmdb": NAO_SE_APLICA if p.gestao == "isolada" else _opcional(p.cmdb),
         "acesso_suporte": _opcional(p.acesso_suporte),
         "n2": _preenchido(p.n2),
-        # "Quem usa" saiu das regras: o campo fica na lista só para o front antigo não quebrar.
-        "area": NAO_SE_APLICA,
         "situacao": OPCIONAL if p.situacao == "confirmar" else OK,
         "funcoes": NAO_SE_APLICA if componente else _preenchido(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.

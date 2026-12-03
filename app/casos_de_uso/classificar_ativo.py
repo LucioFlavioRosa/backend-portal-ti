@@ -17,7 +17,6 @@ from app.banco.tabelas_ativos import (
     PedidoDeReclassificacao,
     Triagem,
 )
-from app.banco.tabelas_organizacao import Area
 from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
 from app.casos_de_uso.consultar_qualidade import saida_do_pedido
 from app.casos_de_uso.edicao_de_ativo import (
@@ -25,7 +24,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     quebrar_selo,
     quebrar_selo_dos_dependentes,
 )
-from app.casos_de_uso.editar_paisagem import areas_de, trocar_areas, trocar_hospedagens
+from app.casos_de_uso.editar_paisagem import trocar_hospedagens
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
@@ -106,7 +105,6 @@ def _aplicar(
     produto_digital: bool,
     profundidade: str,
     camada: str,
-    areas: list[UUID] | None,
     triagem: list[str],
     origem: str,
     respondida_por: UUID,
@@ -127,9 +125,6 @@ def _aplicar(
     elevar_o_ativo(sessao, a, decidida_por)
     a.camada_arquitetura = camada
     a.classificacao_origem = origem
-    # Sem áreas (nulas ou vazias), as que o ativo tem ficam: classificar nunca apaga quem usa.
-    if areas:
-        trocar_areas(sessao, a, areas)
     # A anterior fica no histórico; o índice só aceita uma vigente, então ela sai antes.
     anterior = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
     if anterior is not None:
@@ -219,7 +214,6 @@ def concluir(
         dados.respostas_do_registro,
         dados.produto,
         dados.modelo_gestao,
-        dados.areas,
         dados.triagem,
     )
     _conferir_sem_ciclo(sessao, a, calc)
@@ -241,7 +235,6 @@ def concluir(
         produto_digital=calc.produto_digital,
         profundidade=calc.profundidade,
         camada=calc.camada,
-        areas=calc.areas,
         triagem=dados.triagem,
         origem="fila",
         respondida_por=autor.id,
@@ -293,8 +286,8 @@ def _gravar_pedido(
             modelo_gestao=calc.gestao,
             triagem=list(triagem),
             profundidade=calc.profundidade,
-            # O pedido guarda as áreas de hoje: aprovar reaplica as mesmas, sem apagar nada.
-            areas=calc.areas or areas_de(sessao, a),
+            # A coluna é antiga e obrigatória: quem usa saiu do sistema, o pedido não leva áreas.
+            areas=[],
             justificativa=justificativa,
             divergencia_id=divergencia_id,
             divergencia_assinatura=divergencia_assinatura,
@@ -337,7 +330,6 @@ def pedir(sessao: Session, id: UUID, dados: PedidoEntrada, autor: UsuarioAtual) 
         dados.respostas_do_registro,
         dados.produto,
         dados.modelo_gestao,
-        dados.areas,
         dados.triagem,
     )
     exigir_principal_em_uso(calc.pai, _principal_atual(a))
@@ -369,9 +361,7 @@ def pedir_pela_divergencia(
     if "pergunta" in patch:
         triagem[int(patch["pergunta"])] = str(patch["valor"])
     gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
-    calc = calcular_classificacao(
-        sessao, guardadas, produto, gestao, areas_de(sessao, a), triagem
-    )
+    calc = calcular_classificacao(sessao, guardadas, produto, gestao, triagem)
     exigir_principal_em_uso(calc.pai, _principal_atual(a))
     _gravar_pedido(
         sessao,
@@ -448,15 +438,10 @@ def _aprovar(
 ) -> None:
     natureza_antes = _rotulo(sessao, Natureza, a.natureza)
     profundidade_antes = _rotulo(sessao, Profundidade, a.profundidade)
-    conhecidas = set(sessao.scalars(select(Area.id).where(Area.id.in_(p.areas))))
-    if conhecidas != set(p.areas):
-        raise Conflito("Uma das áreas do pedido não existe mais. Peça a reclassificação de novo.")
     respostas = dict(p.respostas_do_registro)
     # Pedido gravado antes do refinamento de campos tem as três respostas antigas.
     produto = produto_vigente(respostas.pop("produto", None) or {})
-    calc = calcular_classificacao(
-        sessao, respostas, produto, p.modelo_gestao, list(p.areas), list(p.triagem)
-    )
+    calc = calcular_classificacao(sessao, respostas, produto, p.modelo_gestao, list(p.triagem))
     # A Arquitetura decide sobre o que viu: se o cálculo de hoje diverge, não aplica às cegas.
     if (calc.natureza, calc.pai_id, calc.parte_de_id, calc.subtipo) != (
         p.natureza,
@@ -477,7 +462,6 @@ def _aprovar(
         produto_digital=e_produto_digital(p.natureza, produto),
         profundidade=profundidade_da_triagem(p.triagem),
         camada=calc.camada,
-        areas=list(p.areas),
         triagem=list(p.triagem),
         origem="reclassificada",
         respondida_por=p.pedido_por,

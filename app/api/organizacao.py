@@ -13,9 +13,6 @@ from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import (
-    AreaEdicao,
-    AreaNova,
-    AreaSaida,
     BusinessPartnerNovo,
     LiderEdicao,
     LiderSaida,
@@ -134,18 +131,6 @@ def cadastrar_business_partner(
 @rotas.put("/organizacao/lider")
 def definir_lider(sessao: SessaoDoPedido, usuario: QuemMantem, dados: LiderEdicao) -> LiderSaida:
     return manter_organizacao.definir_lider(sessao, dados, usuario)
-
-
-@rotas.post("/organizacao/areas", status_code=status.HTTP_201_CREATED)
-def cadastrar_area(sessao: SessaoDoPedido, usuario: QuemMantem, dados: AreaNova) -> AreaSaida:
-    return manter_organizacao.cadastrar_area(sessao, dados, usuario)
-
-
-@rotas.put("/organizacao/areas/{id}")
-def editar_area(
-    sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, dados: AreaEdicao
-) -> AreaSaida:
-    return manter_organizacao.editar_area(sessao, id, dados)
 
 
 @rotas.post("/organizacao/pessoas", status_code=status.HTTP_201_CREATED)
