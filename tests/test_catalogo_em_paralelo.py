@@ -47,7 +47,7 @@ def _tecnologia() -> Tecnologia:
 def cenario():
     """Comitado: a fixture de sempre faz rollback e nada seria visível para a outra conexão."""
     with Session(bind=_engine, expire_on_commit=False) as s:
-        usuario = apoio.usuario_com_papel(s, "plataforma")
+        usuario = apoio.usuario_com_papel(s, "superusuario")
         s_ = apoio.sufixo()
         ativo = Ativo(
             codigo=f"T-{uuid4().hex[:12]}",

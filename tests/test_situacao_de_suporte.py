@@ -18,9 +18,8 @@ from app.dominio.catalogo import (
     situacao_de_suporte,
     situacao_do_ativo,
 )
-from app.dominio.erros import NaoAutorizado, RegraViolada
+from app.dominio.erros import RegraViolada
 from app.dominio.identidade import Escopo, UsuarioAtual
-from app.dominio.politica import exigir_aceitar_excecao
 
 HOJE = date(2026, 11, 6)
 
@@ -226,12 +225,3 @@ def _quem(irrestrito=False, torres=(), **bandeiras):
         papel=papel,
         escopo=Escopo(irrestrito=irrestrito, torres=frozenset(torres)),
     )
-
-
-def test_excecao_alcanca_so_o_escopo():
-    exigir_aceitar_excecao(_quem(torres=["x"]), "x")
-    exigir_aceitar_excecao(_quem(irrestrito=True), None)
-    with pytest.raises(NaoAutorizado):
-        exigir_aceitar_excecao(_quem(torres=["x"]), "y")
-    with pytest.raises(NaoAutorizado):
-        exigir_aceitar_excecao(_quem(torres=["x"]), None)

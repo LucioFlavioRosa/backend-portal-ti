@@ -21,7 +21,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from pydantic_core import to_json
 
-from app.api.dependencias import UsuarioLogado, exigir_bandeira
+from app.api.dependencias import QuemEOwner, UsuarioLogado, exigir_bandeira
 from app.api.leituras import CacheDoPedido, base_guardada, conferir_situacao, tela
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
@@ -57,20 +57,17 @@ from app.esquemas.leituras import AtivoDaBase
 rotas = APIRouter(prefix="/api", tags=["ativos"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
-QuemRegistra = Annotated[UsuarioAtual, Depends(exigir_bandeira("registra_ativo"))]
 
 
 @rotas.post("/registro/identificacao")
 def checar_identificacao(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: IdentificacaoEntrada
+    sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: IdentificacaoEntrada
 ) -> IdentificacaoSaida:
     return registrar_ativo.checar_identificacao(sessao, dados)
 
 
 @rotas.post("/registro/funil")
-def avaliar_funil(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: FunilEntrada
-) -> FunilSaida:
+def avaliar_funil(sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: FunilEntrada) -> FunilSaida:
     resultado = registrar_ativo.avaliar_funil(
         sessao, dados.respostas_do_registro, dados.antes, dados.ultima
     )
@@ -79,13 +76,13 @@ def avaliar_funil(
 
 @rotas.post("/registro/profundidade")
 def prever_profundidade(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
+    sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: ProfundidadeEntrada
 ) -> ProfundidadeSaida:
     return registrar_ativo.prever_profundidade(sessao, dados)
 
 
 @rotas.post("/ativos", status_code=status.HTTP_201_CREATED)
-def registrar(sessao: SessaoDoPedido, usuario: QuemRegistra, dados: RegistroDeAtivo) -> Ficha:
+def registrar(sessao: SessaoDoPedido, usuario: QuemEOwner, dados: RegistroDeAtivo) -> Ficha:
     return registrar_ativo.registrar(sessao, dados, usuario)
 
 
@@ -130,7 +127,15 @@ def listar(
             content=to_json(montar(base_guardada(sessao, cache))), media_type="application/json"
         )
     chave = (
-        "ativos", natureza, camada, hospedagem, pagina, limite, plataforma, a_confirmar, sem_uso_90d
+        "ativos",
+        natureza,
+        camada,
+        hospedagem,
+        pagina,
+        limite,
+        plataforma,
+        a_confirmar,
+        sem_uso_90d,
     )
     return tela(sessao, cache, recorte, chave, montar)
 

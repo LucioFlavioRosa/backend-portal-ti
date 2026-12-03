@@ -35,7 +35,7 @@ def cenario():
     """Comitado: uma resposta s4 de antes, esperando o provedor."""
     s_ = uuid4().hex[:8]
     with Session(bind=_engine, expire_on_commit=False) as s:
-        usuario = apoio.usuario_com_papel(s, "plataforma")
+        usuario = apoio.usuario_com_papel(s, "superusuario")
         quem_respondeu = _ativo(f"Sistema {s_}", f"sistema-{s_}")
         s.add(quem_respondeu)
         s.flush()
@@ -116,7 +116,7 @@ def sistema():
     from app.esquemas.ativos import RegistroDeAtivo
 
     with Session(bind=_engine, expire_on_commit=False) as s:
-        usuario = apoio.usuario_com_papel(s, "plataforma")
+        usuario = apoio.usuario_com_papel(s, "superusuario")
         area = apoio.area(s)
         s.commit()
         autor = carregar(s, usuario.id)
@@ -212,7 +212,7 @@ def test_quem_nao_pode_editar_e_recusado_sem_esperar_a_trava_do_provedor(sistema
 
     _, sistema_id, _ = sistema
     with Session(bind=_engine, expire_on_commit=False) as s:
-        leitor = apoio.usuario_com_papel(s, "leitura")
+        leitor = apoio.usuario_com_papel(s, "comum")
         s.commit()
     desfecho: dict[str, object] = {}
 

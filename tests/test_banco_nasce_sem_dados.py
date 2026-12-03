@@ -16,6 +16,8 @@ COM_DEFINICOES = {
     "pergunta", "pergunta_dispensa", "pergunta_variante", "camada_da_ficha",
     "provedor_por_resposta",
     "tipo_de_identificador",
+    # A restrição antiga das perguntas (0039), para a reversão.
+    "pergunta_restricao_anterior",
 }
 BANCO_VAZIO = "painel_tecnologia_vazio"
 
@@ -62,10 +64,11 @@ def test_so_as_definicoes_tem_linhas(banco_novo):
     assert com_linhas == COM_DEFINICOES
 
 
-def test_os_sete_papeis_do_portal(banco_novo):
+def test_os_perfis_do_portal_e_os_papeis_antigos_inativos(banco_novo):
     with banco_novo.connect() as conexao:
-        codigos = set(conexao.scalars(text("select codigo from papel")))
-    assert codigos == {
-        "leitura", "responsavel", "gestor_torre", "levantamento",
-        "arquitetura", "catalogo", "plataforma",
+        papeis = dict(conexao.execute(text("select codigo, ativo from papel")).tuples().all())
+    assert papeis == {
+        "superusuario": True, "comum": True,
+        "leitura": False, "responsavel": False, "gestor_torre": False, "levantamento": False,
+        "arquitetura": False, "catalogo": False, "plataforma": False,
     }

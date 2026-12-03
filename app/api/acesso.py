@@ -50,6 +50,7 @@ from app.casos_de_uso import (
     administrar_acessos,
     encerrar_sessoes,
     registrar_acesso,
+    registrar_ativo,
 )
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import Configuracao, obter_configuracao
@@ -300,12 +301,13 @@ def callback(
                 entra_object_id=identidade.entra_object_id,
                 email=identidade.email,
                 nome=identidade.nome,
-                # Leitura para quem é do grupo do portal e não é de fora (PR 7).
+                # Comum para quem é do grupo do portal e não é de fora.
                 membro_do_grupo=bool(
                     configuracao.entra_grupo_id
                     and configuracao.entra_grupo_id in identidade.grupos
                 ),
                 externo=identidade.externo,
+                superusuario_inicial_email=configuracao.superusuario_inicial_email,
             )
         except NaoAutorizado as erro:
             raise _RecusaDoLogin(EMAIL_EM_CONFLITO) from erro
@@ -465,7 +467,11 @@ def eu(
             if usuario.papel
             else None
         ),
-        bandeiras={bandeira: usuario.pode(bandeira) for bandeira in BANDEIRAS},
+        bandeiras={
+            **{bandeira: usuario.pode(bandeira) for bandeira in BANDEIRAS},
+            # Owner de algum ativo registra ativo novo sem ter a bandeira no perfil.
+            "registra_ativo": registrar_ativo.pode_registrar(sessao, usuario),
+        },
         escopo=EscopoSaida(
             irrestrito=usuario.escopo.irrestrito, torres=sorted(usuario.escopo.torres)
         ),

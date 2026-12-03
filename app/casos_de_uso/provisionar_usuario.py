@@ -11,8 +11,8 @@ autenticado e autorizado a nada: adivinhar permissão para quem acabou de chegar
 de fora é o erro que se quer evitar.
 
 A exceção (README de refinamento de campos, PR 7, item 3): **membro do grupo do
-Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o papel **Leitura**, com
-leitura em todas as torres, no primeiro login. Vale também para quem foi
+Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**, que só
+lê, no primeiro login. Vale também para quem foi
 pré-cadastrado sem papel; nunca troca um papel já concedido nem reativa conta
 desativada. A data da concessão fica em `papel_concedido_em`, e o login, em `acesso_log`.
 """
@@ -62,6 +62,7 @@ def provisionar(
     papel_inicial: Perfil | None = None,
     membro_do_grupo: bool = False,
     externo: bool = False,
+    superusuario_inicial_email: str | None = None,
 ) -> UsuarioAtual:
     """Encontra o usuário pelo `oid` do diretório, ou o cria.
 
@@ -121,20 +122,33 @@ def provisionar(
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
 
-    # Leitura para quem é do grupo e não é de fora (PR 7 do refinamento): só para quem nunca
-    # teve papel concedido. Quem teve o papel revogado continua sem ele (revisão do Codex).
-    # Pela função do banco: `painel_app` não altera `papel_id` (migrations 0003 e 0036).
+    # Comum para quem é do grupo e não é de fora: só para quem nunca teve papel concedido.
+    # Quem teve o papel revogado continua sem ele. Pela função do banco: `painel_app` não
+    # altera `papel_id` (migrations 0003, 0036 e 0039).
     nunca_teve_papel = registro.papel_id is None and registro.papel_concedido_em is None
     if membro_do_grupo and not externo and registro.ativo and nunca_teve_papel:
-        sessao.flush()
-        sessao.execute(
-            text("select conceder_leitura_ao_membro_do_grupo(:alvo)"), {"alvo": registro.id}
+        _pela_funcao(sessao, registro, "select conceder_comum_ao_membro_do_grupo(:alvo)")
+    if superusuario_inicial_email and registro.ativo:
+        _pela_funcao(
+            sessao,
+            registro,
+            "select promover_superusuario_inicial(:alvo, :email)",
+            email=superusuario_inicial_email,
         )
-        # Sempre: num login simultâneo, quem concedeu pode ter sido o outro pedido.
-        sessao.refresh(registro)
 
     _ligar_a_pessoa(sessao, registro)
     return _montar(sessao, registro)
+
+
+def _pela_funcao(sessao: Session, registro: Usuario, sql: str, **parametros: str) -> None:
+    """Concede o perfil pela função do banco (comum do grupo, superusuário inicial).
+
+    A função decide se concede: o superusuário inicial só vale enquanto não houver nenhum.
+    Relê o usuário sempre, porque num login simultâneo quem concedeu pode ter sido o outro.
+    """
+    sessao.flush()
+    sessao.execute(text(sql), {"alvo": registro.id, **parametros})
+    sessao.refresh(registro)
 
 
 def pre_cadastrar(sessao: Session, *, entra_object_id: str, email: str, nome: str) -> uuid.UUID:

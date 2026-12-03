@@ -101,8 +101,11 @@ def corrigir(
     """A correção passa pelas mesmas portas de uma edição: quebra o selo e valida igual."""
     # A resposta que aponta um provedor (a `s4` da varredura) trava o provedor antes do ativo,
     # como o PUT de respostas: na ordem inversa, os dois se esperam. Lida sem trava; a correção
-    # é conferida de novo, com o ativo travado.
-    previa = _aberta(montar_ficha(sessao, buscar_ativo(sessao, id), autor), did)
+    # é conferida de novo, com o ativo travado. Quem não edita é recusado antes de tudo, sem
+    # saber se a divergência existe.
+    sem_trava = buscar_ativo(sessao, id)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, sem_trava))
+    previa = _aberta(montar_ficha(sessao, sem_trava, autor), did)
     for o in previa.opcoes_de_correcao:
         if o.id == dados.opcao and o.tipo == "resposta":
             ligacoes_por_resposta.travar_antes_de_responder(
@@ -127,9 +130,7 @@ def corrigir(
             autor,
         )
     elif opcao.tipo == "campo":
-        ficha = editar_paisagem(
-            sessao, id, PaisagemEdicao(versao=a.versao, **opcao.patch), autor
-        )
+        ficha = editar_paisagem(sessao, id, PaisagemEdicao(versao=a.versao, **opcao.patch), autor)
     elif opcao.tipo == "resposta":
         pergunta = str(opcao.patch["pergunta_id"])
         atual = sessao.get(Resposta, (a.id, pergunta))

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencias import exigir_bandeira
+from app.api.dependencias import UsuarioLogado, exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import classificar_ativo
 from app.dominio.identidade import UsuarioAtual
@@ -17,8 +17,6 @@ from app.esquemas.classificacao import ItemDaFila, PedidoDeReclassificacaoSaida
 rotas = APIRouter(prefix="/api", tags=["fila e reclassificação"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
-QuemClassifica = Annotated[UsuarioAtual, Depends(exigir_bandeira("classifica_fila"))]
-QuemPede = Annotated[UsuarioAtual, Depends(exigir_bandeira("registra_ativo"))]
 
 
 @rotas.get("/fila-de-classificacao")
@@ -28,14 +26,14 @@ def fila(sessao: SessaoDoPedido, _usuario: QuemLe) -> list[ItemDaFila]:
 
 @rotas.post("/ativos/{id}/classificacao")
 def concluir(
-    sessao: SessaoDoPedido, usuario: QuemClassifica, id: UUID, dados: ClassificacaoEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: ClassificacaoEntrada
 ) -> Ficha:
     return classificar_ativo.concluir(sessao, id, dados, usuario)
 
 
 @rotas.post("/ativos/{id}/reclassificacoes", status_code=201)
 def reclassificar(
-    sessao: SessaoDoPedido, usuario: QuemPede, id: UUID, dados: PedidoEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PedidoEntrada
 ) -> Ficha:
     """Reclassifica o ativo na hora, sem aprovação (mudar natureza, gestão, profundidade).
 

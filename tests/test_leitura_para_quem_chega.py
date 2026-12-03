@@ -27,7 +27,7 @@ def _papel(sessao, u) -> str | None:
 
 def test_membro_do_grupo_e_interno_entra_com_leitura_em_todas_as_torres(sessao):
     u = _novo(sessao, membro_do_grupo=True, externo=False)
-    assert _papel(sessao, u) == "leitura"
+    assert _papel(sessao, u) == "comum"
     assert sessao.get(Usuario, u.id).acesso_irrestrito is True
 
 
@@ -46,13 +46,13 @@ def test_pre_cadastrado_sem_papel_recebe_leitura_no_primeiro_login(sessao):
     u = provisionar(
         sessao, entra_object_id=oid, email=email, nome=f"Pessoa {s}", membro_do_grupo=True
     )
-    assert _papel(sessao, u) == "leitura"
+    assert _papel(sessao, u) == "comum"
 
 
 def test_papel_ja_concedido_nao_e_trocado(sessao):
     u = _novo(sessao, membro_do_grupo=False)
     registro = sessao.get(Usuario, u.id)
-    registro.papel_id = sessao.query(Papel).filter_by(codigo="arquitetura").one().id
+    registro.papel_id = sessao.query(Papel).filter_by(codigo="comum").one().id
     sessao.flush()
     u = provisionar(
         sessao,
@@ -61,7 +61,7 @@ def test_papel_ja_concedido_nao_e_trocado(sessao):
         nome=registro.nome,
         membro_do_grupo=True,
     )
-    assert _papel(sessao, u) == "arquitetura"
+    assert _papel(sessao, u) == "comum"
 
 
 def test_conta_desativada_nao_ganha_leitura(sessao):

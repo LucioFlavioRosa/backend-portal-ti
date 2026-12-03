@@ -102,8 +102,8 @@ def _como(sessao, registro: Usuario):
 
 
 def test_desativar_desliga_e_reativar_religa(sessao, marca):
-    admin = _pessoa(sessao, marca, papel="plataforma")
-    alvo = _pessoa(sessao, marca, papel="leitura")
+    admin = _pessoa(sessao, marca, papel="superusuario")
+    alvo = _pessoa(sessao, marca, papel="comum")
 
     administrar_acessos.definir_situacao(
         sessao, alvo=alvo.id, ativa=False, solicitante=_como(sessao, admin)
@@ -125,8 +125,8 @@ def test_a_trilha_registra_quem_desativou(sessao, marca):
     """
     from app.banco.autoria import marcar_autor_na_sessao
 
-    admin = _pessoa(sessao, marca, papel="plataforma")
-    alvo = _pessoa(sessao, marca, papel="leitura")
+    admin = _pessoa(sessao, marca, papel="superusuario")
+    alvo = _pessoa(sessao, marca, papel="comum")
     marcar_autor_na_sessao(sessao, admin.id)
 
     administrar_acessos.definir_situacao(
@@ -155,8 +155,8 @@ def test_repetir_a_mesma_situacao_nao_polui_a_trilha(sessao, marca):
     mudou de `false` para `false` — e quem lê a trilha depois contaria duas
     remoções onde houve uma.
     """
-    admin = _pessoa(sessao, marca, papel="plataforma")
-    alvo = _pessoa(sessao, marca, papel="leitura", ativo=False)
+    admin = _pessoa(sessao, marca, papel="superusuario")
+    alvo = _pessoa(sessao, marca, papel="comum", ativo=False)
 
     administrar_acessos.definir_situacao(
         sessao, alvo=alvo.id, ativa=False, solicitante=_como(sessao, admin)
@@ -178,7 +178,7 @@ def test_repetir_a_mesma_situacao_nao_polui_a_trilha(sessao, marca):
 
 def test_ninguem_desativa_a_propria_conta(sessao, marca):
     """Quem se desliga não consegue se religar."""
-    admin = _pessoa(sessao, marca, papel="plataforma")
+    admin = _pessoa(sessao, marca, papel="superusuario")
 
     with pytest.raises(RegraViolada) as erro:
         administrar_acessos.definir_situacao(
@@ -190,8 +190,8 @@ def test_ninguem_desativa_a_propria_conta(sessao, marca):
 
 def test_quem_nao_administra_acessos_nao_desativa(sessao, marca):
     """A porta é `administra_acessos`, o mesmo que governa o resto da tela."""
-    editor = _pessoa(sessao, marca, papel="responsavel")
-    alvo = _pessoa(sessao, marca, papel="leitura")
+    editor = _pessoa(sessao, marca, papel="comum")
+    alvo = _pessoa(sessao, marca, papel="comum")
 
     with pytest.raises(NaoAutorizado):
         administrar_acessos.definir_situacao(
@@ -213,11 +213,11 @@ def test_a_plataforma_nao_fica_sem_administrador(sessao, marca):
     sessao.execute(
         text(
             "update usuario set ativo = false "
-            "where papel_id = (select id from papel where codigo = 'plataforma')"
+            "where papel_id = (select id from papel where codigo = 'superusuario')"
         )
     )
-    primeiro = _pessoa(sessao, marca, papel="plataforma")
-    segundo = _pessoa(sessao, marca, papel="plataforma")
+    primeiro = _pessoa(sessao, marca, papel="superusuario")
+    segundo = _pessoa(sessao, marca, papel="superusuario")
 
     # Um desliga o outro: sobra um.
     administrar_acessos.definir_situacao(
@@ -259,8 +259,8 @@ def _entrar(cliente, registro: Usuario) -> str:
 
 
 def test_rota_desativa(cliente, sessao, marca):
-    admin = _pessoa(sessao, marca, papel="plataforma")
-    alvo = _pessoa(sessao, marca, papel="leitura")
+    admin = _pessoa(sessao, marca, papel="superusuario")
+    alvo = _pessoa(sessao, marca, papel="comum")
     token = _entrar(cliente, admin)
 
     resposta = cliente.patch(
@@ -275,8 +275,8 @@ def test_rota_desativa(cliente, sessao, marca):
 
 
 def test_rota_recusa_quem_nao_administra(cliente, sessao, marca):
-    editor = _pessoa(sessao, marca, papel="responsavel")
-    alvo = _pessoa(sessao, marca, papel="leitura")
+    editor = _pessoa(sessao, marca, papel="comum")
+    alvo = _pessoa(sessao, marca, papel="comum")
     token = _entrar(cliente, editor)
 
     resposta = cliente.patch(
@@ -382,7 +382,7 @@ def dois_administradores(marca):
         conexao.execute(
             text(
                 "update usuario set ativo = false where papel_id = "
-                "(select id from papel where codigo = 'plataforma')"
+                "(select id from papel where codigo = 'superusuario')"
             )
         )
         ids = [
@@ -390,7 +390,7 @@ def dois_administradores(marca):
                 text(
                     "insert into usuario (entra_object_id, email, nome, papel_id, ativo) "
                     "values (:o, :e, :n, "
-                    "(select id from papel where codigo = 'plataforma'), true) "
+                    "(select id from papel where codigo = 'superusuario'), true) "
                     "returning id"
                 ),
                 {
@@ -424,7 +424,7 @@ def dois_administradores(marca):
             conexao.execute(
                 text(
                     "update usuario set ativo = true where papel_id = "
-                    "(select id from papel where codigo = 'plataforma')"
+                    "(select id from papel where codigo = 'superusuario')"
                 )
             )
         engine.dispose()
@@ -581,7 +581,7 @@ def _rebaixar(alvo):
             sessao,
             alvo=alvo,
             concessao=administrar_acessos.Concessao(
-                papel="leitura",
+                papel="comum",
                 acesso_irrestrito=True,
                 externo=False,
                 expira_em=None,

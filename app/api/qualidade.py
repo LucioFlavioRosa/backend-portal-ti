@@ -22,7 +22,6 @@ from app.esquemas.qualidade import (
 rotas = APIRouter(prefix="/api/ativos", tags=["divergências e selo"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
-QuemResolve = Annotated[UsuarioAtual, Depends(exigir_bandeira("resolve_divergencia"))]
 
 
 @rotas.get("/{id}/divergencias")
@@ -32,7 +31,7 @@ def divergencias(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[Dive
 
 @rotas.post("/{id}/divergencias/{did}/resolucao")
 def resolver(
-    sessao: SessaoDoPedido, usuario: QuemResolve, id: UUID, did: str, dados: ResolucaoEntrada
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, did: str, dados: ResolucaoEntrada
 ) -> Ficha:
     return manter_qualidade.resolver(sessao, id, did, dados, usuario)
 

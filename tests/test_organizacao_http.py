@@ -65,7 +65,7 @@ def _pessoa_com_papel(sessao, codigo: str | None) -> Usuario:
     return registro
 
 
-def _entra(cliente, sessao, codigo: str | None = "plataforma") -> dict[str, str]:
+def _entra(cliente, sessao, codigo: str | None = "superusuario") -> dict[str, str]:
     registro = _pessoa_com_papel(sessao, codigo)
     cookie = sessao_assinada.assinar(sessao_assinada.nova_sessao(registro.id), SEGREDO)
     cliente.cookies.set(sessao_assinada.NOME_DO_COOKIE, cookie)
@@ -106,7 +106,7 @@ def test_leitura_exige_sessao(cliente, rota):
 
 @pytest.mark.parametrize("rota", LEITURAS)
 def test_quem_le_o_inventario_le(cliente, sessao, rota):
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     assert cliente.get(rota).status_code == 200
 
 
@@ -116,7 +116,7 @@ def test_escrita_exige_sessao(cliente, metodo, rota):
 
 
 @pytest.mark.parametrize(("metodo", "rota"), ESCRITAS)
-@pytest.mark.parametrize("papel", ["leitura", "gestor_torre", "arquitetura"])
+@pytest.mark.parametrize("papel", ["comum"])
 def test_so_quem_administra_dicionarios_escreve(cliente, sessao, papel, metodo, rota):
     csrf = _entra(cliente, sessao, papel)
     assert getattr(cliente, metodo)(rota, json={}, headers=csrf).status_code == 403
@@ -132,7 +132,7 @@ def test_escrita_sem_token_de_csrf_e_recusada(cliente, sessao):
 
 
 def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     corpo = cliente.get("/api/dicionarios").json()
     assert {
         "naturezas", "gestoes", "camadas", "hospedagens", "situacoes", "criticidades",
@@ -150,7 +150,7 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
 
 
 def test_perguntas_trazem_camada_nivel_dispensa_e_variante(cliente, sessao):
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     perguntas = {p["id"]: p for p in cliente.get("/api/perguntas").json()}
     # Quem só lê não recebe as retiradas nem as restritas (refinamento de campos, PR 2). A t1
     # voltou para a ficha na 0026 (ajustes pós-teste, B1).
@@ -339,7 +339,7 @@ def test_busca_por_nome_e_email_sem_curinga_do_usuario(cliente, sessao):
 
 
 def test_busca_tem_teto_e_ordem(cliente, sessao):
-    _entra(cliente, sessao, "leitura")
+    _entra(cliente, sessao, "comum")
     marca = _sufixo()
     sessao.add_all(Pessoa(nome=f"Teto {marca} {n:02}") for n in range(51))
     sessao.flush()
@@ -351,7 +351,7 @@ def test_busca_tem_teto_e_ordem(cliente, sessao):
 
 def test_pessoa_cadastrada_liga_ao_usuario_que_ja_entrou(cliente, sessao):
     csrf = _entra(cliente, sessao)
-    usuario = _pessoa_com_papel(sessao, "leitura")
+    usuario = _pessoa_com_papel(sessao, "comum")
     resposta = cliente.post(
         "/api/organizacao/pessoas",
         json={"nome": "Já Entrou", "email": usuario.email.upper()},
@@ -379,7 +379,7 @@ def test_quem_entra_depois_liga_a_pessoa_pelo_email(cliente, sessao):
 
 def test_login_de_quem_ja_existia_liga_a_pessoa_que_ficou_sem_ligacao(sessao):
     """Cadastro e primeiro login concorrentes não se enxergam: o login seguinte conserta."""
-    usuario = _pessoa_com_papel(sessao, "leitura")
+    usuario = _pessoa_com_papel(sessao, "comum")
     pessoa = Pessoa(nome="Ficou Sem Ligação", email=usuario.email)
     sessao.add(pessoa)
     sessao.flush()
@@ -395,7 +395,7 @@ def test_login_de_quem_ja_existia_liga_a_pessoa_que_ficou_sem_ligacao(sessao):
 
 def test_eu_devolve_a_pessoa_ligada(cliente, sessao):
     csrf = _entra(cliente, sessao)
-    usuario = _pessoa_com_papel(sessao, "leitura")
+    usuario = _pessoa_com_papel(sessao, "comum")
     pessoa = cliente.post(
         "/api/organizacao/pessoas", json={"nome": "Ligada", "email": usuario.email}, headers=csrf
     ).json()
@@ -407,7 +407,7 @@ def test_eu_devolve_a_pessoa_ligada(cliente, sessao):
 
 def test_trocar_o_email_desfaz_a_ligacao_antiga(cliente, sessao):
     csrf = _entra(cliente, sessao)
-    usuario = _pessoa_com_papel(sessao, "leitura")
+    usuario = _pessoa_com_papel(sessao, "comum")
     pessoa = cliente.post(
         "/api/organizacao/pessoas", json={"nome": "Troca", "email": usuario.email}, headers=csrf
     ).json()

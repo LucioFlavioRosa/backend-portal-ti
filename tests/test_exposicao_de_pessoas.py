@@ -24,7 +24,7 @@ def test_fichas_a_completar_por_torre_e_n2_sem_nome_de_pessoa(cliente, sessao):
 
 
 def test_minhas_fichas_mostra_so_as_da_pessoa(cliente, sessao):
-    eu = apoio.usuario_com_papel(sessao, "responsavel")
+    eu = apoio.usuario_com_papel(sessao, "comum")
     minha = apoio.pessoa(sessao, usuario=eu)
     outra = apoio.pessoa(sessao)
     admin = apoio.entra_com_papel(cliente, sessao)
@@ -47,7 +47,7 @@ def test_minhas_fichas_mostra_so_as_da_pessoa(cliente, sessao):
 
 
 def test_minhas_fichas_sem_pessoa_ligada_vem_vazia(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     r = cliente.get("/api/inicio/minhas-fichas")
     assert r.status_code == 200
     assert r.json() == {"fichas": []}

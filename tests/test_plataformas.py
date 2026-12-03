@@ -5,7 +5,7 @@
 from dataclasses import replace
 from uuid import UUID
 
-from app.banco.tabelas_ativos import Resposta
+from app.banco.tabelas_ativos import Ativo, Resposta
 from app.dominio.plataformas import plataformas
 from tests import apoio_de_ativos as apoio
 from tests.test_manter_dependencias import AUTOMACAO, _provedor, _responder
@@ -36,12 +36,20 @@ def _modulo_de(cliente, csrf, area, pai, quem="mesmo"):
     )
 
 
-def test_k1_plataforma_mostra_modulos_e_extensoes_no_pai_certo(cliente, csrf, area):
+def _sem_responsavel_tecnico(sessao, *fichas) -> None:
+    """Como os ativos antigos: quem registra hoje já nasce responsável técnico."""
+    for f in fichas:
+        sessao.get(Ativo, f["id"]).responsavel_tecnico_id = None
+    sessao.flush()
+
+
+def test_k1_plataforma_mostra_modulos_e_extensoes_no_pai_certo(cliente, csrf, area, sessao):
     pai = _ativo(cliente, csrf, area)
     outro = _ativo(cliente, csrf, area)
     m = _modulo_de(cliente, csrf, area, pai)
     e = _modulo_de(cliente, csrf, area, pai, "outro")
     c = _modulo_de(cliente, csrf, area, pai, "aegea")
+    _sem_responsavel_tecnico(sessao, m, e, c)
     d = cliente.get("/api/tech-for-tech/plataformas").json()
     [p] = [x for x in d["plataformas"] if x["id"] == pai["id"]]
     grupos = {g["chave"]: [i["id"] for i in g["itens"]] for g in p["grupos"]}
@@ -54,6 +62,7 @@ def test_k1_plataforma_mostra_modulos_e_extensoes_no_pai_certo(cliente, csrf, ar
 def test_plataforma_mostra_os_riscos_do_item(cliente, csrf, area, sessao):
     pai = _ativo(cliente, csrf, area)
     e = _modulo_de(cliente, csrf, area, pai, "outro")
+    _sem_responsavel_tecnico(sessao, e)
     # A e2 saiu da ficha no refinamento de campos (PR 2); a resposta antiga ainda vale aqui.
     sessao.add(Resposta(ativo_id=e["id"], pergunta_id="e2", valor="Não", origem="carga", versao=1))
     sessao.flush()

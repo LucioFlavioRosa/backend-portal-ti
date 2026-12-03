@@ -67,13 +67,13 @@ def cliente(sessao):
 )
 def test_sem_sessao_e_401_e_sem_a_bandeira_e_403(cliente, sessao, rota):
     assert cliente.post(rota, json={}).status_code == 401
-    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.post(rota, json={}, headers=csrf).status_code == 403
 
 
 def test_torre_fora_do_escopo_e_403_e_torre_do_escopo_passa(cliente, sessao):
     a, fora = apoio.area(sessao), apoio.torre(sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao, "gestor_torre", irrestrito=False)
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     corpo = apoio.corpo_do_registro(a.id, torre_id=fora.id)
     assert cliente.post("/api/ativos", json=corpo, headers=csrf).status_code == 403
 
@@ -199,6 +199,7 @@ def test_i1_dois_pedidos_simultaneos_so_um_grava():
             == 1
         )
 
+
 def test_o_banco_recusa_nome_normalizado_repetido_mesmo_com_codigo_diferente(sessao):
     """Na corrida acima o `codigo` também colide; este prova o índice do nome sozinho."""
     colunas = "codigo, nome, nome_normalizado, descricao, situacao"
@@ -288,7 +289,7 @@ def test_c3_nome_parecido_so_avisa_e_nome_igual_bloqueia(cliente, sessao):
 
 def test_o_servidor_recalcula_a_natureza_e_grava_triagem_e_evento(cliente, sessao):
     a = apoio.area(sessao)
-    u = apoio.usuario_com_papel(sessao, "plataforma")
+    u = apoio.usuario_com_papel(sessao, "superusuario")
     csrf = apoio.entra(cliente, u)
     ficha = apoio.registrar(
         cliente,
@@ -486,7 +487,7 @@ def test_sem_isso_a_hospedagem_nasce_a_confirmar(cliente, sessao):
 
 
 def test_funil_pela_api(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "responsavel")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     r = cliente.post(
         "/api/registro/funil",
         json={
@@ -515,7 +516,7 @@ def test_funil_le_a_natureza_do_pai_real(cliente, sessao):
 
 
 def test_profundidade_prevista(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "responsavel")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     r = cliente.post(
         "/api/registro/profundidade",
         json={"triagem": ["sim", "sim", "sim", "nao"]},
@@ -531,7 +532,7 @@ def test_profundidade_prevista(cliente, sessao):
 
 
 def test_triagem_invalida_na_previsao_e_422(cliente, sessao):
-    csrf = apoio.entra_com_papel(cliente, sessao, "responsavel")
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario")
     resposta = cliente.post("/api/registro/profundidade", json={"triagem": ["sim"]}, headers=csrf)
     assert resposta.status_code == 422
 
@@ -553,9 +554,7 @@ RESPOSTAS_VALIDAS = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "forne
 def test_registro_recusa_resposta_fora_do_dominio(cliente, sessao, chave, valor):
     a = apoio.area(sessao)
     csrf = apoio.entra_com_papel(cliente, sessao)
-    corpo = apoio.corpo_do_registro(
-        a.id, respostas_do_registro={**RESPOSTAS_VALIDAS, chave: valor}
-    )
+    corpo = apoio.corpo_do_registro(a.id, respostas_do_registro={**RESPOSTAS_VALIDAS, chave: valor})
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert r.status_code == 422, r.text
     assert "resposta" in r.json()["detalhe"].lower()

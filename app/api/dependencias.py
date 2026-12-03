@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import registrar_ativo
 from app.casos_de_uso.provisionar_usuario import carregar, provisionar
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import NaoAutorizado, SessaoAusente
@@ -80,9 +81,7 @@ def _usuario_provisionado(
     return usuario
 
 
-def _da_sessao(
-    requisicao: Request, sessao: Session, configuracao: Configuracao
-) -> UsuarioAtual:
+def _da_sessao(requisicao: Request, sessao: Session, configuracao: Configuracao) -> UsuarioAtual:
     """Cookie assinado e usuário do cache ou do banco. O cookie nunca carrega papel."""
     try:
         atual = sessao_assinada.ler(
@@ -215,3 +214,19 @@ def _consumir_limite(
     )
     if espera is not None:
         raise ExcessoDeRequisicoes(espera)
+
+
+def exigir_owner_de_algum_ativo(sessao: SessaoDoPedido, usuario: UsuarioLogado) -> UsuarioAtual:
+    """Deixa passar o superusuário e o owner de algum ativo (registrar, escolher, owner).
+
+    Para o que só serve a quem altera ativos: registrar um novo, escolher pessoas e
+    tipos de identificador. O comum que não responde por nada leva 403.
+
+    Raises:
+        NaoAutorizado: não é superusuário nem owner de nenhum ativo.
+    """
+    registrar_ativo.exigir_pode_registrar(sessao, usuario)
+    return usuario
+
+
+QuemEOwner = Annotated[UsuarioAtual, Depends(exigir_owner_de_algum_ativo)]

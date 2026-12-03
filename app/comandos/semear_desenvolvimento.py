@@ -68,7 +68,7 @@ def semear(sessao: Session) -> None:
         entra_object_id="semeador-local",
         email="semeador@exemplo.invalid",
         nome="Semeador local",
-        papel_inicial=Perfil.PLATAFORMA,
+        papel_inicial=Perfil.SUPERUSUARIO,
     )
     _garantir_torres(sessao, autor.id)
     torre = codigo_do_nome(TORRES[0])

@@ -68,10 +68,10 @@ def test_rotulo_curto_e_a_ferramenta():
 # -- pela API ------------------------------------------------------------------------------
 
 
-def _ativo(cliente, sessao, papel="arquitetura"):
-    """Quem registra é a Plataforma; o teste segue com `papel` (a Arquitetura não registra)."""
+def _ativo(cliente, sessao):
+    """Registrado pelo superusuário; o teste segue como owner (Comum, responsável técnico)."""
     a = apoio.registrar(cliente, apoio.entra_com_papel(cliente, sessao), apoio.area(sessao).id)
-    return a, apoio.entra_com_papel(cliente, sessao, papel)
+    return a, apoio.entra(cliente, apoio.owner(sessao, a["id"]))
 
 
 def _adicionar(cliente, csrf, ativo, tipo, valor, **extra):
@@ -92,7 +92,9 @@ def test_oraculo_1_guid_invalido_e_422_com_o_exemplo(cliente, sessao):
 
 def test_oraculo_2_grupo_compartilhado_grava_e_avisa(cliente, sessao):
     primeiro, _ = _ativo(cliente, sessao)
-    segundo, arquitetura = _ativo(cliente, sessao)
+    segundo, _ = _ativo(cliente, sessao)
+    # Um só para os dois ativos: o superusuário.
+    arquitetura = apoio.entra_com_papel(cliente, sessao)
     grupo = f"rg-compartilhado-{apoio.sufixo()}"
     r1 = _adicionar(cliente, arquitetura, primeiro, "azure_grupo_de_recursos", grupo)
     assert r1.status_code == 201, r1.text
@@ -118,31 +120,36 @@ def test_oraculo_3_quem_nao_tem_a_bandeira_nao_recebe_a_chave(cliente, sessao):
     assert _adicionar(cliente, arquitetura, a, "entra_app_id", GUID).status_code == 201
     com = cliente.get(f"/api/ativos/{a['id']}").json()
     assert [i["valor"] for i in com["identificadores"]] == [GUID]
-    apoio.entra_com_papel(cliente, sessao, "responsavel")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     sem = cliente.get(f"/api/ativos/{a['id']}").json()
     assert "identificadores" not in sem
 
 
-def test_oraculo_4_responsavel_nao_le_o_mapa(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "responsavel")
+def test_oraculo_4_owner_e_comum_nao_leem_o_mapa(cliente, sessao):
+    _ativo(cliente, sessao)
+    assert cliente.get("/api/identificadores").status_code == 403
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get("/api/identificadores").status_code == 403
 
 
-@pytest.mark.parametrize("papel", ["leitura", "responsavel", "gestor_torre"])
-def test_sem_a_bandeira_nao_mexe(cliente, sessao, papel):
+@pytest.mark.parametrize("quem", ["comum", "owner_de_outro_ativo"])
+def test_quem_nao_e_owner_deste_ativo_nao_mexe(cliente, sessao, quem):
     a, arquitetura = _ativo(cliente, sessao)
     criado = _adicionar(cliente, arquitetura, a, "entra_app_id", GUID).json()
-    outro = apoio.entra_com_papel(cliente, sessao, papel)
+    if quem == "comum":
+        outro = apoio.entra_com_papel(cliente, sessao, "comum")
+    else:
+        _, outro = _ativo(cliente, sessao)
     assert cliente.get(f"/api/ativos/{a['id']}/identificadores").status_code == 403
     assert _adicionar(cliente, outro, a, "entra_app_id", GUID).status_code == 403
     url = f"/api/ativos/{a['id']}/identificadores/{criado['id']}"
     assert cliente.delete(url, headers=outro).status_code == 403
 
 
-def test_a_bandeira_vale_sem_recorte_de_torre(cliente, sessao):
-    """Plataforma restrita a uma torre mantém identificador de ativo de outra torre."""
+def test_o_superusuario_mantem_sem_recorte_de_torre(cliente, sessao):
+    """Superusuário com escopo antigo de torre mantém identificador de qualquer ativo."""
     a, _ = _ativo(cliente, sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao, "plataforma", irrestrito=False)
+    csrf = apoio.entra_com_papel(cliente, sessao, "superusuario", irrestrito=False)
     assert _adicionar(cliente, csrf, a, "entra_app_id", GUID).status_code == 201
 
 
@@ -151,7 +158,7 @@ def test_oraculo_5_historico_sem_o_valor(cliente, sessao):
     criado = _adicionar(cliente, arquitetura, a, "entra_app_id", GUID).json()
     url = f"/api/ativos/{a['id']}/identificadores/{criado['id']}"
     assert cliente.delete(url, headers=arquitetura).status_code == 204
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     itens = cliente.get(f"/api/ativos/{a['id']}/historico").json()
     textos = [i["texto"] for i in itens]
     assert "Identificador técnico adicionado (Entra ID)" in textos
@@ -181,7 +188,8 @@ def test_tipo_desconhecido_e_422(cliente, sessao):
 
 def test_remover_de_outro_ativo_e_404(cliente, sessao):
     a, _ = _ativo(cliente, sessao)
-    b, arquitetura = _ativo(cliente, sessao)
+    b, _ = _ativo(cliente, sessao)
+    arquitetura = apoio.entra_com_papel(cliente, sessao)
     criado = _adicionar(cliente, arquitetura, a, "entra_app_id", GUID).json()
     url = f"/api/ativos/{b['id']}/identificadores/{criado['id']}"
     assert cliente.delete(url, headers=arquitetura).status_code == 404
@@ -191,6 +199,8 @@ def test_o_mapa_inteiro_e_o_csv(cliente, sessao):
     a, arquitetura = _ativo(cliente, sessao)
     catalogo = f"aegea_{apoio.sufixo()}"
     _adicionar(cliente, arquitetura, a, "databricks_catalogo", catalogo)
+    # O mapa de todos os ativos é só do superusuário.
+    apoio.entra_com_papel(cliente, sessao)
     todos = cliente.get("/api/identificadores", params={"tipo": "databricks_catalogo"}).json()
     linha = next(x for x in todos if x["valor"] == catalogo)
     assert (linha["ativo_id"], linha["nome"], linha["tipo"]) == (
@@ -208,9 +218,9 @@ def test_o_mapa_inteiro_e_o_csv(cliente, sessao):
 
 
 def test_eu_traz_a_bandeira(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "arquitetura")
+    apoio.entra_com_papel(cliente, sessao, "superusuario")
     assert cliente.get("/api/eu").json()["bandeiras"]["mantem_identificadores"] is True
-    apoio.entra_com_papel(cliente, sessao, "responsavel")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get("/api/eu").json()["bandeiras"]["mantem_identificadores"] is False
 
 
@@ -221,8 +231,8 @@ def test_evento_nao_guarda_o_valor_nem_nos_dados(cliente, sessao):
     assert eventos and not any(GUID in (e.texto + str(e.dados)) for e in eventos)
 
 
-def test_os_tipos_com_rotulo_e_exemplo_so_para_quem_tem_a_bandeira(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "arquitetura")
+def test_os_tipos_so_para_superusuario_e_owner(cliente, sessao):
+    _ativo(cliente, sessao)
     tipos = cliente.get("/api/identificadores/tipos").json()
     assert [t["codigo"] for t in tipos][:3] == [
         "azure_grupo_de_recursos",
@@ -231,7 +241,7 @@ def test_os_tipos_com_rotulo_e_exemplo_so_para_quem_tem_a_bandeira(cliente, sess
     ]
     entra = next(t for t in tipos if t["codigo"] == "entra_app_id")
     assert (entra["rotulo"], entra["exemplo"]) == ("Entra ID · ID do aplicativo (appId)", GUID)
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get("/api/identificadores/tipos").status_code == 403
 
 def test_csv_neutraliza_formula():

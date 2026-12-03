@@ -220,7 +220,8 @@ def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
     assert selo["aprovado_por"]
     assert selo["vence_em"]
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    assert z.papel_do_aprovador == "plataforma"
+    # Quem registrou é o responsável técnico: aprova como o aprovador, não como contingência.
+    assert z.papel_do_aprovador == "responsável técnico"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Selo aprovado por" in t for t in textos)
 
@@ -734,19 +735,19 @@ def _responsavel(sessao, usuario):
 
 def test_quem_nao_e_aprovador_nao_aprova(cliente, csrf, area, sessao):
     a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "leitura")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
     assert _aprovar(cliente, h, a).status_code == 403
 
 
 def test_levantamento_nao_aprova(cliente, csrf, area, sessao):
     a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "levantamento")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _aprovar(cliente, h, a).status_code == 403
 
 
 def test_responsavel_tecnico_aprova_nos_geridos_pela_ti(cliente, csrf, area, sessao):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = _responsavel(sessao, u)
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
@@ -761,8 +762,8 @@ def test_responsavel_tecnico_aprova_nos_geridos_pela_ti(cliente, csrf, area, ses
 
 
 def test_fora_da_ti_quem_aprova_e_o_de_negocio(cliente, csrf, area, sessao):
-    tec = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
-    neg = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    tec = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    neg = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
     x.modelo_gestao = "isolada"
@@ -790,7 +791,7 @@ def test_aprovador_sem_conta_aparece_na_ficha(cliente, csrf, area, sessao):
 def test_resolver_pede_bandeira_e_edicao(cliente, csrf, area, sessao):
     f = _com_divergencia(cliente, csrf, area)
     [d] = f["divergencias"]
-    h = apoio.entra_com_papel(cliente, sessao, "leitura")
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _resolver(cliente, h, f, d).status_code == 403
     assert (
         cliente.post(
@@ -804,7 +805,7 @@ def test_resolver_pede_bandeira_e_edicao(cliente, csrf, area, sessao):
 
 def test_leitura_ve_divergencia_e_selo(cliente, csrf, area, sessao):
     f = _com_divergencia(cliente, csrf, area)
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(f"/api/ativos/{f['id']}/divergencias").status_code == 200
     assert cliente.get(f"/api/ativos/{f['id']}/selo").status_code == 200
 
@@ -825,22 +826,32 @@ def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
         assert sessao.scalar(select(func.has_table_privilege("painel_app", tabela, "INSERT")))
 
 
-def test_levantamento_nao_aprova_nem_sendo_o_responsavel(cliente, csrf, area, sessao):
-    u = apoio.usuario_com_papel(sessao, "levantamento")
+def test_owner_que_nao_e_o_aprovador_nao_aprova(cliente, csrf, area, sessao):
+    """Na TI aprova o técnico: o owner de negócio edita a ficha, mas não aprova o selo."""
+    u = apoio.usuario_com_papel(sessao, "comum")
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
     x.modelo_gestao = "ti"
-    x.responsavel_tecnico_id = _responsavel(sessao, u).id
+    x.responsavel_negocio_id = _responsavel(sessao, u).id
     sessao.flush()
     h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["permissoes"]["editar_ficha"] is True
     assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
     assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_superusuario_que_nao_e_o_aprovador_aprova_como_contingencia(cliente, csrf, area, sessao):
+    a = _sem_divergencia(cliente, csrf, area)
+    h = apoio.entra_com_papel(cliente, sessao)
+    assert _aprovar(cliente, h, a).status_code == 200
+    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
+    assert z.papel_do_aprovador == "plataforma"
 
 
 def test_ficha_diz_quem_pode_justificar(cliente, csrf, area, sessao):
     a = _sem_divergencia(cliente, csrf, area)
     assert _ficha(cliente, a)["permissoes"]["resolver_divergencia"] is True
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert _ficha(cliente, a)["permissoes"]["resolver_divergencia"] is False
 
 

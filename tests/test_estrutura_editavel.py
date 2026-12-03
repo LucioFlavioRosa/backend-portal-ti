@@ -198,7 +198,7 @@ def test_caixa_com_sistema_desativado_nao_se_remove(cliente, sessao, adm):
 
 def test_area_com_acesso_concedido_nao_se_remove(cliente, sessao, adm):
     t = _torre(cliente, adm)
-    u = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     sessao.execute(
         text("insert into usuario_escopo (usuario_id, dimensao, valor) values (:u, 'torre', :t)"),
         {"u": u.id, "t": t["id"]},
@@ -291,7 +291,7 @@ def test_a_estrutura_mudada_por_outra_replica_aparece_no_pedido_seguinte(cliente
 def test_quem_nao_administra_a_organizacao_nao_edita_a_estrutura(
     cliente, sessao, metodo, rota, corpo
 ):
-    csrf = apoio.entra_com_papel(cliente, sessao, "gestor_torre")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     r = cliente.request(metodo.upper(), rota, json=corpo, headers=csrf)
     assert r.status_code == 403
     assert "administra_dicionarios" in r.json()["detalhe"]

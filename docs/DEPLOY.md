@@ -9,21 +9,63 @@ A infra está no Terraform de `infra-painel-tecnologia`. `azure-pipelines.yml` f
 3. Preencha `entra_client_id` no `terraform.tfvars` e rode `terraform apply` de novo.
 4. Publique as imagens e aponte os apps com os comandos de `terraform output comandos`.
 5. Dispare as migrations: `az containerapp job start -g <rg> -n caj-migracoes-painel-tec-dev`.
-6. Entre pelo SSO e conceda o papel ao primeiro administrador.
+6. Configure `SUPERUSUARIO_INICIAL_EMAIL` no Container App da API, grave o mesmo e-mail em `superusuario_inicial` (seção abaixo) e entre pelo SSO com essa conta.
 
-## Primeiro administrador
+## Primeiro superusuário
 
-O primeiro login cria o usuário sem papel. Depois dele, rode como administrador Entra do Postgres:
+O e-mail da conta que vira superusuário no login vai em **dois lugares**, e os dois precisam
+bater (sem diferença de maiúsculas):
 
-```sql
-update usuario
-   set papel_id = (select id from papel where codigo = 'plataforma'),
-       acesso_irrestrito = true,
-       papel_concedido_em = clock_timestamp()
- where email = '<e-mail da pessoa>';
-```
+1. `SUPERUSUARIO_INICIAL_EMAIL`, variável do Container App da API;
+2. a tabela `superusuario_inicial`, gravada pelo administrador do Postgres (a aplicação não
+   a lê nem grava, então uma credencial vazada do app não promove ninguém):
 
-Os demais acessos se concedem pela administração de acessos.
+   ```sql
+   insert into superusuario_inicial (email) values ('<e-mail>')
+   on conflict (unica) do update set email = excluded.email, gravado_em = now();
+   ```
+
+A promoção vale **só enquanto não houver nenhum superusuário ativo**. Depois disso a variável não promove ninguém, e remover o perfil de
+uma conta não a faz voltar. Os demais perfis se concedem pela administração de acessos.
+
+**Recuperação:** se não sobrar nenhum superusuário ativo, grave o e-mail de uma conta de
+confiança nos dois lugares, reinicie a revisão e entre com ela.
+
+## Implantação da 0039 (perfis superusuário, comum e owner)
+
+**Antes:** rode `python -m app.comandos.relatorio_de_perfis` (só lê) para ver o papel
+antigo e o perfil novo de cada pessoa e quantos ativos estão sem responsável com conta.
+Configure `SUPERUSUARIO_INICIAL_EMAIL` e grave o mesmo e-mail em `superusuario_inicial`
+(depois das migrations) **antes** de entrar com a conta.
+Na revisão que está no ar (imagem antiga), ponha `AUTORIZACAO_CACHE_SEGUNDOS=0` e espere a
+revisão nova dela assumir: sem o cache, o código antigo relê o papel a cada pedido e para de
+gravar no instante em que a 0039 roda. Depois do deploy, a imagem nova volta ao padrão.
+
+**A janela.** O pipeline roda as migrations e só depois aponta o app; entre os dois, e até
+a revisão nova assumir (Container Apps troca a revisão em poucos minutos), o **código
+antigo** atende com o **banco novo**:
+
+- quem tinha papel antigo já é **Comum**, que está ativa: continua entrando e lendo, mas
+  **ninguém edita** (nenhum superusuário existe ainda, e o código antigo não conhece owner);
+- com o cache de autorização desligado no passo anterior, ninguém grava com o papel
+  antigo; sem esse passo, quem o tivesse no cache (até 5 minutos) ainda gravaria;
+- quem entra pela primeira vez pelo grupo do Entra fica sem perfil (a função antiga procura
+  a Leitura, que está inativa) e recebe Comum no login seguinte, já com o código novo;
+- as perguntas restritas somem para todos, porque o código antigo só as mostra a
+  `arquitetura` e `plataforma`.
+
+Ninguém perde a **leitura** na janela. A **escrita** fica parada até o código novo subir
+e a conta de `SUPERUSUARIO_INICIAL_EMAIL` entrar; depois disso, os owners editam os
+próprios ativos, e os ativos sem responsável com conta só o superusuário edita até alguém
+preencher os responsáveis.
+
+**Se o app não subir** (as migrations passaram e a imagem nova falhou), o código antigo
+segue no ar só com leitura. Ou se corrige e se implanta de novo, ou se volta atrás com
+`scripts/reverter_0039.sql`, como administrador do Postgres: reativa os papéis antigos,
+devolve o papel antigo (pela cópia em `papel_atribuicao_anterior`) só a quem ainda está com
+a concessão Comum que a 0039 fez, e devolve as perguntas restritas a quem as lia. Quem teve
+o acesso mudado depois (promovido, rebaixado) fica como está, e as torres não se mexem (a
+0039 não as tocou). Nada se apaga, e o script pode rodar de novo.
 
 ## Grupo do Entra ID
 

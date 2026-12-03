@@ -90,7 +90,7 @@ def test_so_aplica_o_mesmo_arquivo_uma_vez_e_com_simulacao_recente():
 # -- pela API -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("papel", ["arquitetura", "responsavel", "leitura", "gestor_torre"])
+@pytest.mark.parametrize("papel", ["comum", None])
 def test_so_quem_importa_varredura(cliente, sessao, papel):
     cabecalhos = apoio.entra_com_papel(cliente, sessao, papel)
     assert cliente.get(URL).status_code == 403

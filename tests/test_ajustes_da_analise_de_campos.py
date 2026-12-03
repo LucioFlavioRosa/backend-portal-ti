@@ -37,7 +37,7 @@ def test_custo_vira_faixa_e_centro_de_custo_separados():
     assert faixa.tipo_resposta == "opcoes" and len(faixa.opcoes) >= 3
     assert centro.tipo_resposta == "texto"
     for p in (faixa, centro):
-        assert p.destino == "restrita" and set(p.restrita_a) == {"arquitetura", "plataforma"}
+        assert p.destino == "restrita" and set(p.restrita_a) == {"superusuario"}
         assert p.nivel == "profunda"
         # A dispensa do módulo saiu na 0035: o vazio vale o do sistema principal.
         assert not any(d.codigo == "modulo" for d in p.dispensas)

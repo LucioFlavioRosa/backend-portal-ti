@@ -23,6 +23,10 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
    quebra do selo e explicação do funil saem como campos estruturados mais um
    texto simples. Quem estiliza (negrito, fonte da evidência) é o front. O
    protótipo monta HTML nessas frases; o back não.
+7. **Quem altera um ativo é o owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
+   §2). Owner é o responsável técnico ou de negócio com conta ligada; o comum só lê. O
+   owner escolhe para o próprio ativo entradas que já existem; criar ou editar o que é
+   global (vocabulários, catálogo, radar, organização) é do superusuário.
 
 ---
 
@@ -295,10 +299,11 @@ A dispensa devolve o **motivo**, em texto.
 **Refinamento de campos (README de 16/11/2026, PR 2):**
 
 - **Destino.** Toda pergunta tem um destino: `ficha` (como acima), `restrita` (sai da
-  ficha; só os papéis de `restrita_a` leem e gravam, e o back confere com 403) ou
+  ficha; só o superusuário lê e grava, e o back confere com 403) ou
   `retirada` (não se pergunta nem se mostra). Restrita e retirada **nunca** são
   obrigatórias nem opcionais, e as respostas já gravadas ficam no banco e no histórico.
-  Restritas: d4, o6, s6, s8, t2, c3, e3 (Arquitetura e Plataforma) e i9 (Plataforma).
+  Restritas: d4, o6, s6, s8, t2, c3, e3, o9, o10 e i9, todas só do superusuário (0039;
+  antes, Arquitetura e Plataforma, e a i9 só Plataforma).
   Retiradas: o7, i2, i12, i7, s5, b1, c2, e2. O histórico esconde a restrita de quem
   não a vê.
 - **Dispensa por quem construiu e por hospedagem.** A ordem é gestão, natureza, quem
@@ -324,7 +329,7 @@ A dispensa devolve o **motivo**, em texto.
   a5 sai e dá lugar a a6 (quem percebe primeiro) e a7 (em quanto tempo), em opções. o5
   é `numero`: grava-se só o inteiro, sem o separador de milhar.
 - **A retirada que era restrita continua restrita** no histórico e nas evidências:
-  `restrita_a` fica guardado, e só quem tem o papel lê o que já foi respondido.
+  `restrita_a` fica guardado, e só o superusuário lê o que já foi respondido.
 - A tabela completa das mudanças está na §3.2 do README; o catálogo em
   `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
 
@@ -640,7 +645,7 @@ refinamento de campos (16/11/2026), B4.
 
 Concluir a classificação de um ativo da fila:
 
-- é papel de quem tem `classifica_fila`;
+- é de quem edita o ativo (owner ou superusuário);
 - usa o mesmo assistente do registro, em modo "confirmar";
 - grava a natureza, a gestão e a triagem com origem `declarada`;
 - reaplica os derivados;
@@ -653,7 +658,7 @@ Concluir a classificação de um ativo da fila:
 
 ## 10. Reclassificação [`openReg('reclass')`]
 
-**Quem reclassifica:** quem edita a ficha daquele ativo e tem `registra_ativo`.
+**Quem reclassifica:** quem edita o ativo (owner ou superusuário).
 A reclassificação refaz o registro com as respostas novas, calcula natureza,
 gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
@@ -765,7 +770,7 @@ sintética). Ela não se aplica a ativo só em SaaS nem a módulo.
 ### 11.5 Exceção (risco aceito)
 
 Grava ativo, tecnologia, `valida_ate`, justificativa (10+) e quem aceitou
-(`aceita_excecao`). Enquanto vale, a tecnologia sai da conta do risco do
+(o owner do ativo ou o superusuário: a exceção é registro do ativo). Enquanto vale, a tecnologia sai da conta do risco do
 ativo; vencida, **quebra o selo**.
 
 - [ ] Mudar a data de fim de suporte de uma versão para o passado faz o selo dos ativos que a usam ir de aprovado para "verificação necessária".
@@ -776,8 +781,8 @@ ativo; vencida, **quebra o selo**.
 
 ### 12.1 Aprovar
 
-Pode aprovar o **aprovador** do ativo (§3), ou quem tem
-`aprova_selo_de_qualquer_ficha`. A aprovação é **recusada** quando:
+Pode aprovar o **aprovador** do ativo (§3), se tiver conta ligada, ou o
+superusuário. A aprovação é **recusada** quando:
 
 | Bloqueio | Mensagem |
 |---|---|
@@ -971,9 +976,9 @@ selo nem Avaliação, e não muda a `versao` do ativo.
 | `illumio_rotulo_app` | Illumio · rótulo de aplicação | 1 a 255 caracteres | `AEAGEA-PRD-DBW-BI` |
 | `outro` | Outro | 1 a 300 caracteres, com observação | — |
 
-- **Quem:** só `mantem_identificadores` (Arquitetura e Plataforma), **sem recorte de torre**.
-  Quem não tem a bandeira não vê nem sabe que existe: a ficha não traz a chave
-  `identificadores`.
+- **Quem:** os de um ativo, quem edita aquele ativo (owner ou superusuário); o mapa de
+  todos, só o superusuário. Quem não edita não vê nem sabe que existe: a ficha não traz a
+  chave `identificadores`.
 - **Formato:** o valor, sem espaços nas pontas, tem de bater com o `formato` do tipo; senão,
   422 "Use o formato de <rótulo>, como <exemplo>." (P53). O tipo `outro` exige observação.
   Tipo novo entra por migration, no dicionário `tipo_de_identificador`.
@@ -1125,7 +1130,7 @@ a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
 
 ### 15.6 Importação pela tela (U1)
 
-A Plataforma (bandeira `importa_varredura`) sobe pela tela o CSV que a conciliação gera, sem
+O superusuário (bandeira `importa_varredura`) sobe pela tela o CSV que a conciliação gera, sem
 precisar de quem rode o comando. **As regras são as dos comandos:** o arquivo vai inteiro para o
 importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não muda nenhuma.
 

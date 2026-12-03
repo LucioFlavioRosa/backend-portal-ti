@@ -22,7 +22,7 @@ def _quantas(sessao, **filtro) -> int:
 
 
 def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, sessao, ficha):
-    conta = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(
         cliente,
@@ -40,7 +40,7 @@ def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, s
 
 
 def test_email_de_pessoa_ja_cadastrada_usa_o_cadastro(cliente, sessao, ficha):
-    conta = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     existente = apoio.pessoa(sessao, usuario=conta)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(
@@ -98,14 +98,42 @@ def test_id_e_nome_juntos_sao_recusados(cliente, sessao, ficha):
     assert r.status_code == 422, r.text
 
 
-def test_quem_nao_define_responsaveis_nao_cria_pessoa(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
+    """Owner de outro ativo é recusado antes de a pessoa informada ser cadastrada."""
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    dono = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    outro = apoio.registrar(cliente, plataforma)
+    _paisagem(cliente, plataforma, outro, responsavel_tecnico_id=str(dono.id))
+    atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
+
+    csrf = apoio.entra(cliente, u)
+    nome = f"Tentativa {apoio.sufixo()}"
+    email = f"tentativa.{apoio.sufixo()}@exemplo.invalid"
+    r = _paisagem(
+        cliente, csrf, atual, responsavel_negocio_informado={"nome": nome, "email": email}
+    )
+    assert r.status_code == 403, r.text
+    assert _quantas(sessao, nome=nome) == 0
+
+
+def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, ficha):
+    """Escolher para o ativo é do owner; cadastrar a pessoa (organização) é do superusuário."""
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(dono.id)).json()
 
     csrf = apoio.entra(cliente, u)
-    nome = f"Tentativa {apoio.sufixo()}"
-    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado={"nome": nome})
+    nome = f"Nova {apoio.sufixo()}"
+    nova = {"nome": nome, "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
+    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=nova)
     assert r.status_code == 403, r.text
+    assert "só um superusuário cadastra pessoa nova" in r.json()["detalhe"]
     assert _quantas(sessao, nome=nome) == 0
+
+    ja = apoio.pessoa(sessao)
+    existente = {"nome": ja.nome, "email": ja.email}
+    r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=existente)
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["responsavel_negocio_nome"] == ja.nome

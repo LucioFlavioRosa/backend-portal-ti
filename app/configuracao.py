@@ -40,7 +40,7 @@ class Configuracao(BaseSettings):
     #: padrão: quem quer o mock liga `AUTH_MOCK=true` (localhost, e2e, CI).
     auth_mock: bool = False
     auth_mock_nome: str = "Pessoa de Desenvolvimento"
-    auth_mock_perfil: str = "plataforma"
+    auth_mock_perfil: str = "superusuario"
 
     #: Desligado, login e callback respondem 503 em vez de tentar a descoberta OIDC.
     sso_ligado: bool = False
@@ -56,6 +56,10 @@ class Configuracao(BaseSettings):
     entra_grupo_id: str | None = None
     #: Membros inventados no lugar da Graph, para o ambiente local. Produção recusa.
     diretorio_mock: bool = False
+    #: E-mail da conta que vira superusuário ao entrar, só enquanto não houver nenhum
+    #: superusuário e só se bater com o da tabela `superusuario_inicial`, que o
+    #: administrador do banco grava. Também recupera o acesso se todos se perderem.
+    superusuario_inicial_email: str | None = None
 
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"

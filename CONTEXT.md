@@ -248,9 +248,16 @@ substituição. Todo número de todas as telas sai da mesma base.
 
 ## Quem responde
 
-**Torre**, **N2**, **Owner**:
+**Torre**, **N2**:
 A organização da TI: a torre tem um líder; o N2 é a equipe de sustentação
-dentro da torre, e o owner responde por ela.
+dentro da torre, e tem um responsável (o campo `n2.owner`, texto livre, que não dá
+permissão).
+
+**Owner do ativo**:
+O responsável técnico ou de negócio do ativo que tem conta ligada no portal. Edita
+aquele ativo e registra ativos novos. Não é perfil concedido: vem dos responsáveis.
+Responsável sem conta não é owner, e a ligação é pela conta, nunca pelo nome.
+_Evite_: dono (para a pessoa), owner do N2
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
@@ -273,14 +280,18 @@ _Evite_: conta, login
 Quem responde por ativos. Pode nunca entrar no portal; quando entra, fica ligada ao usuário dela.
 _Evite_: colaborador
 
-**Papel**:
-O conjunto de bandeiras de um usuário. Ele diz o que o usuário pode fazer.
-_Evite_: perfil
+**Perfil**:
+O conjunto de bandeiras concedido a um usuário: **superusuário** (vê e edita tudo,
+inclusive acessos e perfis) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
+(leitura, responsável, gestor de torre, levantamento, arquitetura, catálogo,
+plataforma) estão inativos.
+_Evite_: papel (na fala), role
 
 **Bandeira**:
-Uma permissão do papel, como aprovar reclassificação. As regras leem a bandeira, nunca o nome do papel.
+Uma permissão do perfil, como administrar acessos. As regras leem a bandeira, nunca o nome do perfil.
 _Evite_: role, flag
 
 **Escopo**:
-As torres em que um usuário pode escrever. A leitura não depende dele.
+As torres em que um usuário podia escrever. Guardado, sem uso: quem escreve num ativo é
+o owner dele ou o superusuário.
 _Evite_: alcance

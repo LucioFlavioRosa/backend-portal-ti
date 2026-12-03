@@ -452,7 +452,7 @@ def test_quem_nao_edita_o_ativo_nao_confirma_nem_descarta(cliente, csrf, area, s
     a = _ativo(cliente, csrf, area)
     sv.sugerir_resposta(sessao, sessao.get(Ativo, a["id"]), "s2", "Exterior", _sug())
     ficha = _ficha(cliente, a["id"])
-    alheio = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False))
+    alheio = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "comum", irrestrito=False))
     assert _confirmar(cliente, alheio, ficha, ("resposta", "s2")).status_code == 403
     assert _descartar(cliente, alheio, ficha, ("resposta", "s2")).status_code == 403
     assert sessao.get(Resposta, (a["id"], "s2")).origem == "varredura"
@@ -470,7 +470,7 @@ def test_confirmar_o_que_nao_e_sugestao_e_422(cliente, csrf, area, sessao):
 
 def _com_responsavel(cliente, csrf, sessao, a):
     """Um Responsável que edita a ficha (é o técnico) mas não vê as restritas."""
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     ficha = _ficha(cliente, a["id"])
     r = cliente.patch(

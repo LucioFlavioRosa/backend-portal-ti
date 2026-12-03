@@ -65,7 +65,7 @@ def sessao():
 @pytest.fixture
 def usuario(sessao):
     """Alguém liberado, para o cookie apontar para uma pessoa real."""
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "plataforma")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "superusuario")).first()
     registro = Usuario(
         entra_object_id=f"oid-{uuid4().hex[:8]}",
         email=f"{uuid4().hex[:8]}@exemplo.invalid",
@@ -184,7 +184,7 @@ def test_eu_entrega_o_papel_e_o_token(cliente, usuario):
 
     corpo = cliente.get("/api/eu").json()
     assert corpo["email"] == usuario.email
-    assert corpo["papel"]["codigo"] == "plataforma"
+    assert corpo["papel"]["codigo"] == "superusuario"
     assert corpo["csrf"] == sessao_assinada.ler(cookie, SEGREDO).csrf
 
 
@@ -433,7 +433,7 @@ def test_escrita_completa_com_o_token_de_api_eu(cliente, usuario, sessao):
     resposta = cliente.put(
         f"/api/acessos/{alvo.id}",
         headers={"X-CSRF-Token": token},
-        json={"papel": "leitura", "acesso_irrestrito": True, "versao_vista": None},
+        json={"papel": "comum", "acesso_irrestrito": True, "versao_vista": None},
     )
     assert resposta.status_code == 204, resposta.text
 
@@ -447,7 +447,7 @@ def test_sem_sessao_e_401(cliente):
 def test_eu_traz_bandeiras_escopo_e_csrf(cliente, usuario):
     cliente.cookies.set(sessao_assinada.NOME_DO_COOKIE, cookie_de(usuario.id))
     corpo = cliente.get("/api/eu").json()
-    assert corpo["papel"]["codigo"] == "plataforma"
+    assert corpo["papel"]["codigo"] == "superusuario"
     assert corpo["bandeiras"]["administra_acessos"] is True
     assert corpo["escopo"] == {"irrestrito": True, "torres": []}
     assert corpo["csrf"]
@@ -562,7 +562,7 @@ def test_convidado_externo_com_prazo_entra(sessao, cliente):
     banco devolve e o que o cache supunha, e nenhum dos dois lados sozinho o
     mostrava.
     """
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "responsavel")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     convidado = Usuario(
         entra_object_id=f"oid-{uuid4().hex[:8]}",
         email=f"{uuid4().hex[:8]}@fornecedor.com.br",

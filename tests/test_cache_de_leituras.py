@@ -360,7 +360,7 @@ def test_recorte_diferente_nao_recebe_a_tela_de_outro(cliente, csrf, area, sessa
 
 
 def test_cache_nao_abre_a_tela_para_quem_nao_le(sessao, cliente, com_cache):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get("/api/inicio").status_code == 200
     sem_sessao = TestClient(app)
     assert sem_sessao.get("/api/inicio").status_code == 401

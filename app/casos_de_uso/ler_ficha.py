@@ -63,15 +63,7 @@ from app.dominio.perguntas import (
     quem_responde,
     resolver,
 )
-from app.dominio.politica import (
-    AlvoDaEdicao,
-    pode_aceitar_excecao,
-    pode_concluir_classificacao,
-    pode_definir_responsaveis,
-    pode_editar_ficha,
-    pode_pedir_reclassificacao,
-    pode_resolver_divergencia,
-)
+from app.dominio.politica import AlvoDaEdicao, pode_editar_ficha
 from app.dominio.relogio import RelogioDoSistema
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.dominio.varredura import PENDENCIA as PENDENCIA_DA_VARREDURA
@@ -337,6 +329,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
     alvo = alvo_da_edicao(sessao, a)
+    edita = pode_editar_ficha(usuario, alvo)
     do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
     paisagem = PaisagemDoAtivo(
@@ -650,19 +643,20 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         camadas=camadas,
         pendencias=pendencias,
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
+        # Superusuário ou owner deste ativo alteram tudo nele; os outros só leem.
         permissoes=PermissoesDaFicha(
-            editar_ficha=pode_editar_ficha(usuario, alvo),
-            definir_responsaveis=pode_definir_responsaveis(usuario, a.torre_id),
-            aceitar_excecao=pode_aceitar_excecao(usuario, alvo.torre_id),
-            resolver_divergencia=pode_resolver_divergencia(usuario, alvo),
-            pedir_reclassificacao=pode_pedir_reclassificacao(usuario, alvo),
-            concluir_classificacao=pode_concluir_classificacao(usuario, a.torre_id),
+            editar_ficha=edita,
+            definir_responsaveis=edita,
+            aceitar_excecao=edita,
+            resolver_divergencia=edita,
+            pedir_reclassificacao=edita,
+            concluir_classificacao=edita,
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
         identificadores=(
             consultar_identificadores.do_ativo(sessao, a.id)
-            if usuario.pode("mantem_identificadores")
+            if edita
             else None
         ),
         a_confirmar=consultar_varredura.a_confirmar(

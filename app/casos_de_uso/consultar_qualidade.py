@@ -26,7 +26,7 @@ from app.casos_de_uso import consultar_uso, consultar_varredura
 from app.dominio.catalogo import nome_da_tecnologia
 from app.dominio.divergencias import Divergencia, FatosDaFicha, abertas, divergencias
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo, pode_decidir_reclassificacao
+from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import (
     FatoDatado,
@@ -74,11 +74,8 @@ def saida_do_pedido(
         decidido_por=_nome_do_usuario(sessao, p.decidido_por),
         decidido_em=p.decidido_em,
         motivo_da_decisao=p.motivo_da_decisao,
-        pode_decidir=(
-            p.situacao == "pendente"
-            and pode_decidir_reclassificacao(usuario, a.torre_id)
-            and p.pedido_por != usuario.id
-        ),
+        # Não há mais decisão: a reclassificação vale na hora (§10).
+        pode_decidir=False,
         pedido_por_mim=p.pedido_por == usuario.id,
     )
 

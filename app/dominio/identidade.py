@@ -15,15 +15,13 @@ from app.dominio.relogio import RelogioDoSistema
 
 
 class Perfil(StrEnum):
-    """Códigos dos papéis semeados, para o `AUTH_MOCK`. Quem decide são as bandeiras."""
+    """Os perfis concedidos (superusuário, comum), para o `AUTH_MOCK` e a concessão.
 
-    LEITURA = "leitura"
-    RESPONSAVEL = "responsavel"
-    GESTOR_TORRE = "gestor_torre"
-    LEVANTAMENTO = "levantamento"
-    ARQUITETURA = "arquitetura"
-    CATALOGO = "catalogo"
-    PLATAFORMA = "plataforma"
+    Owner não é perfil: é calculado por ativo, pelos responsáveis com conta ligada.
+    """
+
+    SUPERUSUARIO = "superusuario"
+    COMUM = "comum"
 
 
 #: As bandeiras de `papel`, na ordem de `PERFIS-E-PERMISSOES.md` §2.

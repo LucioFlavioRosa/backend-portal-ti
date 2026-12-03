@@ -69,7 +69,7 @@ def _paisagem(cliente, csrf, ficha, **campos):
 
 
 def test_a_ficha_ja_vem_na_forma_final_com_o_que_ainda_nao_existe_vazio(cliente, sessao, ficha):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     f = cliente.get(f"/api/ativos/{ficha['id']}").json()
 
     for campo in ("pendencias", "divergencias", "tecnologias"):
@@ -134,7 +134,7 @@ def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao):
 
 
 def test_ativo_inexistente_e_404_sem_eco(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     id_ = uuid4()
     resposta = cliente.get(f"/api/ativos/{id_}")
     assert resposta.status_code == 404
@@ -169,7 +169,7 @@ def test_quem_so_le_nao_escreve_e_sem_sessao_e_401(cliente, sessao, ficha, metod
     rota = f"/api/ativos/{ficha['id']}/{sufixo_da_rota}"
     cliente.cookies.clear()
     assert getattr(cliente, metodo)(rota, json={}).status_code == 401
-    csrf = apoio.entra_com_papel(cliente, sessao, "leitura")
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     corpo = {
         "versao": ficha["versao"],
         "funcoes": [],
@@ -181,34 +181,31 @@ def test_quem_so_le_nao_escreve_e_sem_sessao_e_401(cliente, sessao, ficha, metod
 
 
 def test_leitura_e_aberta_a_quem_le(cliente, sessao, ficha):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(f"/api/ativos/{ficha['id']}").status_code == 200
     assert cliente.get(f"/api/ativos/{ficha['id']}/historico").status_code == 200
     cliente.cookies.clear()
     assert cliente.get(f"/api/ativos/{ficha['id']}").status_code == 401
 
 
-def test_gestor_edita_a_torre_do_escopo_e_nao_a_outra(cliente, sessao, ficha):
-    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+def test_escopo_antigo_de_torre_nao_da_edicao(cliente, sessao, ficha):
+    """O escopo de torre ficou guardado, sem uso: quem edita é o owner ou o superusuário."""
+    t1 = apoio.torre(sessao)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, torre_id=t1.id).json()
 
-    gestor = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
+    gestor = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     sessao.execute(
         text("insert into usuario_escopo (usuario_id, dimensao, valor) values (:u, 'torre', :t)"),
         {"u": gestor.id, "t": t1.id},
     )
     limpar_todos()
     csrf = apoio.entra(cliente, gestor)
-
-    assert _paisagem(cliente, csrf, atual, descricao="Descrição nova").status_code == 200
-    atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
-    # Mover para fora do escopo exige alcançar as duas.
-    assert _paisagem(cliente, csrf, atual, torre_id=t2.id).status_code == 403
+    assert _paisagem(cliente, csrf, atual, descricao="Descrição nova").status_code == 403
 
 
 def test_responsavel_edita_a_propria_ficha_e_nao_a_alheia(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
 
     csrf = apoio.entra(cliente, u)
@@ -221,8 +218,8 @@ def test_responsavel_edita_a_propria_ficha_e_nao_a_alheia(cliente, sessao, ficha
     assert _paisagem(cliente, csrf, atual, descricao="Descrição própria").status_code == 200
 
 
-def test_responsavel_nao_troca_responsaveis_torre_nem_n2(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+def test_owner_troca_responsaveis_e_torre_do_proprio_ativo(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
@@ -230,7 +227,9 @@ def test_responsavel_nao_troca_responsaveis_torre_nem_n2(cliente, sessao, ficha)
     csrf = apoio.entra(cliente, u)
     outra = apoio.pessoa(sessao)
     resposta = _paisagem(cliente, csrf, atual, responsavel_negocio_id=str(outra.id))
-    assert resposta.status_code == 403
+    assert resposta.status_code == 200, resposta.text
+    resposta = _paisagem(cliente, csrf, resposta.json(), torre_id=apoio.torre(sessao).id)
+    assert resposta.status_code == 200, resposta.text
 
 
 # -- F9: classificação não muda aqui ----------------------------------------------
@@ -243,7 +242,7 @@ def test_f9_paisagem_recusa_classificacao(cliente, sessao, ficha, campo):
     csrf = apoio.entra_com_papel(cliente, sessao)
     resposta = _paisagem(cliente, csrf, ficha, **{campo: "dados"})
     assert resposta.status_code == 422
-    assert resposta.json()["detalhe"] == "A classificação muda por pedido de reclassificação."
+    assert resposta.json()["detalhe"] == "A classificação muda pela reclassificação."
 
 
 # -- edição ----------------------------------------------------------------------
@@ -436,23 +435,24 @@ def test_descontinuado_sem_o_evento_vem_sem_data(cliente, sessao, ficha):
     assert paisagem["descontinuado_em"] is None
 
 
-def test_desativar_exige_define_responsaveis(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+def test_desativar_e_do_owner_deste_ativo(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+    url = f"/api/ativos/{ficha['id']}/desativacao"
+    alheio = apoio.entra_com_papel(cliente, sessao, "comum")
+    assert cliente.post(url, json={"versao": atual["versao"]}, headers=alheio).status_code == 403
     csrf = apoio.entra(cliente, u)
-    r = cliente.post(
-        f"/api/ativos/{ficha['id']}/desativacao", json={"versao": atual["versao"]}, headers=csrf
-    )
-    assert r.status_code == 403
+    r = cliente.post(url, json={"versao": atual["versao"]}, headers=csrf)
+    assert r.status_code == 200, r.text
 
 
 # -- trilha -------------------------------------------------------------------------
 
 
 def test_toda_edicao_deixa_trilha_com_autor_e_origem(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "plataforma")
+    u = apoio.usuario_com_papel(sessao, "superusuario")
     csrf = apoio.entra(cliente, u)
     assert _paisagem(cliente, csrf, ficha, descricao="Texto novo da ficha").status_code == 200
     linha = sessao.scalars(
@@ -497,7 +497,7 @@ def test_evento_de_registro_nao_tem_html(cliente, sessao):
 
 
 def test_a_ficha_diz_o_que_quem_le_pode_fazer(cliente, sessao, ficha):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": False,
         "definir_responsaveis": False,
@@ -527,8 +527,8 @@ def test_a_ficha_devolvida_pela_escrita_tambem_diz_o_que_se_pode(cliente, sessao
     assert r.json()["permissoes"]["editar_ficha"] is True
 
 
-def test_responsavel_edita_a_propria_mas_nao_define_responsaveis(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+def test_owner_tem_todas_as_permissoes_do_proprio_ativo(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id))
@@ -536,11 +536,11 @@ def test_responsavel_edita_a_propria_mas_nao_define_responsaveis(cliente, sessao
     apoio.entra(cliente, u)
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": True,
-        "definir_responsaveis": False,
-        "aceitar_excecao": False,
+        "definir_responsaveis": True,
+        "aceitar_excecao": True,
         "resolver_divergencia": True,
         "pedir_reclassificacao": True,
-        "concluir_classificacao": False,
+        "concluir_classificacao": True,
     }
 
 
@@ -548,7 +548,7 @@ def test_gestor_fora_da_torre_nao_recebe_permissao(cliente, sessao, ficha):
     t = apoio.torre(sessao)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     assert _paisagem(cliente, plataforma, ficha, torre_id=t.id).status_code == 200
-    gestor = apoio.usuario_com_papel(sessao, "gestor_torre", irrestrito=False)
+    gestor = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     apoio.entra(cliente, gestor)
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
         "editar_ficha": False,
@@ -576,10 +576,11 @@ def test_a_ficha_da_o_nome_dos_responsaveis(cliente, sessao, ficha):
     assert r.json()["paisagem"]["responsavel_negocio_nome"] == negocio.nome
 
 
-def test_sem_responsavel_o_nome_e_nulo(cliente, sessao, ficha):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+def test_sem_responsavel_de_negocio_o_nome_e_nulo(cliente, sessao, ficha):
+    """Quem registrou é o responsável técnico; o de negócio fica vazio."""
+    apoio.entra_com_papel(cliente, sessao, "comum")
     paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
-    assert paisagem["responsavel_tecnico_nome"] is None
+    assert paisagem["responsavel_tecnico_nome"] is not None
     assert paisagem["responsavel_negocio_nome"] is None
 
 
@@ -604,7 +605,7 @@ def test_o_modulo_da_o_nome_do_sistema_principal(cliente, sessao):
 
 
 def test_lista_de_funcoes_para_escolher(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "leitura")
+    apoio.entra_com_papel(cliente, sessao, "comum")
     r = cliente.get("/api/funcoes")
     assert r.status_code == 200, r.text
     funcoes = r.json()
@@ -637,7 +638,7 @@ def _descontinuada(cliente, csrf, ficha):
 
 
 def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()
@@ -649,7 +650,7 @@ def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
 
 
 def test_quem_so_edita_ainda_edita_os_outros_campos_do_descontinuado(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "responsavel", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()

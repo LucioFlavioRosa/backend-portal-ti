@@ -33,14 +33,11 @@ from app.casos_de_uso.edicao_de_ativo import (
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.erros import Conflito, RegraViolada
+from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
-from app.dominio.politica import (
-    exigir_definir_responsaveis,
-    exigir_edicao_da_ficha,
-)
+from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -54,6 +51,10 @@ RESPONSAVEL_SEM_EMAIL = (
     "Empresa ou equipe de suporte vai em "
     "Quem dá suporte"
     " ou no fornecedor."
+)
+SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
+    "Esta pessoa ainda não está cadastrada, e só um superusuário cadastra pessoa nova. "
+    "Escolha uma pessoa da lista ou peça o cadastro a um superusuário."
 )
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
@@ -103,7 +104,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
 
     extras = set(dados.model_extra or ())
     if extras & CAMPOS_DE_CLASSIFICACAO:
-        raise RegraViolada("A classificação muda por pedido de reclassificação.")
+        raise RegraViolada("A classificação muda pela reclassificação.")
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     conferir_versao(a, dados.versao)
@@ -111,20 +112,11 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     enviados = dados.model_fields_set - {"versao", *RESPONSAVEL_INFORMADO.values()}
     # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
-    # Antes de procurar: achar toma a trava da pessoa, e quem não pode não entra na fila.
-    # O front só manda o responsável por nome quando ele muda.
-    if informados:
-        nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
-        exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
     enviados |= informados
-    mudam = {
-        c for c in enviados & set(CAMPOS_DE_RESPONSABILIDADE) if getattr(dados, c) != getattr(a, c)
-    } | set(a_cadastrar)
-    if mudam:
-        nova_torre = dados.torre_id if "torre_id" in enviados else a.torre_id
-        exigir_definir_responsaveis(autor, a.torre_id, nova_torre)
-    # Só depois da permissão: quem não define responsáveis não cria pessoa nenhuma.
+    if a_cadastrar and not e_superusuario(autor):
+        # O owner escolhe quem já existe; criar a pessoa (organização, global) não é dele.
+        raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA)
     if a_cadastrar:
         # A mesma pessoa nos dois campos é um cadastro só.
         por_chave: dict[str, UUID] = {}
@@ -321,7 +313,7 @@ def desativar(
 ) -> Ficha:
     """Nada se apaga: a situação muda e o histórico fica, com o motivo e o substituto."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_definir_responsaveis(autor, a.torre_id)
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     if a.situacao == "desativado":
         raise Conflito("Este ativo já está descontinuado.")
     conferir_versao(a, versao)

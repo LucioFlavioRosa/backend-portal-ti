@@ -11,82 +11,94 @@ datas". Fechar essa falha é o principal ganho do back.
 - **Autorização:** papel e escopo vêm do **banco**, nunca do cookie nem de claim
   de grupo. Usuário sem papel não entra (`acesso_log.resultado =
   'negado_sem_papel'`). Convidado externo tem prazo obrigatório.
-- **Bandeiras, não nomes:** `dominio/politica.py` lê só as bandeiras do papel.
-  Um papel novo é um `insert`, sem mudar código.
+- **Bandeiras, não nomes:** `dominio/politica.py` lê as bandeiras do perfil e, para
+  o ativo, se a pessoa é owner dele.
 - **Cache de 5 minutos** da autorização, com as duas exceções de lá: prazo vale
   na hora, e revogação pela tela vale no ato.
 - **CSRF** por dupla submissão (`X-CSRF-Token`, obtido em `/api/eu`).
-- **Escopo:** `usuario_escopo(dimensao = 'torre', valor = torre.id)` restringe a
-  **escrita** às fichas da torre. A **leitura** do inventário é aberta a todo
-  papel do portal, porque o Impacto e o Mapa precisam do grafo inteiro. Se a
-  Aegea quiser leitura restrita, ver `PENDENCIAS.md`.
+- **Escopo de torre** (`usuario_escopo`) não vale mais: a tabela fica, sem uso. A
+  **leitura** do inventário é aberta a todo perfil, porque o Impacto e o Mapa precisam
+  do grafo inteiro.
 
-## 2. As bandeiras de `papel`
+## 2. Perfis: superusuário, comum e owner (0039)
 
-| Bandeira | Libera |
-|---|---|
-| `le_inventario` | todas as telas de leitura, fichas, Impacto, Avaliação, Catálogo |
-| `registra_ativo` | registrar ativo novo; reclassificar (com a edição da ficha) |
-| `edita_ficha_propria` | editar a Camada 1 e as respostas dos ativos em que a pessoa é responsável técnica ou de negócio |
-| `edita_ficha_da_torre` | editar qualquer ficha das torres do escopo |
-| `edita_qualquer_ficha` | editar qualquer ficha |
-| `define_responsaveis` | trocar responsável técnico e de negócio, torre e N2 |
-| `classifica_fila` | concluir a classificação de ativo da fila |
-| `decide_reclassificacao` | ver todos os pedidos de reclassificação antigos (não há mais decisão) |
-| `aprova_selo_de_qualquer_ficha` | aprovar o selo sem ser o aprovador (contingência) |
-| `certifica_ficha` | aprovar o selo sendo o aprovador do ativo. Vale para todos, menos `levantamento` |
-| `cadastra_tecnologia` | cadastrar e editar versão e datas no catálogo |
-| `define_radar` | mudar o radar |
-| `aceita_excecao` | aceitar exceção (risco aceito) |
-| `resolve_divergencia` | resolver divergência com justificativa nas fichas que pode editar (as correções seguem a regra de edição) |
-| `administra_acessos` | `/api/acessos*` |
-| `administra_dicionarios` | organização (torres, N2, áreas, pessoas) e vocabulários abertos |
-| `mantem_identificadores` | ver e editar os identificadores técnicos dos ativos e baixar o mapa (varreduras, V1). **Sem recorte de torre** |
-| `importa_varredura` | subir, simular e aplicar os CSVs da varredura pela tela e ver o histórico (U1). Só a Plataforma (0034) |
-
-**O selo tem uma regra própria, que não é bandeira:** aprova quem é o
-**aprovador** daquele ativo, ou seja, a pessoa ligada a `responsavel_tecnico_id`
-(ou a `responsavel_negocio_id` nos geridos fora da TI) com `pessoa.usuario_id =
-usuário logado`. A exceção é quem tem `aprova_selo_de_qualquer_ficha`. A regra
-mora em `dominio/politica.py`, porque depende de dado do agregado.
-
-## 3. Papéis semeados (0005)
-
-| Código | Para quem | Bandeiras |
+| Quem | Como se chega | O que faz |
 |---|---|---|
-| `leitura` | qualquer pessoa da TI ou do negócio que consulta | `le_inventario` |
-| `responsavel` | responsáveis técnicos e de negócio | `le_inventario`, `registra_ativo`, `edita_ficha_propria`, `resolve_divergencia` |
-| `gestor_torre` | líderes de torre e owners de N2 | as de `responsavel` + `edita_ficha_da_torre`, `define_responsaveis` (com escopo de torre) |
-| `levantamento` | a equipe da Peers durante o levantamento | as de `responsavel` + `edita_qualquer_ficha`, `classifica_fila`, `define_responsaveis`. **Sem** selo e sem decisão de reclassificação: quem levanta não certifica o próprio levantamento |
-| `arquitetura` | Arquitetura de TI | `le_inventario`, `decide_reclassificacao`, `define_radar`, `aceita_excecao`, `classifica_fila`, `mantem_identificadores` (0030) |
-| `catalogo` | quem mantém o catálogo de tecnologias | `le_inventario`, `cadastra_tecnologia` |
-| `plataforma` | administradores do portal | todas |
+| **Superusuário** | concedido por outro superusuário; o primeiro vem de `SUPERUSUARIO_INICIAL_EMAIL` | vê e edita tudo: qualquer ativo, perguntas restritas, vocabulários, catálogo, radar, organização, acessos e perfis, importação da varredura |
+| **Comum** | concedido; quem é do grupo do Entra (e não é externo) entra como Comum | só lê |
+| **Owner** (não é perfil) | ser responsável técnico ou de negócio de um ativo **e** ter conta ligada (`pessoa.usuario_id`) | edita aquele ativo e registra ativos novos |
 
-## 4. Separação de funções que o desenho garante
+- **Owner é automático.** Não há tabela de owners nem perfil concedido: vem dos dois
+  campos de responsável do ativo (no máximo dois owners por ativo). A ligação é pela
+  conta, nunca pelo nome: responsável sem conta (nome em texto) não dá permissão, e um
+  homônimo não é owner. Ser responsável nunca dá administração nem perfis.
+- **Trocar os responsáveis** fica no histórico do ativo (quem, quando, antes e depois),
+  pela trilha da 0011.
+- **Quem registra** um ativo vira o responsável técnico (a pessoa do mesmo e-mail, ou uma
+  nova ligada à conta), e portanto owner. Registra o superusuário ou quem já é owner de
+  algum ativo.
+- **Perguntas restritas:** só o superusuário (as 9 de `destino = 'restrita'`).
+- **Selo:** aprova o owner que é o aprovador daquele ativo (o técnico dentro da TI, o de
+  negócio fora dela) ou o superusuário.
+- **Na dúvida, nega:** toda rota de escrita confere no servidor; sem perfil, conta
+  desativada ou ativo sem responsável com conta, só o superusuário altera.
 
-- A reclassificação vale na hora para quem edita o ativo e tem `registra_ativo`:
-  não há pedido nem decisão. O histórico guarda quem mudou, quando, antes e depois.
-- Quem **levanta** (papel `levantamento`) não aprova selo.
-- O **radar** e a **exceção** são da Arquitetura; a **data** é de quem mantém o
-  catálogo. Mudar a data que derruba o selo de outros ativos é auditado.
+### 2.1 Escolher para o ativo × criar ou editar o que é global
+
+O owner **escolhe**, para o próprio ativo, entradas que já existem (funções de negócio do
+catálogo, tecnologias, torre, N2, pessoas). **Criar ou editar** a entrada global é só do
+superusuário. O comum só lê.
+
+| Escolher para o ativo (superusuário ou owner daquele ativo) | Criar ou editar global (só superusuário) |
+|---|---|
+| `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, pessoas, pessoas do diretório |
+| `PUT /ativos/{id}/funcoes`, `/hospedagem`, `/tecnologias` (ligar), `/dependencias`, `/uso` | `POST`/`PATCH`/`DELETE /tecnologias`, pré-checagem; `PUT /tecnologias/{tid}/radar` |
+| `PUT /ativos/{id}/respostas/{q}` (restrita: só superusuário), `POST .../evidencias` | `/acessos*`, `/acessos/papeis`, `/acessos/do-diretorio` |
+| `POST .../classificacao`, `POST .../reclassificacoes`, `POST .../desativacao` | `/importacoes-da-varredura*` |
+| divergência: resolução e correção; varredura: confirmação e descarte | `GET /identificadores` (o mapa de todos os ativos) |
+| `POST`/`DELETE .../excecoes` (a exceção é registro do ativo) | |
+| `GET`/`POST`/`DELETE .../identificadores` | |
+| `POST .../selo`: o aprovador do ativo ou superusuário | |
+
+O **registro** (`POST /ativos` e as pré-checagens `/registro/*`), as sugestões de pessoa e
+os tipos de identificador ficam com o superusuário e quem é owner de algum ativo. As leituras, com todos.
+
+## 3. As bandeiras de `papel`
+
+O superusuário tem todas; o comum, só `le_inventario`. O código ainda lê as bandeiras (a
+`administra_acessos` é a que diz "superusuário"); as de edição por ficha e por torre
+ficam na tabela sem uso, porque a edição do ativo vem do owner.
+
+## 4. Papéis antigos (0005 a 0036)
+
+`leitura`, `responsavel`, `gestor_torre`, `levantamento`, `arquitetura`, `catalogo` e
+`plataforma` ficam **inativos** (nenhuma linha se apaga). Na 0039, cada atribuição antiga
+foi copiada para `papel_atribuicao_anterior` (papel, escopo de torres, quem e quando
+concedeu) e a pessoa passou a Comum: **ninguém vira superusuário sozinho**, nem quem era
+Plataforma. A restrição antiga das perguntas fica em `pergunta_restricao_anterior`.
+`python -m app.comandos.relatorio_de_perfis` lista, só lendo o banco, cada pessoa com o
+papel antigo, o perfil novo e de quantos ativos é owner, e conta os ativos sem
+responsável com conta. Para voltar atrás: `scripts/reverter_0039.sql` (`docs/DEPLOY.md`).
 
 ## 5. Matriz de rotas
 
-Rota por rota, a permissão está na coluna "Quem" de `API.md`. Todo teste de rota
-cobre três casos:
+Rota por rota, a permissão está na coluna "Quem" de `API.md`, conferida por
+`tests/test_permissoes_por_rota.py`: cada perfil chama todas as rotas, e cada rota de
+um ativo é chamada pelo superusuário, pelo owner técnico, pelo owner de negócio, pelo
+owner de outro ativo, pelo comum, pelo responsável sem conta e pelo homônimo.
 
-1. papel que pode;
-2. papel que não pode (403 com mensagem acionável para quem é da casa);
-3. fora do escopo de torre (403 na escrita, 200 na leitura).
+## 6. O primeiro superusuário e a recuperação
 
-## 6. O primeiro administrador
+- `SUPERUSUARIO_INICIAL_EMAIL` (configuração do servidor, nunca no código) e o mesmo e-mail
+  na tabela `superusuario_inicial` (gravada só pelo administrador do banco) promovem a
+  conta desse e-mail (sem diferença de maiúsculas) no login, **só enquanto não houver
+  nenhum superusuário ativo**. Sem os dois iguais, ninguém é promovido. Depois que existe um, remover o perfil de uma conta não a
+  faz voltar sozinha.
+- Conceder e remover superusuário fica em `usuario_auditoria` (quem, quando, para quem).
+- Ninguém altera o próprio acesso, e o último superusuário não sai (0004).
+- **Recuperação:** se não sobrar nenhum superusuário ativo, gravar o e-mail de uma conta
+  de confiança nos dois lugares e entrar de novo.
 
-Igual ao back-reputacional (`docs/SEGURANCA.md` §10 de lá): o primeiro login
-cria o usuário sem papel. O papel `plataforma` é concedido por um `update`
-manual, documentado em `docs/DEPLOY.md`. A 0004 impede revogar o último
-administrador.
+## Quem entra pelo grupo do Entra
 
-
-## Leitura para quem chega (README de refinamento de campos, PR 7)
-
-Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o papel **Leitura**, com leitura em todas as torres. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem papel, à espera de quem administra acessos. A regra só preenche o vazio: não troca papel já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem papel. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).
+Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem perfil, à espera de um superusuário. A regra só preenche o vazio: não troca perfil já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem perfil. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).

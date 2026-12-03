@@ -23,8 +23,8 @@ from tests.test_catalogo_em_paralelo import _engine, _esperou_por_lock
 def cenario():
     """Comitado: a fixture de sempre faz rollback e nada seria visível para a outra conexão."""
     with Session(bind=_engine, expire_on_commit=False) as s:
-        admin = apoio.usuario_com_papel(s, "plataforma")
-        alvo = apoio.usuario_com_papel(s, "gestor_torre", irrestrito=False)
+        admin = apoio.usuario_com_papel(s, "superusuario")
+        alvo = apoio.usuario_com_papel(s, "comum", irrestrito=False)
         torre = apoio.torre(s)
         s.commit()
         ids = (admin.id, alvo.id, torre.id)
@@ -47,7 +47,7 @@ def test_remover_espera_a_concessao_em_andamento_e_ve_o_acesso(cenario):
     ).scalar()
     concessao.execute(
         text(
-            "select conceder_acesso(:alvo, :admin, 'gestor_torre', false, false, null, "
+            "select conceder_acesso(:alvo, :admin, 'comum', false, false, null, "
             "array[:torre], :versao)"
         ),
         {"alvo": alvo, "admin": admin, "torre": torre, "versao": versao},

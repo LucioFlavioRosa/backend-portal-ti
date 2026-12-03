@@ -36,7 +36,7 @@ def _ativo() -> Ativo:
 def cenario():
     """Comitado: dois ativos e quem os edita."""
     with Session(bind=_engine, expire_on_commit=False) as s:
-        usuario = apoio.usuario_com_papel(s, "plataforma")
+        usuario = apoio.usuario_com_papel(s, "superusuario")
         a, b = _ativo(), _ativo()
         s.add_all([a, b])
         s.commit()
@@ -66,19 +66,19 @@ def _salvar(s: Session, usuario_id, ativo_id, nome: str) -> None:
     editar_paisagem(s, ativo_id, dados, autor)
 
 
-def test_quem_nao_define_responsaveis_e_recusado_sem_esperar_a_trava_da_pessoa(cenario):
+def test_quem_nao_edita_o_ativo_e_recusado_sem_esperar_a_trava_da_pessoa(cenario):
     """A permissão vem antes da trava: quem não pode não entra na fila de quem pode."""
     from app.casos_de_uso import achar_ou_cadastrar_pessoa
     from app.dominio.erros import NaoAutorizado
     from app.esquemas.organizacao import PessoaNova
 
-    _, a, _, marca = cenario
+    _, a, b, marca = cenario
     nome = f"Pessoa Disputada {marca}"
-    # O responsável técnico da própria ficha: edita a ficha, mas não define responsáveis.
+    # Owner de outro ativo (o `b`): não altera o `a`.
     with Session(bind=_engine, expire_on_commit=False) as s:
-        leitor = apoio.usuario_com_papel(s, "responsavel", irrestrito=False)
+        leitor = apoio.usuario_com_papel(s, "comum", irrestrito=False)
         dono = apoio.pessoa(s, usuario=leitor)
-        s.get(Ativo, a).responsavel_tecnico_id = dono.id
+        s.get(Ativo, b).responsavel_tecnico_id = dono.id
         s.commit()
     desfecho: dict[str, object] = {}
 
@@ -101,7 +101,7 @@ def test_quem_nao_define_responsaveis_e_recusado_sem_esperar_a_trava_da_pessoa(c
     t.start()
     try:
         t.join(timeout=3)
-        assert not t.is_alive(), "quem não define responsáveis ficou esperando a trava da pessoa"
+        assert not t.is_alive(), "quem não edita o ativo ficou esperando a trava da pessoa"
         assert isinstance(desfecho["r"], NaoAutorizado), desfecho
     finally:
         segurando.rollback()
@@ -109,8 +109,8 @@ def test_quem_nao_define_responsaveis_e_recusado_sem_esperar_a_trava_da_pessoa(c
         t.join(timeout=10)
         with _engine.begin() as c:
             c.execute(text("set local session_replication_role = replica"))
-            sem_dono = text("update ativo set responsavel_tecnico_id = null where id = :a")
-            c.execute(sem_dono, {"a": a})
+            sem_dono = text("update ativo set responsavel_tecnico_id = null where id = :b")
+            c.execute(sem_dono, {"b": b})
             c.execute(text("delete from pessoa where id = :p"), {"p": dono.id})
             c.execute(text("delete from usuario where id = :u"), {"u": leitor.id})
 

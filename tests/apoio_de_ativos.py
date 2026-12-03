@@ -34,7 +34,22 @@ def entra(cliente, usuario: Usuario) -> dict[str, str]:
     return {"X-CSRF-Token": sessao_assinada.ler(cookie, SEGREDO).csrf}
 
 
-def entra_com_papel(cliente, sessao, codigo: str = "plataforma", *, irrestrito=True):
+def owner(sessao, ativo_id, *, negocio: bool = False) -> Usuario:
+    """Uma conta Comum ligada como responsável (técnico ou de negócio) do ativo: o owner."""
+    from app.banco.tabelas_ativos import Ativo
+
+    conta = usuario_com_papel(sessao, "comum")
+    p = pessoa(sessao, usuario=conta)
+    a = sessao.get(Ativo, ativo_id)
+    if negocio:
+        a.responsavel_negocio_id = p.id
+    else:
+        a.responsavel_tecnico_id = p.id
+    sessao.flush()
+    return conta
+
+
+def entra_com_papel(cliente, sessao, codigo: str = "superusuario", *, irrestrito=True):
     return entra(cliente, usuario_com_papel(sessao, codigo, irrestrito=irrestrito))
 
 
@@ -64,13 +79,13 @@ def n2(sessao, torre_id: str) -> N2:
 _SEM = object()
 
 
-def pessoa(sessao, *, usuario: Usuario | None = None, email=_SEM) -> Pessoa:
+def pessoa(sessao, *, usuario: Usuario | None = None, email=_SEM, nome=None) -> Pessoa:
     """Com e-mail, como o responsável precisa ter (refinamento de campos, PR 8)."""
     s = sufixo()
     if email is _SEM:
         email = usuario.email if usuario else f"pessoa.{s}@exemplo.invalid"
     registro = Pessoa(
-        nome=f"Pessoa {s}",
+        nome=nome or f"Pessoa {s}",
         email=email,
         usuario_id=usuario.id if usuario else None,
         versao=1,

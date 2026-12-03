@@ -162,7 +162,7 @@ def test_desativado_nao_entra_mesmo_com_papel(sessao):
     e o SSO usa só essa função. Era assim que a antiga porta da senha conferia,
     e por isso a regra foi movida para cá antes de ela sair (0096).
     """
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     desativada = _pessoa(papel=_papel_de(sessao, papel.id), ativo=False)
     assert desativada.papel is not None, "o caso só vale com papel concedido"
     assert _motivo_da_recusa(desativada) == registrar_acesso.NEGADO_INATIVO
@@ -182,7 +182,7 @@ def test_desativado_vence_sem_papel_na_trilha(sessao):
 
 
 def test_prazo_vencido_nao_entra(sessao):
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     vencida = _pessoa(
         papel=_papel_de(sessao, papel.id),
         acesso_expira_em=date(2020, 1, 1),
@@ -191,7 +191,7 @@ def test_prazo_vencido_nao_entra(sessao):
 
 
 def test_quem_esta_em_ordem_entra(sessao):
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     liberada = _pessoa(papel=_papel_de(sessao, papel.id))
     assert _motivo_da_recusa(liberada) is None
 
@@ -303,7 +303,7 @@ def test_sso_recusa_conta_desativada(cliente, sessao, marca, monkeypatch):
     """
     oid = f"oid-{uuid4().hex}"
     email = f"{uuid4().hex[:6]}.{marca}@exemplo.invalid"
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     sessao.add(
         Usuario(
             entra_object_id=oid,
@@ -430,7 +430,7 @@ def test_a_guarda_de_cada_requisicao_tambem_barra_desativado(sessao, marca):
     from app.api.dependencias import _exigir_autorizacao_valida
     from app.dominio.erros import NaoAutorizado
 
-    papel = sessao.scalars(select(Papel).where(Papel.codigo == "leitura")).first()
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).first()
     removida = _pessoa(papel=_papel_de(sessao, papel.id), ativo=False)
 
     with pytest.raises(NaoAutorizado) as erro:
