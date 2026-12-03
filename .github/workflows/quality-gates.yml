@@ -9,9 +9,12 @@ name: Gates de qualidade
 on:
   pull_request:
     branches: [main]
+    # labeled/unlabeled: o gate roda de novo quando quem revisa poe o rotulo duplicacao-aceita
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
+  pull-requests: read # o kit confere quem pos o rotulo duplicacao-aceita
 
 concurrency:
   group: gates-${{ github.ref }}
