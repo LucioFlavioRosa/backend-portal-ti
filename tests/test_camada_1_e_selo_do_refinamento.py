@@ -258,12 +258,17 @@ def test_descontinuado_nao_tem_a_profundidade_elevada(cliente, sessao):  # noqa:
 
 def test_salvar_funcoes_confirma_mesmo_sem_a_caixa(cliente, sessao):  # noqa: F811
     f, csrf = _registrar(cliente, sessao)
+    # Parte de funções não confirmadas, para o PUT provar que confirma.
+    sessao.get(Ativo, f["id"]).funcoes_confirmadas = False
+    sessao.flush()
     r = cliente.put(
         f"/api/ativos/{f['id']}/funcoes",
         json={"versao": f["versao"], "funcoes": ["P002"], "funcoes_confirmadas": False},
         headers=csrf,
     )
+    assert r.status_code == 200, r.text
     assert r.json()["paisagem"]["funcoes_confirmadas"] is True
+    assert r.json()["paisagem"]["funcoes"] == ["P002"]
 
 
 def test_esvaziar_as_funcoes_e_recusado_fora_do_componente(cliente, sessao):  # noqa: F811
