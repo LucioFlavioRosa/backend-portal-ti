@@ -23,6 +23,7 @@ from pydantic_core import to_json
 
 from app.api.dependencias import QuemEOwner, UsuarioLogado, exigir_bandeira
 from app.api.leituras import CacheDoPedido, base_guardada, conferir_situacao, tela
+from app.api.parametros import PaginaOpcional
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
@@ -97,7 +98,7 @@ def listar(
     natureza: str | None = None,
     camada: str | None = None,
     hospedagem: str | None = None,
-    pagina: Annotated[int | None, Query(ge=1)] = None,
+    pagina: PaginaOpcional = None,
     limite: Annotated[int | None, Query(ge=1, le=1000)] = None,
     plataforma: bool = False,
     a_confirmar: bool = False,

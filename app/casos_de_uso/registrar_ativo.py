@@ -55,8 +55,10 @@ from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import SITUACAO_FINAL
 from app.dominio.nome_do_ativo import (
     conferir_identificacao,
+    exigir_tamanho_da_identificacao,
     nome_normalizado,
     parece_tecnologia,
 )
@@ -86,6 +88,10 @@ JA_EXISTE = (
     "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome "
     "(ex.: unidade ou ambiente)."
 )
+JA_EXISTE_DESCONTINUADO = (
+    "Este nome é de um ativo descontinuado, que não volta a ficar ativo. Diferencie o nome "
+    "do novo (ex.: unidade, ambiente ou ano)."
+)
 PARECE_TECNOLOGIA = (
     "O nome parece uma tecnologia: cadastre no Catálogo de tecnologias "
     "ou confirme que é uma instância própria."
@@ -93,6 +99,8 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
+#: P80 (provisório): o comum que ainda não responde por nenhum ativo não registra o primeiro.
+COMUM_SEM_ATIVO_REGISTRA = False
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -110,9 +118,29 @@ def _parece_tecnologia(sessao: Session, nome: str) -> tuple[str, ...]:
     )
 
 
+def nome_em_uso(sessao: Session, nome: str) -> str | None:
+    """Diz se o nome já é de outro ativo (duplicado, nome repetido, conflito de nome).
+
+    Returns:
+        A frase da recusa, que diferencia o ativo descontinuado; nulo se o nome está livre.
+    """
+    situacao = sessao.scalar(
+        select(Ativo.situacao).where(Ativo.nome_normalizado == nome_normalizado(nome))
+    )
+    if situacao is None:
+        return None
+    return JA_EXISTE_DESCONTINUADO if situacao == SITUACAO_FINAL else JA_EXISTE
+
+
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
+    """Confere a identificação do ativo novo, antes do registro (nome, duplicado, tecnologia).
+
+    Raises:
+        RegraViolada: nome ou descrição acima do máximo, como no registro.
+    """
+    exigir_tamanho_da_identificacao(dados.nome, dados.descricao)
     normalizado = nome_normalizado(dados.nome)
-    igual = sessao.scalar(select(Ativo.id).where(Ativo.nome_normalizado == normalizado))
+    igual = nome_em_uso(sessao, dados.nome)
     parecidos = sessao.execute(
         select(Ativo.id, Ativo.nome, Torre.nome)
         .outerjoin(Torre, Torre.id == Ativo.torre_id)
@@ -127,7 +155,7 @@ def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> Identi
     except RegraViolada as erro:
         bloqueio = str(erro)
     if igual:
-        bloqueio = JA_EXISTE
+        bloqueio = igual
     elif tecnologias and not dados.instancia_propria:
         bloqueio = PARECE_TECNOLOGIA
 
@@ -443,6 +471,8 @@ def pode_registrar(sessao: Session, u: UsuarioAtual) -> bool:
         return True
     if u.papel is None or not u.ativo:
         return False
+    if COMUM_SEM_ATIVO_REGISTRA:
+        return True
     da_conta = select(Pessoa.id).where(Pessoa.usuario_id == u.id).scalar_subquery()
     algum = sessao.scalar(
         select(Ativo.id)
@@ -506,8 +536,8 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
-    if sessao.scalar(select(Ativo.id).where(Ativo.nome_normalizado == normalizado)):
-        raise Conflito(JA_EXISTE)
+    if frase := nome_em_uso(sessao, nome):
+        raise Conflito(frase)
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 

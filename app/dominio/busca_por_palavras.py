@@ -24,3 +24,20 @@ def sem_acento(texto: str) -> str:
 def palavras(q: str | None) -> list[str]:
     """Todas contam: a rota já limita o tamanho do texto. "Pessoa Grupo 1" → pessoa, grupo, 1."""
     return sem_acento(q or "").split()
+
+
+#: P85 (provisório): a busca do inventário (`/api/ativos?q=` e `/api/busca`) casa o texto
+#: inteiro, na ordem digitada; a de pessoas casa cada palavra em qualquer ordem.
+BUSCA_DO_INVENTARIO_EM_QUALQUER_ORDEM = False
+
+
+def contem_o_termo(texto: str, termo: str) -> bool:
+    """Diz se o texto contém o que se buscou (busca do inventário, filtro, pesquisa).
+
+    Args:
+        texto: o texto já normalizado (sem acento, minúsculo).
+        termo: a busca, normalizada do mesmo jeito.
+    """
+    if BUSCA_DO_INVENTARIO_EM_QUALQUER_ORDEM:
+        return all(p in texto for p in termo.split())
+    return termo in texto

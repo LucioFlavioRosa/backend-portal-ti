@@ -40,6 +40,7 @@ from app.banco.tabelas_acesso import (
 )
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.limites_de_entrada import exigir_torres_de_acesso
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
 
@@ -128,6 +129,23 @@ def listar(sessao: Session, *, solicitante: UsuarioAtual) -> list[LinhaDeAcesso]
     ]
 
 
+#: P83 (provisório): a data de expiração do acesso não tem limite, nem no passado nem no
+#: ano 9999, e a conta desativada também recebe concessão.
+PRAZO_DO_ACESSO_SEM_LIMITE = True
+CONTA_DESATIVADA_RECEBE_CONCESSAO = True
+
+
+def _conferir_provisorios(sessao: Session, alvo: UUID, concessao: Concessao) -> None:
+    """As regras da concessão ainda em decisão (P83): prazo e conta desativada."""
+    expira = concessao.expira_em
+    if not PRAZO_DO_ACESSO_SEM_LIMITE and expira is not None and expira < date.today():
+        raise RegraViolada("A data de expiração do acesso já passou.")
+    if not CONTA_DESATIVADA_RECEBE_CONCESSAO:
+        conta = sessao.get(Usuario, alvo)
+        if conta is not None and not conta.ativo:
+            raise RegraViolada("A conta está desativada: reative antes de conceder acesso.")
+
+
 def conceder(
     sessao: Session,
     *,
@@ -145,6 +163,8 @@ def conceder(
         raise RegraViolada(
             "Ninguém altera o próprio acesso. Peça a outra pessoa que administre o portal."
         )
+    exigir_torres_de_acesso(concessao.torres)
+    _conferir_provisorios(sessao, alvo, concessao)
 
     try:
         sessao.execute(

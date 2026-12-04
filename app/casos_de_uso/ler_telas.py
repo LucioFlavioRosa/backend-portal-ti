@@ -26,6 +26,7 @@ from app.banco.tabelas_vocabulario import (
 from app.casos_de_uso import simular_parada
 from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, ORDEM_DA_TORRE, ORDEM_DO_N2
 from app.dominio.avaliacao import cobertura
+from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
 from app.dominio.classificacao import em_ordem_de_plataforma, pode_ser_plataforma
 from app.dominio.identidade import UsuarioAtual
@@ -184,7 +185,7 @@ def ativos(
         lista = [a for a in lista if hospedagem in a.hospedagens]
     termo = nome_normalizado(q or "")
     if termo:
-        lista = [a for a in lista if termo in nome_normalizado(a.nome)]
+        lista = [a for a in lista if contem_o_termo(nome_normalizado(a.nome), termo)]
     if pagina:
         inicio_da_pagina = (pagina - 1) * TAMANHO_DA_PAGINA
         lista = lista[inicio_da_pagina : inicio_da_pagina + TAMANHO_DA_PAGINA]
@@ -1005,10 +1006,10 @@ def busca(
         nome = nome_normalizado(a.nome)
         if nome.startswith(termo):
             peso = 0
-        elif termo in nome:
+        elif contem_o_termo(nome, termo):
             peso = 1
         elif any(
-            termo in nome_normalizado(texto)
+            contem_o_termo(nome_normalizado(texto), termo)
             for texto in (
                 a.descricao,
                 a.responsavel_tecnico or "",

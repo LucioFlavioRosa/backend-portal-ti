@@ -65,6 +65,24 @@ def _referencia() -> str:
     return uuid4().hex[:8]
 
 
+JSON_INVALIDO = "O corpo do pedido não é um JSON válido."
+
+
+def resposta_de_entrada_invalida(detalhe: str, campo: str | None) -> JSONResponse:
+    """Monta o 422 de entrada recusada (validação, campo inválido, dado malformado).
+
+    É a forma de toda recusa de entrada antes do caso de uso: `detalhe`, `campo` e `referencia`.
+
+    Args:
+        detalhe: a frase para a pessoa, em português.
+        campo: o caminho do campo com pontos (`itens.2.nome`), ou nulo quando não há um.
+    """
+    return JSONResponse(
+        status_code=422,
+        content={"detalhe": detalhe, "campo": campo, "referencia": _referencia()},
+    )
+
+
 def _texto_http(erro: StarletteHTTPException) -> str:
     """Frase de quem levantou, ou uma padrão: o `Not Found` do framework não é para gente."""
     if erro.status_code == 404:
@@ -204,15 +222,11 @@ def registrar_tratadores(app: FastAPI) -> None:
     async def tratar_validacao(requisicao: Request, erro: Exception) -> JSONResponse:
         assert isinstance(erro, RequestValidationError)
         primeiro = erro.errors()[0] if erro.errors() else {}
+        if primeiro.get("type") == "json_invalid":
+            # O `loc` do JSON malformado é a posição do erro no texto, não um campo.
+            return resposta_de_entrada_invalida(JSON_INVALIDO, None)
         caminho = [str(p) for p in primeiro.get("loc", ()) if p not in ("body", "query", "path")]
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detalhe": "Confira os dados enviados.",
-                "campo": ".".join(caminho) or None,
-                "referencia": _referencia(),
-            },
-        )
+        return resposta_de_entrada_invalida("Confira os dados enviados.", ".".join(caminho) or None)
 
     app.add_exception_handler(RequestValidationError, tratar_validacao)
 

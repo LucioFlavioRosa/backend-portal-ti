@@ -19,6 +19,7 @@ from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
+from app.dominio.politica import e_superusuario
 from app.esquemas.organizacao import (
     BusinessPartnerNovo,
     LiderEdicao,
@@ -85,12 +86,24 @@ def carimbo_da_estrutura(sessao: Session) -> tuple:
     )
 
 
-def buscar_pessoas(sessao: Session, q: str | None) -> list[PessoaSaida]:
+#: P81 (provisório): quem lê o inventário vê o e-mail de todas as pessoas do cadastro.
+QUEM_LE_VE_EMAIL_DAS_PESSOAS = True
+
+
+def buscar_pessoas(sessao: Session, q: str | None, leitor: UsuarioAtual) -> list[PessoaSaida]:
+    """Busca pessoas do cadastro pelas palavras do nome ou do e-mail (pessoas, cadastro, lista).
+
+    Args:
+        leitor: quem pede; sem ver e-mail (P81), recebe a lista sem eles.
+    """
     consulta = select(Pessoa).order_by(Pessoa.nome).limit(TETO_DA_BUSCA)
     termos = palavras(q)
     if termos:
         consulta = consulta.where(contem_todas([Pessoa.nome, Pessoa.email], termos))
-    return [_pessoa_saida(p) for p in sessao.scalars(consulta)]
+    pessoas = [_pessoa_saida(p) for p in sessao.scalars(consulta)]
+    if QUEM_LE_VE_EMAIL_DAS_PESSOAS or e_superusuario(leitor):
+        return pessoas
+    return [p.model_copy(update={"email": None}) for p in pessoas]
 
 
 # -- torres -------------------------------------------------------------------

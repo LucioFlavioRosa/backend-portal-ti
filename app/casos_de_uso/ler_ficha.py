@@ -47,6 +47,7 @@ from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, 
 from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
 from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import SITUACAO_FINAL
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
@@ -174,6 +175,7 @@ def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
         torre_id=a.torre_id,
         usuario_tecnico=tecnico.usuario_id if tecnico else None,
         usuario_de_negocio=negocio.usuario_id if negocio else None,
+        descontinuado=a.situacao == SITUACAO_FINAL,
     )
 
 
@@ -716,6 +718,18 @@ def _item_da_trilha(
     )
 
 
+#: P86 (provisório): a justificativa da reclassificação fica gravada no evento, mas o
+#: histórico mostra só a frase.
+JUSTIFICATIVA_NO_HISTORICO = False
+
+
+def _texto_do_evento(e: AtivoEvento) -> str:
+    justificativa = (e.dados or {}).get("justificativa")
+    if JUSTIFICATIVA_NO_HISTORICO and justificativa:
+        return f"{e.texto} Justificativa: {justificativa}"
+    return e.texto
+
+
 def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHistorico]:
     buscar_ativo(sessao, id)
     papel = papel_de(usuario)
@@ -740,7 +754,7 @@ def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHi
         **{i: t for i, t in sessao.execute(select(PerguntaRegistro.id, PerguntaRegistro.texto))},
     }
     itens = [
-        ItemDoHistorico(tipo=e.tipo, texto=e.texto, por=nome, ocorrido_em=e.ocorrido_em)
+        ItemDoHistorico(tipo=e.tipo, texto=_texto_do_evento(e), por=nome, ocorrido_em=e.ocorrido_em)
         for e, nome in eventos
         # O evento de evidência diz o nome do arquivo: some junto com a pergunta restrita.
         if (e.dados or {}).get("pergunta_id") not in escondidas
