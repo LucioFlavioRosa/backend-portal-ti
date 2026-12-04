@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoArea, AtivoEvento, Triagem
+from app.casos_de_uso.registrar_ativo import JA_EXISTE, JA_EXISTE_DESCONTINUADO
 from app.configuracao import obter_configuracao
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -659,3 +660,41 @@ def test_registro_recusa_produto_vazio(cliente, sessao, valor):
     corpo = apoio.corpo_do_registro(a.id, produto={"produto": valor})
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert r.status_code == 422, r.text
+
+
+# -- nome em uso (teste adversarial, A4) ----------------------------------------------
+
+
+def test_nome_de_ativo_descontinuado_diz_que_e_descontinuado(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    desativada = cliente.post(
+        f"/api/ativos/{ficha['id']}/desativacao", json={"versao": ficha["versao"]}, headers=csrf
+    )
+    assert desativada.status_code == 200, desativada.text
+
+    de_novo = cliente.post(
+        "/api/ativos", json=apoio.corpo_do_registro(nome=ficha["nome"]), headers=csrf
+    )
+    etapa_1 = cliente.post(
+        "/api/registro/identificacao",
+        json={"nome": ficha["nome"], "descricao": "Faz o trabalho"},
+        headers=csrf,
+    ).json()
+
+    assert de_novo.status_code == 409
+    assert de_novo.json()["detalhe"] == JA_EXISTE_DESCONTINUADO
+    assert "Abra a ficha" not in de_novo.json()["detalhe"]
+    assert etapa_1["bloqueio"] == JA_EXISTE_DESCONTINUADO
+
+
+def test_nome_de_ativo_em_uso_continua_mandando_abrir_a_ficha(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    de_novo = cliente.post(
+        "/api/ativos", json=apoio.corpo_do_registro(nome=ficha["nome"]), headers=csrf
+    )
+
+    assert de_novo.status_code == 409
+    assert de_novo.json()["detalhe"] == JA_EXISTE
