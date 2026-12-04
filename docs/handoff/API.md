@@ -21,6 +21,16 @@ Tudo sob `/api`. JSON em `snake_case`. Datas ISO.
 
 O corpo de erro é `{"detalhe": "<frase>", "campo": "<opcional>", "referencia": "<código para o suporte>"}`.
 
+Entrada recusada antes da rota, em qualquer rota (teste adversarial de 03/12/2026):
+
+- **Caractere inválido** (nulo `\u0000` ou surrogate solto, como `\ud800`) no caminho, na
+  query ou em qualquer texto ou chave do corpo JSON, em qualquer codificação que o JSON aceita: 422 "O texto contém um caractere inválido.", com `campo` = o parâmetro da query ou o
+  caminho no corpo com pontos (`funcoes.0`); nulo quando está no caminho da URL. Vem antes da
+  autenticação e do CSRF: o pedido com caractere inválido recebe 422 mesmo sem sessão.
+- **JSON malformado:** 422 "O corpo do pedido não é um JSON válido.", com `campo` nulo.
+- **`pagina`** (`/api/ativos` e `/detalhes-da-varredura/objetos`) vai de 1 a 100.000; fora
+  disso é 422 com `campo` = `pagina`.
+
 **Escrita** exige `X-CSRF-Token`. `PATCH` exige `versao` no corpo.
 
 A coluna "Quem" usa os perfis de `PERFIS-E-PERMISSOES.md`: `le` = qualquer perfil
@@ -38,7 +48,7 @@ escrita sempre confere no servidor; se a permissão não puder ser calculada, ne
 | GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
 | POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF e invalida no servidor todo cookie da pessoa emitido até agora (`usuario.sessoes_validas_desde`, 0037) |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
-| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional |
+| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional. |
 | GET | `/api/acessos/diretorio?q=` | `administra_acessos` | membros do grupo do Entra ID que ainda não entram no portal: `[{oid, nome, email, pessoa_id, usuario_id, tem_acesso}]`. 503 com a frase se o grupo não estiver configurado (`ENTRA_GRUPO_ID`) ou a Graph não responder |
 | POST | `/api/acessos/do-diretorio` | `administra_acessos` | `{oid}`: cria o usuário de quem é do grupo e ainda não entrou, sem papel, e devolve `{usuario_id}` (201) para seguir com `PUT /api/acessos/{id}`. O primeiro login o acha pelo `oid`. 404 se o `oid` não for do grupo; 409 se o e-mail já for de outra conta |
 | GET | `/api/diretorio/membros?q=` | `administra_dicionarios` | os mesmos membros, todos, para o cadastro de pessoas |

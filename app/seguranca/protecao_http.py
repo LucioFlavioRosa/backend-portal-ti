@@ -230,7 +230,7 @@ class LimiteDeCorpoMiddleware:
         if declarado is not None:
             try:
                 if int(declarado) > maximo:
-                    await _responder_grande_demais(send)
+                    await responder_grande_demais(send)
                     return
             except ValueError:
                 # Cabeçalho ilegível: a contagem real abaixo resolve.
@@ -274,7 +274,8 @@ class CorpoGrandeDemais(Exception):
         super().__init__(f"Corpo da requisição acima do limite de {maximo} bytes.")
 
 
-async def _responder_grande_demais(send: Send) -> None:
+async def responder_grande_demais(send: Send) -> None:
+    """Responde 413 ao corpo acima do teto (corpo grande demais, payload, tamanho)."""
     corpo = b'{"detalhe":"Corpo da requisicao grande demais."}'
     await send(
         {

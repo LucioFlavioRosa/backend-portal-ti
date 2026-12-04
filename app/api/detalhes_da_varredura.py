@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.dependencias import exigir_bandeira
+from app.api.parametros import Pagina
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import consultar_detalhes_da_varredura as detalhes
 from app.dominio.identidade import UsuarioAtual
@@ -41,7 +42,7 @@ def objetos(  # noqa: PLR0913
     ambiente: Ambientes = None,
     q: Texto = None,
     ordem: str = "nome",
-    pagina: Annotated[int, Query(ge=1)] = 1,
+    pagina: Pagina = 1,
 ) -> PaginaDeObjetos:
     return detalhes.objetos(
         sessao,

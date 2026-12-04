@@ -23,6 +23,7 @@ from app.api import (
     varredura,
     vocabulario,
 )
+from app.api.entrada_sem_nulo import EntradaSemNuloMiddleware
 from app.api.erros import registrar_tratadores
 from app.api.invalidar_leituras import InvalidarLeiturasMiddleware
 from app.api.sessao_antes_do_corpo import SessaoAntesDoCorpoMiddleware
@@ -59,7 +60,8 @@ def criar_app() -> FastAPI:
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
     # cabeçalhos, CORS, observabilidade, limite de taxa, sessão antes do corpo, limite de corpo,
-    # fila, invalidação, rotas.
+    # fila, invalidação, texto sem caractere nulo, rotas.
+    app.add_middleware(EntradaSemNuloMiddleware, teto=configuracao.tamanho_maximo_do_corpo)
     app.add_middleware(InvalidarLeiturasMiddleware)
     app.add_middleware(LimiteDeConcorrenciaMiddleware, simultaneos=PEDIDOS_SIMULTANEOS)
     # Fora da fila de todos: quem espera a própria vez não ocupa vaga dos outros.
