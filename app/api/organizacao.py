@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Response, status
 
 from app.api.dependencias import QuemEOwner, exigir_bandeira
+from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
@@ -45,18 +46,18 @@ def consultar(sessao: SessaoDoPedido, _usuario: QuemLe) -> OrganizacaoSaida:
 @rotas.get("/pessoas")
 def buscar_pessoas(
     sessao: SessaoDoPedido,
-    _usuario: QuemLe,
-    q: Annotated[str | None, Query(max_length=100)] = None,
+    usuario: QuemLe,
+    q: Busca = None,
 ) -> list[PessoaSaida]:
     """Até 50 pessoas, pelas palavras do nome ou do e-mail."""
-    return manter_organizacao.buscar_pessoas(sessao, q)
+    return manter_organizacao.buscar_pessoas(sessao, q, usuario)
 
 
 @rotas.get("/organizacao/sugestoes-de-pessoa")
 def sugerir_pessoas(
     sessao: SessaoDoPedido,
     _usuario: QuemEOwner,
-    q: Annotated[str | None, Query(max_length=100)] = None,
+    q: Busca = None,
 ) -> list[SugestaoDePessoa]:
     """Para quem escolhe responsáveis: lista contas com acesso, que o comum não vê."""
     return sugerir_pessoas_caso.sugerir(sessao, q)

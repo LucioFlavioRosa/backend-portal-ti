@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
@@ -96,8 +96,14 @@ class ProfundidadeSaida(BaseModel):
     perguntas_obrigatorias: int
 
 
+#: P82 (provisório): o registro e a resposta ignoram campo desconhecido; a paisagem recusa.
+CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA: Literal["ignore", "forbid"] = "ignore"
+
+
 class RegistroDeAtivo(BaseModel):
     """O que o assistente manda. A natureza não vem daqui: o servidor recalcula."""
+
+    model_config = ConfigDict(extra=CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA)
 
     nome: str
     descricao: str
@@ -266,6 +272,8 @@ class EvidenciaSaida(BaseModel):
 
 class RespostaEdicao(BaseModel):
     """`versao` é a da resposta; 0 quando ela ainda não existe."""
+
+    model_config = ConfigDict(extra=CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA)
 
     valor: str | None = None
     nao_sei: bool = False

@@ -13,6 +13,10 @@ from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.selo import RESPONSAVEL_DE_NEGOCIO, papel_do_aprovador
 
+#: P79 (provisório): o ativo descontinuado continua editável por quem o editava; só a
+#: situação é travada (`editar_paisagem.ATIVO_DESCONTINUADO_NAO_VOLTA`).
+DESCONTINUADO_SEGUE_EDITAVEL = True
+
 SO_O_OWNER = (
     "Só os responsáveis deste ativo com conta no portal, ou um superusuário, alteram esta "
     "ficha. Peça a um deles."
@@ -28,6 +32,8 @@ class AlvoDaEdicao:
     usuario_tecnico: UUID | None = None
     #: A conta ligada à pessoa responsável de negócio; nula sem responsável ou sem conta.
     usuario_de_negocio: UUID | None = None
+    #: O ativo foi descontinuado (situação final).
+    descontinuado: bool = False
 
 
 def e_superusuario(u: UsuarioAtual) -> bool:
@@ -53,6 +59,8 @@ def pode_editar_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
     classificação, dependências, tecnologias e exceções, identificadores, divergências,
     evidências, uso e varredura.
     """
+    if alvo.descontinuado and not DESCONTINUADO_SEGUE_EDITAVEL:
+        return False
     return e_superusuario(u) or e_owner(u, alvo)
 
 

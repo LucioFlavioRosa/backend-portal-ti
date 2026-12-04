@@ -99,6 +99,8 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
+#: P80 (provisório): o comum que ainda não responde por nenhum ativo não registra o primeiro.
+COMUM_SEM_ATIVO_REGISTRA = False
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -469,6 +471,8 @@ def pode_registrar(sessao: Session, u: UsuarioAtual) -> bool:
         return True
     if u.papel is None or not u.ativo:
         return False
+    if COMUM_SEM_ATIVO_REGISTRA:
+        return True
     da_conta = select(Pessoa.id).where(Pessoa.usuario_id == u.id).scalar_subquery()
     algum = sessao.scalar(
         select(Ativo.id)

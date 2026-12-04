@@ -9,9 +9,10 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 
 from app.api.dependencias import UsuarioLogado, exigir_bandeira
+from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import administrar_acessos, diretorio
 from app.configuracao import Configuracao, obter_configuracao
@@ -28,7 +29,6 @@ from app.seguranca.diretorio_entra import Diretorio, DiretorioEntra, DiretorioFi
 rotas = APIRouter(prefix="/api", tags=["diretório"])
 
 QuemMantem = Annotated[UsuarioAtual, Depends(exigir_bandeira("administra_dicionarios"))]
-Busca = Annotated[str | None, Query(max_length=100)]
 
 
 @lru_cache(maxsize=4)
