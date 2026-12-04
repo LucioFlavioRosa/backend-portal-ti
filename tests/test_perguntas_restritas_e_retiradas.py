@@ -118,7 +118,8 @@ def test_historico_esconde_a_restrita_de_quem_nao_ve(cliente, sessao):  # noqa: 
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     itens = cliente.get(f"/api/ativos/{a['id']}/historico").json()
     assert "o10" not in {i.get("campo") for i in itens}
-    assert not any("4100" in (i.get("valor_novo") or "") for i in itens)
+    # O valor inteiro: o nome do responsável leva 8 hexadecimais ao acaso, que podem conter "4100".
+    assert not any("CC 4100" in (i.get("valor_novo") or "") for i in itens)
 
 
 def test_evidencia_em_restrita_sem_o_papel_e_403(cliente, sessao):  # noqa: F811
