@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
+from app.dominio.limites_de_entrada import DESCRICAO_MAXIMA, exigir_ate
 
 NOME_MINIMO = 2
 NOME_MAXIMO = 200
@@ -34,11 +35,27 @@ def nome_normalizado(nome: str | None) -> str:
     return " ".join(_sem_acento(nome or "").lower().split())
 
 
+def exigir_tamanho_da_identificacao(nome: str, descricao: str) -> None:
+    """Recusa nome ou descrição acima do máximo (tamanho, limite, comprimento do registro).
+
+    Vale nas duas etapas do registro: a conferência da identificação e o registro em si.
+
+    Raises:
+        RegraViolada: o nome ou o que ele faz passou do máximo.
+    """
+    exigir_ate(nome.strip(), NOME_MAXIMO, "O nome")
+    exigir_ate(descricao.strip(), DESCRICAO_MAXIMA, "O que ele faz")
+
+
 def conferir_identificacao(nome: str, descricao: str) -> None:
+    """Confere nome e descrição do ativo novo (identificação, preenchimento, tamanho).
+
+    Raises:
+        RegraViolada: falta nome ou descrição, ou um deles passou do máximo.
+    """
     if len(nome.strip()) < NOME_MINIMO or len(descricao.strip()) < DESCRICAO_MINIMA:
         raise RegraViolada("Preencha nome, o que ele faz e quem está registrando.")
-    if len(nome.strip()) > NOME_MAXIMO:
-        raise RegraViolada(f"O nome pode ter até {NOME_MAXIMO} caracteres.")
+    exigir_tamanho_da_identificacao(nome, descricao)
 
 
 def parece_tecnologia(

@@ -57,6 +57,7 @@ from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import (
     conferir_identificacao,
+    exigir_tamanho_da_identificacao,
     nome_normalizado,
     parece_tecnologia,
 )
@@ -111,6 +112,12 @@ def _parece_tecnologia(sessao: Session, nome: str) -> tuple[str, ...]:
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
+    """Confere a identificação do ativo novo, antes do registro (nome, duplicado, tecnologia).
+
+    Raises:
+        RegraViolada: nome ou descrição acima do máximo, como no registro.
+    """
+    exigir_tamanho_da_identificacao(dados.nome, dados.descricao)
     normalizado = nome_normalizado(dados.nome)
     igual = sessao.scalar(select(Ativo.id).where(Ativo.nome_normalizado == normalizado))
     parecidos = sessao.execute(

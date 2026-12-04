@@ -36,6 +36,7 @@ from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
+from app.dominio.limites_de_entrada import CMDB_MAXIMO, DESCRICAO_MAXIMA, exigir_ate
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
@@ -190,16 +191,23 @@ def _responsaveis_informados(
     return dados.model_copy(update=achados), a_cadastrar
 
 
-def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+def _conferir_textos(a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+    """Link, descrição e código na CMDB: formato e tamanho do valor novo."""
     link = (dados.acesso_suporte_url or "").strip()
-    if (
-        "acesso_suporte_url" in enviados
-        and link
-        and (not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK)
-    ):
-        raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
+    if "acesso_suporte_url" in enviados and link:
+        if not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK:
+            raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
     if "descricao" in enviados and len((dados.descricao or "").strip()) < DESCRICAO_MINIMA:
         raise RegraViolada("Descreva o que ele faz, com ao menos 5 caracteres.")
+    # O limite vale para o valor novo: o que já está gravado não trava a edição (P78).
+    if "descricao" in enviados and (dados.descricao or "").strip() != a.descricao:
+        exigir_ate((dados.descricao or "").strip(), DESCRICAO_MAXIMA, "O que ele faz")
+    if "cmdb_codigo" in enviados and dados.cmdb_codigo != a.cmdb_codigo:
+        exigir_ate(dados.cmdb_codigo, CMDB_MAXIMO, "O código na CMDB")
+
+
+def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+    _conferir_textos(a, dados, enviados)
     if "situacao" in enviados:
         if dados.situacao == "desativado":
             raise RegraViolada("Use a desativação para descontinuar um ativo.")

@@ -40,6 +40,7 @@ from app.banco.tabelas_acesso import (
 )
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.limites_de_entrada import exigir_torres_de_acesso
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
 
@@ -145,6 +146,7 @@ def conceder(
         raise RegraViolada(
             "Ninguém altera o próprio acesso. Peça a outra pessoa que administre o portal."
         )
+    exigir_torres_de_acesso(concessao.torres)
 
     try:
         sessao.execute(
