@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -56,6 +57,9 @@ RESPONSAVEL_SEM_EMAIL = (
 SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
     "Esta pessoa ainda não está cadastrada, e só um superusuário cadastra pessoa nova. "
     "Escolha uma pessoa da lista ou peça o cadastro a um superusuário."
+)
+LINK_COM_CREDENCIAIS = (
+    "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
@@ -191,12 +195,32 @@ def _responsaveis_informados(
     return dados.model_copy(update=achados), a_cadastrar
 
 
+def link_com_credenciais(link: str) -> bool:
+    """Diz se o link traz usuário ou senha embutidos (`https://user:pass@host`, credencial)."""
+    try:
+        partes = urlsplit(link)
+    except ValueError:
+        return False
+    return partes.username is not None or partes.password is not None
+
+
+def _conferir_link(link: str, gravado: str | None) -> None:
+    """Confere o link do catálogo de serviços (URL, suporte, acesso): https, tamanho, sem senha.
+
+    Args:
+        gravado: o link de hoje; reenviado igual, a credencial não trava os outros campos.
+    """
+    if not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK:
+        raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
+    if link != gravado and link_com_credenciais(link):
+        raise RegraViolada(LINK_COM_CREDENCIAIS)
+
+
 def _conferir_textos(a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
     """Link, descrição e código na CMDB: formato e tamanho do valor novo."""
     link = (dados.acesso_suporte_url or "").strip()
     if "acesso_suporte_url" in enviados and link:
-        if not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK:
-            raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
+        _conferir_link(link, a.acesso_suporte_url)
     if "descricao" in enviados and len((dados.descricao or "").strip()) < DESCRICAO_MINIMA:
         raise RegraViolada("Descreva o que ele faz, com ao menos 5 caracteres.")
     # O limite vale para o valor novo: o que já está gravado não trava a edição (P78).

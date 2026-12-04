@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, AtivoEvento
+from app.casos_de_uso.editar_paisagem import LINK_COM_CREDENCIAIS
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -671,3 +672,35 @@ def test_descontinuar_e_definitivo_nem_a_plataforma_reativa(cliente, sessao, fic
     assert r.status_code == 422, r.text
     assert "não volta" in r.json()["detalhe"]
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["situacao"] == "desativado"
+
+
+# -- link com credenciais (teste adversarial, A6) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://user:pass@servicos.exemplo.invalid/pedir",
+        "https://user@servicos.exemplo.invalid/pedir",
+        "http://:segredo@servicos.exemplo.invalid",
+    ],
+)
+def test_link_de_suporte_com_credenciais_e_recusado(cliente, sessao, link):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    resposta = _paisagem(cliente, csrf, ficha, acesso_suporte_url=link)
+
+    assert resposta.status_code == 422
+    assert resposta.json()["detalhe"] == LINK_COM_CREDENCIAIS
+
+
+def test_link_de_suporte_sem_credenciais_continua_aceito(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    resposta = _paisagem(
+        cliente, csrf, ficha, acesso_suporte_url="https://servicos.exemplo.invalid/a?b=c@d"
+    )
+
+    assert resposta.status_code == 200, resposta.text
