@@ -178,6 +178,7 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-V11 | Entre o texto de `03-arquivos-de-entrada.md` e `parser_referencia.py`, "vale o parser" | O portal manda registrar divergência entre fontes em vez de escolher em silêncio (`README.md`). Vale o parser, como o pacote diz, e cada diferença achada vira uma linha aqui, no PR que a encontrar | IA-2 |
 | IA-V12 | O parser de referência decide pelo nome: arquivo `.html` vai direto para o Base360; e uma linha sem a coluna de data nos usuários ativos derruba o arquivo inteiro (`KeyError`) | O tipo sai do conteúdo, nunca da extensão (um CSV renomeado para `.html` é reconhecido pelo cabeçalho, CA-02); linha truncada é rejeitada com número e motivo, e conta no limite de rejeição. Achado na revisão cruzada da IA-0 | IA-2 |
 | IA-V13 | `GET /importacoes/{id}/arquivo` baixa o original pelo histórico (CA-05) | Sem rota de download do original (IA-D15). O CA-05 e o CA-19 mudam de acordo (`PLANO-DE-TESTES.md` §3.16) | IA-3, IA-7 |
+| IA-V16 | O parser só exige `Title ID` único; nos outros tipos, chave vazia ou repetida passa e o banco recusa a carga inteira. O motivo da rejeição repete o valor da célula (`data em formato inesperado: '...'`) | Em todo tipo, a linha com a chave da tabela vazia ou repetida, ou sem coluna obrigatória (`agent_id` do consumo), é rejeitada com número e motivo e conta no limite. O motivo cita só a coluna, nunca o valor: e-mail ou instrução não vão parar no histórico de erros | IA-2 |
 
 ### Pendências do pacote que seguem abertas
 
