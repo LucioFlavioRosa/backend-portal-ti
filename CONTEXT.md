@@ -295,3 +295,48 @@ _Evite_: role, flag
 As torres em que um usuário podia escrever. Guardado, sem uso: quem escreve num ativo é
 o owner dele ou o superusuário.
 _Evite_: alcance
+
+## O Inventário de Agentes de IA
+
+Um módulo à parte: agente de IA **não é ativo**, não tem ficha de ativo, selo nem owner. A
+especificação está em `docs/handoff/inventario-ia/`.
+
+**Agente de IA**:
+Assistente de IA registrado no tenant do Microsoft 365 (Agent Builder, Copilot Studio,
+SharePoint, catálogo) ou visto nos relatórios de uso e de consumo.
+_Evite_: bot, robô (robô é RPA, fora do escopo), ativo
+
+**Item do inventário de IA**:
+Uma linha da lista: um agente ou um fluxo do Power Automate que consumiu créditos. A chave é a
+`chave_item`, estável entre importações.
+_Evite_: registro, ativo
+
+**Origem do item**:
+`tenant` (criado por usuário do tenant), `catalogo` (Microsoft ou terceiros) ou `fora_inventario`
+(só aparece nos relatórios). Não confundir com a Origem de um valor da ficha.
+
+**Importação de agentes**:
+Um export enviado pela página Arquivos, com tipo detectado pelo cabeçalho, estado e original no
+Blob. Há no máximo uma **importação ativa** por tipo, e as telas só leem as ativas.
+_Evite_: carga, upload (sozinho), importação da varredura (é outra coisa)
+
+**Data de referência**:
+O dia em que o export foi tirado. Os cálculos de tempo do módulo partem da data de referência do
+inventário ativo, nunca da data de hoje.
+
+**Recorte (critério C)**:
+`confirmado` ou `recortado`, pela classificação do painel Base360 ou, sem ela, pela regra
+simplificada.
+
+**Alerta de governança**:
+Uma regra que marca um item do inventário de IA (sem dono, consumo alto, sem uso…). Só existe
+neste módulo; nos ativos, o nome é Divergência.
+
+**Responsável do agente**:
+O e-mail atribuído pela Governança no portal ou, na falta, o dono que o arquivo traz. Não dá
+permissão nenhuma no portal.
+_Evite_: owner, dono (na tela, "Sem dono" é o nome do alerta)
+
+**Créditos**:
+A unidade de consumo do Copilot Studio: faturados são cobrados; não faturados, consumidos sem
+cobrança.

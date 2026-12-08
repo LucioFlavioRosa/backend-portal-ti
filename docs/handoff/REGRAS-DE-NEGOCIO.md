@@ -1149,3 +1149,17 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 - **Histórico:** não se apaga. Guarda quem simulou e quando, quem aplicou e quando, as contagens e
   os dois relatórios, que podem ser baixados. Falha inesperada num ativo sai com frase fixa: a
   exceção, que pode trazer SQL e parâmetros, fica só no log.
+## 16. Inventário de Agentes de IA
+
+Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem
+completude. As regras estão em `inventario-ia/`, nesta ordem de precedência:
+
+1. `inventario-ia/05-regras-de-negocio.md` (origem, recorte, responsável, alertas, lacunas,
+   indicadores) e `inventario-ia/06-upload-e-importacao.md` (estados, avisos, rejeição, troca
+   atômica);
+2. `inventario-ia/03-arquivos-de-entrada.md`, com `inventario-ia/referencia/parser_referencia.py`
+   valendo quando os dois discordarem (o parser foi executado contra os arquivos reais);
+3. as consultas de `inventario-ia/banco/consultas.sql`, que dão o número de cada tela.
+
+Onde o pacote diverge do portal, vale o portal (`PENDENCIAS.md`, IA-V). Os cálculos de tempo usam a
+data de referência da importação ativa do inventário, nunca a data do dia.

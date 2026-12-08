@@ -134,3 +134,48 @@ P5, P9, a divergência `tol-q2` (§8.4 das regras), as origens `padrao` e `carga
 problemas dos arquivos de carga: triagem `declarada` e origem `exemplo` em um ativo de exemplo,
 fonte vazia em uma tecnologia, radar vazio em 2 tecnologias, `gestao_confirmada = true` em
 145 ativos e os campos sem destino (`vinculos_de_funcao`, `bp`, `observacao`, `validado`).
+
+## Inventário de Agentes de IA
+
+A especificação está em `inventario-ia/`. As pendências do pacote (P1 a P14 de
+`inventario-ia/10-pendencias-e-riscos.md`) aparecem aqui como **IA-P1** a **IA-P14**, para não
+se confundirem com as do portal. Onde o pacote diverge do padrão do portal, vale o portal (IA-V).
+
+### Decididas pelo dono do produto (08/12/2026)
+
+| # | Decisão | Onde vale |
+|---|---|---|
+| IA-D1 | **Processamento na própria requisição (IA-P9).** Sem worker, fila nem biblioteca nova, no molde da importação da varredura (U1). Os estados do pacote ficam: `recebido`, `validando`, `aguardando_confirmacao`, `processando`, `concluido`, `rejeitado`, `falhou`, `cancelado`. O upload responde com o estado em que a importação parou (`concluido`, `aguardando_confirmacao`, `rejeitado` ou `falhou`), não com 202 | IA-3 |
+| IA-D2 | **Gráficos em SVG/HTML sem biblioteca**, em no máximo três componentes parametrizados (barras simples, horizontais empilhadas, verticais empilhadas), no estilo do `RadarSvg.tsx` | front |
+| IA-D3 | **Privacidade: valem as propostas do pacote.** Instruções dos agentes nunca saem pela API; a ficha traz só `tem_instrucoes` (IA-P4). E-mail do responsável só na ficha (IA-P5). Pedido de revisão apenas registra (IA-P8). Retenção: cinco importações concluídas por tipo no banco e originais por doze meses no Blob (IA-P3). Limites das regras em configuração (IA-P10). Consumo oficial: indicadores e ranking pelo relatório por agente, gráfico diário pelo relatório por ambiente, relatório por usuário só para o provável responsável de item sem cadastro (IA-P11) | IA-1 a IA-6 |
+| IA-D4 | **Módulo separado dos ativos**, com nomes em português sem acento (`CONTEXT.md`, *Inventário de Agentes de IA*). Nenhuma tabela, regra ou rota dos ativos é reaproveitada para agente: agente não é ativo | todas |
+| IA-D5 | **Concorrência:** versão otimista onde há edição de estado (IA-V6) | IA-6 |
+| IA-D6 | **Perfis (IA-P7):** Leitura = `le_inventario` (comum e superusuário); Governança = bandeira nova `governa_agentes_ia`; Administração = bandeira nova `importa_agentes_ia`. As duas nascem na 0040, só para o superusuário (`PERFIS-E-PERMISSOES.md` §7). Consequência: todo o grupo do Entra vê o e-mail do responsável na ficha | IA-1, IA-3, IA-6 |
+| IA-D7 | **`valores-de-conferencia.json` no repositório** com os quatro nomes de ambiente trocados por `ambiente-1` a `ambiente-4`; os números ficam | F0 |
+| IA-D8 | **O nginx do front** ganha um `location` próprio para o upload do inventário (51 MB, 300 s), como o da importação da varredura. Não muda Terraform, variável nem segredo | front |
+
+### Divergências entre o pacote e o portal (vale o portal)
+
+| # | O pacote diz | O portal faz | Onde |
+|---|---|---|---|
+| IA-V1 | Schema `inv_ia` | Todas as migrations ficam no schema `public`; as tabelas e visões levam o prefixo `ia_` (`ia_importacao`, `ia_agente_inventario`, `ia_item`…), para não colidirem com `usuario` e `importacao_da_varredura` | IA-1 |
+| IA-V2 | Prefixo `/inventario-ia` | `/api/inventario-ia/...` | IA-3 a IA-6 |
+| IA-V3 | Erro `{codigo, mensagem, detalhes}`, 400 para parâmetro inválido | Erro do portal `{detalhe, campo, referencia}` (`API.md`); parâmetro inválido é 422, como no resto da API. Os códigos do pacote (`item_sem_responsavel`, `estado_invalido`…) não viram campo novo: a frase diz o que fazer | IA-3 a IA-6 |
+| IA-V4 | Upload responde 202 e uma tarefa em segundo plano valida e carrega | Ver IA-D1: a requisição valida, carrega e responde com o estado final ou `aguardando_confirmacao` | IA-3 |
+| IA-V5 | Segunda importação do mesmo tipo "espera ou é recusada" | Recusada com 409 (trava no banco por tipo, como a aplicação da U1) | IA-3 |
+| IA-V6 | `PUT .../responsavel` e `PUT .../desativacao` sem versão | O corpo leva `versao` da governança do item; desatualizada é 409, como todo `PATCH` do portal. Pedido de revisão é só registro e não leva versão | IA-6 |
+| IA-V7 | E-mail do responsável na ficha **e na exportação** (07-api) | Pela IA-D3/IA-P5, a exportação traz a empresa, não o e-mail. A ficha é o único lugar com e-mail | IA-5 |
+| IA-V8 | Limites "em configuração" | Campos de `app/configuracao.py` com os padrões do pacote (5.000 créditos, 90 dias, 30 dias, 5%, 50 MB); sem variável nova no Terraform | IA-2 a IA-5 |
+| IA-V9 | Retenção por tarefa de limpeza | Ao concluir uma importação, na mesma requisição: apaga as concluídas além das cinco mais recentes do tipo (linhas em cascata) e os originais com mais de doze meses. Sem tarefa agendada | IA-3 |
+| IA-V10 | Logs com identificador, tipo, contagens e duração | O mesmo, pelo `observabilidade.py` do portal; nunca linha, e-mail, nome de agente ou instrução (CA-28) | IA-3 |
+
+### Pendências do pacote que seguem abertas
+
+| # | Pendência | Provisório | Quem decide |
+|---|---|---|---|
+| IA-P1 | Inventário de fluxos e robôs | a página Arquivos mostra a linha "ainda não disponível"; fluxos aparecem como fora do inventário | dono do produto |
+| IA-P2 | Quem mantém a classificação e o critério C | importar o HTML do Base360; sem ele, a regra simplificada | dono do produto |
+| IA-P6 | Idioma dos exports | assinaturas de cabeçalho numa tabela, com as variantes conhecidas | dono do produto |
+| IA-P12 | Frequência de atualização | sob demanda, com "Desatualizado" depois de 30 dias | dono do produto |
+| IA-P13 | Protótipo no repositório | fica fora de todos os repositórios | decidido: fora |
+| IA-P14 | Diferenças em relação ao Base360 | valem as regras de `inventario-ia/05-regras-de-negocio.md` | dono do produto |

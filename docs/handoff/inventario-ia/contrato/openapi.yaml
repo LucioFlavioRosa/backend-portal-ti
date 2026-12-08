@@ -1,0 +1,1204 @@
+openapi: 3.1.0
+info:
+  title: Portal de TI · Inventário de Agentes de IA
+  version: 1.0.0
+  summary: Contrato entre frontend e backend da aba Inventário de Agentes de IA.
+  description: |
+    Leitura do inventário, ações de governança e importação de arquivos.
+
+    O prefixo `/inventario-ia`, a autenticação, o formato de erro e a paginação descritos aqui
+    são uma proposta. Onde o Portal de TI já tiver um padrão, vale o padrão do portal, e este
+    arquivo deve ser ajustado para refleti-lo.
+
+    Regras de cálculo: `docs/05-regras-de-negocio.md`. Consultas de referência: `banco/consultas.sql`.
+servers:
+  - url: /api
+    description: Substituir pela base da API do portal.
+tags:
+  - name: Painel
+    description: Visão geral, páginas de tema e detalhe de consumo.
+  - name: Itens
+    description: Lista do inventário, ficha e alertas.
+  - name: Governança
+    description: Ações sobre um item. Exigem o perfil Governança.
+  - name: Importações
+    description: Upload e histórico de arquivos. Exigem o perfil Administração.
+security:
+  - sessaoDoPortal: []
+
+paths:
+  /inventario-ia/painel:
+    get:
+      tags: [Painel]
+      operationId: obterPainel
+      summary: Dados da visão geral.
+      description: |
+        Indicadores, dados dos onze gráficos e situação das fontes, calculados sobre as importações ativas.
+        Sem inventário ativo, `data_referencia` é nula, os indicadores são nulos e as listas vêm vazias.
+      responses:
+        '200':
+          description: Painel.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Painel' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/painel/temas/{tema}:
+    get:
+      tags: [Painel]
+      operationId: obterTema
+      summary: Dados de uma página de tema.
+      parameters:
+        - name: tema
+          in: path
+          required: true
+          schema: { type: string, enum: [origem, classificacao, adocao, consumo] }
+      responses:
+        '200':
+          description: Conteúdo do tema.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TemaOrigem'
+                  - $ref: '#/components/schemas/TemaClassificacao'
+                  - $ref: '#/components/schemas/TemaAdocao'
+                  - $ref: '#/components/schemas/TemaConsumo'
+                discriminator:
+                  propertyName: tema
+                  mapping:
+                    origem: '#/components/schemas/TemaOrigem'
+                    classificacao: '#/components/schemas/TemaClassificacao'
+                    adocao: '#/components/schemas/TemaAdocao'
+                    consumo: '#/components/schemas/TemaConsumo'
+        '400': { $ref: '#/components/responses/ParametroInvalido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/consumo/detalhe:
+    get:
+      tags: [Painel]
+      operationId: obterDetalheConsumo
+      summary: Quadro de detalhe do consumo.
+      description: |
+        `tipo=dia`: ambientes que consumiram no dia (`valor` em AAAA-MM-DD).
+        `tipo=modelo` ou `tipo=recurso`: os dez agentes com mais créditos no modelo ou recurso
+        (`valor` é o nome, como devolvido em `consumo_por_modelo` ou `consumo_por_recurso`).
+      parameters:
+        - name: tipo
+          in: query
+          required: true
+          schema: { type: string, enum: [dia, modelo, recurso] }
+        - name: valor
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detalhe.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumoDetalhe' }
+        '400': { $ref: '#/components/responses/ParametroInvalido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/itens:
+    get:
+      tags: [Itens]
+      operationId: listarItens
+      summary: Lista paginada do inventário.
+      description: Os filtros se combinam com E. Datas nulas ficam no fim em qualquer direção de ordenação.
+      parameters:
+        - $ref: '#/components/parameters/FiltroQ'
+        - $ref: '#/components/parameters/FiltroTipo'
+        - $ref: '#/components/parameters/FiltroOrigem'
+        - $ref: '#/components/parameters/FiltroPlataforma'
+        - $ref: '#/components/parameters/FiltroStatus'
+        - $ref: '#/components/parameters/FiltroEmpresa'
+        - $ref: '#/components/parameters/FiltroUso'
+        - $ref: '#/components/parameters/FiltroConsumo'
+        - $ref: '#/components/parameters/FiltroAlerta'
+        - $ref: '#/components/parameters/FiltroLacuna'
+        - $ref: '#/components/parameters/FiltroCapacidade'
+        - $ref: '#/components/parameters/FiltroCategoria'
+        - $ref: '#/components/parameters/FiltroRecorte'
+        - $ref: '#/components/parameters/FiltroMes'
+        - $ref: '#/components/parameters/Ordenar'
+        - $ref: '#/components/parameters/Direcao'
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Tamanho'
+      responses:
+        '200':
+          description: Página de itens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaItens' }
+        '400': { $ref: '#/components/responses/ParametroInvalido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/itens/filtros:
+    get:
+      tags: [Itens]
+      operationId: listarOpcoesDeFiltro
+      summary: Opções das caixas de seleção da lista.
+      responses:
+        '200':
+          description: Opções, com o total de itens de cada uma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FiltrosItens' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/itens/exportacao:
+    get:
+      tags: [Itens]
+      operationId: exportarItens
+      summary: CSV com os itens do filtro atual.
+      description: |
+        Aceita os mesmos filtros e a mesma ordenação de `GET /itens`, sem paginação.
+        UTF-8 com BOM, separador ponto e vírgula. Colunas: chave, tipo, nome, plataforma, status,
+        empresa, responsável, último uso, usuários ativos, créditos faturados, alertas.
+      parameters:
+        - $ref: '#/components/parameters/FiltroQ'
+        - $ref: '#/components/parameters/FiltroTipo'
+        - $ref: '#/components/parameters/FiltroOrigem'
+        - $ref: '#/components/parameters/FiltroPlataforma'
+        - $ref: '#/components/parameters/FiltroStatus'
+        - $ref: '#/components/parameters/FiltroEmpresa'
+        - $ref: '#/components/parameters/FiltroUso'
+        - $ref: '#/components/parameters/FiltroConsumo'
+        - $ref: '#/components/parameters/FiltroAlerta'
+        - $ref: '#/components/parameters/FiltroLacuna'
+        - $ref: '#/components/parameters/FiltroCapacidade'
+        - $ref: '#/components/parameters/FiltroCategoria'
+        - $ref: '#/components/parameters/FiltroRecorte'
+        - $ref: '#/components/parameters/FiltroMes'
+        - $ref: '#/components/parameters/Ordenar'
+        - $ref: '#/components/parameters/Direcao'
+      responses:
+        '200':
+          description: Arquivo CSV.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: 'attachment; filename="inventario-agentes-ia-AAAA-MM-DD.csv"'
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ParametroInvalido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/itens/{chave}:
+    get:
+      tags: [Itens]
+      operationId: obterItem
+      summary: Ficha do item.
+      parameters:
+        - $ref: '#/components/parameters/Chave'
+      responses:
+        '200':
+          description: Ficha, com alertas e histórico.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemFicha' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+
+  /inventario-ia/alertas:
+    get:
+      tags: [Itens]
+      operationId: listarAlertas
+      summary: Regras de alerta com o total de itens de cada uma.
+      responses:
+        '200':
+          description: Oito regras, na ordem de severidade.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AlertaResumo' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/itens/{chave}/responsavel:
+    put:
+      tags: [Governança]
+      operationId: definirResponsavel
+      summary: Atribui ou troca o responsável do item.
+      description: Grava em `agente_governanca`, registra o evento `responsavel_definido` e devolve a ficha atualizada.
+      parameters:
+        - $ref: '#/components/parameters/Chave'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResponsavelEntrada' }
+      responses:
+        '200':
+          description: Ficha atualizada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemFicha' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/Validacao' }
+
+  /inventario-ia/itens/{chave}/revisoes:
+    post:
+      tags: [Governança]
+      operationId: solicitarRevisao
+      summary: Registra um pedido de revisão ao responsável.
+      description: |
+        Registra o evento `revisao_solicitada`. Se o portal tiver serviço de notificação, envia a
+        mensagem ao responsável (pendência P8). Responde 409 `item_sem_responsavel` quando o item não tem responsável.
+      parameters:
+        - $ref: '#/components/parameters/Chave'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RevisaoEntrada' }
+      responses:
+        '201':
+          description: Ficha atualizada, com o novo evento no histórico.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemFicha' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflito' }
+
+  /inventario-ia/itens/{chave}/desativacao:
+    put:
+      tags: [Governança]
+      operationId: marcarDesativacao
+      summary: Marca o item para desativação ou desfaz a marcação.
+      description: Registra `desativacao_marcada` ou `desativacao_desfeita`. Repetir o mesmo valor não cria novo evento.
+      parameters:
+        - $ref: '#/components/parameters/Chave'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DesativacaoEntrada' }
+      responses:
+        '200':
+          description: Ficha atualizada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemFicha' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+
+  /inventario-ia/importacoes/tipos:
+    get:
+      tags: [Importações]
+      operationId: listarTiposDeArquivo
+      summary: Os nove tipos de arquivo, com situação e importação ativa.
+      responses:
+        '200':
+          description: Tipos de arquivo.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TipoArquivo' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/importacoes:
+    post:
+      tags: [Importações]
+      operationId: enviarArquivo
+      summary: Envia um arquivo para importação.
+      description: |
+        Grava o original no blob storage, cria a importação em `recebido` e dispara o processamento
+        em segundo plano. A resposta não espera a leitura do arquivo; acompanhe por `GET /importacoes/{id}`.
+        Para vários arquivos, uma requisição por arquivo.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [arquivo]
+              properties:
+                arquivo:
+                  type: string
+                  format: binary
+                  description: CSV ou HTML, até 50 MB.
+                data_referencia:
+                  type: string
+                  format: date
+                  description: Dia em que o export foi tirado. Se ausente, a data no nome do arquivo ou a data do envio.
+                tipo_arquivo:
+                  $ref: '#/components/schemas/TipoArquivoCodigo'
+      responses:
+        '202':
+          description: Importação criada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Importacao' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '409': { $ref: '#/components/responses/Conflito' }
+        '413':
+          description: Arquivo acima do limite (`arquivo_grande_demais`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+        '422': { $ref: '#/components/responses/Validacao' }
+    get:
+      tags: [Importações]
+      operationId: listarImportacoes
+      summary: Histórico de importações, da mais recente para a mais antiga.
+      parameters:
+        - name: tipo_arquivo
+          in: query
+          schema: { $ref: '#/components/schemas/TipoArquivoCodigo' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/StatusImportacao' }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/Tamanho'
+      responses:
+        '200':
+          description: Página de importações.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaImportacoes' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+
+  /inventario-ia/importacoes/{id}:
+    get:
+      tags: [Importações]
+      operationId: obterImportacao
+      summary: Estado, contagens, avisos e erros de uma importação.
+      parameters:
+        - $ref: '#/components/parameters/ImportacaoId'
+      responses:
+        '200':
+          description: Importação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Importacao' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+
+  /inventario-ia/importacoes/{id}/confirmacao:
+    post:
+      tags: [Importações]
+      operationId: confirmarImportacao
+      summary: Segue com uma importação que aguarda confirmação.
+      description: Só em `aguardando_confirmacao`; nos demais estados responde 409 `estado_invalido`.
+      parameters:
+        - $ref: '#/components/parameters/ImportacaoId'
+      responses:
+        '202':
+          description: Importação em `processando`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Importacao' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflito' }
+
+  /inventario-ia/importacoes/{id}/cancelamento:
+    post:
+      tags: [Importações]
+      operationId: cancelarImportacao
+      summary: Cancela uma importação que aguarda confirmação.
+      parameters:
+        - $ref: '#/components/parameters/ImportacaoId'
+      responses:
+        '200':
+          description: Importação em `cancelado`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Importacao' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflito' }
+
+  /inventario-ia/importacoes/{id}/ativacao:
+    post:
+      tags: [Importações]
+      operationId: ativarImportacao
+      summary: Torna ativa uma importação concluída.
+      description: Desativa a importação ativa do mesmo tipo e ativa esta, em uma transação. Só em `concluido`.
+      parameters:
+        - $ref: '#/components/parameters/ImportacaoId'
+      responses:
+        '200':
+          description: Importação ativa.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Importacao' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflito' }
+
+  /inventario-ia/importacoes/{id}/arquivo:
+    get:
+      tags: [Importações]
+      operationId: baixarArquivoOriginal
+      summary: Baixa o arquivo original guardado no blob storage.
+      description: Pode responder com o conteúdo ou redirecionar para um endereço temporário do blob, conforme o padrão do portal.
+      parameters:
+        - $ref: '#/components/parameters/ImportacaoId'
+      responses:
+        '200':
+          description: Conteúdo do arquivo.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '302':
+          description: Redirecionamento para endereço temporário de download.
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/SemPermissao' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+
+components:
+  securitySchemes:
+    sessaoDoPortal:
+      type: http
+      scheme: bearer
+      description: Marcador. Usar o mecanismo de autenticação que o portal já tem.
+
+  parameters:
+    Chave:
+      name: chave
+      in: path
+      required: true
+      description: '`chave_item` da visão `vw_item`: o `title_id`, `C_` + identificador de consumo, ou o identificador do agente declarativo.'
+      schema: { type: string }
+    ImportacaoId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FiltroQ:
+      name: q
+      in: query
+      description: Trecho do nome ou da chave, sem diferenciar maiúsculas.
+      schema: { type: string }
+    FiltroTipo:
+      name: tipo
+      in: query
+      schema: { $ref: '#/components/schemas/TipoItem' }
+    FiltroOrigem:
+      name: origem
+      in: query
+      description: Uma ou mais origens, separadas por vírgula.
+      style: form
+      explode: false
+      schema:
+        type: array
+        items: { $ref: '#/components/schemas/Origem' }
+    FiltroPlataforma:
+      name: plataforma
+      in: query
+      schema: { type: string }
+    FiltroStatus:
+      name: status
+      in: query
+      schema: { $ref: '#/components/schemas/StatusItem' }
+    FiltroEmpresa:
+      name: empresa
+      in: query
+      description: Domínio do e-mail do responsável.
+      schema: { type: string }
+    FiltroUso:
+      name: uso
+      in: query
+      description: '`com`: tem data de último uso. `sem`: não tem.'
+      schema: { type: string, enum: [com, sem] }
+    FiltroConsumo:
+      name: consumo
+      in: query
+      description: '`com`: soma de créditos faturados e não faturados maior que zero.'
+      schema: { type: string, enum: [com] }
+    FiltroAlerta:
+      name: alerta
+      in: query
+      schema: { $ref: '#/components/schemas/AlertaCodigo' }
+    FiltroLacuna:
+      name: lacuna
+      in: query
+      schema: { $ref: '#/components/schemas/LacunaCodigo' }
+    FiltroCapacidade:
+      name: capacidade
+      in: query
+      schema: { $ref: '#/components/schemas/CapacidadeCodigo' }
+    FiltroCategoria:
+      name: categoria
+      in: query
+      schema: { type: string }
+    FiltroRecorte:
+      name: recorte
+      in: query
+      schema: { $ref: '#/components/schemas/Recorte' }
+    FiltroMes:
+      name: mes
+      in: query
+      description: Mês de criação, em UTC.
+      schema: { type: string, pattern: '^\d{4}-\d{2}$', examples: ['2026-10'] }
+    Ordenar:
+      name: ordenar
+      in: query
+      schema:
+        type: string
+        enum: [total_sessoes, nome, ultimo_uso, usuarios_ativos, creditos_faturados]
+        default: total_sessoes
+    Direcao:
+      name: direcao
+      in: query
+      description: Padrão `desc`, exceto para `nome`, que é `asc`.
+      schema: { type: string, enum: [asc, desc] }
+    Pagina:
+      name: pagina
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Tamanho:
+      name: tamanho
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+
+  responses:
+    ParametroInvalido:
+      description: Parâmetro com valor não aceito (`parametro_invalido`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    NaoAutenticado:
+      description: Sem sessão válida (`nao_autenticado`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    SemPermissao:
+      description: Perfil sem acesso à operação (`sem_permissao`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    NaoEncontrado:
+      description: Item ou importação inexistente (`item_nao_encontrado`, `importacao_nao_encontrada`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    Conflito:
+      description: Operação incompatível com o estado atual (`item_sem_responsavel`, `estado_invalido`, `importacao_em_andamento`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    Validacao:
+      description: Entrada inválida (`email_invalido`, `data_invalida`, `extensao_invalida`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+
+  schemas:
+    Erro:
+      type: object
+      required: [codigo, mensagem]
+      properties:
+        codigo: { type: string, examples: [item_sem_responsavel] }
+        mensagem: { type: string, description: Texto em português, pronto para exibir. }
+        detalhes:
+          type: array
+          items:
+            type: object
+            properties:
+              campo: { type: string }
+              mensagem: { type: string }
+
+    TipoItem: { type: string, enum: [Agente, Fluxo] }
+    Origem: { type: string, enum: [tenant, catalogo, fora_inventario] }
+    Recorte: { type: string, enum: [confirmado, recortado] }
+    StatusItem:
+      type: string
+      enum: [Available, Draft, Not activated, Sem cadastro]
+      description: Valor do arquivo; `Sem cadastro` para itens fora do inventário. A tela traduz.
+    Severidade: { type: string, enum: [alta, media, baixa] }
+    AlertaCodigo:
+      type: string
+      enum: [sem_dono, sp_sem_dono, consumo_alto, sem_uso, parado_90d, fora_inventario, sem_descricao, desativacao]
+    LacunaCodigo:
+      type: string
+      enum: [sem_sensibilidade, sem_uso_antigo, nome_repetido, sem_instrucoes]
+    CapacidadeCodigo:
+      type: string
+      enum: [codigo, imagens, sharepoint, arquivos, acoes]
+    TipoArquivoCodigo:
+      type: string
+      enum:
+        - inventario_agentes
+        - declarativos_agentes
+        - declarativos_usuarios
+        - declarativos_usuarios_agentes
+        - usuarios_ativos
+        - consumo_ambiente
+        - consumo_agente
+        - consumo_usuario
+        - classificacao_base360
+    StatusImportacao:
+      type: string
+      enum: [recebido, validando, aguardando_confirmacao, processando, concluido, rejeitado, cancelado, falhou]
+
+    FiltroDeLista:
+      type: object
+      description: |
+        Parâmetros de `GET /itens` que reproduzem a barra, incluindo o universo que ela conta
+        (por exemplo `origem: tenant`), para que o total da lista seja igual ao valor da barra.
+      additionalProperties: { type: string }
+      examples:
+        - { recorte: confirmado, uso: com }
+
+    Indicadores:
+      type: object
+      description: |
+        Números das consultas `kpis_*` de `banco/consultas.sql`. Um campo é nulo quando o arquivo
+        de que depende não tem importação ativa.
+      properties:
+        registros_inventario: { type: [integer, 'null'] }
+        catalogo_externo: { type: [integer, 'null'] }
+        internos: { type: [integer, 'null'], description: Criados por usuários do tenant. }
+        internos_rascunho: { type: [integer, 'null'] }
+        internos_com_uso: { type: [integer, 'null'] }
+        pct_internos_com_uso: { type: [number, 'null'] }
+        internos_sem_uso: { type: [integer, 'null'] }
+        pct_internos_sem_uso: { type: [number, 'null'] }
+        internos_usados_30d: { type: [integer, 'null'] }
+        internos_sem_dono: { type: [integer, 'null'] }
+        pct_internos_sem_dono: { type: [number, 'null'] }
+        donos_distintos: { type: [integer, 'null'] }
+        criados_no_ano: { type: [integer, 'null'] }
+        itens_consolidados: { type: [integer, 'null'], description: Total de linhas de `vw_item`. }
+        fora_do_inventario: { type: [integer, 'null'] }
+        confirmados_criterio_c: { type: [integer, 'null'] }
+        recortados: { type: [integer, 'null'] }
+        fluxos_power_automate: { type: [integer, 'null'] }
+        usuarios_ativos: { type: [integer, 'null'] }
+        sessoes: { type: [integer, 'null'] }
+        pct_sessoes_maior_usuario: { type: [number, 'null'] }
+        agentes_declarativos_ativos: { type: [integer, 'null'] }
+        respostas_declarativos: { type: [integer, 'null'] }
+        declarativos_com_um_usuario: { type: [integer, 'null'] }
+        creditos_faturados: { type: [number, 'null'] }
+        creditos_nao_faturados: { type: [number, 'null'] }
+        itens_com_consumo: { type: [integer, 'null'] }
+        itens_com_cobranca: { type: [integer, 'null'] }
+        pct_faturado_top3: { type: [number, 'null'] }
+        creditos_tenant: { type: [number, 'null'] }
+        pico_diario: { type: [number, 'null'] }
+        dia_do_pico: { type: [string, 'null'], format: date }
+        pct_pico_diario: { type: [number, 'null'] }
+
+    PlataformaLinha:
+      type: object
+      required: [plataforma, total, disponiveis, rascunhos, nao_ativados, com_uso, sem_dono, filtro]
+      properties:
+        plataforma: { type: string }
+        total: { type: integer }
+        disponiveis: { type: integer }
+        rascunhos: { type: integer }
+        nao_ativados: { type: integer }
+        com_uso: { type: integer }
+        sem_dono: { type: integer }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    CriacaoMensalLinha:
+      type: object
+      required: [mes, plataforma, agentes]
+      properties:
+        mes: { type: string, pattern: '^\d{4}-\d{2}$' }
+        plataforma: { type: string }
+        agentes: { type: integer }
+    FunilEtapa:
+      type: object
+      required: [ordem, etapa, agentes, filtro]
+      properties:
+        ordem: { type: integer }
+        etapa: { type: string }
+        agentes: { type: integer }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    CategoriaLinha:
+      type: object
+      required: [categoria, eficiencia_processos, assistente_pessoal, produtos_inteligentes, total, filtro]
+      properties:
+        categoria: { type: string }
+        eficiencia_processos: { type: integer }
+        assistente_pessoal: { type: integer }
+        produtos_inteligentes: { type: integer }
+        total: { type: integer }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    LacunaLinha:
+      type: object
+      required: [lacuna, agentes, pct, filtro]
+      properties:
+        lacuna: { type: string }
+        agentes: { type: integer }
+        pct: { type: number, description: Percentual sobre os criados no tenant. }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    CapacidadeLinha:
+      type: object
+      required: [codigo, capacidade, agentes, filtro]
+      properties:
+        codigo: { $ref: '#/components/schemas/CapacidadeCodigo' }
+        capacidade: { type: string }
+        agentes: { type: integer }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    AdocaoLinha:
+      type: object
+      required: [agent_id, nome, tipo_criador, usuarios, respostas, chave_item]
+      properties:
+        agent_id: { type: string }
+        nome: { type: [string, 'null'] }
+        tipo_criador: { type: [string, 'null'] }
+        usuarios: { type: integer }
+        respostas: { type: integer }
+        no_inventario: { type: boolean }
+        chave_item: { type: string, description: Chave para abrir a ficha. }
+    EmpresaLinha:
+      type: object
+      required: [empresa, agentes_criados, usuarios_ativos, sessoes, filtro]
+      properties:
+        empresa: { type: string }
+        agentes_criados: { type: integer }
+        usuarios_ativos: { type: integer }
+        sessoes: { type: integer }
+        filtro: { $ref: '#/components/schemas/FiltroDeLista' }
+    ConsumoDiaLinha:
+      type: object
+      required: [data_uso, pre_pago, pay_as_you_go]
+      properties:
+        data_uso: { type: string, format: date }
+        pre_pago: { type: number }
+        pay_as_you_go: { type: number }
+    ConsumoGrupoLinha:
+      type: object
+      required: [nome, faturados, nao_faturados, agentes]
+      properties:
+        nome: { type: string, description: Modelo de IA ou recurso cobrado. }
+        faturados: { type: number }
+        nao_faturados: { type: number }
+        agentes: { type: integer }
+    ConsumoAgenteLinha:
+      type: object
+      required: [agente, agent_id, faturados, nao_faturados]
+      properties:
+        pos: { type: integer }
+        agente: { type: [string, 'null'] }
+        agent_id: { type: string }
+        chave_item: { type: [string, 'null'], description: Chave do item correspondente em `vw_item`, para abrir a ficha. }
+        ambiente: { type: [string, 'null'] }
+        faturados: { type: number }
+        nao_faturados: { type: number }
+    ConsumoAmbienteLinha:
+      type: object
+      required: [ambiente, pre_pago, pay_as_you_go]
+      properties:
+        ambiente: { type: string }
+        pre_pago: { type: number }
+        pay_as_you_go: { type: number }
+
+    FonteSituacao:
+      type: object
+      required: [tipo_arquivo, nome, situacao]
+      properties:
+        tipo_arquivo: { $ref: '#/components/schemas/TipoArquivoCodigo' }
+        nome: { type: string }
+        situacao: { $ref: '#/components/schemas/SituacaoFonte' }
+        data_referencia: { type: [string, 'null'], format: date }
+    SituacaoFonte:
+      type: string
+      enum: [carregado, carregado_com_aviso, nao_enviado, desatualizado]
+
+    Painel:
+      type: object
+      required: [data_referencia, indicadores, graficos, fontes]
+      properties:
+        data_referencia: { type: [string, 'null'], format: date, description: Data de referência do inventário ativo. }
+        indicadores: { $ref: '#/components/schemas/Indicadores' }
+        graficos:
+          type: object
+          required:
+            - plataformas
+            - criacao_mensal
+            - funil
+            - categorias
+            - lacunas
+            - capacidades
+            - adocao_top
+            - empresas
+            - consumo_diario
+            - consumo_por_modelo
+            - consumo_por_recurso
+          properties:
+            plataformas: { type: array, items: { $ref: '#/components/schemas/PlataformaLinha' } }
+            criacao_mensal: { type: array, items: { $ref: '#/components/schemas/CriacaoMensalLinha' } }
+            funil: { type: array, items: { $ref: '#/components/schemas/FunilEtapa' } }
+            categorias: { type: array, items: { $ref: '#/components/schemas/CategoriaLinha' } }
+            lacunas: { type: array, items: { $ref: '#/components/schemas/LacunaLinha' } }
+            capacidades: { type: array, items: { $ref: '#/components/schemas/CapacidadeLinha' } }
+            adocao_top: { type: array, items: { $ref: '#/components/schemas/AdocaoLinha' } }
+            empresas: { type: array, items: { $ref: '#/components/schemas/EmpresaLinha' } }
+            consumo_diario: { type: array, items: { $ref: '#/components/schemas/ConsumoDiaLinha' } }
+            consumo_por_modelo: { type: array, items: { $ref: '#/components/schemas/ConsumoGrupoLinha' } }
+            consumo_por_recurso: { type: array, items: { $ref: '#/components/schemas/ConsumoGrupoLinha' } }
+        fontes:
+          type: array
+          description: Uma entrada por tipo de arquivo.
+          items: { $ref: '#/components/schemas/FonteSituacao' }
+
+    TemaOrigem:
+      type: object
+      required: [tema, indicadores, criacao_mensal, plataformas, recentes]
+      properties:
+        tema: { type: string, const: origem }
+        indicadores: { $ref: '#/components/schemas/Indicadores' }
+        criacao_mensal: { type: array, items: { $ref: '#/components/schemas/CriacaoMensalLinha' } }
+        plataformas: { type: array, items: { $ref: '#/components/schemas/PlataformaLinha' } }
+        recentes:
+          type: array
+          description: Os oito itens criados mais recentemente.
+          items: { $ref: '#/components/schemas/ItemResumo' }
+    TemaClassificacao:
+      type: object
+      required: [tema, indicadores, funil, categorias]
+      properties:
+        tema: { type: string, const: classificacao }
+        indicadores: { $ref: '#/components/schemas/Indicadores' }
+        funil: { type: array, items: { $ref: '#/components/schemas/FunilEtapa' } }
+        categorias: { type: array, items: { $ref: '#/components/schemas/CategoriaLinha' } }
+    TemaAdocao:
+      type: object
+      required: [tema, indicadores, adocao_top, empresas, mais_sessoes]
+      properties:
+        tema: { type: string, const: adocao }
+        indicadores: { $ref: '#/components/schemas/Indicadores' }
+        adocao_top: { type: array, items: { $ref: '#/components/schemas/AdocaoLinha' } }
+        empresas: { type: array, items: { $ref: '#/components/schemas/EmpresaLinha' } }
+        mais_sessoes:
+          type: array
+          description: Os oito itens com mais sessões.
+          items: { $ref: '#/components/schemas/ItemResumo' }
+    TemaConsumo:
+      type: object
+      required: [tema, indicadores, consumo_diario, dias_maior_consumo, top_agentes, por_modelo, por_recurso]
+      properties:
+        tema: { type: string, const: consumo }
+        indicadores: { $ref: '#/components/schemas/Indicadores' }
+        consumo_diario: { type: array, items: { $ref: '#/components/schemas/ConsumoDiaLinha' } }
+        dias_maior_consumo:
+          type: array
+          description: Os trinta dias de maior consumo, para a caixa de seleção do quadro de detalhe.
+          items:
+            type: object
+            required: [data_uso, total]
+            properties:
+              data_uso: { type: string, format: date }
+              total: { type: number }
+        top_agentes:
+          type: array
+          description: Os doze agentes com mais créditos faturados.
+          items: { $ref: '#/components/schemas/ConsumoAgenteLinha' }
+        por_modelo: { type: array, items: { $ref: '#/components/schemas/ConsumoGrupoLinha' } }
+        por_recurso: { type: array, items: { $ref: '#/components/schemas/ConsumoGrupoLinha' } }
+
+    ConsumoDetalhe:
+      type: object
+      required: [tipo, valor]
+      properties:
+        tipo: { type: string, enum: [dia, modelo, recurso] }
+        valor: { type: string }
+        ambientes:
+          type: array
+          description: Preenchido quando `tipo=dia`.
+          items: { $ref: '#/components/schemas/ConsumoAmbienteLinha' }
+        agentes:
+          type: array
+          description: Preenchido quando `tipo=modelo` ou `tipo=recurso`.
+          items: { $ref: '#/components/schemas/ConsumoAgenteLinha' }
+
+    ItemResumo:
+      type: object
+      required: [chave_item, tipo, origem, plataforma, status, usuarios_ativos, total_sessoes, creditos_faturados, alertas]
+      properties:
+        chave_item: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoItem' }
+        origem: { $ref: '#/components/schemas/Origem' }
+        nome: { type: [string, 'null'] }
+        plataforma: { type: string }
+        status: { $ref: '#/components/schemas/StatusItem' }
+        empresa: { type: [string, 'null'], description: Domínio do e-mail do responsável. }
+        fornecedor: { type: [string, 'null'], description: Para itens de catálogo. }
+        criado_em: { type: [string, 'null'], format: date-time }
+        ultimo_uso: { type: [string, 'null'], format: date }
+        dias_sem_uso: { type: [integer, 'null'] }
+        usuarios_ativos: { type: integer }
+        total_sessoes: { type: integer }
+        creditos_faturados: { type: number }
+        alertas:
+          type: array
+          items: { $ref: '#/components/schemas/AlertaCodigo' }
+    PaginaItens:
+      type: object
+      required: [itens, total, pagina, tamanho]
+      properties:
+        itens: { type: array, items: { $ref: '#/components/schemas/ItemResumo' } }
+        total: { type: integer }
+        pagina: { type: integer }
+        tamanho: { type: integer }
+
+    OpcaoFiltro:
+      type: object
+      required: [valor, total]
+      properties:
+        valor: { type: string }
+        rotulo: { type: string, description: Texto de exibição, quando diferente do valor. }
+        total: { type: integer }
+    FiltrosItens:
+      type: object
+      required: [tipos, plataformas, status, empresas, categorias, alertas]
+      properties:
+        tipos: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+        plataformas: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+        status: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+        empresas: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+        categorias: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+        alertas: { type: array, items: { $ref: '#/components/schemas/OpcaoFiltro' } }
+
+    AlertaResumo:
+      type: object
+      required: [codigo, nome, severidade, regra, total]
+      properties:
+        codigo: { $ref: '#/components/schemas/AlertaCodigo' }
+        nome: { type: string }
+        severidade: { $ref: '#/components/schemas/Severidade' }
+        regra: { type: string, description: Texto da regra, em português. }
+        total: { type: integer }
+    AlertaDoItem:
+      type: object
+      required: [codigo, nome, severidade, regra]
+      properties:
+        codigo: { $ref: '#/components/schemas/AlertaCodigo' }
+        nome: { type: string }
+        severidade: { $ref: '#/components/schemas/Severidade' }
+        regra: { type: string }
+
+    Evento:
+      type: object
+      required: [id, tipo, descricao, autor, criado_em]
+      properties:
+        id: { type: integer }
+        tipo:
+          type: string
+          enum: [responsavel_definido, revisao_solicitada, desativacao_marcada, desativacao_desfeita]
+        descricao: { type: string }
+        autor: { type: string }
+        criado_em: { type: string, format: date-time }
+
+    ItemFicha:
+      type: object
+      description: Não inclui o texto das instruções do agente; só `capacidades.tem_instrucoes`.
+      required:
+        - chave_item
+        - tipo
+        - origem
+        - plataforma
+        - status
+        - tem_dono
+        - usuarios_ativos
+        - total_sessoes
+        - creditos_faturados
+        - creditos_nao_faturados
+        - capacidades
+        - classificacao
+        - marcado_desativacao
+        - alertas
+        - historico
+      properties:
+        chave_item: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoItem' }
+        origem: { $ref: '#/components/schemas/Origem' }
+        nome: { type: [string, 'null'] }
+        plataforma: { type: string }
+        status: { $ref: '#/components/schemas/StatusItem' }
+        title_id: { type: [string, 'null'] }
+        bot_id: { type: [string, 'null'] }
+        environment_id: { type: [string, 'null'] }
+        environment_nome: { type: [string, 'null'] }
+        canais: { type: array, items: { type: string } }
+        criado_em: { type: [string, 'null'], format: date-time }
+        modificado_em: { type: [string, 'null'], format: date-time }
+        fornecedor: { type: [string, 'null'] }
+        responsavel_email: { type: [string, 'null'] }
+        responsavel_origem:
+          type: [string, 'null']
+          enum: [portal, inventario, consumo, null]
+          description: '`consumo`: principal usuário no relatório de consumo, não necessariamente o dono.'
+        empresa: { type: [string, 'null'] }
+        tem_dono: { type: boolean }
+        usuarios_compartilhados: { type: [integer, 'null'] }
+        ultimo_uso: { type: [string, 'null'], format: date }
+        dias_sem_uso: { type: [integer, 'null'] }
+        usuarios_ativos: { type: integer }
+        total_sessoes: { type: integer }
+        creditos_faturados: { type: number }
+        creditos_nao_faturados: { type: number }
+        capacidades:
+          type: object
+          required:
+            - le_sharepoint_onedrive
+            - qtd_itens_sharepoint
+            - usa_code_interpreter
+            - gera_imagens
+            - tem_arquivos
+            - qtd_arquivos
+            - tem_custom_actions
+            - custom_actions
+            - tem_instrucoes
+          properties:
+            le_sharepoint_onedrive: { type: boolean }
+            qtd_itens_sharepoint: { type: integer }
+            usa_code_interpreter: { type: boolean }
+            gera_imagens: { type: boolean }
+            tem_arquivos: { type: boolean }
+            qtd_arquivos: { type: integer }
+            tem_custom_actions: { type: boolean }
+            custom_actions:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  description: { type: [string, 'null'] }
+            tem_instrucoes: { type: boolean }
+        classificacao:
+          type: object
+          required: [recorte]
+          properties:
+            categoria: { type: [string, 'null'] }
+            eixo_valor: { type: [string, 'null'] }
+            confianca_categoria: { type: [string, 'null'] }
+            recorte: { $ref: '#/components/schemas/Recorte' }
+            sensibilidade: { type: [string, 'null'] }
+        descricao: { type: [string, 'null'] }
+        marcado_desativacao: { type: boolean }
+        alertas: { type: array, items: { $ref: '#/components/schemas/AlertaDoItem' } }
+        historico:
+          type: array
+          description: Do mais recente para o mais antigo.
+          items: { $ref: '#/components/schemas/Evento' }
+        data_referencia: { type: [string, 'null'], format: date }
+
+    ResponsavelEntrada:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        observacao: { type: string, maxLength: 500 }
+    RevisaoEntrada:
+      type: object
+      properties:
+        observacao: { type: string, maxLength: 500 }
+    DesativacaoEntrada:
+      type: object
+      required: [marcado]
+      properties:
+        marcado: { type: boolean }
+        observacao: { type: string, maxLength: 500 }
+
+    Aviso:
+      type: object
+      required: [codigo, mensagem, exige_confirmacao]
+      properties:
+        codigo:
+          type: string
+          enum:
+            - linhas_rejeitadas
+            - data_dia_mes_trocados
+            - arquivo_repetido
+            - data_referencia_anterior
+            - sensibilidade_vazia
+            - consumo_sem_usuario
+        mensagem: { type: string }
+        linhas: { type: [integer, 'null'], description: Quantidade de linhas afetadas. }
+        exige_confirmacao: { type: boolean }
+    LinhaRejeitada:
+      type: object
+      required: [linha, motivo]
+      properties:
+        linha: { type: integer, description: Número da linha no arquivo. }
+        motivo: { type: string, description: Sem o conteúdo da linha. }
+    Importacao:
+      type: object
+      required: [id, tipo_arquivo, nome_arquivo, tamanho_bytes, data_referencia, status, ativa, avisos, erros, enviado_por, enviado_em]
+      properties:
+        id: { type: string, format: uuid }
+        tipo_arquivo:
+          oneOf:
+            - $ref: '#/components/schemas/TipoArquivoCodigo'
+            - type: 'null'
+          description: Nulo enquanto o tipo não foi detectado ou quando o arquivo não foi reconhecido.
+        nome_arquivo: { type: string }
+        tamanho_bytes: { type: integer }
+        sha256: { type: string }
+        data_referencia: { type: string, format: date }
+        periodo_inicio: { type: [string, 'null'], format: date }
+        periodo_fim: { type: [string, 'null'], format: date }
+        status: { $ref: '#/components/schemas/StatusImportacao' }
+        motivo_rejeicao:
+          type: [string, 'null']
+          enum: [tipo_nao_reconhecido, tipo_divergente, arquivo_vazio, muitas_linhas_rejeitadas, bloco_json_ausente, null]
+        mensagem: { type: [string, 'null'], description: Explicação em português do estado atual, quando houver. }
+        ativa: { type: boolean }
+        linhas_lidas: { type: [integer, 'null'] }
+        linhas_importadas: { type: [integer, 'null'] }
+        linhas_rejeitadas: { type: [integer, 'null'] }
+        avisos: { type: array, items: { $ref: '#/components/schemas/Aviso' } }
+        erros:
+          type: array
+          description: Amostra de até 100 linhas rejeitadas.
+          items: { $ref: '#/components/schemas/LinhaRejeitada' }
+        enviado_por: { type: string }
+        enviado_em: { type: string, format: date-time }
+        processado_em: { type: [string, 'null'], format: date-time }
+    PaginaImportacoes:
+      type: object
+      required: [itens, total, pagina, tamanho]
+      properties:
+        itens: { type: array, items: { $ref: '#/components/schemas/Importacao' } }
+        total: { type: integer }
+        pagina: { type: integer }
+        tamanho: { type: integer }
+    TipoArquivo:
+      type: object
+      required: [tipo_arquivo, nome, descricao, extensoes, assinatura, situacao]
+      properties:
+        tipo_arquivo: { $ref: '#/components/schemas/TipoArquivoCodigo' }
+        nome: { type: string, examples: [Inventário de agentes] }
+        descricao: { type: string }
+        extensoes: { type: array, items: { type: string }, examples: [['.csv']] }
+        assinatura:
+          type: array
+          description: Colunas que identificam o tipo pelo cabeçalho. Vazia para o HTML de classificação.
+          items: { type: string }
+        situacao: { $ref: '#/components/schemas/SituacaoFonte' }
+        importacao_ativa:
+          oneOf:
+            - $ref: '#/components/schemas/Importacao'
+            - type: 'null'

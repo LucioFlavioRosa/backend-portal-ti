@@ -1,0 +1,5 @@
+﻿User Id,User Email,Agent Id,Agent Name,Billable credit used,Credits used,M365 Copilot Licensed
+0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c,carla.dias@exemplo.com.br,bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb,Agente de Obras,6025.5,6335.5,False
+0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a,ana.souza@exemplo.com.br,cccccccc-cccc-4ccc-8ccc-cccccccccccc,Resumir e-mails não lidos,0,45,True
+00000000-0000-0000-0000-000000000000,,dddddddd-dddd-4ddd-8ddd-dddddddddddd,Agente sem cadastro,10,10,False
+0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a,ana.souza@exemplo.com.br,aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa,Bot de Atendimento,0,120,True

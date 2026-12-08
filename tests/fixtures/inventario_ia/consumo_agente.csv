@@ -1,0 +1,7 @@
+﻿Agent Name,Agent Id,Product,AI Feature/Billable Feature,Billed credit,Non-billed credit,Channel,Knowledge Sources,Tool Used,LLM Model,Scenario Name,Environment Id,Environment Name
+Agente de Obras,bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb,Copilot Studio,Text and generative AI tools (premium),6000.5,310,Teams,,,gpt-5-2025-08-07,,22222222-2222-4222-8222-222222222222,Projeto Obras-Hml
+Agente de Obras,bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb,Copilot Studio,Classic answer,25,0,Teams,,,,,22222222-2222-4222-8222-222222222222,Projeto Obras-Hml
+Bot de Atendimento,aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa,Copilot Studio,Agent action,0,120,Teams,,Abrir chamado,,,Default-11111111-1111-4111-8111-111111111111,Empresa Exemplo S.A. (default)
+Resumir e-mails não lidos,cccccccc-cccc-4ccc-8ccc-cccccccccccc,Power Automate,Generative Actions,0,40,,,,,,,
+Resumir e-mails não lidos,cccccccc-cccc-4ccc-8ccc-cccccccccccc,Power Automate,Agent action,0,5,,,,,,,
+Agente sem cadastro,dddddddd-dddd-4ddd-8ddd-dddddddddddd,Copilot Studio,Process Agent,10,0,Teams,,,,,Default-11111111-1111-4111-8111-111111111111,Empresa Exemplo S.A. (default)

@@ -376,3 +376,20 @@ Plataforma) a owner: o owner precisa dos tipos para cadastrar identificadores no
 ativo; o comum continua sem acesso. Na ficha, `permissoes.*` vem todo `false` para quem não edita, e `/api/eu` traz
 `bandeiras.registra_ativo` calculado (owner de algum ativo ou superusuário).
 
+
+## Inventário de Agentes de IA
+
+O contrato do pacote está em `inventario-ia/contrato/openapi.yaml` e o resumo em
+`inventario-ia/07-api.md`. No portal, as rotas ficam sob `/api/inventario-ia`, com o formato de
+erro desta página e a coluna "Quem" de `PERFIS-E-PERMISSOES.md` §7; as diferenças estão em
+`PENDENCIAS.md` (IA-V2 a IA-V7). Cada etapa (IA-3 a IA-6) acrescenta aqui a tabela das rotas que
+entrega, no mesmo PR.
+
+| Grupo | Rotas | Quem | Etapa |
+|---|---|---|---|
+| Importações | `GET /tipos`, `POST /importacoes`, `GET /importacoes`, `GET /importacoes/{id}`, `POST .../confirmacao`, `POST .../cancelamento`, `POST .../ativacao`, `GET .../arquivo` | `importa_agentes_ia` | IA-3 |
+| Painel | `GET /painel`, `GET /painel/temas/{tema}`, `GET /consumo/detalhe` | `le_inventario` | IA-4 |
+| Itens e alertas | `GET /itens`, `GET /itens/filtros`, `GET /itens/exportacao`, `GET /itens/{chave}`, `GET /alertas` | `le_inventario` | IA-5 |
+| Governança | `PUT /itens/{chave}/responsavel`, `POST /itens/{chave}/revisoes`, `PUT /itens/{chave}/desativacao` | `governa_agentes_ia` | IA-6 |
+
+Nenhuma resposta traz o texto das instruções dos agentes (CA-19).
