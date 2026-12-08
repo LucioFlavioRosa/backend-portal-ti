@@ -155,15 +155,6 @@ def _tipo_do_texto(texto: str) -> str:
     raise ArquivoRecusado("tipo_nao_reconhecido")
 
 
-def detectar_tipo(conteudo: bytes) -> str:
-    """Descobre o tipo do arquivo pelo conteúdo (cabeçalho do CSV, bloco do HTML, assinatura).
-
-    Raises:
-        ArquivoRecusado: `tipo_nao_reconhecido`, nenhum tipo casa com o conteúdo.
-    """
-    return _tipo_do_texto(_decodificar(conteudo))
-
-
 def _registros_csv(texto: str) -> Iterator[tuple[int, dict | str]]:
     """(número do registro, valores por coluna, ou o motivo da rejeição) de cada linha.
 

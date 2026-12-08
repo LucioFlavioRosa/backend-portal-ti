@@ -20,7 +20,6 @@ from app.dominio import conversoes_do_inventario_ia as conv
 from app.dominio.leitura_do_inventario_ia import (
     ArquivoRecusado,
     avaliar,
-    detectar_tipo,
     ler,
 )
 
@@ -86,7 +85,7 @@ def test_os_numeros_de_cada_arquivo_batem_com_o_esperado(arquivo):
 
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda f: f.stem)
 def test_o_tipo_sai_do_conteudo_e_nao_do_nome(arquivo):
-    assert detectar_tipo(arquivo.read_bytes()) == arquivo.stem
+    assert ler(arquivo.read_bytes()).tipo == arquivo.stem
 
 
 def test_colunas_fora_de_ordem_e_a_mais_nao_mudam_o_tipo():
@@ -94,8 +93,9 @@ def test_colunas_fora_de_ordem_e_a_mais_nao_mudam_o_tipo():
         "Extra,Last Activity Date,Total Sessions,Total Agents Used,User Principal Name",
         "x,24/11/2026 14:56:16,3,1,pessoa@exemplo.invalid",
     )
-    assert detectar_tipo(conteudo) == "usuarios_ativos"
-    assert ler(conteudo).linhas[0]["sessoes"] == 3
+    lido = ler(conteudo)
+    assert lido.tipo == "usuarios_ativos"
+    assert lido.linhas[0]["sessoes"] == 3
 
 
 def test_declarativos_por_usuario_e_agente_vem_antes_do_por_agente():
@@ -143,7 +143,6 @@ def test_html_com_o_bloco_sem_o_tipo_json_e_base360_sem_bloco():
         b'<!DOCTYPE html><script id="mainData">[]</script>'
         b'<script id="cutData" type="application/json">[]</script>'
     )
-    assert detectar_tipo(conteudo) == "classificacao_base360"
     with pytest.raises(ArquivoRecusado) as recusa:
         ler(conteudo)
     assert recusa.value.motivo == "bloco_json_ausente"
