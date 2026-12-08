@@ -32,6 +32,7 @@ from app.api.sessao_antes_do_corpo import SessaoAntesDoCorpoMiddleware
 from app.banco import (  # noqa: F401
     tabelas_acesso,
     tabelas_ativos,
+    tabelas_inventario_ia,
     tabelas_organizacao,
     tabelas_vocabulario,
 )

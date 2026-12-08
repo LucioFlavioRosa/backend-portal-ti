@@ -513,6 +513,12 @@ O desenho está em `inventario-ia/04-modelo-de-dados.md` e o DDL de referência 
   ou cancelada, retenção). O registro da importação não se apaga (IA-V9) e `ia_agente_evento` é
   trilha: os dois só com `select` e `insert` (mais o `update` da importação);
 - `ia_agente_governanca` ganha `versao` (IA-V6);
+- quem enviou, definiu, marcou ou registrou é a conta do portal (`uuid` em `usuario`), não o
+  e-mail (IA-V14);
+- os limites da visão `ia_item` vêm de `ia_limite(codigo, padrao)`, que lê
+  `inventario_ia.<codigo>` da transação e cai no padrão do pacote (IA-V8);
+- `ia_inventario_atual` repete as colunas da carga, `instrucoes` incluída: quem lê para a API usa
+  `ia_item`, que só traz `tem_instrucoes` (IA-D3);
 - as bandeiras `papel.governa_agentes_ia` e `papel.importa_agentes_ia`, verdadeiras só no
   superusuário (`PERFIS-E-PERMISSOES.md` §7).
 
