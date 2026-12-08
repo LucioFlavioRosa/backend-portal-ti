@@ -9,7 +9,7 @@ O pacote veio de fora do portal e foi copiado como chegou. **Onde ele diverge do
 vale o portal**, e cada divergência está em `../PENDENCIAS.md`, seção *Inventário de Agentes de
 IA*. Os documentos do portal apontam para cá: `../API.md`, `../MODELO-DE-DADOS.md`,
 `../REGRAS-DE-NEGOCIO.md` §16, `../PERFIS-E-PERMISSOES.md` §7, `../PLANO-DE-TESTES.md` §3.16 e
-`../PLANO-DE-ENTREGA.md` (etapas IA-1 a IA-9).
+`../PLANO-DE-ENTREGA.md` (etapas IA-0 a IA-9).
 
 ## Ordem de leitura
 

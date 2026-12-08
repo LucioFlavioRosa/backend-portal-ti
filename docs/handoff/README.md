@@ -46,6 +46,8 @@ referencias/
   vocabularios.json          naturezas, gestões, camadas, hospedagens, radar etc.
   regras-do-prototipo.js     o código das funções de regra do protótipo
   mapa-de-capabilities.json  as 103 funções de negócio (fonte: mapa de processos Aegea)
+inventario-ia/               a especificação do Inventário de Agentes de IA, um módulo à parte,
+                             com a própria ordem de leitura (inventario-ia/README.md)
 ```
 
 **Hierarquia das fontes, quando discordarem:**

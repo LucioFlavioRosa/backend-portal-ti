@@ -376,7 +376,6 @@ Plataforma) a owner: o owner precisa dos tipos para cadastrar identificadores no
 ativo; o comum continua sem acesso. Na ficha, `permissoes.*` vem todo `false` para quem não edita, e `/api/eu` traz
 `bandeiras.registra_ativo` calculado (owner de algum ativo ou superusuário).
 
-
 ## Inventário de Agentes de IA
 
 O contrato do pacote está em `inventario-ia/contrato/openapi.yaml` e o resumo em

@@ -499,6 +499,7 @@ importacao_da_varredura (
 index (simulada_em desc)
 papel.importa_varredura boolean        -- só a Plataforma
 ```
+
 ## 11. Inventário de Agentes de IA (0040)
 
 O desenho está em `inventario-ia/04-modelo-de-dados.md` e o DDL de referência em

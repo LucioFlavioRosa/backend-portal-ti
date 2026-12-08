@@ -325,7 +325,8 @@ O dia em que o export foi tirado. Os cálculos de tempo do módulo partem da dat
 inventário ativo, nunca da data de hoje.
 
 **Recorte (critério C)**:
-`confirmado` ou `recortado`, pela classificação do painel Base360 ou, sem ela, pela regra
+`confirmado` ou `recortado`. O critério C, do painel Base360, confirma o agente que tem ao mesmo
+tempo evidência de ambiente do tenant e de criação interna; sem o arquivo do Base360, vale a regra
 simplificada.
 
 **Alerta de governança**:

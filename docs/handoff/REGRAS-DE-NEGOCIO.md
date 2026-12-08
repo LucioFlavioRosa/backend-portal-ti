@@ -1149,6 +1149,7 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 - **Histórico:** não se apaga. Guarda quem simulou e quando, quem aplicou e quando, as contagens e
   os dois relatórios, que podem ser baixados. Falha inesperada num ativo sai com frase fixa: a
   exceção, que pode trazer SQL e parâmetros, fica só no log.
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem
