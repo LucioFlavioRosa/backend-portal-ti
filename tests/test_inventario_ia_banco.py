@@ -185,6 +185,7 @@ def test_os_creditos_da_lista_somam_o_relatorio_por_agente(carregado):
 def test_os_limites_das_regras_mudam_pela_transacao(carregado):
     """IA-D12: o padrão é o do pacote, e a aplicação troca na transação."""
     assert _um(carregado, "select count(*) filter (where al_consumo_alto) from ia_item") == 1
+    antigos = _um(carregado, "select count(*) filter (where la_sem_uso_antigo) from ia_item")
     carregado.execute(text("select set_config('inventario_ia.consumo_alto', '100000', true)"))
     # Com 1 dia, o uso de 20/11 também fica parado em 24/11.
     carregado.execute(text("select set_config('inventario_ia.dias_parado', '1', true)"))
@@ -193,6 +194,9 @@ def test_os_limites_das_regras_mudam_pela_transacao(carregado):
         _um(carregado, "select count(*) filter (where al_parado_90d) from ia_item")
         > (ESPERADO["alertas"]["parado_90d"])
     )
+    # A lacuna "sem uso e criado há mais de 90 dias" é fixa (91 dias), não segue o limite.
+    assert antigos == 2
+    assert _um(carregado, "select count(*) filter (where la_sem_uso_antigo) from ia_item") == 2
 
 
 def test_sem_inventario_ativo_nada_e_do_tenant(sessao):
@@ -287,7 +291,7 @@ def test_nenhuma_visao_mostra_as_instrucoes(sessao):
         text(
             "select c.table_name, c.column_name from information_schema.columns c "
             "join information_schema.views v using (table_schema, table_name) "
-            "where c.table_schema = 'public' and c.table_name like 'ia\_%'"
+            r"where c.table_schema = 'public' and c.table_name like 'ia\_%'"
         )
     ).all()
     assert {tabela for tabela, _ in colunas} == {
