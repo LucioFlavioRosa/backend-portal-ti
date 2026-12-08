@@ -1,0 +1,1000 @@
+{
+ "descricao": "Resultado esperado ao importar os arquivos desta pasta com data_referencia = 2026-11-24 e rodar banco/consultas.sql. Dados totalmente fictícios.",
+ "parametros": {
+  "consumo_dia_por_ambiente": {
+   "dia": "2026-11-03"
+  },
+  "consumo_agentes_de_um_modelo": {
+   "modelo": "gpt-5-2025-08-07"
+  },
+  "inventario_lista": {
+   "origem": "tenant",
+   "uso": "com"
+  },
+  "_nota": "Em inventario_lista, os filtros não citados ficam nulos."
+ },
+ "arquivos": {
+  "classificacao_base360": {
+   "linhas_importadas": 9,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    null,
+    null
+   ]
+  },
+  "consumo_agente": {
+   "linhas_importadas": 6,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    null,
+    null
+   ]
+  },
+  "consumo_ambiente": {
+   "linhas_importadas": 5,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    "2026-10-31",
+    "2026-11-04"
+   ]
+  },
+  "consumo_usuario": {
+   "linhas_importadas": 4,
+   "linhas_rejeitadas": 0,
+   "avisos": [
+    {
+     "codigo": "consumo_sem_usuario",
+     "linhas": 1
+    }
+   ],
+   "periodo": [
+    null,
+    null
+   ]
+  },
+  "declarativos_agentes": {
+   "linhas_importadas": 4,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    "2026-10-28",
+    "2026-11-24"
+   ]
+  },
+  "declarativos_usuarios": {
+   "linhas_importadas": 3,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    "2026-10-28",
+    "2026-11-24"
+   ]
+  },
+  "declarativos_usuarios_agentes": {
+   "linhas_importadas": 4,
+   "linhas_rejeitadas": 0,
+   "avisos": [],
+   "periodo": [
+    "2026-10-28",
+    "2026-11-24"
+   ]
+  },
+  "inventario_agentes": {
+   "linhas_importadas": 8,
+   "linhas_rejeitadas": 0,
+   "avisos": [
+    {
+     "codigo": "sensibilidade_vazia",
+     "linhas": 8
+    }
+   ],
+   "periodo": [
+    "2025-03-01",
+    "2026-11-10"
+   ]
+  },
+  "usuarios_ativos": {
+   "linhas_importadas": 4,
+   "linhas_rejeitadas": 1,
+   "avisos": [
+    {
+     "codigo": "data_dia_mes_trocados",
+     "linhas": 2
+    }
+   ],
+   "periodo": [
+    "2026-10-28",
+    "2026-11-24"
+   ]
+  }
+ },
+ "itens": {
+  "total": 11,
+  "fluxos": 1,
+  "fora": 3,
+  "chaves_distintas": 11
+ },
+ "kpis_inventario": {
+  "registros_inventario": 8,
+  "catalogo_externo": 2,
+  "internos": 6,
+  "internos_rascunho": 2,
+  "internos_com_uso": 3,
+  "internos_sem_uso": 3,
+  "internos_usados_30d": 2,
+  "internos_sem_dono": 2,
+  "donos_distintos": 3,
+  "criados_no_ano": 6,
+  "fora_do_inventario": 3,
+  "confirmados_criterio_c": 4
+ },
+ "kpis_uso": {
+  "usuarios_ativos": 4,
+  "sessoes": 100,
+  "pct_sessoes_maior_usuario": 55.0,
+  "datas_corrigidas": 2
+ },
+ "kpis_declarativos": {
+  "agentes_ativos": 4,
+  "respostas": 3848,
+  "com_um_usuario": 2
+ },
+ "kpis_consumo": {
+  "creditos_faturados": 6035.5,
+  "creditos_nao_faturados": 475.0,
+  "itens_com_consumo": 4,
+  "itens_com_cobranca": 2,
+  "pct_faturado_top3": 100.0
+ },
+ "kpis_consumo_tenant": {
+  "creditos_tenant": 6175.8,
+  "pico_diario": 5920.5,
+  "dia_do_pico": "2026-11-03",
+  "pct_pico_diario": 95.9
+ },
+ "plataformas": [
+  {
+   "plataforma": "Agent Builder in Microsoft 365 Copilot",
+   "total": 3,
+   "disponiveis": 1,
+   "rascunhos": 2,
+   "nao_ativados": 0,
+   "com_uso": 1,
+   "sem_dono": 1
+  },
+  {
+   "plataforma": "Catálogo",
+   "total": 2,
+   "disponiveis": 1,
+   "rascunhos": 0,
+   "nao_ativados": 1,
+   "com_uso": 1,
+   "sem_dono": 0
+  },
+  {
+   "plataforma": "Copilot Studio",
+   "total": 2,
+   "disponiveis": 2,
+   "rascunhos": 0,
+   "nao_ativados": 0,
+   "com_uso": 2,
+   "sem_dono": 1
+  },
+  {
+   "plataforma": "SharePoint",
+   "total": 1,
+   "disponiveis": 1,
+   "rascunhos": 0,
+   "nao_ativados": 0,
+   "com_uso": 0,
+   "sem_dono": 0
+  }
+ ],
+ "criacao_mensal": [
+  {
+   "mes": "2025-03",
+   "plataforma": "Catálogo",
+   "agentes": 1
+  },
+  {
+   "mes": "2025-09",
+   "plataforma": "Copilot Studio",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-03",
+   "plataforma": "Agent Builder in Microsoft 365 Copilot",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-06",
+   "plataforma": "Agent Builder in Microsoft 365 Copilot",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-08",
+   "plataforma": "SharePoint",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-09",
+   "plataforma": "Copilot Studio",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-10",
+   "plataforma": "Catálogo",
+   "agentes": 1
+  },
+  {
+   "mes": "2026-11",
+   "plataforma": "Agent Builder in Microsoft 365 Copilot",
+   "agentes": 1
+  }
+ ],
+ "funil": [
+  {
+   "ordem": 1,
+   "etapa": "Itens consolidados (inventário + relatórios)",
+   "agentes": 11
+  },
+  {
+   "ordem": 2,
+   "etapa": "Registros no inventário do tenant",
+   "agentes": 8
+  },
+  {
+   "ordem": 3,
+   "etapa": "Criados por usuários do tenant",
+   "agentes": 6
+  },
+  {
+   "ordem": 4,
+   "etapa": "Confirmados pelo critério C",
+   "agentes": 4
+  },
+  {
+   "ordem": 5,
+   "etapa": "Confirmados com uso registrado",
+   "agentes": 2
+  },
+  {
+   "ordem": 6,
+   "etapa": "Confirmados com consumo de créditos",
+   "agentes": 1
+  }
+ ],
+ "categorias": [
+  {
+   "categoria": "Sistemas de Conhecimento (RAG)",
+   "eficiencia_processos": 3,
+   "assistente_pessoal": 0,
+   "produtos_inteligentes": 0,
+   "total": 3
+  },
+  {
+   "categoria": "Geração de Conteúdo",
+   "eficiencia_processos": 0,
+   "assistente_pessoal": 1,
+   "produtos_inteligentes": 0,
+   "total": 1
+  }
+ ],
+ "lacunas": [
+  {
+   "lacuna": "Sem rótulo de sensibilidade",
+   "agentes": 6,
+   "pct": 100.0
+  },
+  {
+   "lacuna": "Sem nenhum uso registrado",
+   "agentes": 3,
+   "pct": 50.0
+  },
+  {
+   "lacuna": "Sem uso e criado há mais de 90 dias",
+   "agentes": 2,
+   "pct": 33.3
+  },
+  {
+   "lacuna": "Em rascunho (não publicado)",
+   "agentes": 2,
+   "pct": 33.3
+  },
+  {
+   "lacuna": "Nome repetido em outro agente",
+   "agentes": 2,
+   "pct": 33.3
+  },
+  {
+   "lacuna": "Sem dono identificado",
+   "agentes": 2,
+   "pct": 33.3
+  },
+  {
+   "lacuna": "Sem descrição",
+   "agentes": 2,
+   "pct": 33.3
+  },
+  {
+   "lacuna": "Sem instruções no export",
+   "agentes": 1,
+   "pct": 16.7
+  },
+  {
+   "lacuna": "Lê SharePoint/OneDrive e não tem dono",
+   "agentes": 1,
+   "pct": 16.7
+  }
+ ],
+ "capacidades": [
+  {
+   "capacidade": "Leitura de SharePoint/OneDrive",
+   "agentes": 3
+  },
+  {
+   "capacidade": "Interpretador de código",
+   "agentes": 2
+  },
+  {
+   "capacidade": "Geração de imagens",
+   "agentes": 1
+  },
+  {
+   "capacidade": "Arquivos carregados como conhecimento",
+   "agentes": 1
+  },
+  {
+   "capacidade": "Ações e conectores (custom actions)",
+   "agentes": 1
+  }
+ ],
+ "alertas": {
+  "sem_dono": 2,
+  "sp_sem_dono": 1,
+  "consumo_alto": 1,
+  "sem_uso": 3,
+  "parado_90d": 1,
+  "fora_inventario": 3,
+  "sem_descricao": 2,
+  "marcado_desativacao": 0
+ },
+ "adocao_top": [
+  {
+   "agent_id": "P_00000007-0000-4000-8000-000000000007",
+   "nome": "Analista",
+   "tipo_criador": "Agente criado pela Microsoft",
+   "usuarios": 3,
+   "respostas": 2587,
+   "no_inventario": true
+  },
+  {
+   "agent_id": "T_00000001-0000-4000-8000-000000000001",
+   "nome": "Assistente de Contratos",
+   "tipo_criador": "Agente criado pelo usuário",
+   "usuarios": 3,
+   "respostas": 1250,
+   "no_inventario": true
+  },
+  {
+   "agent_id": "T_00000003-0000-4000-8000-000000000003",
+   "nome": "Novo Agente",
+   "tipo_criador": "Agente criado pelo usuário",
+   "usuarios": 1,
+   "respostas": 7,
+   "no_inventario": true
+  },
+  {
+   "agent_id": "T_00009999-0000-4000-8000-000000009999",
+   "nome": "Agente Apagado",
+   "tipo_criador": "Agente criado pelo usuário",
+   "usuarios": 1,
+   "respostas": 4,
+   "no_inventario": false
+  }
+ ],
+ "empresas": [
+  {
+   "empresa": "exemplo.com.br",
+   "agentes_criados": 3,
+   "usuarios_ativos": 3,
+   "sessoes": 97
+  },
+  {
+   "empresa": "filial.exemplo.com.br",
+   "agentes_criados": 1,
+   "usuarios_ativos": 1,
+   "sessoes": 3
+  }
+ ],
+ "consumo_diario": [
+  {
+   "data_uso": "2026-10-31",
+   "pre_pago": 10.0,
+   "pay_as_you_go": 0.0
+  },
+  {
+   "data_uso": "2026-11-03",
+   "pre_pago": 5920.5,
+   "pay_as_you_go": 0.0
+  },
+  {
+   "data_uso": "2026-11-04",
+   "pre_pago": 200.0,
+   "pay_as_you_go": 45.3
+  }
+ ],
+ "consumo_dia_por_ambiente": [
+  {
+   "ambiente": "Projeto Obras-Hml",
+   "pre_pago": 5800.5,
+   "pay_as_you_go": 0.0
+  },
+  {
+   "ambiente": "Empresa Exemplo S.A. (default)",
+   "pre_pago": 120.0,
+   "pay_as_you_go": 0.0
+  }
+ ],
+ "consumo_por_modelo": [
+  {
+   "modelo": "gpt-5-2025-08-07",
+   "faturados": 6000.5,
+   "nao_faturados": 310.0,
+   "agentes": 1
+  },
+  {
+   "modelo": "(modelo não informado)",
+   "faturados": 35.0,
+   "nao_faturados": 165.0,
+   "agentes": 4
+  }
+ ],
+ "consumo_por_recurso": [
+  {
+   "recurso": "Text and generative AI tools (premium)",
+   "faturados": 6000.5,
+   "nao_faturados": 310.0,
+   "agentes": 1
+  },
+  {
+   "recurso": "Agent action",
+   "faturados": 0.0,
+   "nao_faturados": 125.0,
+   "agentes": 2
+  },
+  {
+   "recurso": "Generative Actions",
+   "faturados": 0.0,
+   "nao_faturados": 40.0,
+   "agentes": 1
+  },
+  {
+   "recurso": "Classic answer",
+   "faturados": 25.0,
+   "nao_faturados": 0.0,
+   "agentes": 1
+  },
+  {
+   "recurso": "Process Agent",
+   "faturados": 10.0,
+   "nao_faturados": 0.0,
+   "agentes": 1
+  }
+ ],
+ "consumo_agentes_de_um_modelo": [
+  {
+   "agente": "Agente de Obras",
+   "agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+   "ambiente": "Projeto Obras-Hml",
+   "faturados": 6000.5,
+   "nao_faturados": 310.0
+  }
+ ],
+ "consumo_top_agentes": [
+  {
+   "pos": 1,
+   "agente": "Agente de Obras",
+   "agent_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+   "ambiente": "Projeto Obras-Hml",
+   "faturados": 6025.5,
+   "nao_faturados": 310.0
+  },
+  {
+   "pos": 2,
+   "agente": "Agente sem cadastro",
+   "agent_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+   "ambiente": "Empresa Exemplo S.A. (default)",
+   "faturados": 10.0,
+   "nao_faturados": 0.0
+  },
+  {
+   "pos": 3,
+   "agente": "Bot de Atendimento",
+   "agent_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+   "ambiente": "Empresa Exemplo S.A. (default)",
+   "faturados": 0.0,
+   "nao_faturados": 120.0
+  },
+  {
+   "pos": 4,
+   "agente": "Resumir e-mails não lidos",
+   "agent_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+   "ambiente": null,
+   "faturados": 0.0,
+   "nao_faturados": 45.0
+  }
+ ],
+ "fluxos_power_automate": [
+  {
+   "nome": "Resumir e-mails não lidos",
+   "tem_dono": true,
+   "usuarios_ativos": 1,
+   "creditos_faturados": 0,
+   "creditos_nao_faturados": 45
+  }
+ ],
+ "inventario_lista": [
+  {
+   "chave_item": "T_00000005-0000-4000-8000-000000000005",
+   "tipo": "Agente",
+   "origem": "tenant",
+   "nome": "Agente de Obras",
+   "plataforma": "Copilot Studio",
+   "status": "Available",
+   "empresa": "exemplo.com.br",
+   "ultimo_uso": "2026-11-23",
+   "usuarios_ativos": 4,
+   "creditos_faturados": 6025.5,
+   "al_sem_dono": false,
+   "al_sp_sem_dono": false,
+   "al_consumo_alto": true,
+   "al_sem_uso": false,
+   "al_parado_90d": false,
+   "al_fora_inventario": false,
+   "al_sem_descricao": false,
+   "al_desativacao": false,
+   "total_filtrado": 3
+  },
+  {
+   "chave_item": "T_00000001-0000-4000-8000-000000000001",
+   "tipo": "Agente",
+   "origem": "tenant",
+   "nome": "Assistente de Contratos",
+   "plataforma": "Agent Builder in Microsoft 365 Copilot",
+   "status": "Available",
+   "empresa": "exemplo.com.br",
+   "ultimo_uso": "2026-11-20",
+   "usuarios_ativos": 3,
+   "creditos_faturados": 0,
+   "al_sem_dono": false,
+   "al_sp_sem_dono": false,
+   "al_consumo_alto": false,
+   "al_sem_uso": false,
+   "al_parado_90d": false,
+   "al_fora_inventario": false,
+   "al_sem_descricao": false,
+   "al_desativacao": false,
+   "total_filtrado": 3
+  },
+  {
+   "chave_item": "T_00000004-0000-4000-8000-000000000004",
+   "tipo": "Agente",
+   "origem": "tenant",
+   "nome": "Bot de Atendimento",
+   "plataforma": "Copilot Studio",
+   "status": "Available",
+   "empresa": null,
+   "ultimo_uso": "2026-07-01",
+   "usuarios_ativos": 1,
+   "creditos_faturados": 0,
+   "al_sem_dono": true,
+   "al_sp_sem_dono": true,
+   "al_consumo_alto": false,
+   "al_sem_uso": false,
+   "al_parado_90d": true,
+   "al_fora_inventario": false,
+   "al_sem_descricao": false,
+   "al_desativacao": false,
+   "total_filtrado": 3
+  }
+ ],
+ "cliques": [
+  {
+   "grafico": "indicador",
+   "rotulo": "Com uso registrado",
+   "filtro": {
+    "uso": "com",
+    "origem": "tenant"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "indicador",
+   "rotulo": "Sem dono",
+   "filtro": {
+    "alerta": "sem_dono"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "indicador",
+   "rotulo": "Em rascunho",
+   "filtro": {
+    "status": "Draft",
+    "origem": "tenant"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "plataformas",
+   "rotulo": "Agent Builder in Microsoft 365 Copilot",
+   "filtro": {
+    "plataforma": "Agent Builder in Microsoft 365 Copilot",
+    "origem": "tenant,catalogo"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "plataformas",
+   "rotulo": "Catálogo",
+   "filtro": {
+    "plataforma": "Catálogo",
+    "origem": "tenant,catalogo"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "plataformas",
+   "rotulo": "Copilot Studio",
+   "filtro": {
+    "plataforma": "Copilot Studio",
+    "origem": "tenant,catalogo"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "plataformas",
+   "rotulo": "SharePoint",
+   "filtro": {
+    "plataforma": "SharePoint",
+    "origem": "tenant,catalogo"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2025-03",
+   "filtro": {
+    "mes": "2025-03"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2025-09",
+   "filtro": {
+    "mes": "2025-09"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-03",
+   "filtro": {
+    "mes": "2026-03"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-06",
+   "filtro": {
+    "mes": "2026-06"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-08",
+   "filtro": {
+    "mes": "2026-08"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-09",
+   "filtro": {
+    "mes": "2026-09"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-10",
+   "filtro": {
+    "mes": "2026-10"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "criacao_mensal",
+   "rotulo": "2026-11",
+   "filtro": {
+    "mes": "2026-11"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Itens consolidados (inventário + relatórios)",
+   "filtro": {},
+   "total": 11
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Registros no inventário do tenant",
+   "filtro": {
+    "origem": "tenant,catalogo"
+   },
+   "total": 8
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Criados por usuários do tenant",
+   "filtro": {
+    "origem": "tenant"
+   },
+   "total": 6
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Confirmados pelo critério C",
+   "filtro": {
+    "recorte": "confirmado"
+   },
+   "total": 4
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Confirmados com uso registrado",
+   "filtro": {
+    "recorte": "confirmado",
+    "uso": "com"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "funil",
+   "rotulo": "Confirmados com consumo de créditos",
+   "filtro": {
+    "recorte": "confirmado",
+    "consumo": "com"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "categorias",
+   "rotulo": "Sistemas de Conhecimento (RAG)",
+   "filtro": {
+    "categoria": "Sistemas de Conhecimento (RAG)",
+    "recorte": "confirmado"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "categorias",
+   "rotulo": "Geração de Conteúdo",
+   "filtro": {
+    "categoria": "Geração de Conteúdo",
+    "recorte": "confirmado"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem rótulo de sensibilidade",
+   "filtro": {
+    "lacuna": "sem_sensibilidade"
+   },
+   "total": 6
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem nenhum uso registrado",
+   "filtro": {
+    "alerta": "sem_uso"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem uso e criado há mais de 90 dias",
+   "filtro": {
+    "lacuna": "sem_uso_antigo"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Em rascunho (não publicado)",
+   "filtro": {
+    "status": "Draft",
+    "origem": "tenant"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Nome repetido em outro agente",
+   "filtro": {
+    "lacuna": "nome_repetido"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem dono identificado",
+   "filtro": {
+    "alerta": "sem_dono"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem descrição",
+   "filtro": {
+    "alerta": "sem_descricao"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Sem instruções no export",
+   "filtro": {
+    "lacuna": "sem_instrucoes"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "lacunas",
+   "rotulo": "Lê SharePoint/OneDrive e não tem dono",
+   "filtro": {
+    "alerta": "sp_sem_dono"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "capacidades",
+   "rotulo": "Leitura de SharePoint/OneDrive",
+   "filtro": {
+    "capacidade": "sharepoint",
+    "origem": "tenant"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "capacidades",
+   "rotulo": "Interpretador de código",
+   "filtro": {
+    "capacidade": "codigo",
+    "origem": "tenant"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "capacidades",
+   "rotulo": "Geração de imagens",
+   "filtro": {
+    "capacidade": "imagens",
+    "origem": "tenant"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "capacidades",
+   "rotulo": "Arquivos carregados como conhecimento",
+   "filtro": {
+    "capacidade": "arquivos",
+    "origem": "tenant"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "capacidades",
+   "rotulo": "Ações e conectores (custom actions)",
+   "filtro": {
+    "capacidade": "acoes",
+    "origem": "tenant"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "empresas",
+   "rotulo": "exemplo.com.br",
+   "filtro": {
+    "empresa": "exemplo.com.br",
+    "origem": "tenant"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "empresas",
+   "rotulo": "filial.exemplo.com.br",
+   "filtro": {
+    "empresa": "filial.exemplo.com.br",
+    "origem": "tenant"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "sem_dono",
+   "filtro": {
+    "alerta": "sem_dono"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "sp_sem_dono",
+   "filtro": {
+    "alerta": "sp_sem_dono"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "consumo_alto",
+   "filtro": {
+    "alerta": "consumo_alto"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "sem_uso",
+   "filtro": {
+    "alerta": "sem_uso"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "parado_90d",
+   "filtro": {
+    "alerta": "parado_90d"
+   },
+   "total": 1
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "fora_inventario",
+   "filtro": {
+    "alerta": "fora_inventario"
+   },
+   "total": 3
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "sem_descricao",
+   "filtro": {
+    "alerta": "sem_descricao"
+   },
+   "total": 2
+  },
+  {
+   "grafico": "alertas",
+   "rotulo": "marcado_desativacao",
+   "filtro": {
+    "alerta": "desativacao"
+   },
+   "total": 0
+  }
+ ],
+ "descricao_cliques": "Para cada barra ou indicador clicável: o filtro de destino em GET /itens e o total que a lista deve devolver, igual ao valor da barra."
+}

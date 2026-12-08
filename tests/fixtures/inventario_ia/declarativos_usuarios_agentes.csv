@@ -1,0 +1,5 @@
+﻿ID do Agente,Nome do agente,Tipo de criador,Nome de usuário,Respostas enviadas aos usuários,Data da última atividade (UTC)
+T_00000001-0000-4000-8000-000000000001,Assistente de Contratos,Agente criado pelo usuário,ana.souza@exemplo.com.br,1.250,20 de nov. de 2026
+P_00000007-0000-4000-8000-000000000007,Analista,Agente criado pela Microsoft,ana.souza@exemplo.com.br,50,24 de nov. de 2026
+T_00000003-0000-4000-8000-000000000003,Novo Agente,Agente criado pelo usuário,bruno.lima@filial.exemplo.com.br,7,5 de nov. de 2026
+T_00009999-0000-4000-8000-000000009999,Agente Apagado,Agente criado pelo usuário,davi.rocha@exemplo.com.br,4,28 de out. de 2026

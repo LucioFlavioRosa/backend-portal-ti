@@ -102,3 +102,18 @@ owner de outro ativo, pelo comum, pelo responsável sem conta e pelo homônimo.
 ## Quem entra pelo grupo do Entra
 
 Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem perfil, à espera de um superusuário. A regra só preenche o vazio: não troca perfil já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem perfil. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).
+
+## 7. Inventário de Agentes de IA
+
+Os três perfis do pacote (`inventario-ia/01-contexto-e-escopo.md`) viram bandeiras, decididas na
+IA-D6 de `PENDENCIAS.md`. Agente não é ativo: não há owner de agente, e o responsável de um agente
+não ganha permissão nenhuma no portal.
+
+| Perfil do pacote | Bandeira | Quem tem | O que faz |
+|---|---|---|---|
+| Leitura | `le_inventario` | comum e superusuário | visão geral, temas, lista, exportação, ficha (com o e-mail do responsável) e alertas |
+| Governança | `governa_agentes_ia` (0040) | superusuário | atribuir responsável, pedir revisão, marcar e desfazer a desativação |
+| Administração | `importa_agentes_ia` (0040) | superusuário | página Arquivos: enviar, confirmar, cancelar, reativar, histórico e baixar o original |
+
+A rota confere a bandeira no servidor; o front só esconde o que a bandeira não deixa. O consumo
+por pessoa não sai em rota nenhuma, nem para o superusuário.
