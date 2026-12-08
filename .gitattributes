@@ -14,3 +14,7 @@
 *.jpg binary
 *.pdf binary
 *.xlsx binary
+
+# Fixtures do inventário de IA: bytes exatos dos exports (CRLF entre linhas, LF dentro de campo
+# entre aspas, BOM). Normalizar trocaria o que o leitor precisa provar que aceita.
+tests/fixtures/inventario_ia/** -text
