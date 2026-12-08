@@ -271,7 +271,8 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 Os critérios de aceite do pacote (`inventario-ia/09-plano-e-aceite.md`) são cenários desta
 página: um critério sem teste é uma etapa que não está pronta. O texto de cada critério é o do
-pacote; a adaptação ao portal fica nas colunas da direita. Os caminhos citados no texto são relativos
+pacote, menos o do CA-05 e o do CA-19, que a IA-V13 reescreveu; a adaptação ao portal fica nas
+colunas da direita. Os caminhos citados no texto são relativos
 a `inventario-ia/`. Os testes usam só as fixtures de
 `tests/fixtures/inventario_ia/` (data de referência 2026-11-24), nunca os exports reais. Nos
 testes, o limite de linhas rejeitadas fica em 25%, porque o arquivo de usuários ativos das
@@ -283,7 +284,7 @@ fixtures tem 1 linha inválida em 5.
 | CA-02 | O tipo de cada arquivo é reconhecido pelo cabeçalho, mesmo com o arquivo renomeado | IA-2 | back |
 | CA-03 | Um CSV com cabeçalho desconhecido termina em `rejeitado`, com mensagem que diz o motivo, e nada é carregado | IA-2 (regra), IA-3 (rota) | back |
 | CA-04 | Com o limite de rejeição em 25% (ver nota no fim deste documento), o arquivo de usuários ativos das fixtures pede confirmação, mostrando 2 datas convertidas e 1 linha rejeitada; ao confirmar, importa 4 linhas | IA-2 (regra), IA-3 (rota) | back |
-| CA-05 | O original de cada importação, inclusive rejeitada, está no blob e pode ser baixado pelo histórico | IA-3 | back |
+| CA-05 | O original de cada importação, inclusive rejeitada, fica guardado no Blob; a ficha da importação mostra o SHA-256 e os metadados (nome, tamanho, tipo, data de referência, quem enviou e quando). Não há rota que baixe o original (IA-V13) | IA-3 (API), IA-7 (tela) | back e front |
 | CA-06 | Durante o processamento de um novo inventário, as telas continuam mostrando o anterior; ao concluir, passam a mostrar o novo | IA-3 | back |
 | CA-07 | Se a carga falhar no meio, a importação fica em `falhou`, nenhuma linha dela permanece e a importação ativa anterior continua ativa | IA-3 | back |
 | CA-08 | Reenviar um arquivo idêntico a um já concluído pede confirmação | IA-3 | back |
@@ -297,7 +298,7 @@ fixtures tem 1 linha inválida em 5.
 | CA-16 | A exportação em CSV traz exatamente os itens do filtro atual, em UTF-8 com BOM e separador ponto e vírgula | IA-5 | back |
 | CA-17 | Sem nenhum arquivo carregado, a visão geral e a lista mostram o convite para enviar arquivos, sem erro | IA-4, IA-5 (API), IA-8, IA-9 (tela) | back e front |
 | CA-18 | Só com o inventário carregado, a visão geral funciona; os quadros de adoção, consumo e categorias dizem qual arquivo falta | IA-4 (API), IA-8 (tela) | back e front |
-| CA-19 | Nenhuma resposta da API traz o texto das instruções dos agentes | IA-5 (teste que percorre todas as rotas do módulo) | back |
+| CA-19 | Nenhuma resposta da API, seja JSON, exportação ou qualquer outra, traz o texto das instruções dos agentes, sem exceção (IA-D3, IA-V13) | IA-3 e IA-5 (teste que percorre todas as rotas do módulo, inclusive as de importação) | back |
 | CA-20 | Atribuir responsável a um item sem dono remove os alertas "Sem dono" e "Lê SharePoint sem dono" do item e reduz os totais | IA-6 | back |
 | CA-21 | Pedir revisão de um item sem responsável é recusado com mensagem que orienta a atribuir um | IA-6 (API), IA-9 (tela) | back e front |
 | CA-22 | Marcar para desativação cria o alerta no item; desfazer remove | IA-6 | back |
