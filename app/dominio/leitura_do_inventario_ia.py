@@ -40,18 +40,27 @@ LIMITE_DE_REJEICAO = Decimal("0.05")
 MENSAGENS = {
     "tipo_nao_reconhecido": (
         "Não reconheci o arquivo pelo cabeçalho. Envie um dos exports do inventário de agentes "
-        "sem mudar a primeira linha."
+        "como saiu do Microsoft 365 ou do Copilot Studio, sem mudar a primeira linha."
     ),
-    "tipo_divergente": "O arquivo é de um tipo diferente do informado no envio.",
-    "arquivo_vazio": "O arquivo não tem nenhuma linha válida.",
-    "muitas_linhas_rejeitadas": "Linhas rejeitadas demais: o arquivo passa do limite aceito.",
+    "tipo_divergente": (
+        "O arquivo é de um tipo diferente do escolhido no envio. Escolha o tipo certo ou deixe "
+        "o portal reconhecer pelo cabeçalho."
+    ),
+    "arquivo_vazio": (
+        "O arquivo não tem nenhuma linha válida. Exporte de novo e confira se o relatório "
+        "trouxe dados."
+    ),
+    "muitas_linhas_rejeitadas": (
+        "Linhas rejeitadas demais: o arquivo passa do limite aceito. Veja os motivos no "
+        "histórico, exporte de novo e envie outra vez."
+    ),
     "bloco_json_ausente": (
-        "O HTML do Base360 não traz os blocos de dados dos agentes (mainData e cutData)."
+        "O HTML do Base360 não traz, ou traz ilegíveis, os blocos de dados dos agentes "
+        "(mainData e cutData). Envie o painel como foi gerado, sem editar."
     ),
 }
 
 _HTML = re.compile(r"\s*<(!doctype\s+html|html)", re.IGNORECASE)
-_SEM_COLUNAS_CERTAS = "número de colunas diferente do cabeçalho"
 
 
 class ArquivoRecusado(RegraViolada):
@@ -72,7 +81,7 @@ class _LinhaInvalida(ValueError):
 
 @dataclass(frozen=True)
 class Rejeicao:
-    """Linha rejeitada (número da linha no arquivo, motivo sem o valor da célula)."""
+    """Linha rejeitada (número do registro no arquivo, motivo sem o valor da célula)."""
 
     linha: int
     motivo: str
@@ -101,26 +110,27 @@ class Resultado:
 
     @property
     def lidas(self) -> int:
-        """Linhas com conteúdo no arquivo, aceitas ou rejeitadas."""
+        """Conta as linhas com conteúdo no arquivo (aceitas e rejeitadas, total, lidas)."""
         return len(self.linhas) + len(self.rejeitadas)
 
 
-@dataclass(frozen=True)
-class Avaliacao:
-    """Decisão sobre um arquivo lido: o que pede confirmação antes da carga (avisos, ressalvas).
+def _e_html(texto: str) -> bool:
+    return bool(_HTML.match(texto[:200]))
 
-    Lista vazia em `confirmar`: a carga segue direto.
-    """
 
-    confirmar: tuple[str, ...]
+def _bloco_json(texto: str, bloco: str) -> str | None:
+    """O conteúdo do `<script id="bloco" type="application/json">` do HTML, ou nulo."""
+    achado = re.search(rf'<script id="{bloco}" type="application/json">(.*?)</script>', texto, re.S)
+    return achado.group(1) if achado else None
 
 
 def _decodificar(conteudo: bytes) -> str:
     try:
         return conteudo.decode("utf-8-sig")
     except UnicodeDecodeError:
-        if _HTML.match(conteudo[:200].decode("utf-8", errors="replace")):
-            return conteudo.decode("utf-8", errors="replace")
+        texto = conteudo.decode("utf-8", errors="replace")
+        if _e_html(texto):
+            return texto
         raise ArquivoRecusado("tipo_nao_reconhecido") from None
 
 
@@ -133,8 +143,8 @@ def _cabecalho(texto: str) -> set[str]:
 
 
 def _tipo_do_texto(texto: str) -> str:
-    if _HTML.match(texto[:200]):
-        if f'<script id="{CLASSIFICACAO_BASE360.assinatura[0]}"' in texto:
+    if _e_html(texto):
+        if _bloco_json(texto, CLASSIFICACAO_BASE360.assinatura[0]) is not None:
             return CLASSIFICACAO_BASE360.tipo
         raise ArquivoRecusado("tipo_nao_reconhecido")
     cabecalho = _cabecalho(texto)
@@ -153,11 +163,11 @@ def detectar_tipo(conteudo: bytes) -> str:
     return _tipo_do_texto(_decodificar(conteudo))
 
 
-def _registros_csv(texto: str) -> Iterator[tuple[int, dict | None]]:
-    """(número do registro, valores por coluna) de cada linha com conteúdo; nulo se é torta.
+def _registros_csv(texto: str) -> Iterator[tuple[int, dict | str]]:
+    """(número do registro, valores por coluna, ou o motivo da rejeição) de cada linha.
 
     O número conta registros do CSV, com o cabeçalho como 1: um campo com quebra de linha não
-    muda a numeração.
+    muda a numeração. Linhas sem conteúdo ficam de fora.
     """
     leitor = csv.reader(io.StringIO(texto, newline=""))
     cabecalho = [coluna.strip() for coluna in next(leitor, [])]
@@ -165,27 +175,32 @@ def _registros_csv(texto: str) -> Iterator[tuple[int, dict | None]]:
         if not any(valor.strip() for valor in valores):
             continue
         if len(valores) != len(cabecalho):
-            yield numero, None
+            yield numero, "número de colunas diferente do cabeçalho"
             continue
         yield numero, dict(zip(cabecalho, valores, strict=True))
 
 
-def _registros_html(texto: str) -> Iterator[tuple[int, dict | None]]:
-    """Os objetos dos blocos JSON do Base360, numerados em sequência; nulo se não é objeto."""
+def _registros_html(texto: str) -> Iterator[tuple[int, dict | str]]:
+    """Os objetos dos blocos JSON do Base360, numerados em sequência, ou o motivo da rejeição."""
     numero = 0
     for bloco in CLASSIFICACAO_BASE360.assinatura:
-        achado = re.search(
-            rf'<script id="{bloco}" type="application/json">(.*?)</script>', texto, re.S
-        )
-        if not achado:
+        conteudo = _bloco_json(texto, bloco)
+        if conteudo is None:
             raise ArquivoRecusado("bloco_json_ausente")
         try:
-            objetos = json.loads(achado.group(1))
+            objetos = json.loads(conteudo)
         except ValueError:
             raise ArquivoRecusado("bloco_json_ausente") from None
         for objeto in objetos if isinstance(objetos, list) else []:
             numero += 1
-            yield numero, objeto if isinstance(objeto, dict) else None
+            yield numero, objeto if isinstance(objeto, dict) else "registro que não é objeto"
+
+
+def _celula(bruto: object) -> str | None:
+    """O valor da célula como texto; no JSON do Base360, número ou lista viram JSON."""
+    if bruto is None or isinstance(bruto, str):
+        return bruto
+    return json.dumps(bruto, ensure_ascii=False)
 
 
 def _valor(coluna: Coluna, registro: dict, janela: Janela | None) -> object:
@@ -195,8 +210,7 @@ def _valor(coluna: Coluna, registro: dict, janela: Janela | None) -> object:
         converter = CONVERSOES[coluna.conversao]
     if len(coluna.origens) > 1:
         return converter({origem: registro.get(origem) for origem in coluna.origens})
-    bruto = registro.get(coluna.origem)
-    return converter(bruto if isinstance(bruto, str) or bruto is None else str(bruto))
+    return converter(_celula(registro.get(coluna.origens[0])))
 
 
 def _converter(especificacao: Especificacao, registro: dict, janela: Janela | None) -> dict:
@@ -205,28 +219,30 @@ def _converter(especificacao: Especificacao, registro: dict, janela: Janela | No
         try:
             linha[coluna.destino] = _valor(coluna, registro, janela)
         except (ValueError, ArithmeticError, TypeError) as erro:
-            raise _LinhaInvalida(f"valor inválido na coluna {coluna.origem}") from erro
+            raise _LinhaInvalida(f"valor inválido na coluna {coluna.rotulo}") from erro
     return linha
 
 
 def _conferir_chave(especificacao: Especificacao, linha: dict, vistas: set[tuple]) -> None:
-    origem = {coluna.destino: coluna.origem for coluna in especificacao.colunas}
     for destino in (*especificacao.chave, *especificacao.obrigatorias):
         if linha[destino] is None:
-            raise _LinhaInvalida(f"coluna {origem[destino]} vazia")
+            raise _LinhaInvalida(f"coluna {especificacao.rotulo(destino)} vazia")
     if especificacao.chave:
         chave = tuple(linha[destino] for destino in especificacao.chave)
         if chave in vistas:
-            raise _LinhaInvalida(
-                f"repete a chave de outra linha ({origem[especificacao.chave[0]]})"
-            )
+            rotulo = especificacao.rotulo(especificacao.chave[0])
+            raise _LinhaInvalida(f"repete a chave de outra linha ({rotulo})")
         vistas.add(chave)
 
 
 def _janela(especificacao: Especificacao, registros: list) -> Janela | None:
     if not especificacao.janela:
         return None
-    valores = [r[especificacao.janela] for _, r in registros if r and r.get(especificacao.janela)]
+    valores = [
+        registro[especificacao.janela]
+        for _, registro in registros
+        if isinstance(registro, dict) and registro.get(especificacao.janela)
+    ]
     return janela_das_atividades(valores)
 
 
@@ -249,8 +265,18 @@ def _fechar(especificacao: Especificacao, resultado: Resultado) -> Resultado:
     return resultado
 
 
+def _linha(especificacao: Especificacao, numero: int, registro: dict | str, contexto: dict) -> dict:
+    if isinstance(registro, str):
+        raise _LinhaInvalida(registro)
+    linha = _converter(especificacao, registro, contexto["janela"])
+    _conferir_chave(especificacao, linha, contexto["vistas"])
+    if especificacao.linha_origem:
+        linha["linha_origem"] = numero
+    return linha
+
+
 def ler(conteudo: bytes, tipo_informado: str | None = None) -> Resultado:
-    """Lê e converte as linhas de um arquivo do inventário (export, CSV, HTML do Base360).
+    """Lê e converte as linhas de um arquivo do inventário (export, CSV, HTML do Base360, carga).
 
     Args:
         tipo_informado: o tipo que a pessoa escolheu no envio; nulo deixa o conteúdo decidir.
@@ -266,30 +292,24 @@ def ler(conteudo: bytes, tipo_informado: str | None = None) -> Resultado:
     especificacao = ESPECIFICACOES[tipo]
     origem = _registros_html if especificacao is CLASSIFICACAO_BASE360 else _registros_csv
     registros = list(origem(texto))
-    janela = _janela(especificacao, registros)
-    resultado, vistas = Resultado(tipo), set()
+    contexto = {"janela": _janela(especificacao, registros), "vistas": set()}
+    resultado = Resultado(tipo)
     for numero, registro in registros:
         try:
-            if registro is None:
-                raise _LinhaInvalida(_SEM_COLUNAS_CERTAS)
-            linha = _converter(especificacao, registro, janela)
-            _conferir_chave(especificacao, linha, vistas)
+            resultado.linhas.append(_linha(especificacao, numero, registro, contexto))
         except _LinhaInvalida as erro:
             resultado.rejeitadas.append(Rejeicao(numero, str(erro)))
-            continue
-        if especificacao.linha_origem:
-            linha["linha_origem"] = numero
-        resultado.linhas.append(linha)
     return _fechar(especificacao, resultado)
 
 
-def avaliar(resultado: Resultado, limite: Decimal = LIMITE_DE_REJEICAO) -> Avaliacao:
-    """Decide se o arquivo lido segue, pede confirmação ou é recusado (validação, rejeição).
+def avaliar(resultado: Resultado, limite: Decimal = LIMITE_DE_REJEICAO) -> tuple[str, ...]:
+    """Decide se o arquivo lido segue, pede confirmação ou é recusado (validação, rejeição, aviso).
 
     Args:
         limite: fração das linhas lidas que pode ser rejeitada (0.05 é 5%).
     Returns:
-        Os códigos que pedem confirmação: `linhas_rejeitadas` e os avisos que pedem.
+        Os códigos que pedem confirmação antes da carga (`linhas_rejeitadas` e os avisos que
+        pedem); vazio quando a carga segue direto.
     Raises:
         ArquivoRecusado: `arquivo_vazio` sem linha aceita; `muitas_linhas_rejeitadas` acima do
             limite.
@@ -300,4 +320,4 @@ def avaliar(resultado: Resultado, limite: Decimal = LIMITE_DE_REJEICAO) -> Avali
         raise ArquivoRecusado("muitas_linhas_rejeitadas")
     confirmar = ["linhas_rejeitadas"] if resultado.rejeitadas else []
     confirmar += [aviso.codigo for aviso in resultado.avisos if aviso.pede_confirmacao]
-    return Avaliacao(tuple(confirmar))
+    return tuple(confirmar)

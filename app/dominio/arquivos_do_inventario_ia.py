@@ -17,19 +17,21 @@ from app.dominio.conversoes_do_inventario_ia import CONVERSOES, CONVERSOES_DA_JA
 
 @dataclass(frozen=True)
 class Coluna:
-    """Uma coluna lida do arquivo (destino no banco, origem no export, conversão).
+    """Uma coluna lida do arquivo (destino no banco, origem no export, conversão, mapeamento).
 
-    Origem com `;` junta várias colunas do arquivo num dicionário, para a conversão `extras`.
+    Args:
+        origens: as colunas do arquivo que a conversão recebe; mais de uma vira um dicionário,
+            para a conversão `extras`.
     """
 
     destino: str
-    origem: str
+    origens: tuple[str, ...]
     conversao: str
 
     @property
-    def origens(self) -> tuple[str, ...]:
-        """As colunas do arquivo que a conversão recebe."""
-        return tuple(parte.strip() for parte in self.origem.split(";"))
+    def rotulo(self) -> str:
+        """Nomeia a coluna do arquivo para o motivo da rejeição (rótulo, nome, cabeçalho)."""
+        return self.origens[0] if len(self.origens) == 1 else self.destino
 
 
 @dataclass(frozen=True)
@@ -70,9 +72,13 @@ class Especificacao:
     janela: str | None = None
     avisos: tuple[Aviso, ...] = ()
 
+    def rotulo(self, destino: str) -> str:
+        """Nomeia a coluna do arquivo de um destino (rótulo, cabeçalho, origem)."""
+        return next(coluna.rotulo for coluna in self.colunas if coluna.destino == destino)
+
 
 def tabela(texto: str) -> tuple[Coluna, ...]:
-    """Lê a tabela de colunas `destino | coluna do arquivo | conversão`, uma por linha.
+    """Lê a tabela de colunas `destino | coluna do arquivo | conversão` (mapa, de-para, colunas).
 
     Raises:
         ValueError: linha sem as três partes ou conversão que não existe.
@@ -84,7 +90,7 @@ def tabela(texto: str) -> tuple[Coluna, ...]:
             raise ValueError(f"linha da especificação sem as três partes: {linha!r}")
         if partes[2] not in CONVERSOES and partes[2] not in CONVERSOES_DA_JANELA:
             raise ValueError(f"conversão desconhecida: {partes[2]!r}")
-        colunas.append(Coluna(*partes))
+        colunas.append(Coluna(partes[0], (partes[1],), partes[2]))
     return tuple(colunas)
 
 
@@ -130,7 +136,7 @@ chave = ["title_id"]
 periodo = "criado_em"
 linha_origem = true
 avisos = ["sensibilidade_vazia"]
-# Hoje sempre vazias; se vierem preenchidas, o valor bruto vai para `colunas_extras`, em JSON.
+# Colunas sem uso no inventário: preenchidas, o valor bruto vai para `colunas_extras`, em JSON.
 extras = ["Can read OneDrive files", "OneDrive files", "OneDrive sites",
           "Can read Sharepoint sites and files", "Sharepoint files", "Sharepoint sites",
           "Graph connector details", "Suggested Prompts", "Tags"]
@@ -167,11 +173,11 @@ instrucoes                | Instructions                            | texto
 grupos_compartilhados     | Groups shared                           | inteiro
 usuarios_compartilhados   | Users shared                            | inteiro
 deployment                | Deployment                              | texto
-run_time                  | Run Time                                | decimal
+run_time                  | Run Time                                | decimal_com_ponto
 riscos                    | Risks                                   | inteiro
 usuarios_ativos           | Active Users                            | inteiro
 total_sessoes             | Total sessions                          | inteiro
-taxa_excecao_pct          | Exception rate                          | decimal
+taxa_excecao_pct          | Exception rate                          | decimal_com_ponto
 ultimo_uso                | Last used                               | data_de_momento_utc
 """
 
@@ -308,7 +314,7 @@ justificativa         | Justificativa_Classificacao  | texto
 
 def _extras(colunas: list[str] | None) -> tuple[Coluna, ...]:
     """A coluna `colunas_extras`, que junta as colunas do arquivo listadas em `extras`."""
-    return (Coluna("colunas_extras", "; ".join(colunas), "extras"),) if colunas else ()
+    return (Coluna("colunas_extras", tuple(colunas), "extras"),) if colunas else ()
 
 
 def carregar_especificacoes(texto: str) -> dict[str, Especificacao]:

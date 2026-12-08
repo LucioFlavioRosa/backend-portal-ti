@@ -156,7 +156,10 @@ def test_objeto_que_nao_e_registro_no_html_vira_linha_rejeitada():
     )
     lido = ler(conteudo)
     assert [linha["agent_id_canonico"] for linha in lido.linhas] == ["a1"]
-    assert [r.linha for r in lido.rejeitadas] == [2, 3]
+    assert [(r.linha, r.motivo) for r in lido.rejeitadas] == [
+        (2, "registro que não é objeto"),
+        (3, "coluna Agent_ID_Canonico vazia"),
+    ]
 
 
 def test_html_fora_do_utf8_ainda_e_lido():
@@ -175,7 +178,7 @@ def test_usuarios_ativos_pedem_confirmacao_com_o_limite_de_25_por_cento():
     lido = ler((FIXTURES / "usuarios_ativos.csv").read_bytes())
     avaliacao = avaliar(lido, LIMITE_DOS_TESTES)
 
-    assert avaliacao.confirmar == ("linhas_rejeitadas", "data_dia_mes_trocados")
+    assert avaliacao == ("linhas_rejeitadas", "data_dia_mes_trocados")
     assert [(a.codigo, a.linhas) for a in lido.avisos] == [("data_dia_mes_trocados", 2)]
     assert len(lido.rejeitadas) == 1
     assert len(lido.linhas) == 4
@@ -196,13 +199,13 @@ def test_arquivo_sem_linha_valida_e_recusado():
 
 def test_arquivo_sem_aviso_nem_rejeicao_segue_direto():
     lido = ler((FIXTURES / "consumo_agente.csv").read_bytes())
-    assert avaliar(lido).confirmar == ()
+    assert avaliar(lido) == ()
 
 
 def test_aviso_que_nao_pede_confirmacao_so_fica_registrado():
     lido = ler((FIXTURES / "consumo_usuario.csv").read_bytes())
     assert [(a.codigo, a.pede_confirmacao) for a in lido.avisos] == [("consumo_sem_usuario", False)]
-    assert avaliar(lido).confirmar == ()
+    assert avaliar(lido) == ()
 
 
 # -- linhas rejeitadas: número e motivo, nunca o conteúdo -------------------------------------
@@ -272,7 +275,7 @@ def test_sensibilidade_vazia_em_todos_avisa():
 def test_conversoes_dos_exports():
     assert conv.guid(conv.GUID_NULO) is None
     assert conv.guid(" ABC ") == "abc"
-    assert conv.decimal("6.78%") == Decimal("6.78")
+    assert conv.decimal_com_ponto("6.78%") == Decimal("6.78")
     assert conv.creditos("") == Decimal(0)
     assert conv.contagem_com_milhar("2.587") == 2587
     assert conv.lista(" a; ;b ") == ["a", "b"]
@@ -327,3 +330,41 @@ MAL_ESCRITAS = {
 def test_especificacao_mal_escrita_nao_carrega(texto, erro):
     with pytest.raises(erro):
         arquivos.carregar_especificacoes(texto)
+
+
+def test_rejeicao_dentro_do_limite_padrao_pede_confirmacao():
+    """06, regra 5: linhas rejeitadas acima de zero e até 5% pedem confirmação."""
+    linhas = [f"p{n}@exemplo.invalid,1,3,24/11/2026 14:56:16" for n in range(20)]
+    lido = ler(_csv(CABECALHO_ATIVOS, *linhas, "ruim@exemplo.invalid,1,3,amanha"))
+    assert avaliar(lido) == ("linhas_rejeitadas",)
+
+
+def test_data_curta_fora_da_janela_trocada_vale_como_ano_mes_dia():
+    """03, 3.3, passo 3: lida como AAAA-DD-MM cai fora; como AAAA-MM-DD, cai dentro."""
+    lido = ler(
+        _csv(
+            CABECALHO_ATIVOS,
+            "a@exemplo.invalid,1,3,24/11/2026 14:56:16",
+            "b@exemplo.invalid,1,3,2026-11-20",
+        )
+    )
+    assert lido.linhas[1]["ultima_atividade"] == datetime(2026, 11, 20)
+
+
+def test_colunas_sem_uso_preenchidas_vao_para_colunas_extras():
+    lido = ler(
+        _csv(
+            "Title ID,Bot Id,Publisher Type,Platform,Creator UPN,Tags,Suggested Prompts",
+            "T_1,,Shared,Copilot Studio,,rotulo,",
+        )
+    )
+    assert lido.linhas[0]["colunas_extras"] == {"Tags": "rotulo"}
+
+
+def test_valor_que_nao_e_texto_no_base360_vira_json():
+    conteudo = (
+        b'<!DOCTYPE html><script id="mainData" type="application/json">'
+        b'[{"Agent_ID_Canonico": "a1", "Nome": ["x", 2]}]</script>'
+        b'<script id="cutData" type="application/json">[]</script>'
+    )
+    assert ler(conteudo).linhas[0]["nome"] == '["x", 2]'

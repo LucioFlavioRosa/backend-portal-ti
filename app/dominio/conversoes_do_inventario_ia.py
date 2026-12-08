@@ -33,62 +33,62 @@ FOLGA_DA_JANELA = timedelta(days=31)
 
 
 def texto(valor: str | None) -> str | None:
-    """Limpa o texto da célula (espaços, vazio vira nulo)."""
+    """Limpa o texto da célula (aparar, espaços, vazio, nulo)."""
     valor = (valor or "").strip()
     return valor or None
 
 
 def minusculo(valor: str | None) -> str | None:
-    """Texto em minúsculas, para e-mail e identificador (UPN, id de ambiente)."""
+    """Põe em minúsculas o e-mail ou identificador (UPN, id de ambiente, caixa, normalizar)."""
     limpo = texto(valor)
     return limpo.lower() if limpo else None
 
 
 def guid(valor: str | None) -> str | None:
-    """GUID em minúsculas; o GUID nulo do export vira nulo (identificador, id do bot)."""
+    """Normaliza o GUID em minúsculas e anula o GUID zerado (identificador, id do bot, uuid)."""
     limpo = minusculo(valor)
     return None if limpo == GUID_NULO else limpo
 
 
 def sim(valor: str | None) -> bool:
-    """Sim ou não do export (`Yes`, `True`, `Sim`) como booleano; vazio é falso."""
+    """Converte o sim ou não do export em booleano (Yes, True, Sim, marca, flag)."""
     return (valor or "").strip().lower() in ("yes", "true", "sim")
 
 
 def inteiro(valor: str | None) -> int | None:
-    """Número inteiro sem separador; vazio vira nulo."""
+    """Converte o número inteiro sem separador; vazio vira nulo (inteiro, número, quantidade)."""
     limpo = texto(valor)
     return int(limpo) if limpo else None
 
 
 def contagem(valor: str | None) -> int:
-    """Número inteiro que o relatório deixa vazio quando é zero (sessões, agentes usados)."""
+    """Converte a contagem que o relatório deixa vazia quando é 0 (sessões, total, zero)."""
     return inteiro(valor) or 0
 
 
 def contagem_com_milhar(valor: str | None) -> int:
-    """Número dos relatórios em português, com ponto de milhar (`2.587` é 2587); vazio é 0."""
+    """Converte o número com ponto de milhar dos relatórios em português (`2.587`, milhar)."""
     return contagem((valor or "").replace(".", ""))
 
 
-def decimal(valor: str | None) -> Decimal | None:
-    """Decimal com ponto, aceitando `%` no fim (`6.78%` é 6.78); vazio vira nulo."""
+def decimal_com_ponto(valor: str | None) -> Decimal | None:
+    """Converte o decimal com ponto, aceitando `%` no fim (`6.78%`, percentual, taxa)."""
     limpo = texto((valor or "").strip().rstrip("%"))
     return Decimal(limpo) if limpo else None
 
 
 def creditos(valor: str | None) -> Decimal:
-    """Créditos ou quantidade com casas decimais; vazio é 0 (consumo, capacidade)."""
-    return decimal(valor) or Decimal(0)
+    """Converte créditos ou quantidade com casas decimais, vazio é 0 (consumo, saldo)."""
+    return decimal_com_ponto(valor) or Decimal(0)
 
 
 def lista(valor: str | None) -> list[str]:
-    """Lista separada por `;` (canais, URLs, arquivos carregados), sem itens vazios."""
+    """Separa a lista por `;`, sem itens vazios (canais, URLs, arquivos carregados, itens)."""
     return [parte.strip() for parte in (valor or "").split(";") if parte.strip()]
 
 
 def lista_json(valor: str | None) -> list:
-    """Lista em JSON (ações personalizadas do agente); vazio é lista vazia."""
+    """Lê a lista em JSON das ações personalizadas do agente (custom actions, ações, JSON)."""
     limpo = texto(valor)
     convertido = json.loads(limpo) if limpo else []
     if not isinstance(convertido, list):
@@ -97,7 +97,7 @@ def lista_json(valor: str | None) -> list:
 
 
 def momento_utc(valor: str | None) -> datetime | None:
-    """Data e hora `AAAA-MM-DD HH:MM:SSZ`, em UTC (criação, modificação)."""
+    """Converte data e hora `AAAA-MM-DD HH:MM:SSZ` em UTC (criação, modificação, momento)."""
     limpo = texto(valor)
     if not limpo:
         return None
@@ -105,13 +105,13 @@ def momento_utc(valor: str | None) -> datetime | None:
 
 
 def data_de_momento_utc(valor: str | None) -> date | None:
-    """A data de um `AAAA-MM-DD 00:00:00Z` (último uso)."""
+    """Extrai a data de um `AAAA-MM-DD 00:00:00Z` (último uso, dia, data UTC)."""
     momento = momento_utc(valor)
     return momento.date() if momento else None
 
 
 def data_por_extenso(valor: str | None) -> date:
-    """Data em português por extenso, `24 de nov. de 2026` (relatórios de declarativos)."""
+    """Converte a data por extenso em português, `24 de nov. de 2026` (declarativos, mês)."""
     achado = _DATA_POR_EXTENSO.fullmatch((valor or "").strip().lower())
     if not achado or achado.group(2) not in _MESES:
         raise ValueError("data em formato inesperado")
@@ -119,12 +119,12 @@ def data_por_extenso(valor: str | None) -> date:
 
 
 def data_americana(valor: str | None) -> date:
-    """Data no formato americano `5/29/2026 12:00:00 AM` (mês, dia e ano; consumo por dia)."""
+    """Converte a data americana `5/29/2026 12:00:00 AM` (mês/dia/ano, consumo por dia, US)."""
     return datetime.strptime((valor or "").strip(), "%m/%d/%Y %I:%M:%S %p").date()
 
 
 def extras(valores: dict[str, str]) -> dict[str, str]:
-    """As colunas que hoje vêm vazias, guardadas brutas só quando trazem algo (JSON)."""
+    """Guarda brutas as colunas sem uso que vierem preenchidas (extras, sobra, JSON)."""
     return {coluna: valor for coluna, valor in valores.items() if (valor or "").strip()}
 
 
@@ -140,7 +140,7 @@ class Janela:
     fim: datetime | None
 
     def contem(self, quando: datetime) -> bool:
-        """Diz se a data cai na janela (sem janela, toda data cabe)."""
+        """Diz se a data cai na janela do arquivo (intervalo, plausível, dentro)."""
         return self.inicio is None or self.inicio <= quando <= self.fim
 
 
@@ -192,7 +192,7 @@ def atividade_corrigida(valor: str | None, janela: Janela) -> bool:
 CONVERSOES: dict[str, Callable[[Any], Any]] = {
     conversao.__name__: conversao
     for conversao in (texto, minusculo, guid, sim, inteiro, contagem, contagem_com_milhar)
-    + (decimal, creditos, lista, lista_json, momento_utc, data_de_momento_utc, extras)
+    + (decimal_com_ponto, creditos, lista, lista_json, momento_utc, data_de_momento_utc, extras)
     + (data_por_extenso, data_americana)
 }
 
