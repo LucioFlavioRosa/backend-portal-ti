@@ -24,12 +24,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.types import TypeEngine
 
 from app.banco import tabelas_acesso  # noqa: F401
 from app.banco.sessao import Tabela
 
 
-def _com_padrao(tipo, padrao) -> Callable[[str], Column]:  # noqa: ANN001
+def _com_padrao(tipo: TypeEngine, padrao: str | FunctionElement) -> Callable[[str], Column]:
     """Coluna obrigatória que o banco preenche quando o arquivo não traz o valor."""
     return lambda nome: Column(nome, tipo, nullable=False, server_default=padrao)
 
@@ -38,7 +40,7 @@ def _com_padrao(tipo, padrao) -> Callable[[str], Column]:  # noqa: ANN001
 JEITOS: dict[str, Callable[[str], Column]] = {
     "texto": lambda nome: Column(nome, Text),
     "inteiro": lambda nome: Column(nome, Integer),
-    "bytes": lambda nome: Column(nome, BigInteger, nullable=False),
+    "inteiro_grande": lambda nome: Column(nome, BigInteger, nullable=False),
     "decimal": lambda nome: Column(nome, Numeric),
     "data": lambda nome: Column(nome, Date),
     "momento": lambda nome: Column(nome, DateTime(timezone=True)),
@@ -92,7 +94,7 @@ IA_IMPORTACAO = montar_tabela(
     da_importacao=False,
     uuid_gerado="id",
     texto="tipo_arquivo nome_arquivo blob_caminho sha256 status motivo_rejeicao mensagem",
-    bytes="tamanho_bytes",
+    inteiro_grande="tamanho_bytes",
     inteiro="linhas_lidas linhas_importadas linhas_rejeitadas",
     data="data_referencia periodo_inicio periodo_fim",
     marca="ativa",

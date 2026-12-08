@@ -2,7 +2,7 @@
 -- exports do Microsoft 365 Copilot e do Copilot Studio, as linhas de cada tipo de arquivo, a
 -- governança feita no portal e as visões que as telas leem. O desenho é o de
 -- `docs/handoff/inventario-ia/banco/schema.sql` e `visoes.sql`, com as diferenças de
--- `PENDENCIAS.md`: schema `public` com prefixo `ia_` (IA-V1), autor como conta do portal e versão
+-- `PENDENCIAS.md`: schema `public` com prefixo `ia_` (IA-V1), autor como conta do portal (IA-V14), versão
 -- otimista na governança (IA-V6), limites das regras trocáveis pela aplicação (IA-V8) e o registro
 -- da importação que nunca se apaga (IA-V9).
 
@@ -248,13 +248,23 @@ create index ix_ia_agente_evento on ia_agente_evento (chave_item, criado_em desc
 -- `set_config('inventario_ia.<codigo>', valor, true)`, a partir de `app/configuracao.py`.
 create function ia_limite(codigo text, padrao numeric) returns numeric
   language sql stable
+  set search_path = pg_catalog, pg_temp
   as $$ select coalesce(nullif(current_setting('inventario_ia.' || codigo, true), '')::numeric, padrao) $$;
 revoke all on function ia_limite(text, numeric) from public;
 grant execute on function ia_limite(text, numeric) to painel_app;
 
--- Inventário ativo, com a data de referência do export.
+-- Inventário ativo, com a data de referência do export. Sem `instrucoes` (IA-D3): só se sabe se há.
 create view ia_inventario_atual as
-select a.*, i.data_referencia
+select a.importacao_id, a.title_id, a.nome, a.status, a.canais, a.criado_em, a.modificado_em,
+       a.publisher, a.publisher_type, a.versao, a.owner_upn, a.descricao, a.plataforma,
+       a.creator_id, a.creator_upn, a.environment_id, a.bot_id, a.foundry_resource_id,
+       a.tem_custom_actions, a.custom_actions, a.entra_agent_id, a.sensibilidade,
+       a.le_sharepoint_onedrive, a.itens_sharepoint_onedrive, a.pode_graph_connector,
+       a.gera_imagens, a.usa_code_interpreter, a.tem_arquivos, a.arquivos_carregados,
+       (a.instrucoes is not null) as tem_instrucoes,
+       a.grupos_compartilhados, a.usuarios_compartilhados, a.deployment, a.run_time, a.riscos,
+       a.usuarios_ativos, a.total_sessoes, a.taxa_excecao_pct, a.ultimo_uso, a.colunas_extras,
+       a.linha_origem, i.data_referencia
 from ia_agente_inventario a
 join ia_importacao i on i.id = a.importacao_id and i.ativa and i.tipo_arquivo = 'inventario_agentes';
 
@@ -305,7 +315,7 @@ do_inventario as (
            coalesce(c.creditos_faturados, 0)                       as creditos_faturados,
            coalesce(c.creditos_nao_faturados, 0)                   as creditos_nao_faturados,
            a.environment_id, c.environment_nome,
-           a.descricao, (a.instrucoes is not null)                 as tem_instrucoes,
+           a.descricao, a.tem_instrucoes,
            a.le_sharepoint_onedrive,
            cardinality(a.itens_sharepoint_onedrive)                as qtd_itens_sharepoint,
            a.usa_code_interpreter, a.gera_imagens,
@@ -434,24 +444,31 @@ select t.*,
        t.marcado_desativacao                                                        as al_desativacao,
        (t.origem = 'tenant' and t.sensibilidade is null)                            as la_sem_sensibilidade,
        (t.origem = 'tenant' and t.ultimo_uso is null and t.criado_em is not null
-            and t.criado_em <= (r.data_ref::timestamp at time zone 'UTC') - make_interval(days => r.dias_parado + 1)) as la_sem_uso_antigo,
+            and t.criado_em <= (r.data_ref::timestamp at time zone 'UTC') - interval '91 days') as la_sem_uso_antigo,
        (t.origem = 'tenant' and t.nome_repetido)                                    as la_nome_repetido,
        (t.origem = 'tenant' and not t.tem_instrucoes)                               as la_sem_instrucoes
 from todos t cross join ref r;
 
 -- Direitos (IA-D3, IA-V9). Leitura de tudo. As linhas de carga entram e saem (carga que falhou,
--- importação rejeitada ou cancelada, retenção). O registro da importação só muda de estado. A
--- governança muda, mas não se apaga, e o histórico dela só cresce.
+-- importação rejeitada ou cancelada, retenção). Do registro da importação só muda o estado: o
+-- arquivo, o hash e quem enviou ficam como entraram. A governança muda, mas não se apaga nem troca
+-- de chave, e o histórico dela só cresce.
 grant select on ia_importacao, ia_agente_inventario, ia_agente_declarativo_uso,
   ia_usuario_declarativo_uso, ia_usuario_agente_declarativo_uso, ia_usuario_ativo,
   ia_consumo_ambiente_dia, ia_consumo_agente, ia_consumo_usuario, ia_classificacao_agente,
   ia_agente_governanca, ia_agente_evento, ia_inventario_atual, ia_consumo_item, ia_item
   to painel_app;
-grant insert, update on ia_importacao, ia_agente_governanca to painel_app;
+grant insert on ia_importacao, ia_agente_governanca to painel_app;
+grant update (tipo_arquivo, periodo_inicio, periodo_fim, status, motivo_rejeicao, mensagem, ativa,
+  linhas_lidas, linhas_importadas, linhas_rejeitadas, avisos, erros, processado_em)
+  on ia_importacao to painel_app;
+grant update (responsavel_email, responsavel_observacao, responsavel_definido_por,
+  responsavel_definido_em, marcado_desativacao, marcado_por, marcado_em, versao, atualizado_em)
+  on ia_agente_governanca to painel_app;
 grant insert, delete on ia_agente_inventario, ia_agente_declarativo_uso,
   ia_usuario_declarativo_uso, ia_usuario_agente_declarativo_uso, ia_usuario_ativo,
   ia_consumo_ambiente_dia, ia_consumo_agente, ia_consumo_usuario, ia_classificacao_agente
   to painel_app;
 grant insert on ia_agente_evento to painel_app;
-grant usage, select on sequence ia_consumo_ambiente_dia_id_seq, ia_consumo_agente_id_seq,
+grant usage on sequence ia_consumo_ambiente_dia_id_seq, ia_consumo_agente_id_seq,
   ia_consumo_usuario_id_seq, ia_agente_evento_id_seq to painel_app;

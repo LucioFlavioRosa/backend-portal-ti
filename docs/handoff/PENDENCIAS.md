@@ -179,6 +179,7 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-V12 | O parser de referência decide pelo nome: arquivo `.html` vai direto para o Base360; e uma linha sem a coluna de data nos usuários ativos derruba o arquivo inteiro (`KeyError`) | O tipo sai do conteúdo, nunca da extensão (um CSV renomeado para `.html` é reconhecido pelo cabeçalho, CA-02); linha truncada é rejeitada com número e motivo, e conta no limite de rejeição. Achado na revisão cruzada da IA-0 | IA-2 |
 | IA-V13 | `GET /importacoes/{id}/arquivo` baixa o original pelo histórico (CA-05) | Sem rota de download do original (IA-D15). O CA-05 e o CA-19 mudam de acordo (`PLANO-DE-TESTES.md` §3.16) | IA-3, IA-7 |
 | IA-V14 | `enviado_por`, `responsavel_definido_por`, `marcado_por` e `autor` em texto | Conta do portal (`uuid` com `references usuario`), como no resto do portal: o autor vem da sessão e o e-mail de quem usa o portal não se copia para o inventário; a tela mostra o nome pela conta | IA-1 |
+| IA-V15 | Colunas com o nome do export (`title_id`, `bot_id`, `environment_id`, `owner_upn`, `publisher`, `billing_plan_id`, `user_email`, `run_time`...) | O portal pede nomes em português (`CLAUDE.md`), mas identificador de sistema externo fica com o nome de lá, como `usuario.entra_object_id`: assim a coluna se acha pelo cabeçalho do export e pelo DDL do pacote. Colunas próprias do portal ficam em português | IA-1 |
 
 ### Pendências do pacote que seguem abertas
 

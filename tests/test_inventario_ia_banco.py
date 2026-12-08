@@ -1,8 +1,7 @@
 """Banco do Inventário de Agentes de IA (IA-1): a 0040 com as fixtures reproduz `esperado.json`.
 
 As linhas entram pelo parser de referência do pacote (`docs/handoff/inventario-ia/referencia`),
-que é a especificação executável da leitura: assim esta etapa prova o banco e as visões sem
-depender do leitor do domínio (IA-2).
+a especificação executável da leitura: o teste prova o banco e as visões, não o leitor.
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import uuid
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -42,8 +42,9 @@ def _conta(sessao) -> str:
     return sessao.execute(
         text(
             "insert into usuario (entra_object_id, email, nome) "
-            "values ('oid-ia-teste', 'conta.teste@exemplo.com.br', 'Conta de teste') returning id"
-        )
+            "values (:oid, :email, 'Conta de teste') returning id"
+        ),
+        {"oid": f"oid-{uuid.uuid4().hex}", "email": f"{uuid.uuid4().hex[:8]}@exemplo.invalid"},
     ).scalar_one()
 
 
@@ -80,6 +81,7 @@ def _carregar(sessao, conta, arquivo: Path) -> None:
 
 @pytest.fixture
 def carregado(sessao):
+    """As nove fixtures carregadas, cada uma na sua importação ativa."""
     conta = _conta(sessao)
     for arquivo in sorted(FIXTURES.iterdir()):
         if arquivo.suffix in (".csv", ".html"):
@@ -251,10 +253,59 @@ def test_a_aplicacao_troca_as_linhas_de_carga(sessao):
         assert not _pode(sessao, tabela, "UPDATE"), tabela
 
 
+def _pode_mudar(sessao, tabela: str, coluna: str) -> bool:
+    return _um(
+        sessao,
+        "select has_column_privilege('painel_app', :t, :c, 'UPDATE')",
+        t=tabela,
+        c=coluna,
+    )
+
+
 def test_o_registro_da_importacao_e_a_governanca_nao_se_apagam(sessao):
     for tabela in ("ia_importacao", "ia_agente_governanca"):
-        assert _pode(sessao, tabela, "UPDATE"), tabela
         assert not _pode(sessao, tabela, "DELETE"), tabela
+
+
+def test_da_importacao_so_muda_o_estado(sessao):
+    """O arquivo, o hash e quem enviou ficam como entraram (auditoria, IA-V9)."""
+    for coluna in ("status", "ativa", "tipo_arquivo", "erros", "processado_em"):
+        assert _pode_mudar(sessao, "ia_importacao", coluna), coluna
+    for coluna in ("id", "sha256", "blob_caminho", "nome_arquivo", "enviado_por", "enviado_em"):
+        assert not _pode_mudar(sessao, "ia_importacao", coluna), coluna
+
+
+def test_a_governanca_muda_sem_trocar_de_chave(sessao):
+    assert _pode_mudar(sessao, "ia_agente_governanca", "responsavel_email")
+    assert _pode_mudar(sessao, "ia_agente_governanca", "versao")
+    assert not _pode_mudar(sessao, "ia_agente_governanca", "chave_item")
+
+
+def test_nenhuma_visao_mostra_as_instrucoes(sessao):
+    """IA-D3: a API lê as visões, e as instruções dos agentes nunca saem."""
+    colunas = sessao.execute(
+        text(
+            "select c.table_name, c.column_name from information_schema.columns c "
+            "join information_schema.views v using (table_schema, table_name) "
+            "where c.table_schema = 'public' and c.table_name like 'ia\_%'"
+        )
+    ).all()
+    assert {tabela for tabela, _ in colunas} == {
+        "ia_inventario_atual",
+        "ia_consumo_item",
+        "ia_item",
+    }
+    assert not [tabela for tabela, coluna in colunas if coluna == "instrucoes"]
+    assert ("ia_item", "tem_instrucoes") in colunas
+
+
+def test_a_aplicacao_nao_le_as_sequences_do_inventario(sessao):
+    """A identidade só precisa de `usage`; `select` deixaria ler o valor da sequence."""
+    for sequence in ("ia_agente_evento_id_seq", "ia_consumo_agente_id_seq"):
+        assert _um(sessao, "select has_sequence_privilege('painel_app', :s, 'USAGE')", s=sequence)
+        assert not _um(
+            sessao, "select has_sequence_privilege('painel_app', :s, 'SELECT')", s=sequence
+        )
 
 
 def test_o_historico_da_governanca_so_cresce(sessao):
