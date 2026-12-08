@@ -360,13 +360,15 @@ def test_data_curta_fora_da_janela_trocada_vale_como_ano_mes_dia():
         )
     )
     assert lido.linhas[1]["ultima_atividade"] == datetime(2026, 11, 5)
+    assert lido.linhas[1]["data_corrigida"] is True
 
 
 def test_colunas_sem_uso_preenchidas_vao_para_colunas_extras():
     lido = ler(
         _csv(
-            "Title ID,Bot Id,Publisher Type,Platform,Creator UPN,Tags,Suggested Prompts",
-            "T_1,,Shared,Copilot Studio,,rotulo,",
+            "Title ID,Name,Status,Date created,Last Modified,Publisher Type,Bot Id,Platform,"
+            "Creator UPN,Tags,Suggested Prompts",
+            "T_1,Agente,Available,,,Shared,,Copilot Studio,,rotulo,",
         )
     )
     assert lido.linhas[0]["colunas_extras"] == {"Tags": "rotulo"}
@@ -379,3 +381,42 @@ def test_valor_que_nao_e_texto_no_base360_vira_json():
         b'<script id="cutData" type="application/json">[]</script>'
     )
     assert ler(conteudo).linhas[0]["nome"] == '["x", 2]'
+
+
+def test_coluna_exigida_ausente_rejeita_as_linhas():
+    """Como o parser: sem `Entitled Quantity`, a linha não vira zero calado."""
+    lido = ler(
+        _csv(
+            "BillingPlan Id,Environment Id,Capacity Type,Prepaid Consumed Quantity,Usage Date",
+            "p,amb,Mensagens,10,5/29/2026 12:00:00 AM",
+        )
+    )
+    assert [r.motivo for r in lido.rejeitadas] == ["coluna BillingPlan Name ausente no arquivo"]
+
+
+def test_inventario_sem_coluna_opcional_segue():
+    lido = ler(
+        _csv(
+            "Title ID,Name,Status,Date created,Last Modified,Publisher Type,Bot Id,Platform,"
+            "Creator UPN",
+            "T_1,Agente,Available,2026-11-01 10:00:00Z,2026-11-02 10:00:00Z,Shared,,Copilot,",
+        )
+    )
+    assert lido.linhas[0]["descricao"] is None
+    assert not lido.rejeitadas
+
+
+def test_bloco_do_base360_que_nao_e_lista_e_recusado():
+    conteudo = (
+        b'<!DOCTYPE html><script id="mainData" type="application/json">{}</script>'
+        b'<script id="cutData" type="application/json">[{"Agent_ID_Canonico": "a1"}]</script>'
+    )
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(conteudo)
+    assert recusa.value.motivo == "bloco_json_ausente"
+
+
+def test_data_no_extremo_do_calendario_nao_quebra_a_janela():
+    janela = conv.janela_das_atividades(["01/01/0001 00:00:00", "24/11/2026 14:56:16"])
+    assert janela.contem(datetime(2026, 11, 5))
+    assert conv.janela_das_atividades(["01/01/0001 00:00:00"]).inicio is None

@@ -192,7 +192,9 @@ def _registros_html(texto: str) -> Iterator[tuple[int, dict | str]]:
             objetos = json.loads(conteudo)
         except ValueError:
             raise ArquivoRecusado("bloco_json_ausente") from None
-        for objeto in objetos if isinstance(objetos, list) else []:
+        if not isinstance(objetos, list):
+            raise ArquivoRecusado("bloco_json_ausente")
+        for objeto in objetos:
             numero += 1
             yield numero, objeto if isinstance(objeto, dict) else "registro que não é objeto"
 
@@ -217,6 +219,8 @@ def _valor(coluna: Coluna, registro: dict, janela: Janela | None) -> object:
 def _converter(especificacao: Especificacao, registro: dict, janela: Janela | None) -> dict:
     linha = {}
     for coluna in especificacao.colunas:
+        if any(o not in registro and especificacao.exige(o) for o in coluna.origens):
+            raise _LinhaInvalida(f"coluna {coluna.rotulo} ausente no arquivo")
         try:
             linha[coluna.destino] = _valor(coluna, registro, janela)
         except (ValueError, ArithmeticError, TypeError) as erro:

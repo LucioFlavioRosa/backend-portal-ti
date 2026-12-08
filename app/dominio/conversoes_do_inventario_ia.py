@@ -149,9 +149,12 @@ def janela_das_atividades(valores: list[str]) -> Janela:
     completas = []
     for valor in valores:
         try:
-            completas.append(datetime.strptime(valor.strip(), _FORMATO_COMPLETO))
+            quando = datetime.strptime(valor.strip(), _FORMATO_COMPLETO)
         except ValueError:
             continue
+        # Uma data nos extremos do calendário não cabe na folga: fica fora da janela.
+        if datetime.min + FOLGA_DA_JANELA <= quando <= datetime.max - FOLGA_DA_JANELA:
+            completas.append(quando)
     if not completas:
         return Janela(None, None)
     return Janela(min(completas) - FOLGA_DA_JANELA, max(completas) + FOLGA_DA_JANELA)

@@ -60,6 +60,7 @@ class Especificacao:
         periodo: destino de data cujo menor e maior valor dão o período do arquivo.
         linha_origem: grava o número do registro do arquivo em `linha_origem`.
         janela: a coluna de data de que sai a janela das conversões de usuários ativos.
+        exigidas: colunas do arquivo que toda linha precisa ter; nulo exige todas as da tabela.
     """
 
     tipo: str
@@ -71,6 +72,11 @@ class Especificacao:
     linha_origem: bool = False
     janela: str | None = None
     avisos: tuple[Aviso, ...] = ()
+    exigidas: tuple[str, ...] | None = None
+
+    def exige(self, origem: str) -> bool:
+        """Diz se a linha sem a coluna do arquivo é rejeitada (obrigatória, exigida, ausente)."""
+        return origem in self.exigidas if self.exigidas is not None else True
 
     def rotulo(self, destino: str) -> str:
         """Nomeia a coluna do arquivo de um destino (rótulo, cabeçalho, origem)."""
@@ -136,6 +142,8 @@ chave = ["title_id"]
 periodo = "criado_em"
 linha_origem = true
 avisos = ["sensibilidade_vazia"]
+# As demais colunas podem faltar no export: a linha segue com o valor vazio.
+exigidas = ["Title ID", "Name", "Status", "Date created", "Last Modified", "Publisher Type"]
 # Colunas sem uso no inventário: preenchidas, o valor bruto vai para `colunas_extras`, em JSON.
 extras = ["Can read OneDrive files", "OneDrive files", "OneDrive sites",
           "Can read Sharepoint sites and files", "Sharepoint files", "Sharepoint sites",
@@ -293,6 +301,8 @@ licenca_m365_copilot  | M365 Copilot Licensed  | sim
 # O HTML não tem cabeçalho: a assinatura são os ids dos dois blocos JSON, confirmados e recortados.
 [classificacao_base360]
 assinatura = ["mainData", "cutData"]
+# Os registros em JSON trazem só os campos preenchidos; a chave é conferida à parte.
+exigidas = []
 chave = ["agent_id_canonico"]
 colunas = """
 agent_id_canonico     | Agent_ID_Canonico            | texto
@@ -323,8 +333,8 @@ def carregar_especificacoes(texto: str) -> dict[str, Especificacao]:
     Returns:
         Tipo -> especificação, na ordem das seções do texto.
     Raises:
-        ValueError: TOML inválido, coluna mal escrita, conversão ou aviso desconhecido.
-        KeyError: seção sem `assinatura` ou sem `colunas`.
+        ValueError: TOML inválido, coluna mal escrita ou conversão desconhecida.
+        KeyError: seção sem `assinatura` ou sem `colunas`, ou aviso desconhecido.
     """
     especificacoes = {}
     for tipo, secao in tomllib.loads(texto).items():
@@ -338,6 +348,7 @@ def carregar_especificacoes(texto: str) -> dict[str, Especificacao]:
             linha_origem=secao.get("linha_origem", False),
             janela=secao.get("janela"),
             avisos=tuple(AVISOS[codigo] for codigo in secao.get("avisos", ())),
+            exigidas=tuple(secao["exigidas"]) if "exigidas" in secao else None,
         )
     return especificacoes
 
