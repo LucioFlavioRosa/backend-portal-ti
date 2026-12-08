@@ -391,5 +391,6 @@ entrega, no mesmo PR.
 | Itens e alertas | `GET /itens`, `GET /itens/filtros`, `GET /itens/exportacao`, `GET /itens/{chave}`, `GET /alertas` | `le_inventario` | IA-5 |
 | Governança | `PUT /itens/{chave}/responsavel`, `POST /itens/{chave}/revisoes`, `PUT /itens/{chave}/desativacao` | `governa_agentes_ia` | IA-6 |
 
-Nenhuma resposta traz o texto das instruções dos agentes, nem JSON, nem exportação, nem arquivo
-(CA-19). Por isso não há rota que baixe o original de uma importação (`PENDENCIAS.md`, IA-V13).
+As instruções dos agentes não saem em resposta nenhuma (IA-D3, CA-19); por isso não há rota que baixe
+o original de uma importação (IA-D15). `GET /importacoes/{id}` traz, além do estado, das contagens,
+dos avisos e dos erros, o SHA-256 e os metadados do original (CA-05).
