@@ -113,7 +113,7 @@ não ganha permissão nenhuma no portal.
 |---|---|---|---|
 | Leitura | `le_inventario` | comum e superusuário | visão geral, temas, lista, exportação, ficha (com o e-mail do responsável) e alertas |
 | Governança | `governa_agentes_ia` (0040) | superusuário | atribuir responsável, pedir revisão, marcar e desfazer a desativação |
-| Administração | `importa_agentes_ia` (0040) | superusuário | página Arquivos: enviar, confirmar, cancelar, reativar, histórico e baixar o original |
+| Administração | `importa_agentes_ia` (0040) | superusuário | página Arquivos: enviar, confirmar, cancelar, reativar e histórico (o original não se baixa, IA-D15) |
 
 A rota confere a bandeira no servidor; o front só esconde o que a bandeira não deixa. O consumo
 por pessoa não sai em rota nenhuma, nem para o superusuário.
