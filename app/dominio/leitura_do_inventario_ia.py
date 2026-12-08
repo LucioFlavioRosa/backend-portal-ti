@@ -119,7 +119,7 @@ def _e_html(texto: str) -> bool:
 
 
 def _bloco_json(texto: str, bloco: str) -> str | None:
-    """O conteúdo do `<script id="bloco" type="application/json">` do HTML, ou nulo."""
+    """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados)."""
     achado = re.search(rf'<script id="{bloco}" type="application/json">(.*?)</script>', texto, re.S)
     return achado.group(1) if achado else None
 
@@ -144,7 +144,8 @@ def _cabecalho(texto: str) -> set[str]:
 
 def _tipo_do_texto(texto: str) -> str:
     if _e_html(texto):
-        if _bloco_json(texto, CLASSIFICACAO_BASE360.assinatura[0]) is not None:
+        # Como o parser: o id do bloco basta para o tipo; a leitura confere o bloco inteiro.
+        if f'id="{CLASSIFICACAO_BASE360.assinatura[0]}"' in texto:
             return CLASSIFICACAO_BASE360.tipo
         raise ArquivoRecusado("tipo_nao_reconhecido")
     cabecalho = _cabecalho(texto)
@@ -181,7 +182,7 @@ def _registros_csv(texto: str) -> Iterator[tuple[int, dict | str]]:
 
 
 def _registros_html(texto: str) -> Iterator[tuple[int, dict | str]]:
-    """Os objetos dos blocos JSON do Base360, numerados em sequência, ou o motivo da rejeição."""
+    """Lista os objetos dos blocos JSON do Base360, numerados em sequência, ou o motivo."""
     numero = 0
     for bloco in CLASSIFICACAO_BASE360.assinatura:
         conteudo = _bloco_json(texto, bloco)
@@ -197,7 +198,7 @@ def _registros_html(texto: str) -> Iterator[tuple[int, dict | str]]:
 
 
 def _celula(bruto: object) -> str | None:
-    """O valor da célula como texto; no JSON do Base360, número ou lista viram JSON."""
+    """Passa a célula para texto; no JSON do Base360, número ou lista viram JSON (valor)."""
     if bruto is None or isinstance(bruto, str):
         return bruto
     return json.dumps(bruto, ensure_ascii=False)

@@ -138,6 +138,17 @@ def test_html_sem_o_bloco_dos_recortados_e_recusado():
     assert recusa.value.motivo == "bloco_json_ausente"
 
 
+def test_html_com_o_bloco_sem_o_tipo_json_e_base360_sem_bloco():
+    conteudo = (
+        b'<!DOCTYPE html><script id="mainData">[]</script>'
+        b'<script id="cutData" type="application/json">[]</script>'
+    )
+    assert detectar_tipo(conteudo) == "classificacao_base360"
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(conteudo)
+    assert recusa.value.motivo == "bloco_json_ausente"
+
+
 def test_html_com_json_quebrado_e_recusado():
     conteudo = (
         b'<!DOCTYPE html><script id="mainData" type="application/json">[{</script>'
@@ -340,15 +351,15 @@ def test_rejeicao_dentro_do_limite_padrao_pede_confirmacao():
 
 
 def test_data_curta_fora_da_janela_trocada_vale_como_ano_mes_dia():
-    """03, 3.3, passo 3: lida como AAAA-DD-MM cai fora; como AAAA-MM-DD, cai dentro."""
+    """03, 3.3, passo 3: como AAAA-DD-MM é 11/05, fora da janela; como AAAA-MM-DD, 05/11."""
     lido = ler(
         _csv(
             CABECALHO_ATIVOS,
             "a@exemplo.invalid,1,3,24/11/2026 14:56:16",
-            "b@exemplo.invalid,1,3,2026-11-20",
+            "b@exemplo.invalid,1,3,2026-11-05",
         )
     )
-    assert lido.linhas[1]["ultima_atividade"] == datetime(2026, 11, 20)
+    assert lido.linhas[1]["ultima_atividade"] == datetime(2026, 11, 5)
 
 
 def test_colunas_sem_uso_preenchidas_vao_para_colunas_extras():
