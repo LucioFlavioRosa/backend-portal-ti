@@ -28,7 +28,7 @@ CA-xx em `PLANO-DE-TESTES.md` §3.16; decisões e divergências em `PENDENCIAS.m
 
 | # | Etapa | Entra | Pronto quando | Depende de |
 |---|---|---|---|---|
-| IA-0 | **Pacote na base** | `docs/handoff/inventario-ia/`, fixtures em `tests/fixtures/inventario_ia/`, as ligações nos documentos, os critérios, estas etapas e as decisões. Sem código | os documentos conferidos | — |
+| IA-0 | **Pacote na base** | `docs/handoff/inventario-ia/`, fixtures em `tests/fixtures/inventario_ia/`, as ligações nos documentos, os critérios, estas etapas e as decisões. Sem código | os documentos conferidos; `ruff check .` e `quality-gates` verdes | — |
 | IA-1 | **Banco** | 0040 (doze tabelas `ia_*`, três visões, índice da importação ativa, grants, bandeiras `governa_agentes_ia` e `importa_agentes_ia`); `banco/tabelas_inventario_ia.py` | `test_schema_bate_com_migration` verde; `ia_item` com as fixtures igual aos 11 itens de `esperado.json` | IA-0 |
 | IA-2 | **Leitura dos arquivos** | `dominio/`, só biblioteca padrão: um motor de leitura e uma especificação de colunas por tipo; detecção pelo cabeçalho; validação dos nove tipos. Sem banco, sem rota | CA-02 a CA-04 com as fixtures; a saída bate com a de `parser_referencia.py` | IA-0 |
 | IA-3 | **Importação ponta a ponta** | `blob.py` aceita CSV e HTML (texto, nunca servido inline) até 50 MB; casos de uso; rotas de envio, confirmação, cancelamento, reativação, histórico e download; retenção; teto do corpo da rota | CA-01 a CA-10 e CA-28; revisão defensiva | IA-1, IA-2 |
@@ -36,8 +36,8 @@ CA-xx em `PLANO-DE-TESTES.md` §3.16; decisões e divergências em `PENDENCIAS.m
 | IA-5 | **Itens e alertas** | `GET /itens` com filtros e ordenação, `/itens/filtros`, `/itens/exportacao`, `/itens/{chave}`, `/alertas` | CA-11 (lista), CA-14 (47 cliques), CA-16, CA-19; revisão defensiva | IA-4 |
 | IA-6 | **Governança** | responsável, pedido de revisão, desativação, com versão otimista e histórico | CA-20 a CA-25; revisão defensiva | IA-5 |
 | IA-7 | **Front: base e Arquivos** | rotas, menu, cliente gerado do OpenAPI do back, formatadores, tabela, paginação, página Arquivos, `location` do upload no nginx | testes de formato e da página Arquivos; CA-10 na tela | IA-6 |
-| IA-8 | **Front: visão geral e temas** | três componentes de gráfico, visão geral, quatro temas, detalhe do consumo | destinos de clique (CA-14 na tela), CA-27 | IA-7 |
-| IA-9 | **Front: lista, ficha, alertas e ações** | lista com filtros na URL, ficha, alertas, diálogos das ações | CA-15, CA-25 na tela, CA-27 | IA-7 |
+| IA-8 | **Front: visão geral e temas** | três componentes de gráfico, visão geral, quatro temas, detalhe do consumo | destinos de clique (CA-14 na tela), CA-17 e CA-18 na tela, CA-27 | IA-7 |
+| IA-9 | **Front: lista, ficha, alertas e ações** | lista com filtros na URL, ficha, alertas, diálogos das ações | CA-15, CA-17, CA-21 e CA-25 na tela, CA-27 | IA-7 |
 
 A conferência com os exports reais (CA-12 e CA-13) é manual, feita pelo dono do produto em
 ambiente de teste, e não usa este repositório para guardar dado real.

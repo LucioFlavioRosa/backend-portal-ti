@@ -509,8 +509,9 @@ O desenho está em `inventario-ia/04-modelo-de-dados.md` e o DDL de referência 
 - sem schema `inv_ia`: as doze tabelas e as três visões ficam em `public`, com o prefixo `ia_`
   (IA-V1); o ORM fica em `banco/tabelas_inventario_ia.py`;
 - `painel_app` recebe `select` e `insert` em tudo; `update` em `ia_importacao` e
-  `ia_agente_governanca`; `delete` só em `ia_importacao` (as linhas de carga saem em cascata, pela
-  retenção) e nas tabelas de carga. `ia_agente_evento` é trilha: só `select` e `insert`;
+  `ia_agente_governanca`; `delete` só nas tabelas de carga (carga que falhou, importação rejeitada
+  ou cancelada, retenção). O registro da importação não se apaga (IA-V9) e `ia_agente_evento` é
+  trilha: os dois só com `select` e `insert` (mais o `update` da importação);
 - `ia_agente_governanca` ganha `versao` (IA-V6);
 - as bandeiras `papel.governa_agentes_ia` e `papel.importa_agentes_ia`, verdadeiras só no
   superusuário (`PERFIS-E-PERMISSOES.md` §7).

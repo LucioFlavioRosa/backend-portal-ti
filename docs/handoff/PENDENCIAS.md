@@ -172,8 +172,9 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-V6 | `PUT .../responsavel` e `PUT .../desativacao` sem versão | O corpo leva `versao` da governança do item; desatualizada é 409, como todo `PATCH` do portal. Pedido de revisão é só registro e não leva versão | IA-6 |
 | IA-V7 | E-mail do responsável na ficha **e na exportação** (07-api) | Pela IA-D9, a exportação traz a empresa, não o e-mail | IA-5 |
 | IA-V8 | Limites "em configuração" | Campos de `app/configuracao.py` com os padrões da IA-D12 e 50 MB por arquivo; sem variável nova no Terraform | IA-2 a IA-5 |
-| IA-V9 | Retenção por tarefa de limpeza | Ao concluir uma importação, na mesma requisição: apaga as concluídas além das cinco mais recentes do tipo (linhas em cascata) e os originais com mais de doze meses. Sem tarefa agendada | IA-3 |
+| IA-V9 | Retenção por tarefa de limpeza; "apagar uma importação apaga suas linhas em cascata" | Ao concluir uma importação, na mesma requisição: apaga as **linhas de carga** das concluídas além das cinco mais recentes do tipo e os originais com mais de doze meses. O registro da importação não se apaga: o histórico continua achando o original até ele vencer, e a limpeza acha o blob pelo registro. Sem tarefa agendada | IA-3 |
 | IA-V10 | Logs com identificador, tipo, contagens e duração | O mesmo, pelo `observabilidade.py` do portal; nunca linha, e-mail, nome de agente ou instrução (CA-28) | IA-3 |
+| IA-V12 | O parser de referência decide pelo nome: arquivo `.html` vai direto para o Base360; e uma linha sem a coluna de data nos usuários ativos derruba o arquivo inteiro (`KeyError`) | O tipo sai do conteúdo, nunca da extensão (um CSV renomeado para `.html` é reconhecido pelo cabeçalho, CA-02); linha truncada é rejeitada com número e motivo, e conta no limite de rejeição. Achado na revisão cruzada da IA-0 | IA-2 |
 | IA-V11 | Entre o texto de `03-arquivos-de-entrada.md` e `parser_referencia.py`, "vale o parser" | O portal manda registrar divergência entre fontes em vez de escolher em silêncio (`README.md`). Vale o parser, como o pacote diz, e cada diferença achada vira uma linha aqui, no PR que a encontrar | IA-2 |
 
 ### Pendências do pacote que seguem abertas
@@ -185,3 +186,4 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-P6 | Idioma dos exports | assinaturas de cabeçalho numa tabela, com as variantes conhecidas | dono do produto |
 | IA-P12 | Frequência de atualização | sob demanda, com "Desatualizado" depois de 30 dias | dono do produto |
 | IA-P14 | Diferenças em relação ao Base360 | valem as regras de `inventario-ia/05-regras-de-negocio.md` | dono do produto |
+| IA-P15 | **Download do original × instruções.** O CA-05 manda baixar o original pelo histórico, e o export do inventário traz a coluna de instruções; a IA-D3 e o CA-19 dizem que as instruções nunca saem pela API | o download do original fica só com `importa_agentes_ia` (superusuário) e devolve o arquivo como foi enviado, como anexo; o CA-19 vale para as respostas JSON e para a exportação da lista. Achado na revisão cruzada da IA-0 | dono do produto |

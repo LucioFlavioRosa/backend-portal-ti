@@ -295,11 +295,11 @@ fixtures tem 1 linha inválida em 5.
 | CA-14 | Clicar em qualquer barra da visão geral abre a lista, a ficha ou o detalhe de consumo indicado em `02-telas-e-comportamento.md`, e o total da lista é igual ao valor da barra. Os pares de filtro e total estão no bloco `cliques` de `fixtures/esperado.json` (47 casos) e de `referencia/valores-de-conferencia.json` (78 casos) | IA-5 (API), IA-8 (tela) | back e front |
 | CA-15 | Os filtros da lista se combinam, aparecem na URL e sobrevivem a recarregar a página e a voltar da ficha | IA-9 | front |
 | CA-16 | A exportação em CSV traz exatamente os itens do filtro atual, em UTF-8 com BOM e separador ponto e vírgula | IA-5 | back |
-| CA-17 | Sem nenhum arquivo carregado, a visão geral e a lista mostram o convite para enviar arquivos, sem erro | IA-4, IA-5 | back e front |
-| CA-18 | Só com o inventário carregado, a visão geral funciona; os quadros de adoção, consumo e categorias dizem qual arquivo falta | IA-4 | back e front |
+| CA-17 | Sem nenhum arquivo carregado, a visão geral e a lista mostram o convite para enviar arquivos, sem erro | IA-4, IA-5 (API), IA-8, IA-9 (tela) | back e front |
+| CA-18 | Só com o inventário carregado, a visão geral funciona; os quadros de adoção, consumo e categorias dizem qual arquivo falta | IA-4 (API), IA-8 (tela) | back e front |
 | CA-19 | Nenhuma resposta da API traz o texto das instruções dos agentes | IA-5 (teste que percorre todas as rotas do módulo) | back |
 | CA-20 | Atribuir responsável a um item sem dono remove os alertas "Sem dono" e "Lê SharePoint sem dono" do item e reduz os totais | IA-6 | back |
-| CA-21 | Pedir revisão de um item sem responsável é recusado com mensagem que orienta a atribuir um | IA-6 | back e front |
+| CA-21 | Pedir revisão de um item sem responsável é recusado com mensagem que orienta a atribuir um | IA-6 (API), IA-9 (tela) | back e front |
 | CA-22 | Marcar para desativação cria o alerta no item; desfazer remove | IA-6 | back |
 | CA-23 | Cada ação aparece no histórico da ficha com autor e data | IA-6 | back |
 | CA-24 | Depois de importar um novo inventário, responsável atribuído, marcação e histórico continuam no item | IA-6 | back |
