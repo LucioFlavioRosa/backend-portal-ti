@@ -339,3 +339,19 @@ def test_so_o_superusuario_governa_e_importa_agentes(sessao):
         "select count(*) from papel where codigo not in ('superusuario') "
         "and (governa_agentes_ia or importa_agentes_ia)",
     )
+
+
+def test_classificacao_repetida_nao_repete_o_item(carregado):
+    """R6: duas classificações para o mesmo agente não dobram o item nem os créditos."""
+    carregado.execute(
+        text(
+            "insert into ia_classificacao_agente "
+            "(importacao_id, agent_id_canonico, title_id, agent_id_consumo, grupo_criterio_c) "
+            "select importacao_id, agent_id_canonico || '-copia', title_id, agent_id_consumo, "
+            "grupo_criterio_c from ia_classificacao_agente"
+        )
+    )
+    assert _um(carregado, "select count(*) from ia_item") == ESPERADO["itens"]["total"]
+    assert _um(carregado, "select sum(creditos_faturados) from ia_item") == _um(
+        carregado, "select sum(creditos_faturados) from ia_consumo_item"
+    )

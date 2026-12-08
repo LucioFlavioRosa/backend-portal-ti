@@ -190,3 +190,5 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-P6 | Idioma dos exports | assinaturas de cabeçalho numa tabela, com as variantes conhecidas | dono do produto |
 | IA-P12 | Frequência de atualização | sob demanda, com "Desatualizado" depois de 30 dias | dono do produto |
 | IA-P14 | Diferenças em relação ao Base360 | valem as regras de `inventario-ia/05-regras-de-negocio.md` | dono do produto |
+| IA-P16 | Bot cadastrado num ambiente que também consome em outro | como em `visoes.sql`: o item do inventário leva só o consumo do ambiente dele, e o consumo do outro ambiente não vira item fora do inventário, então some da lista (a soma da lista fica menor que a do relatório por agente, risco R6). Achado na revisão cruzada da IA-1 | dono do produto |
+| IA-P17 | Relatório por usuário criando item | como em `visoes.sql`: um `agent_id` só do relatório por usuário vira item fora do inventário, com nome e quantidade de usuários dali; a IA-D13 só cita o provável responsável. As fixtures (`esperado.json`) contam com isso. Achado na revisão cruzada da IA-1 | dono do produto |

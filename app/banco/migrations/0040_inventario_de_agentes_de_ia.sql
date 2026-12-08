@@ -295,6 +295,17 @@ classe as (
     select k.* from ia_classificacao_agente k
     join ia_importacao i on i.id = k.importacao_id and i.ativa
 ),
+-- Uma classificação por item: duas com o mesmo `title_id` (ou o mesmo id de consumo) repetiriam o
+-- item e os créditos dele. Vale a de menor `agent_id_canonico`.
+classe_do_inventario as (
+    select distinct on (title_id) * from classe where title_id is not null
+    order by title_id, agent_id_canonico
+),
+classe_do_consumo as (
+    select distinct on (agent_id_consumo) * from classe
+    where title_id is null and agent_id_consumo is not null
+    order by agent_id_consumo, agent_id_canonico
+),
 nomes as (
     select lower(btrim(coalesce(nome, ''))) as nome_norm, count(*) as qtd
     from inv where publisher_type = 'Shared' group by 1
@@ -332,7 +343,7 @@ do_inventario as (
            coalesce(g.marcado_desativacao, false)                  as marcado_desativacao
     from inv a
     left join cons c on c.agent_id = a.bot_id and c.environment_id = coalesce(a.environment_id, '')
-    left join classe k on k.title_id = a.title_id
+    left join classe_do_inventario k on k.title_id = a.title_id
     left join nomes n on a.publisher_type = 'Shared' and n.nome_norm = lower(btrim(coalesce(a.nome, '')))
     left join ia_agente_governanca g on g.chave_item = a.title_id
 ),
@@ -397,7 +408,7 @@ fora_consumo as (
     left join soma_consumo s on s.agent_id = d.agent_id
     left join nome_consumo nc on nc.agent_id = d.agent_id
     left join usuario_consumo uc on uc.agent_id = d.agent_id
-    left join classe k on k.agent_id_consumo = d.agent_id and k.title_id is null
+    left join classe_do_consumo k on k.agent_id_consumo = d.agent_id
     left join ia_agente_governanca g on g.chave_item = 'C_' || d.agent_id
     where not exists (select 1 from inv a where a.bot_id = d.agent_id)
 ),

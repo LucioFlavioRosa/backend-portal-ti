@@ -39,6 +39,7 @@ def _com_padrao(tipo: TypeEngine, padrao: str | FunctionElement) -> Callable[[st
 #: Jeito de guardar -> fábrica da coluna, na mesma forma do DDL da `0040`.
 JEITOS: dict[str, Callable[[str], Column]] = {
     "texto": lambda nome: Column(nome, Text),
+    "estado": _com_padrao(Text, "recebido"),
     "inteiro": lambda nome: Column(nome, Integer),
     "inteiro_grande": lambda nome: Column(nome, BigInteger, nullable=False),
     "decimal": lambda nome: Column(nome, Numeric),
@@ -59,7 +60,7 @@ JEITOS: dict[str, Callable[[str], Column]] = {
 
 
 def montar_tabela(
-    nome: str, chave: str = "", *, da_importacao: bool = True, **jeitos: str
+    nome: str, chave: str = "", *, da_importacao: bool = True, obrigatorias: str = "", **jeitos: str
 ) -> Table:
     """Monta uma tabela do inventário a partir da especificação (colunas, tipos, chave primária).
 
@@ -67,6 +68,7 @@ def montar_tabela(
         nome: nome da tabela no banco.
         chave: colunas da chave primária separadas por espaço; vazio põe um `id` sequencial.
         da_importacao: a tabela é de carga e leva `importacao_id`, que sai em cascata.
+        obrigatorias: colunas `not null` além da chave, separadas por espaço.
         jeitos: para cada jeito de `JEITOS`, os nomes das colunas separados por espaço.
     Returns:
         A `Table` registrada no metadata do portal.
@@ -83,6 +85,7 @@ def montar_tabela(
     for coluna in colunas:
         if coluna.name in chave.split():
             coluna.primary_key = True
+        if coluna.name in (*chave.split(), *obrigatorias.split()):
             coluna.nullable = False
     return Table(nome, Tabela.metadata, *colunas)
 
@@ -93,7 +96,9 @@ IA_IMPORTACAO = montar_tabela(
     "id",
     da_importacao=False,
     uuid_gerado="id",
-    texto="tipo_arquivo nome_arquivo blob_caminho sha256 status motivo_rejeicao mensagem",
+    obrigatorias="nome_arquivo blob_caminho sha256 data_referencia enviado_por",
+    texto="tipo_arquivo nome_arquivo blob_caminho sha256 motivo_rejeicao mensagem",
+    estado="status",
     inteiro_grande="tamanho_bytes",
     inteiro="linhas_lidas linhas_importadas linhas_rejeitadas",
     data="data_referencia periodo_inicio periodo_fim",
@@ -163,6 +168,7 @@ IA_USUARIO_ATIVO = montar_tabela(
 #: Créditos de um ambiente num dia (pré-pago, pay-as-you-go, capacidade contratada).
 IA_CONSUMO_AMBIENTE_DIA = montar_tabela(
     "ia_consumo_ambiente_dia",
+    obrigatorias="data_uso",
     texto="billing_plan_id billing_plan_nome environment_id environment_nome tipo_capacidade",
     creditos="quantidade_contratada consumo_pre_pago consumo_payg",
     data="data_uso",
@@ -171,6 +177,7 @@ IA_CONSUMO_AMBIENTE_DIA = montar_tabela(
 #: Créditos de um agente ou fluxo por recurso, modelo e ambiente (faturados ou não).
 IA_CONSUMO_AGENTE = montar_tabela(
     "ia_consumo_agente",
+    obrigatorias="agent_id",
     inteiro="linha_origem",
     texto="agent_nome agent_id produto recurso canal fontes_conhecimento ferramenta modelo_llm "
     "cenario environment_id environment_nome",
@@ -180,6 +187,7 @@ IA_CONSUMO_AGENTE = montar_tabela(
 #: Créditos de uma pessoa num agente (faturáveis, usados, licença do Copilot).
 IA_CONSUMO_USUARIO = montar_tabela(
     "ia_consumo_usuario",
+    obrigatorias="agent_id",
     inteiro="linha_origem",
     texto="user_id user_email agent_id agent_nome",
     creditos="creditos_faturaveis creditos_usados",
@@ -212,6 +220,7 @@ IA_AGENTE_GOVERNANCA = montar_tabela(
 IA_AGENTE_EVENTO = montar_tabela(
     "ia_agente_evento",
     da_importacao=False,
+    obrigatorias="chave_item tipo descricao autor",
     texto="chave_item tipo descricao",
     conta="autor",
     agora="criado_em",
