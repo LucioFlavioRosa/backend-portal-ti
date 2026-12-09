@@ -211,6 +211,15 @@ def test_erro_inesperado_na_leitura_vira_falhou_e_o_original_fica(
     assert "celula" not in falha["mensagem"] and len(guardados) == 1
 
 
+def test_erro_de_banco_na_avaliacao_vira_falhou(cliente, csrf, guardados, monkeypatch):
+    def quebra(sessao, *_):
+        sessao.execute(text("select 1/0"))
+
+    monkeypatch.setattr(importar, "_avisos", quebra)
+    falha = _enviar(cliente, csrf, "consumo_agente")
+    assert falha["status"] == "falhou" and len(guardados) == 1
+
+
 def test_extensao_que_nao_e_csv_nem_html_e_422(cliente, csrf, guardados):
     arquivo = ("programa.exe", _conteudo("consumo_agente"), "text/csv")
     resposta = cliente.post(URL, files={"arquivo": arquivo}, headers=csrf)

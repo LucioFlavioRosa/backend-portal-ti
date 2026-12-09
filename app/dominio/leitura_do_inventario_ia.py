@@ -139,11 +139,7 @@ def _e_html(texto: str) -> bool:
 
 
 def _bloco_json(texto: str, bloco: str) -> str | None:
-    """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados).
-
-    Busca de texto, sem expressão regular: um arquivo com a abertura repetida e sem fechamento
-    custaria tempo quadrático.
-    """
+    """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados)."""
     abertura = f'<script id="{bloco}" type="application/json">'
     inicio = texto.find(abertura)
     if inicio < 0:

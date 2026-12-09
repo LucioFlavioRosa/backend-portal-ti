@@ -192,10 +192,29 @@ def _processar(
     except leitura.ArquivoRecusado as recusa:
         _rejeitar(sessao, importacao_id, recusa, None, inicio)
         return
-    except Exception as erro:  # noqa: BLE001 - erro inesperado em qualquer passo vira `falhou`
+    except Exception as erro:  # noqa: BLE001 - erro inesperado na leitura vira `falhou`
         _falhar(sessao, importacao_id, tipo, erro, inicio)
         return
     _travar_o_tipo(sessao, resultado.tipo)
+    try:
+        # Savepoint: um erro de SQL aqui não derruba a transação, e o registro fica em `falhou`.
+        with sessao.begin_nested():
+            contagens = _avaliar(sessao, importacao_id, resultado, mostrados, inicio)
+    except Exception as erro:  # noqa: BLE001 - erro inesperado na avaliação vira `falhou`
+        _falhar(sessao, importacao_id, resultado.tipo, erro, inicio)
+        return
+    if contagens is not None:
+        _carregar(sessao, importacao_id, resultado, contagens, inicio)
+
+
+def _avaliar(
+    sessao: Session,
+    importacao_id: UUID,
+    resultado: leitura.Resultado,
+    mostrados: set[str] | None,
+    inicio: float,
+) -> dict | None:
+    """Aplica o limite de rejeição e os avisos; devolve as contagens se a carga pode seguir."""
     contagens = {
         "tipo_arquivo": resultado.tipo,
         "periodo_inicio": resultado.periodo_inicio,
@@ -208,7 +227,7 @@ def _processar(
         leitura.avaliar(resultado, obter_configuracao().inventario_ia_limite_rejeicao)
     except leitura.ArquivoRecusado as recusa:
         _rejeitar(sessao, importacao_id, recusa, contagens, inicio)
-        return
+        return None
     avisos = _avisos(sessao, importacao_id, resultado)
     contagens["avisos"] = [_aviso(a) for a in avisos]
     novos = {a.codigo for a in avisos if a.pede_confirmacao} - (mostrados or set())
@@ -222,8 +241,8 @@ def _processar(
             linhas_lidas=resultado.lidas,
             linhas_rejeitadas=len(resultado.rejeitadas),
         )
-        return
-    _carregar(sessao, importacao_id, resultado, contagens, inicio)
+        return None
+    return contagens
 
 
 def _rejeitar(
@@ -292,10 +311,10 @@ def _carregar(
     inicio: float,
 ) -> None:
     tabela = TABELA_DO_TIPO[resultado.tipo]
-    _atualizar(sessao, importacao_id, status="processando", **contagens)
     try:
         # Savepoint: se a carga falhar no meio, nenhuma linha fica e a ativa não muda (CA-07).
         with sessao.begin_nested():
+            _atualizar(sessao, importacao_id, status="processando", **contagens)
             _inserir_linhas(sessao, tabela, importacao_id, resultado.linhas)
             _ativar(sessao, importacao_id, resultado.tipo)
             _aplicar_retencao(sessao, resultado.tipo)
