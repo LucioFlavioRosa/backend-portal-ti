@@ -13,7 +13,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.banco.consultas_do_inventario_ia import consulta, lista_de_itens
+from app.banco.busca_por_palavras import trecho_literal
+from app.banco.consultas_do_inventario_ia import consulta, contagem_de_itens, lista_de_itens
 from app.casos_de_uso.painel_inventario_ia import INVENTARIO, aplicar_limites, tipos_ativos
 from app.configuracao import obter_configuracao
 from app.dominio import itens_do_inventario_ia as regra
@@ -40,11 +41,20 @@ _CLASSIFICACAO = tuple(Classificacao.model_fields)
 
 
 def listar(sessao: Session, consulta: ConsultaDaLista) -> PaginaItens:
-    """Lista os itens do inventário com filtros, ordem e página (lista, busca, filtro, itens)."""
-    linhas = _itens(sessao, consulta, pagina=consulta.pagina, tamanho=consulta.tamanho)
-    total = linhas[0]["total_filtrado"] if linhas else 0
+    """Lista os itens do inventário com filtros, ordem e página (lista, busca, filtro, itens).
+
+    A página começa em 1; além da última, a lista vem vazia com o total do filtro.
+    """
+    pagina = consulta.pagina
+    linhas = _itens(sessao, consulta, pagina=pagina, tamanho=consulta.tamanho)
+    if linhas:
+        total = linhas[0]["total_filtrado"]
+    elif pagina > 1 and _inventario_ativo(sessao):
+        total = sessao.execute(contagem_de_itens(), _parametros(consulta)).scalar_one()
+    else:
+        total = 0
     itens = [ItemResumo(**linha) for linha in linhas]
-    return PaginaItens(itens=itens, total=total, pagina=consulta.pagina, tamanho=consulta.tamanho)
+    return PaginaItens(itens=itens, total=total, pagina=pagina, tamanho=consulta.tamanho)
 
 
 def exportar(sessao: Session, filtro: FiltroDaLista) -> bytes:
@@ -65,23 +75,22 @@ def exportar(sessao: Session, filtro: FiltroDaLista) -> bytes:
 
 def opcoes(sessao: Session) -> FiltrosItens:
     """Lista as opções das caixas de seleção com o total de cada (filtros, opções, facetas)."""
-    grupos: dict[str, list[OpcaoFiltro]] = {grupo: [] for grupo in _GRUPOS_DE_OPCOES}
-    if INVENTARIO in tipos_ativos(sessao):
-        aplicar_limites(sessao)
-        for linha in sessao.execute(consulta("opcoes_de_filtro")).mappings():
-            grupos[linha["grupo"]].append(OpcaoFiltro(valor=linha["valor"], total=linha["total"]))
-    em_alerta = [
+    grupos: dict[str, list[OpcaoFiltro]] = {grupo: [] for grupo in (*_GRUPOS_DE_OPCOES, "alertas")}
+    if not _inventario_ativo(sessao):
+        return FiltrosItens(**grupos)
+    for linha in sessao.execute(consulta("opcoes_de_filtro")).mappings():
+        grupos[linha["grupo"]].append(OpcaoFiltro(valor=linha["valor"], total=linha["total"]))
+    grupos["alertas"] = [
         OpcaoFiltro(valor=alerta.codigo, rotulo=alerta.nome, total=alerta.total)
         for alerta in alertas(sessao)
     ]
-    return FiltrosItens(**grupos, alertas=em_alerta)
+    return FiltrosItens(**grupos)
 
 
 def alertas(sessao: Session) -> list[AlertaResumo]:
     """Lista as oito regras de alerta com o total de itens (alertas, regras, severidade)."""
     totais: dict[str, Any] = {}
-    if INVENTARIO in tipos_ativos(sessao):
-        aplicar_limites(sessao)
+    if _inventario_ativo(sessao):
         totais = dict(sessao.execute(consulta("alertas")).mappings().one())
     return [
         AlertaResumo(**asdict(alerta), total=totais.get(alerta.codigo, 0))
@@ -96,8 +105,7 @@ def ficha(sessao: Session, chave: str) -> ItemFicha:
         NaoEncontrado: chave sem item, ou nenhum inventário ativo (404).
     """
     linha = None
-    if INVENTARIO in tipos_ativos(sessao):
-        aplicar_limites(sessao)
+    if _inventario_ativo(sessao):
         linha = sessao.execute(consulta("ficha"), {"chave": chave}).mappings().one_or_none()
     if linha is None:
         raise NaoEncontrado("Item não encontrado.")
@@ -129,14 +137,27 @@ def _regras_de_alerta() -> list[regra.Alerta]:
     )
 
 
+def _inventario_ativo(sessao: Session) -> bool:
+    """Diz se há inventário ativo e, havendo, passa os limites à visão (ativo, limites)."""
+    if INVENTARIO not in tipos_ativos(sessao):
+        return False
+    aplicar_limites(sessao)
+    return True
+
+
+def _parametros(filtro: FiltroDaLista) -> dict[str, Any]:
+    parametros: dict[str, Any] = filtro.model_dump(include=set(FILTROS_DA_LISTA))
+    parametros["origem"] = regra.origens(filtro.origem)
+    parametros["q"] = trecho_literal(filtro.q) if filtro.q else None
+    return parametros
+
+
 def _itens(
     sessao: Session, filtro: FiltroDaLista, *, pagina: int | None = None, tamanho: int = 10
 ) -> list[dict]:
-    parametros: dict[str, Any] = filtro.model_dump(include=set(FILTROS_DA_LISTA))
-    parametros["origem"] = regra.origens(filtro.origem)
-    if INVENTARIO not in tipos_ativos(sessao):
+    parametros = _parametros(filtro)
+    if not _inventario_ativo(sessao):
         return []
-    aplicar_limites(sessao)
     if pagina is not None:
         parametros.update(limite=tamanho, deslocamento=(pagina - 1) * tamanho)
     crescente = regra.direcao_crescente(filtro.ordenar, filtro.direcao)

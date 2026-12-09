@@ -63,7 +63,7 @@ def lista_de_itens(ordenar: str, crescente: bool, *, paginada: bool) -> TextClau
     """Monta a consulta da lista de itens com filtros e ordem (lista, busca, exportação, página).
 
     Os parâmetros são os de `@filtro_de_itens`, mais `:limite` e `:deslocamento` se paginada.
-    Nulos ficam no fim nas duas direções; a chave desempata.
+    Nulos ficam no fim nas duas direções; o nome e depois a chave desempatam.
 
     Args:
         ordenar: uma de `COLUNAS_DE_ORDEM`.
@@ -80,5 +80,10 @@ def lista_de_itens(ordenar: str, crescente: bool, *, paginada: bool) -> TextClau
     return text(
         f"select r.*, count(*) over () as total_filtrado from ({_blocos()['item_resumo']}) r "
         f"join ia_item i on i.chave_item = r.chave_item where {_blocos()['filtro_de_itens']} "
-        f"order by r.{ordenar} {direcao} nulls last, r.chave_item{pagina}"
+        f"order by r.{ordenar} {direcao} nulls last, r.nome nulls last, r.chave_item{pagina}"
     )
+
+
+def contagem_de_itens() -> TextClause:
+    """Conta os itens do filtro, para a página além da última (total, contagem, filtro)."""
+    return text(f"select count(*) from ia_item i where {_blocos()['filtro_de_itens']}")

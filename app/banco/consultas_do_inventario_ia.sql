@@ -259,9 +259,8 @@ select chave_item, tipo, origem, nome, plataforma, status, empresa,
        ], null) as alertas
 from ia_item
 
--- @filtro_de_itens  (condição de GET /itens sobre `ia_item i`: todo filtro nulo é sem filtro)
-(cast(:q as text) is null or i.nome ilike '%' || cast(:q as text) || '%'
-   or i.chave_item ilike '%' || cast(:q as text) || '%')
+-- @filtro_de_itens  (condição de GET /itens sobre `ia_item i`: filtro nulo é sem filtro; `q` já é padrão de like)
+(cast(:q as text) is null or i.nome ilike cast(:q as text) or i.chave_item ilike cast(:q as text))
 and (cast(:tipo as text) is null or i.tipo = cast(:tipo as text))
 and (cast(:origem as text) is null or i.origem = any (string_to_array(cast(:origem as text), ',')))
 and (cast(:plataforma as text) is null or i.plataforma = cast(:plataforma as text))

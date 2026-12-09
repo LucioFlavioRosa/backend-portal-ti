@@ -27,6 +27,8 @@ from app.esquemas.painel_inventario_ia import (
 )
 
 _Texto = Annotated[str, Field(max_length=200)]
+#: O mesmo teto da página das outras listas (`Pagina`, em `app.api.parametros`).
+PAGINA_MAXIMA = 100_000
 
 #: Filtros de `GET /itens` e da exportação (contrato `Filtro*`): nome -> tipo; todos opcionais.
 _FILTROS_DA_LISTA: dict[str, Any] = {
@@ -43,7 +45,7 @@ _FILTROS_DA_LISTA: dict[str, Any] = {
     "capacidade": CodigoDeCapacidade,
     "categoria": _Texto,
     "recorte": Recorte,
-    "mes": Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}$")],
+    "mes": Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
 }
 
 #: Nomes dos filtros, na ordem do contrato.
@@ -61,7 +63,7 @@ ConsultaDaLista = create_model(
     "ConsultaDaLista",
     __base__=FiltroDaLista,
     __doc__="Filtros, ordem e página da lista de itens (consulta, página, paginação, busca).",
-    pagina=(int, Field(1, ge=1)),
+    pagina=(int, Field(1, ge=1, le=PAGINA_MAXIMA)),
     tamanho=(int, Field(10, ge=1, le=100)),
 )
 
@@ -94,16 +96,6 @@ class FiltrosItens(BaseModel):
     alertas: list[OpcaoFiltro]
 
 
-class AlertaResumo(BaseModel):
-    """Regra de alerta com o total de itens (alertas, regras, severidade, contagem)."""
-
-    codigo: CodigoDeAlerta
-    nome: str
-    severidade: Severidade
-    regra: str
-    total: int
-
-
 class AlertaDoItem(BaseModel):
     """Alerta que vale para um item na ficha (alerta, risco, pendência, severidade)."""
 
@@ -111,6 +103,12 @@ class AlertaDoItem(BaseModel):
     nome: str
     severidade: Severidade
     regra: str
+
+
+class AlertaResumo(AlertaDoItem):
+    """Regra de alerta com o total de itens (alertas, regras, severidade, contagem)."""
+
+    total: int
 
 
 class Evento(BaseModel):

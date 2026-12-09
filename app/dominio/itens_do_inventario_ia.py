@@ -11,7 +11,6 @@ from decimal import Decimal
 from app.dominio.erros import RegraViolada
 
 ORIGENS = ("tenant", "catalogo", "fora_inventario")
-ORDEM_PADRAO = "total_sessoes"
 
 #: código | nome | severidade | regra (`{consumo_alto}` e `{dias_parado}` vêm da configuração)
 _ALERTAS = """
@@ -37,7 +36,7 @@ class Alerta:
 
 
 def alertas(consumo_alto: Decimal, dias_parado: int) -> list[Alerta]:
-    """Lista os oito alertas na ordem de severidade, com os limites no texto (regras, alertas).
+    """Lista os oito alertas com os limites no texto (regras, riscos, severidade, pendências).
 
     Args:
         consumo_alto: créditos faturados acima dos quais o consumo é alto.
@@ -70,10 +69,10 @@ def origens(texto: str | None) -> str | None:
     Raises:
         RegraViolada: origem fora de `tenant`, `catalogo` e `fora_inventario` (422).
     """
-    partes = [parte.strip() for parte in (texto or "").split(",") if parte.strip()]
-    if not partes:
+    if not texto:
         return None
-    if set(partes) - set(ORIGENS):
+    partes = [parte.strip() for parte in texto.split(",")]
+    if not set(partes) <= set(ORIGENS):
         raise RegraViolada(f"A `origem` aceita {', '.join(ORIGENS)}, separadas por vírgula.")
     return ",".join(partes)
 
@@ -88,10 +87,12 @@ COLUNAS_DA_EXPORTACAO = dict(par.strip().split("=") for par in _COLUNAS.split(";
 def celula_de_planilha(valor: object) -> str:
     """Escreve o valor numa célula de CSV sem virar fórmula (planilha, Excel, CSV injection).
 
-    Lista vira texto separado por vírgula; texto que começa por `=`, `+`, `-`, `@`, tabulação
-    ou retorno de carro ganha um apóstrofo na frente.
+    Lista vira texto separado por vírgula, cada parte protegida. Texto que, sem os espaços e
+    quebras do começo, começa por `=`, `+`, `-`, `@` ou `|` ganha um apóstrofo na frente.
     """
     if valor is None:
         return ""
-    texto = ", ".join(map(str, valor)) if isinstance(valor, list) else str(valor)
-    return f"'{texto}" if texto.startswith(("=", "+", "-", "@", "\t", "\r")) else texto
+    if isinstance(valor, list):
+        return ", ".join(celula_de_planilha(parte) for parte in valor)
+    texto = str(valor)
+    return f"'{texto}" if texto.lstrip().startswith(("=", "+", "-", "@", "|")) else texto

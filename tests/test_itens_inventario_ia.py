@@ -9,6 +9,7 @@ import csv
 import io
 
 import pytest
+from sqlalchemy import text
 
 from app.dominio import itens_do_inventario_ia as regra
 from tests import apoio_de_ativos as apoio
@@ -86,8 +87,8 @@ def test_as_opcoes_de_filtro_contam_os_itens(carregado, csrf):  # noqa: F811
 
 def test_ordem_padrao_por_sessoes_e_nome_crescente_com_nulos_no_fim(carregado, csrf):  # noqa: F811
     padrao = _itens(carregado, csrf, tamanho=100)["itens"]
-    sessoes = [i["total_sessoes"] for i in padrao]
-    assert sessoes == sorted(sessoes, reverse=True)
+    chaves = [(-i["total_sessoes"], i["nome"] is None, i["nome"] or "") for i in padrao]
+    assert chaves == sorted(chaves)
     por_nome = _itens(carregado, csrf, ordenar="nome", tamanho=100)["itens"]
     nomes = [i["nome"] for i in por_nome]
     preenchidos = [n for n in nomes if n is not None]
@@ -110,13 +111,25 @@ def test_paginas_nao_repetem_item(carregado, csrf):  # noqa: F811
     assert primeira["total"] == segunda["total"] == ESPERADO["itens"]["total"]
     chaves = {i["chave_item"] for i in primeira["itens"]}
     assert len(chaves) == 4 and not chaves & {i["chave_item"] for i in segunda["itens"]}
+    alem = _itens(carregado, csrf, tamanho=100, pagina=99)
+    assert alem["itens"] == [] and alem["total"] == ESPERADO["itens"]["total"]
+
+
+def test_a_busca_trata_curinga_como_texto(carregado, csrf):  # noqa: F811
+    assert _itens(carregado, csrf, q="%")["total"] == 0
+    assert _itens(carregado, csrf, q="_%_")["total"] == 0
+    chave = _itens(carregado, csrf)["itens"][0]["chave_item"]
+    assert _itens(carregado, csrf, q=chave[1:-1].lower())["total"] >= 1
 
 
 @pytest.mark.parametrize(
     "parametros",
     [
         {"origem": "tenant,outro"},
+        {"origem": "tenant,"},
         {"mes": "2026-1"},
+        {"mes": "2026-13"},
+        {"pagina": 100_001},
         {"ordenar": "chave_item"},
         {"direcao": "subindo"},
         {"tamanho": 101},
@@ -156,6 +169,10 @@ def test_a_exportacao_traz_os_itens_do_filtro_em_csv_com_bom(carregado, csrf):  
         (None, ""),
         (["sem_dono", "sem_uso"], "sem_dono, sem_uso"),
         ("Agente", "Agente"),
+        (" =1+1", "' =1+1"),
+        ("\n@x", "'\n@x"),
+        ("|cmd", "'|cmd"),
+        (["a", "=x"], "a, '=x"),
     ],
 )
 def test_celula_de_planilha_nao_vira_formula(valor, celula):
@@ -174,6 +191,26 @@ def test_a_ficha_traz_alertas_capacidades_e_o_responsavel(carregado, csrf):  # n
     assert ficha["responsavel_email"] is None or "@" in ficha["responsavel_email"]
     assert set(ficha["capacidades"]) >= {"tem_instrucoes", "custom_actions"}
     assert ficha["data_referencia"] == "2026-11-24"
+
+
+def test_a_ficha_traz_o_historico_do_mais_recente_e_o_autor(carregado, csrf, sessao):  # noqa: F811
+    chave = ESPERADO["inventario_lista"][0]["chave_item"]
+    autor = apoio.usuario_com_papel(sessao, "comum")
+    for tipo, quando in (
+        ("revisao_solicitada", "2026-11-01"),
+        ("desativacao_marcada", "2026-11-02"),
+    ):
+        sessao.execute(
+            text(
+                "insert into ia_agente_evento (chave_item, tipo, descricao, autor, criado_em)"
+                " values (:chave, :tipo, 'evento de teste', :autor, cast(:quando as timestamptz))"
+            ),
+            {"chave": chave, "tipo": tipo, "autor": autor.id, "quando": quando},
+        )
+    sessao.flush()
+    historico = _get(carregado, csrf, f"/itens/{chave}")["historico"]
+    assert [e["tipo"] for e in historico] == ["desativacao_marcada", "revisao_solicitada"]
+    assert {e["autor"] for e in historico} == {autor.nome}
 
 
 def test_item_de_catalogo_da_microsoft_mostra_o_fornecedor(carregado, csrf):  # noqa: F811
@@ -209,7 +246,7 @@ def test_sem_inventario_a_lista_vem_vazia_e_a_ficha_nao_existe(cliente, csrf, gu
     _importar(cliente, csrf, ["consumo_agente"])
     assert _itens(cliente, csrf) == {"itens": [], "total": 0, "pagina": 1, "tamanho": 10}
     assert {a["total"] for a in _get(cliente, csrf, "/alertas")} == {0}
-    assert all(not v for k, v in _get(cliente, csrf, "/itens/filtros").items() if k != "alertas")
+    assert all(not v for v in _get(cliente, csrf, "/itens/filtros").values())
     exportado = cliente.get(f"{URL}/itens/exportacao", headers=csrf).content
     assert exportado.decode("utf-8-sig").count("\r\n") == 1
     chave = "C_" + "d" * 8

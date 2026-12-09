@@ -8,7 +8,7 @@ agentes, que nunca saem pela API (IA-D3).
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -65,6 +65,8 @@ rotas = APIRouter(prefix="/api/inventario-ia", tags=["inventário de agentes de 
 
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_agentes_ia"))]
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
+#: Horário de Brasília, sem horário de verão: dá a data do nome da exportação.
+BRASILIA = timezone(timedelta(hours=-3))
 #: Uma das quatro páginas de tema, discriminada pelo campo `tema` (contrato).
 PaginaDeTema = Annotated[
     TemaOrigem | TemaClassificacao | TemaAdocao | TemaConsumo, Field(discriminator="tema")
@@ -103,7 +105,7 @@ def exportar_itens(
 ) -> Response:
     """Exporta em CSV os itens do filtro atual (exportação, planilha, download, CSV)."""
     conteudo = itens.exportar(sessao, filtro)
-    nome = f"inventario-agentes-ia-{date.today().isoformat()}.csv"
+    nome = f"inventario-agentes-ia-{datetime.now(BRASILIA).date().isoformat()}.csv"
     return Response(
         content=conteudo,
         media_type="text/csv; charset=utf-8",
