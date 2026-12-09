@@ -131,3 +131,39 @@ def test_campo_que_nao_se_aplica_sai_do_denominador():
 def test_ativo_que_nao_e_sistema_vale_1():
     p = replace(COMPLETA, tipo="outro", descricao="")
     assert completude(p, obrigatorias=("a",), respondidas=()) == 1
+
+
+# -- `tecnologias_na_completude` ----------------------------------------------------------
+
+SEM_TECNOLOGIA = replace(COMPLETA, origens_das_tecnologias=())
+
+
+def test_com_a_configuracao_ligada_tecnologia_vazia_falta_e_pesa():
+    assert campo(SEM_TECNOLOGIA, "tecnologias") == "falta"
+    assert "tecnologias" in campos_em_falta(SEM_TECNOLOGIA)
+    assert completude(SEM_TECNOLOGIA, obrigatorias=[], respondidas=[]) < 1.0
+
+
+def test_com_a_configuracao_desligada_tecnologias_nao_se_aplica_nem_pesa():
+    fora = replace(SEM_TECNOLOGIA, tecnologias_na_completude=False)
+    assert campo(fora, "tecnologias") == "na"
+    assert "tecnologias" not in campos_em_falta(fora)
+    assert completude(fora, obrigatorias=[], respondidas=[]) == 1.0
+
+
+def test_desligada_a_tecnologia_ligada_tambem_sai_do_denominador():
+    fora = replace(COMPLETA, criticidade=None, tecnologias_na_completude=False)
+    dentro = replace(COMPLETA, criticidade=None)
+    assert completude(dentro, obrigatorias=[], respondidas=[]) == 6 / 7
+    assert completude(fora, obrigatorias=[], respondidas=[]) == 5 / 6
+
+
+@pytest.mark.parametrize("com_tecnologias, total", [(True, 7), (False, 6)])
+def test_o_total_de_campos_aplicaveis_cai_em_um_sem_tecnologias(com_tecnologias, total):
+    from app.dominio.completude import campos_aplicaveis_da_camada_1
+    from app.dominio.perguntas import ContextoDoAtivo
+
+    ctx = ContextoDoAtivo(natureza="produto_mercado", hospedagens=("azure",))
+    campos = campos_aplicaveis_da_camada_1(ctx, com_tecnologias=com_tecnologias)
+    assert len(campos) == total
+    assert ("tecnologias" in campos) is com_tecnologias
