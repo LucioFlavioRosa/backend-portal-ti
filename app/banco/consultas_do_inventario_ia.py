@@ -63,7 +63,9 @@ def lista_de_itens(ordenar: str, crescente: bool, *, paginada: bool) -> TextClau
     """Monta a consulta da lista de itens com filtros e ordem (lista, busca, exportação, página).
 
     Os parâmetros são os de `@filtro_de_itens`, mais `:limite` e `:deslocamento` se paginada.
-    Nulos ficam no fim nas duas direções; o nome e depois a chave desempatam.
+    Nulos ficam no fim nas duas direções; o nome e depois a chave desempatam. A view `ia_item`
+    entra uma vez, materializada: o resumo e o filtro a leem duas vezes, e sem isso o Postgres
+    pode recalculá-la a cada linha (minutos com alguns milhares de itens).
 
     Args:
         ordenar: uma de `COLUNAS_DE_ORDEM`.
@@ -78,6 +80,7 @@ def lista_de_itens(ordenar: str, crescente: bool, *, paginada: bool) -> TextClau
     direcao = "asc" if crescente else "desc"
     pagina = " limit :limite offset :deslocamento" if paginada else ""
     return text(
+        "with ia_item as materialized (select * from ia_item) "
         f"select r.*, count(*) over () as total_filtrado from ({_blocos()['item_resumo']}) r "
         f"join ia_item i on i.chave_item = r.chave_item where {_blocos()['filtro_de_itens']} "
         f"order by r.{ordenar} {direcao} nulls last, r.nome nulls last, r.chave_item{pagina}"

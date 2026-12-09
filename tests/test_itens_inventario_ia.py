@@ -258,3 +258,10 @@ def test_o_perfil_comum_le_a_lista_e_os_alertas(cliente, sessao):  # noqa: F811
     comum = apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(f"{URL}/itens", headers=comum).status_code == 200
     assert cliente.get(f"{URL}/alertas", headers=comum).status_code == 200
+
+
+def test_a_lista_calcula_a_view_dos_itens_uma_vez_so():
+    from app.banco.consultas_do_inventario_ia import lista_de_itens
+
+    sql = str(lista_de_itens("total_sessoes", False, paginada=True))
+    assert sql.startswith("with ia_item as materialized (select * from ia_item) ")
