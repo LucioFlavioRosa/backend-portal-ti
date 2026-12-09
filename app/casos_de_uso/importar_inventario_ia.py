@@ -509,7 +509,7 @@ def listar(
 
 
 def tipos(sessao: Session) -> list[TipoDeArquivoSaida]:
-    """Lista os nove tipos de arquivo com situação e importação ativa (fontes, exports, Arquivos)."""
+    """Lista os nove tipos de arquivo com situação e a ativa (fontes, exports, Arquivos)."""
     ativas = {
         linha.tipo_arquivo: _saida(linha)
         for linha in sessao.execute(_consulta().where(_IMPORTACAO.ativa))

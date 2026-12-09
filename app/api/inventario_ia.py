@@ -70,7 +70,7 @@ def listar(
     pagina: Pagina = 1,
     tamanho: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> PaginaDeImportacoes:
-    """Lista o histórico de importações por tipo e estado (histórico, envios, importações antigas)."""
+    """Lista o histórico de importações por tipo e estado (histórico, envios, anteriores)."""
     return importar.listar(
         sessao, tipo=tipo_arquivo, estado=status_da_importacao, pagina=pagina, tamanho=tamanho
     )
