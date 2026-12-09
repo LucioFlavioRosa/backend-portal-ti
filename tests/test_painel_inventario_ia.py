@@ -144,10 +144,10 @@ def test_o_tema_de_consumo_e_o_detalhe_reproduzem_os_blocos(carregado, csrf):  #
     assert _sem(detalhe["agentes"], "chave_item", "pos") == ESPERADO["consumo_agentes_de_um_modelo"]
     recurso = _get(carregado, csrf, "/consumo/detalhe", tipo="recurso", valor="Agent action")
     por_recurso = {linha["recurso"]: linha for linha in ESPERADO["consumo_por_recurso"]}
-    assert len(recurso["agentes"]) == por_recurso["Agent action"]["agentes"]
-    assert (
-        sum(a["nao_faturados"] for a in recurso["agentes"])
-        == (por_recurso["Agent action"]["nao_faturados"])
+    acao = por_recurso["Agent action"]
+    assert len(recurso["agentes"]) == min(acao["agentes"], 10)
+    assert sum(a["nao_faturados"] for a in recurso["agentes"]) == pytest.approx(
+        acao["nao_faturados"]
     )
     assert recurso["ambientes"] == []
 

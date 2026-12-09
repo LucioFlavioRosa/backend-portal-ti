@@ -238,7 +238,8 @@ select row_number() over (order by sum(c.creditos_faturados) desc, c.agent_id) a
        (array_agg(c.agent_nome order by c.creditos_faturados desc))[1] as agente, c.agent_id,
        (select t.chave_item from ia_item t where t.bot_id = c.agent_id
         order by t.environment_id is not distinct from
-                 (array_agg(c.environment_id order by c.creditos_faturados desc))[1] desc, t.chave_item
+                 (array_agg(c.environment_id order by c.creditos_faturados + c.creditos_nao_faturados desc))[1]
+                 desc, t.chave_item
         limit 1) as chave_item,
        (array_agg(c.environment_nome order by c.creditos_faturados desc))[1] as ambiente,
        round(sum(c.creditos_faturados), 1) as faturados, round(sum(c.creditos_nao_faturados), 1) as nao_faturados
