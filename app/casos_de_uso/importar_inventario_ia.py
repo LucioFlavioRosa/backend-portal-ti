@@ -32,7 +32,7 @@ from app.dominio.arquivos_do_inventario_ia import CLASSIFICACAO_BASE360, ESPECIF
 from app.dominio.erros import Conflito, NaoEncontrado
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.inventario_ia import (
-    ImportacaoSaida,
+    Importacao,
     PaginaDeImportacoes,
     TipoDeArquivoSaida,
 )
@@ -82,7 +82,7 @@ class ArquivoEnviado:
 # -- o caminho de uma importação ---------------------------------------------------------------
 
 
-def enviar(sessao: Session, arquivo: ArquivoEnviado, usuario: UsuarioAtual) -> ImportacaoSaida:
+def enviar(sessao: Session, arquivo: ArquivoEnviado, usuario: UsuarioAtual) -> Importacao:
     """Recebe um export, guarda o original e importa (envio, importação, validação, ativação).
 
     Returns:
@@ -122,7 +122,7 @@ def enviar(sessao: Session, arquivo: ArquivoEnviado, usuario: UsuarioAtual) -> I
     return ler(sessao, importacao_id)
 
 
-def confirmar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
+def confirmar(sessao: Session, importacao_id: UUID) -> Importacao:
     """Segue com uma importação que pedia confirmação, relendo o original do Blob (aceite).
 
     Raises:
@@ -142,7 +142,7 @@ def confirmar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
     return ler(sessao, importacao_id)
 
 
-def cancelar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
+def cancelar(sessao: Session, importacao_id: UUID) -> Importacao:
     """Desiste de uma importação que pedia confirmação (cancelamento, descarte, desistência).
 
     Raises:
@@ -154,7 +154,7 @@ def cancelar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
     return ler(sessao, importacao_id)
 
 
-def reativar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
+def reativar(sessao: Session, importacao_id: UUID) -> Importacao:
     """Volta a uma importação concluída: ela passa a ser a ativa do tipo (reativação, troca).
 
     Raises:
@@ -457,13 +457,13 @@ def _consulta():  # noqa: ANN202 - consulta montada
     )
 
 
-def _saida(linha) -> ImportacaoSaida:  # noqa: ANN001 - linha do Core
+def _saida(linha) -> Importacao:  # noqa: ANN001 - linha do Core
     dados = dict(linha._mapping)
     dados["enviado_por"] = dados.pop("enviado_por_nome")
-    return ImportacaoSaida.model_validate(dados)
+    return Importacao.model_validate(dados)
 
 
-def ler(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
+def ler(sessao: Session, importacao_id: UUID) -> Importacao:
     """Lê uma importação (ficha, detalhe, estado, resultado): contagens, avisos, erros, original.
 
     Raises:

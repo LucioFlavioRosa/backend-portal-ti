@@ -37,7 +37,7 @@ from app.configuracao import obter_configuracao
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.inventario_ia import (
     Estado,
-    ImportacaoSaida,
+    Importacao,
     PaginaDeImportacoes,
     TipoDeArquivo,
     TipoDeArquivoSaida,
@@ -158,7 +158,7 @@ def enviar(
     arquivo: Annotated[UploadFile, File()],
     data_referencia: Annotated[date | None, Form()] = None,
     tipo_arquivo: Annotated[TipoDeArquivo | None, Form()] = None,
-) -> ImportacaoSaida:
+) -> Importacao:
     """Envia um export e importa na própria requisição (envio, importação, arquivo, relatório)."""
     # Um byte além do teto basta para a regra recusar sem ler um arquivo gigante.
     conteudo = arquivo.file.read(obter_configuracao().inventario_ia_tamanho_maximo + 1)
@@ -185,15 +185,15 @@ def listar(
 
 
 @rotas.get("/importacoes/{iid}")
-def ler(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> ImportacaoSaida:
+def ler(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> Importacao:
     """Lê uma importação: estado, contagens, avisos e erros (ficha, detalhe, resultado do envio)."""
     return importar.ler(sessao, iid)
 
 
-def _rota_da_acao(acao: Callable[..., ImportacaoSaida]) -> Callable[..., ImportacaoSaida]:
+def _rota_da_acao(acao: Callable[..., Importacao]) -> Callable[..., Importacao]:
     """Monta a rota de uma ação sobre uma importação (confirmar, cancelar, reativar)."""
 
-    def rota(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> ImportacaoSaida:
+    def rota(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> Importacao:
         try:
             return acao(sessao, iid)
         except blob.ArmazenamentoDesligado as erro:
@@ -215,5 +215,5 @@ for _caminho, (_acao, _resumo) in _ACOES.items():
         methods=["POST"],
         name=_caminho,
         summary=_resumo,
-        response_model=ImportacaoSaida,
+        response_model=Importacao,
     )
