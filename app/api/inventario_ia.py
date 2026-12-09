@@ -9,17 +9,29 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import Field
+from sqlalchemy.orm import Session
 
 from app.api.dependencias import exigir_bandeira
 from app.api.parametros import Pagina
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import importar_inventario_ia as importar
+from app.casos_de_uso import itens_inventario_ia as itens
 from app.casos_de_uso import painel_inventario_ia as painel
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import UsuarioAtual
@@ -29,6 +41,14 @@ from app.esquemas.inventario_ia import (
     PaginaDeImportacoes,
     TipoDeArquivo,
     TipoDeArquivoSaida,
+)
+from app.esquemas.itens_inventario_ia import (
+    AlertaResumo,
+    ConsultaDaLista,
+    FiltroDaLista,
+    FiltrosItens,
+    ItemFicha,
+    PaginaItens,
 )
 from app.esquemas.painel_inventario_ia import (
     ConsumoDetalhe,
@@ -55,12 +75,6 @@ def _sem_armazenamento(erro: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
 
 
-@rotas.get("/painel")
-def ler_painel(sessao: SessaoDoPedido, _usuario: QuemLe) -> Painel:
-    """Lê a visão geral do inventário de IA (painel, dashboard, indicadores, gráficos, fontes)."""
-    return painel.painel(sessao)
-
-
 @rotas.get("/painel/temas/{tema}")
 def ler_tema(sessao: SessaoDoPedido, _usuario: QuemLe, tema: Tema) -> PaginaDeTema:
     """Lê uma página de tema: origem, classificação, adoção ou consumo (tema, aprofundamento)."""
@@ -73,6 +87,60 @@ def ler_detalhe_de_consumo(
 ) -> ConsumoDetalhe:
     """Lê o detalhe do consumo de um dia, modelo ou recurso (créditos, drill-down, ranking)."""
     return painel.detalhe_de_consumo(sessao, tipo, valor)
+
+
+@rotas.get("/itens")
+def listar_itens(
+    sessao: SessaoDoPedido, _usuario: QuemLe, consulta: Annotated[ConsultaDaLista, Query()]
+) -> PaginaItens:
+    """Lista os itens com filtros, ordem e página (lista, inventário, busca, agentes, fluxos)."""
+    return itens.listar(sessao, consulta)
+
+
+@rotas.get("/itens/exportacao")
+def exportar_itens(
+    sessao: SessaoDoPedido, _usuario: QuemLe, filtro: Annotated[FiltroDaLista, Query()]
+) -> Response:
+    """Exporta em CSV os itens do filtro atual (exportação, planilha, download, CSV)."""
+    conteudo = itens.exportar(sessao, filtro)
+    nome = f"inventario-agentes-ia-{date.today().isoformat()}.csv"
+    return Response(
+        content=conteudo,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+    )
+
+
+def _rota_de_leitura(leitura: Callable[[Session], Any]) -> Callable[..., Any]:
+    """Monta a rota de uma leitura sem parâmetro para quem lê (painel, opções, alertas)."""
+
+    def rota(sessao: SessaoDoPedido, _usuario: QuemLe) -> Any:  # noqa: ANN401
+        return leitura(sessao)
+
+    return rota
+
+
+#: Nome da rota -> caminho, leitura, modelo da resposta e resumo. Antes de `/itens/{chave}`.
+_LEITURAS = {
+    "ler_painel": ("/painel", painel.painel, Painel, "Visão geral: indicadores e gráficos."),
+    "ler_opcoes_de_filtro": ("/itens/filtros", itens.opcoes, FiltrosItens, "Opções da lista."),
+    "listar_alertas": ("/alertas", itens.alertas, list[AlertaResumo], "Alertas com o total."),
+}
+for _nome, (_caminho, _leitura, _modelo, _resumo) in _LEITURAS.items():
+    rotas.add_api_route(
+        _caminho,
+        _rota_de_leitura(_leitura),
+        methods=["GET"],
+        name=_nome,
+        summary=_resumo,
+        response_model=_modelo,
+    )
+
+
+@rotas.get("/itens/{chave}")
+def ler_ficha(sessao: SessaoDoPedido, _usuario: QuemLe, chave: str) -> ItemFicha:
+    """Lê a ficha de um item com alertas e histórico (ficha, detalhe, agente, governança)."""
+    return itens.ficha(sessao, chave)
 
 
 @rotas.get("/importacoes/tipos")

@@ -248,7 +248,8 @@ group by c.agent_id order by sum(c.creditos_faturados) desc, c.agent_id limit 12
 
 -- @item_resumo
 select chave_item, tipo, origem, nome, plataforma, status, empresa,
-       case when origem = 'catalogo' then publisher end as fornecedor,
+       case when origem = 'catalogo' then
+           case when publisher_type = 'FirstParty' then 'Microsoft' else publisher end end as fornecedor,
        criado_em, ultimo_uso, dias_sem_uso, usuarios_ativos, total_sessoes, creditos_faturados,
        array_remove(array[
            case when al_sem_dono then 'sem_dono' end, case when al_sp_sem_dono then 'sp_sem_dono' end,
@@ -257,3 +258,73 @@ select chave_item, tipo, origem, nome, plataforma, status, empresa,
            case when al_sem_descricao then 'sem_descricao' end, case when al_desativacao then 'desativacao' end
        ], null) as alertas
 from ia_item
+
+-- @filtro_de_itens  (condição de GET /itens sobre `ia_item i`: todo filtro nulo é sem filtro)
+(cast(:q as text) is null or i.nome ilike '%' || cast(:q as text) || '%'
+   or i.chave_item ilike '%' || cast(:q as text) || '%')
+and (cast(:tipo as text) is null or i.tipo = cast(:tipo as text))
+and (cast(:origem as text) is null or i.origem = any (string_to_array(cast(:origem as text), ',')))
+and (cast(:plataforma as text) is null or i.plataforma = cast(:plataforma as text))
+and (cast(:status as text) is null or i.status = cast(:status as text))
+and (cast(:empresa as text) is null or i.empresa = cast(:empresa as text))
+and (cast(:uso as text) is null or (cast(:uso as text) = 'com') = (i.ultimo_uso is not null))
+and (cast(:consumo as text) is null or i.creditos_faturados + i.creditos_nao_faturados > 0)
+and (cast(:categoria as text) is null or i.categoria = cast(:categoria as text))
+and (cast(:recorte as text) is null or i.recorte = cast(:recorte as text))
+and (cast(:mes as text) is null or to_char(i.criado_em at time zone 'UTC', 'YYYY-MM') = cast(:mes as text))
+and (cast(:alerta as text) is null or case cast(:alerta as text)
+       when 'sem_dono' then i.al_sem_dono             when 'sp_sem_dono' then i.al_sp_sem_dono
+       when 'consumo_alto' then i.al_consumo_alto     when 'sem_uso' then i.al_sem_uso
+       when 'parado_90d' then i.al_parado_90d         when 'fora_inventario' then i.al_fora_inventario
+       when 'sem_descricao' then i.al_sem_descricao   when 'desativacao' then i.al_desativacao
+       else false end)
+and (cast(:lacuna as text) is null or case cast(:lacuna as text)
+       when 'sem_sensibilidade' then i.la_sem_sensibilidade   when 'sem_uso_antigo' then i.la_sem_uso_antigo
+       when 'nome_repetido' then i.la_nome_repetido           when 'sem_instrucoes' then i.la_sem_instrucoes
+       else false end)
+and (cast(:capacidade as text) is null or case cast(:capacidade as text)
+       when 'codigo' then i.usa_code_interpreter      when 'imagens' then i.gera_imagens
+       when 'sharepoint' then i.le_sharepoint_onedrive when 'arquivos' then i.tem_arquivos
+       when 'acoes' then i.tem_custom_actions
+       else false end)
+
+-- @opcoes_de_filtro
+select 'tipos' as grupo, tipo as valor, count(*) as total from ia_item group by tipo
+union all select 'plataformas', plataforma, count(*) from ia_item group by plataforma
+union all select 'status', status, count(*) from ia_item group by status
+union all select 'empresas', empresa, count(*) from ia_item where empresa is not null group by empresa
+union all select 'categorias', categoria, count(*) from ia_item where categoria is not null group by categoria
+order by grupo, total desc, valor;
+
+-- @alertas
+select count(*) filter (where al_sem_dono)        as sem_dono,
+       count(*) filter (where al_sp_sem_dono)     as sp_sem_dono,
+       count(*) filter (where al_consumo_alto)    as consumo_alto,
+       count(*) filter (where al_sem_uso)         as sem_uso,
+       count(*) filter (where al_parado_90d)      as parado_90d,
+       count(*) filter (where al_fora_inventario) as fora_inventario,
+       count(*) filter (where al_sem_descricao)   as sem_descricao,
+       count(*) filter (where al_desativacao)     as desativacao
+from ia_item;
+
+-- @ficha
+select chave_item, tipo, origem, nome, plataforma, status, title_id, bot_id, environment_id, environment_nome,
+       canais, criado_em, modificado_em,
+       case when origem = 'catalogo' then
+           case when publisher_type = 'FirstParty' then 'Microsoft' else publisher end end as fornecedor,
+       responsavel_email, responsavel_origem, empresa, responsavel_email is not null as tem_dono,
+       usuarios_compartilhados, ultimo_uso, dias_sem_uso, usuarios_ativos, total_sessoes,
+       creditos_faturados, creditos_nao_faturados,
+       le_sharepoint_onedrive, qtd_itens_sharepoint, usa_code_interpreter, gera_imagens, tem_arquivos,
+       qtd_arquivos, tem_custom_actions, custom_actions, tem_instrucoes,
+       categoria, eixo_valor, confianca_categoria, recorte, sensibilidade,
+       descricao, marcado_desativacao, data_ref as data_referencia,
+       al_sem_dono, al_sp_sem_dono, al_consumo_alto, al_sem_uso, al_parado_90d, al_fora_inventario,
+       al_sem_descricao, al_desativacao
+from ia_item where chave_item = :chave;
+
+-- @historico_do_item
+select e.id, e.tipo, e.descricao, u.nome as autor, e.criado_em
+from ia_agente_evento e join usuario u on u.id = e.autor
+where e.chave_item = :chave
+order by e.criado_em desc, e.id desc;

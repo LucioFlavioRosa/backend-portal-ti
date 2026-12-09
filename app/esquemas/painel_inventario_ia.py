@@ -31,6 +31,13 @@ CodigoDeAlerta = Literal[
     "desativacao",
 ]
 CodigoDeCapacidade = Literal["codigo", "imagens", "sharepoint", "arquivos", "acoes"]
+CodigoDeLacuna = Literal["sem_sensibilidade", "sem_uso_antigo", "nome_repetido", "sem_instrucoes"]
+Severidade = Literal["alta", "media", "baixa"]
+Recorte = Literal["confirmado", "recortado"]
+OrigemDoResponsavel = Literal["portal", "inventario", "consumo"]
+TipoDeEvento = Literal[
+    "responsavel_definido", "revisao_solicitada", "desativacao_marcada", "desativacao_desfeita"
+]
 
 
 #: Indicadores do contrato, pelo tipo do valor; nulo quando falta o arquivo de que dependem.

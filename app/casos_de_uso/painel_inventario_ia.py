@@ -46,9 +46,9 @@ INVENTARIO = "inventario_agentes"
 
 def painel(sessao: Session) -> Painel:
     """Monta a visão geral: indicadores, onze gráficos e fontes (painel, dashboard, resumo)."""
-    ativos = _tipos_ativos(sessao)
+    ativos = tipos_ativos(sessao)
     com_inventario = INVENTARIO in ativos
-    _aplicar_limites(sessao)
+    aplicar_limites(sessao)
     graficos = {
         campo: _linhas(sessao, bloco, com_inventario) for campo, bloco in regra.GRAFICOS.items()
     }
@@ -66,9 +66,9 @@ def tema(sessao: Session, nome: str) -> TemaOrigem | TemaClassificacao | TemaAdo
     Args:
         nome: um dos quatro temas de `regra.TEMAS`; a rota já recusa outro valor.
     """
-    ativos = _tipos_ativos(sessao)
+    ativos = tipos_ativos(sessao)
     com_inventario = INVENTARIO in ativos
-    _aplicar_limites(sessao)
+    aplicar_limites(sessao)
     campos: dict[str, Any] = {}
     for campo, fonte in regra.TEMAS[nome].items():
         if fonte in regra.DESTAQUES:
@@ -89,7 +89,7 @@ def detalhe_de_consumo(sessao: Session, tipo: str, valor: str) -> ConsumoDetalhe
     """
     parametro: str | date = _dia(valor) if tipo == "dia" else valor
     bloco, campo = regra.DETALHES[tipo]
-    com_inventario = INVENTARIO in _tipos_ativos(sessao)
+    com_inventario = INVENTARIO in tipos_ativos(sessao)
     linhas = _linhas(sessao, bloco, com_inventario, valor=parametro)
     return ConsumoDetalhe(tipo=tipo, valor=valor, **{campo: linhas})
 
@@ -103,16 +103,16 @@ def _dia(valor: str) -> date:
         raise RegraViolada(_DIA_INVALIDO) from erro
 
 
-def _tipos_ativos(sessao: Session) -> dict[str, date]:
-    """Tipo de arquivo -> data de referência da importação ativa."""
+def tipos_ativos(sessao: Session) -> dict[str, date]:
+    """Lê os tipos com importação ativa e a data de cada (ativas, fontes, data de referência)."""
     consulta_ativas = select(IA_IMPORTACAO.c.tipo_arquivo, IA_IMPORTACAO.c.data_referencia).where(
         IA_IMPORTACAO.c.ativa
     )
     return dict(sessao.execute(consulta_ativas).tuples().all())
 
 
-def _aplicar_limites(sessao: Session) -> None:
-    """Passa à visão `ia_item` os limites da configuração, só nesta transação (IA-V8)."""
+def aplicar_limites(sessao: Session) -> None:
+    """Passa à visão os limites da configuração nesta transação (limites, consumo alto, parado)."""
     configuracao = obter_configuracao()
     for codigo, valor in (
         ("consumo_alto", configuracao.inventario_ia_consumo_alto),

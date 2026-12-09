@@ -427,3 +427,16 @@ diz a situação de cada tipo.
 | GET | `/painel` | — | `{data_referencia, indicadores, graficos, fontes}`: os onze gráficos do contrato; as linhas clicáveis (plataformas, funil, categorias, lacunas, capacidades, empresas) trazem `filtro`, os parâmetros de `GET /itens` que contam a mesma barra. Indicador de um arquivo sem importação ativa vem nulo |
 | GET | `/painel/temas/{tema}` | `origem`, `classificacao`, `adocao` ou `consumo` | o tema, com o discriminador `tema`; `recentes` e `mais_sessoes` são os oito itens mais recentes ou com mais sessões. Outro valor: 422 (IA-V3) |
 | GET | `/consumo/detalhe` | `tipo` (`dia`, `modelo`, `recurso`) e `valor` | `ambientes` do dia, ou os dez `agentes` do modelo ou recurso, com `chave_item` para abrir a ficha. Dia fora de `AAAA-MM-DD`: 422 |
+
+### Itens e alertas (IA-5)
+
+Sob `/api/inventario-ia`, para quem tem `le_inventario`. Sem o inventário ativo, a lista, as opções
+e a exportação vêm vazias, os alertas com total 0 e a ficha é 404 (IA-P30).
+
+| Método | Caminho | Parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/itens` | os filtros do contrato (`q`, `tipo`, `origem` com vírgula, `plataforma`, `status`, `empresa`, `uso`, `consumo`, `alerta`, `lacuna`, `capacidade`, `categoria`, `recorte`, `mes`), `ordenar` (padrão `total_sessoes`), `direcao` (padrão `desc`, `asc` para `nome`), `pagina`, `tamanho` (1 a 100) | `{itens, total, pagina, tamanho}`; nulos no fim nas duas direções. Sem e-mail: a lista mostra a empresa (IA-D9). Valor fora do contrato: 422 |
+| GET | `/itens/filtros` | — | opções com total: `tipos`, `plataformas`, `status`, `empresas`, `categorias` e `alertas` (com `rotulo`) |
+| GET | `/itens/exportacao` | os mesmos filtros e ordem, sem página | CSV com `;`, UTF-8 com BOM, `attachment`; colunas chave, tipo, nome, plataforma, status, empresa, último uso, usuários ativos, créditos faturados e alertas, sem o e-mail (IA-V7). Texto que começa com `=`, `+`, `-` ou `@` sai com apóstrofo |
+| GET | `/itens/{chave}` | — | a ficha: dados do item, `responsavel_email` e `responsavel_origem`, `capacidades` (com `tem_instrucoes`, nunca o texto), `classificacao`, `alertas` e `historico` (do mais recente); 404 sem o item |
+| GET | `/alertas` | — | as oito regras na ordem de severidade, com `nome`, `severidade`, `regra` (limites da configuração no texto) e `total` |

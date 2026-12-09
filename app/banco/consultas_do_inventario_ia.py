@@ -51,3 +51,34 @@ def destaque(coluna: str) -> TextClause:
         f"select * from ({_blocos()['item_resumo']}) item where {coluna} is not null "
         f"order by {coluna} desc, chave_item limit :limite"
     )
+
+
+#: Colunas pelas quais a lista de itens ordena (contrato `Ordenar`); nenhuma outra entra no SQL.
+COLUNAS_DE_ORDEM = frozenset(
+    {"total_sessoes", "nome", "ultimo_uso", "usuarios_ativos", "creditos_faturados"}
+)
+
+
+def lista_de_itens(ordenar: str, crescente: bool, *, paginada: bool) -> TextClause:
+    """Monta a consulta da lista de itens com filtros e ordem (lista, busca, exportação, página).
+
+    Os parâmetros são os de `@filtro_de_itens`, mais `:limite` e `:deslocamento` se paginada.
+    Nulos ficam no fim nas duas direções; a chave desempata.
+
+    Args:
+        ordenar: uma de `COLUNAS_DE_ORDEM`.
+        crescente: verdadeiro para `asc`.
+    Returns:
+        A consulta, com `total_filtrado` em cada linha.
+    Raises:
+        ValueError: coluna fora de `COLUNAS_DE_ORDEM`.
+    """
+    if ordenar not in COLUNAS_DE_ORDEM:
+        raise ValueError(f"coluna de ordem desconhecida: {ordenar}")
+    direcao = "asc" if crescente else "desc"
+    pagina = " limit :limite offset :deslocamento" if paginada else ""
+    return text(
+        f"select r.*, count(*) over () as total_filtrado from ({_blocos()['item_resumo']}) r "
+        f"join ia_item i on i.chave_item = r.chave_item where {_blocos()['filtro_de_itens']} "
+        f"order by r.{ordenar} {direcao} nulls last, r.chave_item{pagina}"
+    )
