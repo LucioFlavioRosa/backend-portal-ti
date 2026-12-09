@@ -89,3 +89,16 @@ def test_acao_no_estado_certo_passa():
 )
 def test_situacao_da_fonte(ativa, com_avisos, inventario, esperada):
     assert regra.situacao_da_fonte(ativa, com_avisos, inventario, 30) == esperada
+
+
+@pytest.mark.parametrize("nome", ["inventario.CSV", "Base360.html", "painel.htm"])
+def test_extensoes_aceitas(nome):
+    regra.exigir_extensao(nome)
+
+
+@pytest.mark.parametrize("nome", ["programa.exe", "dados.txt", "", None])
+def test_outra_extensao_e_recusada(nome):
+    from app.dominio.erros import RegraViolada
+
+    with pytest.raises(RegraViolada, match=".csv"):
+        regra.exigir_extensao(nome)

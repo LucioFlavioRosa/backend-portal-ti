@@ -37,7 +37,7 @@ SituacaoDaFonte = Literal["carregado", "carregado_com_aviso", "nao_enviado", "de
 
 
 class AvisoSaida(BaseModel):
-    """Aviso de qualidade da importação; `linhas` é nulo no que vale para o arquivo inteiro."""
+    """Aviso da importação (alerta, qualidade, confirmação); `linhas` nulo vale pelo arquivo todo."""
 
     codigo: str
     mensagem: str
@@ -46,14 +46,14 @@ class AvisoSaida(BaseModel):
 
 
 class LinhaRejeitada(BaseModel):
-    """Linha rejeitada: o número do registro no arquivo e o motivo, nunca o conteúdo."""
+    """Linha rejeitada (erro, recusa, linha inválida): número do registro e motivo, sem conteúdo."""
 
     linha: int
     motivo: str
 
 
 class ImportacaoSaida(BaseModel):
-    """Uma importação: estado, contagens, avisos, até 100 erros e os metadados do original."""
+    """Uma importação (envio, carga, ficha): estado, contagens, avisos, até 100 erros, original."""
 
     id: UUID
     tipo_arquivo: TipoDeArquivo | None
@@ -79,7 +79,7 @@ class ImportacaoSaida(BaseModel):
 
 
 class PaginaDeImportacoes(BaseModel):
-    """O histórico paginado, da mais recente para a mais antiga."""
+    """Histórico paginado de importações (lista, página, envios), da mais recente à mais antiga."""
 
     itens: list[ImportacaoSaida]
     total: int
@@ -88,7 +88,7 @@ class PaginaDeImportacoes(BaseModel):
 
 
 class TipoDeArquivoSaida(BaseModel):
-    """Um dos nove tipos, com a situação na página Arquivos e a importação ativa, se houver."""
+    """Um dos nove tipos de arquivo (fonte, export, relatório) com situação e importação ativa."""
 
     tipo_arquivo: TipoDeArquivo
     nome: str

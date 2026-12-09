@@ -59,12 +59,12 @@ _SEM_ORIGINAL = (
     "O original desta importação não está mais no armazenamento. Envie o arquivo de novo."
 )
 
-_I = IA_IMPORTACAO.c
+_IMPORTACAO = IA_IMPORTACAO.c
 
 
 @dataclass(frozen=True)
 class ArquivoEnviado:
-    """O arquivo que chega pela página Arquivos (upload, export, envio).
+    """O arquivo que chega pela página Arquivos (export, envio, arquivo enviado, relatório).
 
     Args:
         nome: o nome que veio do navegador; só para mostrar e sugerir a data.
@@ -83,16 +83,17 @@ class ArquivoEnviado:
 
 
 def enviar(sessao: Session, arquivo: ArquivoEnviado, usuario: UsuarioAtual) -> ImportacaoSaida:
-    """Recebe um export, guarda o original e importa (envio, upload, carga, validação).
+    """Recebe um export, guarda o original e importa (envio, importação, validação, ativação).
 
     Returns:
         A importação no estado em que parou: `concluido`, `aguardando_confirmacao`,
         `rejeitado` ou `falhou` (IA-D1).
     Raises:
-        RegraViolada: arquivo vazio ou acima do teto (422).
+        RegraViolada: arquivo vazio, acima do teto ou com extensão que não é .csv nem .html (422).
         Conflito: já há importação do mesmo tipo em andamento (409).
     """
     configuracao = obter_configuracao()
+    regra.exigir_extensao(arquivo.nome)
     blob.exigir_tamanho_aceito(
         len(arquivo.conteudo), maximo=configuracao.inventario_ia_tamanho_maximo
     )
@@ -117,7 +118,7 @@ def enviar(sessao: Session, arquivo: ArquivoEnviado, usuario: UsuarioAtual) -> I
             enviado_em=agora,
         )
     )
-    _processar(sessao, importacao_id, arquivo.conteudo, arquivo.tipo_informado, confirmado=False)
+    _processar(sessao, importacao_id, arquivo.conteudo, arquivo.tipo_informado, mostrados=None)
     return ler(sessao, importacao_id)
 
 
@@ -127,13 +128,17 @@ def confirmar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
     Raises:
         NaoEncontrado: a importação, ou o original no Blob, não existe (404).
         Conflito: fora de `aguardando_confirmacao`, ou outra do tipo em andamento (409).
+    Returns:
+        A importação concluída; volta a `aguardando_confirmacao` se surgiu aviso que a pessoa
+        ainda não viu (por exemplo, outra importação do tipo ficou ativa nesse meio tempo).
     """
     registro = _registro_para(sessao, importacao_id, "confirmar")
     try:
         conteudo = b"".join(blob.abrir(registro.blob_caminho))
     except NaoEncontrado as erro:
         raise NaoEncontrado(_SEM_ORIGINAL) from erro
-    _processar(sessao, importacao_id, conteudo, registro.tipo_arquivo, confirmado=True)
+    mostrados = {aviso["codigo"] for aviso in registro.avisos}
+    _processar(sessao, importacao_id, conteudo, registro.tipo_arquivo, mostrados=mostrados)
     return ler(sessao, importacao_id)
 
 
@@ -159,10 +164,11 @@ def reativar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
     registro = _registro_para(sessao, importacao_id, "reativar")
     if registro.ativa:
         raise Conflito("Esta importação já é a ativa deste tipo de arquivo.")
+    # A trava vem antes da conferência: a retenção de outra importação não apaga as linhas no meio.
+    _travar_o_tipo(sessao, registro.tipo_arquivo)
     tabela = TABELA_DO_TIPO[registro.tipo_arquivo]
     if not sessao.scalar(select(exists().where(tabela.c.importacao_id == importacao_id))):
         raise Conflito(_SEM_LINHAS)
-    _travar_o_tipo(sessao, registro.tipo_arquivo)
     _ativar(sessao, importacao_id, registro.tipo_arquivo)
     _registrar_no_log(importacao_id, registro.tipo_arquivo, "reativada")
     return ler(sessao, importacao_id)
@@ -172,13 +178,22 @@ def reativar(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
 
 
 def _processar(
-    sessao: Session, importacao_id: UUID, conteudo: bytes, tipo: str | None, *, confirmado: bool
+    sessao: Session,
+    importacao_id: UUID,
+    conteudo: bytes,
+    tipo: str | None,
+    *,
+    mostrados: set[str] | None,
 ) -> None:
+    """Lê, avalia e carrega; `mostrados` são os avisos já confirmados (nulo no envio)."""
     inicio = perf_counter()
     try:
         resultado = leitura.ler(conteudo, tipo)
     except leitura.ArquivoRecusado as recusa:
         _rejeitar(sessao, importacao_id, recusa, None, inicio)
+        return
+    except Exception as erro:  # noqa: BLE001 - erro inesperado em qualquer passo vira `falhou`
+        _falhar(sessao, importacao_id, tipo, erro, inicio)
         return
     _travar_o_tipo(sessao, resultado.tipo)
     contagens = {
@@ -190,15 +205,23 @@ def _processar(
         "erros": [asdict(r) for r in resultado.rejeitadas[: regra.ERROS_GUARDADOS]],
     }
     try:
-        leitura.avaliar(resultado, obter_configuracao().inventario_ia_limite_de_rejeicao)
+        leitura.avaliar(resultado, obter_configuracao().inventario_ia_limite_rejeicao)
     except leitura.ArquivoRecusado as recusa:
         _rejeitar(sessao, importacao_id, recusa, contagens, inicio)
         return
     avisos = _avisos(sessao, importacao_id, resultado)
     contagens["avisos"] = [_aviso(a) for a in avisos]
-    if not confirmado and any(a.pede_confirmacao for a in avisos):
+    novos = {a.codigo for a in avisos if a.pede_confirmacao} - (mostrados or set())
+    if novos:
         _atualizar(sessao, importacao_id, status="aguardando_confirmacao", **contagens)
-        _registrar_no_log(importacao_id, resultado.tipo, "aguardando_confirmacao", inicio)
+        _registrar_no_log(
+            importacao_id,
+            resultado.tipo,
+            "aguardando_confirmacao",
+            inicio,
+            linhas_lidas=resultado.lidas,
+            linhas_rejeitadas=len(resultado.rejeitadas),
+        )
         return
     _carregar(sessao, importacao_id, resultado, contagens, inicio)
 
@@ -219,25 +242,39 @@ def _rejeitar(
         processado_em=datetime.now(UTC),
         **(contagens or {}),
     )
-    tipo = (contagens or {}).get("tipo_arquivo")
-    _registrar_no_log(importacao_id, tipo, f"rejeitado:{recusa.motivo}", inicio)
+
+    contagens = contagens or {}
+    _registrar_no_log(
+        importacao_id,
+        contagens.get("tipo_arquivo"),
+        f"rejeitado:{recusa.motivo}",
+        inicio,
+        linhas_lidas=contagens.get("linhas_lidas"),
+        linhas_rejeitadas=contagens.get("linhas_rejeitadas"),
+    )
 
 
 def _avisos(
     sessao: Session, importacao_id: UUID, resultado: leitura.Resultado
 ) -> list[leitura.AvisoEmitido]:
     registro = sessao.execute(
-        select(_I.sha256, _I.data_referencia).where(_I.id == importacao_id)
+        select(_IMPORTACAO.sha256, _IMPORTACAO.data_referencia).where(
+            _IMPORTACAO.id == importacao_id
+        )
     ).one()
     repetido = sessao.scalar(
         select(
             exists().where(
-                _I.sha256 == registro.sha256, _I.status == "concluido", _I.id != importacao_id
+                _IMPORTACAO.sha256 == registro.sha256,
+                _IMPORTACAO.status == "concluido",
+                _IMPORTACAO.id != importacao_id,
             )
         )
     )
     data_da_ativa = sessao.scalar(
-        select(_I.data_referencia).where(_I.tipo_arquivo == resultado.tipo, _I.ativa)
+        select(_IMPORTACAO.data_referencia).where(
+            _IMPORTACAO.tipo_arquivo == resultado.tipo, _IMPORTACAO.ativa
+        )
     )
     return regra.avisos_do_envio(
         resultado,
@@ -261,23 +298,33 @@ def _carregar(
         with sessao.begin_nested():
             _inserir_linhas(sessao, tabela, importacao_id, resultado.linhas)
             _ativar(sessao, importacao_id, resultado.tipo)
+            _aplicar_retencao(sessao, resultado.tipo)
     except Exception as erro:  # noqa: BLE001 - a importação vira `falhou`, com o motivo genérico
-        _atualizar(
-            sessao,
-            importacao_id,
-            status="falhou",
-            mensagem=_FALHA,
-            processado_em=datetime.now(UTC),
-        )
-        # Só a classe do erro: a mensagem do banco pode citar o valor de uma célula (CA-28).
-        _registrar_no_log(importacao_id, resultado.tipo, f"falhou:{type(erro).__name__}", inicio)
+        _falhar(sessao, importacao_id, resultado.tipo, erro, inicio)
         return
     _atualizar(sessao, importacao_id, linhas_importadas=len(resultado.linhas))
-    _aplicar_retencao(sessao, resultado.tipo)
-    _registrar_no_log(importacao_id, resultado.tipo, "concluido", inicio)
+    _registrar_no_log(
+        importacao_id,
+        resultado.tipo,
+        "concluido",
+        inicio,
+        linhas_lidas=resultado.lidas,
+        linhas_importadas=len(resultado.linhas),
+        linhas_rejeitadas=len(resultado.rejeitadas),
+    )
     # Os originais antigos saem depois do commit: se ele voltasse atrás, nada se perdeu.
     sessao.commit()
     _apagar_originais_antigos()
+
+
+def _falhar(
+    sessao: Session, importacao_id: UUID, tipo: str | None, erro: Exception, inicio: float
+) -> None:
+    _atualizar(
+        sessao, importacao_id, status="falhou", mensagem=_FALHA, processado_em=datetime.now(UTC)
+    )
+    # Só a classe do erro: a mensagem do banco pode citar o valor de uma célula (CA-28).
+    _registrar_no_log(importacao_id, tipo, f"falhou:{type(erro).__name__}", inicio)
 
 
 def _inserir_linhas(sessao: Session, tabela: Table, importacao_id: UUID, linhas: list) -> None:
@@ -290,7 +337,9 @@ def _inserir_linhas(sessao: Session, tabela: Table, importacao_id: UUID, linhas:
 def _ativar(sessao: Session, importacao_id: UUID, tipo: str) -> None:
     """Troca a ativa do tipo: a anterior desativa e esta ativa, na mesma transação."""
     sessao.execute(
-        update(IA_IMPORTACAO).where(_I.tipo_arquivo == tipo, _I.ativa).values(ativa=False)
+        update(IA_IMPORTACAO)
+        .where(_IMPORTACAO.tipo_arquivo == tipo, _IMPORTACAO.ativa)
+        .values(ativa=False)
     )
     _atualizar(
         sessao, importacao_id, ativa=True, status="concluido", processado_em=datetime.now(UTC)
@@ -301,16 +350,16 @@ def _aplicar_retencao(sessao: Session, tipo: str) -> None:
     """Apaga as linhas das concluídas além das cinco mais recentes do tipo; a ativa fica."""
     tabela = TABELA_DO_TIPO[tipo]
     recentes = (
-        select(_I.id)
-        .where(_I.tipo_arquivo == tipo, _I.status == "concluido")
-        .order_by(_I.enviado_em.desc())
+        select(_IMPORTACAO.id)
+        .where(_IMPORTACAO.tipo_arquivo == tipo, _IMPORTACAO.status == "concluido")
+        .order_by(_IMPORTACAO.enviado_em.desc())
         .limit(regra.CONCLUIDAS_COM_LINHAS)
     )
-    antigas = select(_I.id).where(
-        _I.tipo_arquivo == tipo,
-        _I.status == "concluido",
-        ~_I.ativa,
-        _I.id.not_in(recentes.scalar_subquery()),
+    antigas = select(_IMPORTACAO.id).where(
+        _IMPORTACAO.tipo_arquivo == tipo,
+        _IMPORTACAO.status == "concluido",
+        ~_IMPORTACAO.ativa,
+        _IMPORTACAO.id.not_in(recentes.scalar_subquery()),
     )
     sessao.execute(delete(tabela).where(tabela.c.importacao_id.in_(antigas.scalar_subquery())))
 
@@ -344,7 +393,7 @@ def _travar_o_tipo(sessao: Session, tipo: str) -> None:
 def _registro_para(sessao: Session, importacao_id: UUID, acao: str):  # noqa: ANN202 - linha do Core
     """Trava a linha da importação e confere se ela aceita a ação."""
     registro = sessao.execute(
-        select(IA_IMPORTACAO).where(_I.id == importacao_id).with_for_update()
+        select(IA_IMPORTACAO).where(_IMPORTACAO.id == importacao_id).with_for_update()
     ).first()
     if registro is None:
         raise NaoEncontrado(_NAO_ENCONTRADA)
@@ -353,7 +402,7 @@ def _registro_para(sessao: Session, importacao_id: UUID, acao: str):  # noqa: AN
 
 
 def _atualizar(sessao: Session, importacao_id: UUID, **valores: object) -> None:
-    sessao.execute(update(IA_IMPORTACAO).where(_I.id == importacao_id).values(**valores))
+    sessao.execute(update(IA_IMPORTACAO).where(_IMPORTACAO.id == importacao_id).values(**valores))
 
 
 def _aviso(aviso: leitura.AvisoEmitido) -> dict:
@@ -366,15 +415,17 @@ def _aviso(aviso: leitura.AvisoEmitido) -> dict:
 
 
 def _registrar_no_log(
-    importacao_id: UUID, tipo: str | None, estado: str, inicio: float | None = None
+    importacao_id: UUID, tipo: str | None, estado: str, inicio: float | None = None, **contagens
 ) -> None:
     duracao = round((perf_counter() - inicio) * 1000) if inicio is not None else None
+    numeros = " ".join(f"{nome}={valor}" for nome, valor in contagens.items())
     logger.info(
-        "importacao do inventario de IA id=%s tipo=%s estado=%s duracao_ms=%s",
+        "importacao do inventario de IA id=%s tipo=%s estado=%s duracao_ms=%s %s",
         importacao_id,
         tipo,
         estado,
         duracao,
+        numeros,
     )
 
 
@@ -383,7 +434,7 @@ def _registrar_no_log(
 
 def _consulta():  # noqa: ANN202 - consulta montada
     return select(IA_IMPORTACAO, Usuario.nome.label("enviado_por_nome")).join(
-        Usuario, Usuario.id == _I.enviado_por
+        Usuario, Usuario.id == _IMPORTACAO.enviado_por
     )
 
 
@@ -394,12 +445,12 @@ def _saida(linha) -> ImportacaoSaida:  # noqa: ANN001 - linha do Core
 
 
 def ler(sessao: Session, importacao_id: UUID) -> ImportacaoSaida:
-    """Lê uma importação: estado, contagens, avisos, erros e metadados do original.
+    """Lê uma importação (ficha, detalhe, estado, resultado): contagens, avisos, erros, original.
 
     Raises:
         NaoEncontrado: importação que não existe (404).
     """
-    linha = sessao.execute(_consulta().where(_I.id == importacao_id)).first()
+    linha = sessao.execute(_consulta().where(_IMPORTACAO.id == importacao_id)).first()
     if linha is None:
         raise NaoEncontrado(_NAO_ENCONTRADA)
     return _saida(linha)
@@ -422,13 +473,14 @@ def listar(
         tamanho: importações por página.
     """
     filtros = and_(
-        _I.tipo_arquivo == tipo if tipo else True, _I.status == estado if estado else True
+        _IMPORTACAO.tipo_arquivo == tipo if tipo else True,
+        _IMPORTACAO.status == estado if estado else True,
     )
     total = sessao.scalar(select(func.count()).select_from(IA_IMPORTACAO).where(filtros))
     linhas = sessao.execute(
         _consulta()
         .where(filtros)
-        .order_by(_I.enviado_em.desc(), _I.id)
+        .order_by(_IMPORTACAO.enviado_em.desc(), _IMPORTACAO.id)
         .limit(tamanho)
         .offset((pagina - 1) * tamanho)
     )
@@ -438,12 +490,13 @@ def listar(
 
 
 def tipos(sessao: Session) -> list[TipoDeArquivoSaida]:
-    """Lista os nove tipos de arquivo com a situação e a importação ativa de cada um."""
+    """Lista os nove tipos de arquivo com situação e importação ativa (fontes, exports, Arquivos)."""
     ativas = {
-        linha.tipo_arquivo: _saida(linha) for linha in sessao.execute(_consulta().where(_I.ativa))
+        linha.tipo_arquivo: _saida(linha)
+        for linha in sessao.execute(_consulta().where(_IMPORTACAO.ativa))
     }
     inventario = ativas.get("inventario_agentes")
-    dias = obter_configuracao().inventario_ia_dias_para_desatualizar
+    dias = obter_configuracao().inventario_ia_dias_desatualizado
     saida = []
     for especificacao in ESPECIFICACOES.values():
         ativa = ativas.get(especificacao.tipo)

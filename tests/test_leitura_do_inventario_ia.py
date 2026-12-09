@@ -461,3 +461,28 @@ def test_campo_com_aspas_quebra_de_linha_e_texto_depois_da_aspa_como_o_modulo_cs
     texto = 'a,b\r\n"um ""dois""\r\ntres"x,z\rc,"d"\n\n,\n'
     esperado = [v for v in csv.reader(io.StringIO(texto, newline="")) if any(v)]
     assert [v for v in leitura._registros(texto) if any(v)] == esperado
+
+
+def test_aspa_escapada_no_fim_nao_fecha_o_campo():
+    """`"abc""` no fim do arquivo é um campo aberto, não `abc"` fechado (revisão cruzada)."""
+    conteudo = _csv(_INVENTARIO, 'T_1,Agente,Available,,,Shared,,Copilot,,"abc""')
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(conteudo)
+    assert recusa.value.motivo == "arquivo_ilegivel" and "linha 2" in str(recusa.value)
+
+
+def test_aspas_sem_fechar_no_cabecalho_dizem_a_linha_1():
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(_csv('Title ID,"Bot Id,Publisher Type'))
+    assert recusa.value.motivo == "arquivo_ilegivel" and "linha 1" in str(recusa.value)
+
+
+def test_html_com_a_abertura_repetida_sem_fechar_e_lido_em_tempo_linear():
+    import time
+
+    abertura = b'<script id="mainData" type="application/json">'
+    conteudo = b"<!DOCTYPE html>" + abertura * 200_000
+    inicio = time.perf_counter()
+    with pytest.raises(ArquivoRecusado):
+        ler(conteudo)
+    assert time.perf_counter() - inicio < 2

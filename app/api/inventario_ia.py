@@ -39,7 +39,7 @@ def _sem_armazenamento(erro: Exception) -> HTTPException:
 
 @rotas.get("/importacoes/tipos")
 def listar_tipos(sessao: SessaoDoPedido, _usuario: QuemImporta) -> list[TipoDeArquivoSaida]:
-    """Lista os nove tipos de arquivo, com a situação e a importação ativa de cada um."""
+    """Lista os nove tipos de arquivo com situação e ativa (fontes, exports, página Arquivos)."""
     return importar.tipos(sessao)
 
 
@@ -51,7 +51,7 @@ def enviar(
     data_referencia: Annotated[date | None, Form()] = None,
     tipo_arquivo: Annotated[TipoDeArquivo | None, Form()] = None,
 ) -> ImportacaoSaida:
-    """Envia um export e importa na própria requisição; responde o estado em que parou."""
+    """Envia um export e importa na própria requisição (envio, importação, arquivo, relatório)."""
     # Um byte além do teto basta para a regra recusar sem ler um arquivo gigante.
     conteudo = arquivo.file.read(obter_configuracao().inventario_ia_tamanho_maximo + 1)
     enviado = importar.ArquivoEnviado(arquivo.filename, conteudo, data_referencia, tipo_arquivo)
@@ -70,7 +70,7 @@ def listar(
     pagina: Pagina = 1,
     tamanho: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> PaginaDeImportacoes:
-    """Lista o histórico de importações, com filtro por tipo e estado."""
+    """Lista o histórico de importações por tipo e estado (histórico, envios, importações antigas)."""
     return importar.listar(
         sessao, tipo=tipo_arquivo, estado=status_da_importacao, pagina=pagina, tamanho=tamanho
     )
@@ -78,7 +78,7 @@ def listar(
 
 @rotas.get("/importacoes/{iid}")
 def ler(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> ImportacaoSaida:
-    """Lê o estado, as contagens, os avisos, os erros e os metadados de uma importação."""
+    """Lê uma importação: estado, contagens, avisos e erros (ficha, detalhe, resultado do envio)."""
     return importar.ler(sessao, iid)
 
 

@@ -127,8 +127,8 @@ class Configuracao(BaseSettings):
     #: linhas lidas que pode ser rejeitada sem recusar o arquivo e dias de atraso da data de
     #: referência em relação à do inventário para a fonte aparecer como desatualizada.
     inventario_ia_tamanho_maximo: int = 50 * 1024 * 1024
-    inventario_ia_limite_de_rejeicao: Decimal = Decimal("0.05")
-    inventario_ia_dias_para_desatualizar: int = 30
+    inventario_ia_limite_rejeicao: Decimal = Decimal("0.05")
+    inventario_ia_dias_desatualizado: int = 30
 
     @property
     def blob_ligado(self) -> bool:

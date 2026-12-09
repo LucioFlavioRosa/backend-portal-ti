@@ -65,7 +65,7 @@ MENSAGENS = {
 _HTML = re.compile(r"\s*<(!doctype\s+html|html)", re.IGNORECASE)
 
 #: Campo do CSV entre aspas (`""` é uma aspa), com o que vier colado depois da aspa que fecha.
-_ENTRE_ASPAS = re.compile(r'"([^"]*(?:""[^"]*)*)"([^,\r\n]*)')
+_ENTRE_ASPAS = re.compile(r'"([^"]*+(?:""[^"]*+)*+)"([^,\r\n]*)')
 _SEM_ASPAS = re.compile(r"[^,\r\n]*")
 _FIM_DO_REGISTRO = re.compile(r"\r\n|\n|\r")
 
@@ -139,9 +139,18 @@ def _e_html(texto: str) -> bool:
 
 
 def _bloco_json(texto: str, bloco: str) -> str | None:
-    """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados)."""
-    achado = re.search(rf'<script id="{bloco}" type="application/json">(.*?)</script>', texto, re.S)
-    return achado.group(1) if achado else None
+    """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados).
+
+    Busca de texto, sem expressão regular: um arquivo com a abertura repetida e sem fechamento
+    custaria tempo quadrático.
+    """
+    abertura = f'<script id="{bloco}" type="application/json">'
+    inicio = texto.find(abertura)
+    if inicio < 0:
+        return None
+    inicio += len(abertura)
+    fim = texto.find("</script>", inicio)
+    return texto[inicio:fim] if fim >= 0 else None
 
 
 def _decodificar(conteudo: bytes) -> str:
@@ -168,9 +177,8 @@ def _campo(texto: str, inicio: int, indice: int) -> tuple[str, int]:
 def _registros(texto: str) -> Iterator[list[str]]:
     """Separa o CSV em registros sem teto de tamanho por célula (IA-P18; o teto é o do arquivo).
 
-    O teto do módulo `csv` é global no processo e protege o importador da varredura: subir o
-    dele mudaria o outro. Aqui vale a mesma leitura, com aspas, quebra de linha dentro de campo
-    e texto colado depois da aspa que fecha.
+    Lê como o módulo `csv`: aspas, quebra de linha dentro de campo e texto colado depois da
+    aspa que fecha.
 
     Raises:
         _AspasSemFechar: campo que abre aspas e não fecha até o fim do arquivo.
@@ -192,8 +200,8 @@ def _registros(texto: str) -> Iterator[list[str]]:
 def _cabecalho(texto: str) -> set[str]:
     try:
         primeira = next(_registros(texto), [])
-    except _AspasSemFechar:
-        return set()
+    except _AspasSemFechar as erro:
+        raise ArquivoRecusado("arquivo_ilegivel", linha=1, coluna=erro.indice + 1) from None
     return {coluna.strip() for coluna in primeira}
 
 

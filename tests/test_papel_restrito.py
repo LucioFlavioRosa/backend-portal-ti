@@ -313,6 +313,8 @@ def test_nenhuma_trilha_e_gravavel_pela_aplicacao(sessao_restrita):
 #: Fora do alcance da aplicação de propósito: o e-mail do primeiro superusuário é gravado
 #: pelo administrador do banco e só a função de promoção o lê (0039).
 SEM_LEITURA_DE_PROPOSITO = ["superusuario_inicial"]
+# Lidas por coluna: a aplicação lê todas menos estas (IA-D3, migration 0041).
+LEITURA_POR_COLUNA = {"ia_agente_inventario": ["instrucoes"]}
 
 
 def test_toda_tabela_e_legivel_pela_aplicacao(sessao_restrita):
@@ -324,7 +326,20 @@ def test_toda_tabela_e_legivel_pela_aplicacao(sessao_restrita):
             "and not has_table_privilege('painel_app', c.oid, 'SELECT')"
         )
     ).all()
-    assert sorted(sem_direito) == SEM_LEITURA_DE_PROPOSITO
+    assert sorted(sem_direito) == sorted(SEM_LEITURA_DE_PROPOSITO + list(LEITURA_POR_COLUNA))
+
+
+def test_nas_tabelas_lidas_por_coluna_so_a_coluna_reservada_fica_de_fora(sessao_restrita):
+    for tabela, reservadas in LEITURA_POR_COLUNA.items():
+        sem_direito = sessao_restrita.scalars(
+            text(
+                "select attname from pg_attribute where attrelid = cast(:t as regclass) "
+                "and attnum > 0 and not attisdropped "
+                "and not has_column_privilege('painel_app', attrelid, attnum, 'SELECT')"
+            ),
+            {"t": tabela},
+        ).all()
+        assert sorted(sem_direito) == reservadas
 
 
 def test_painel_app_nao_escreve_em_papel_nem_em_escopo(sessao_restrita):

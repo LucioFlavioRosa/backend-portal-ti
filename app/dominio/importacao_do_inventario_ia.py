@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from app.dominio.erros import Conflito
+from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.leitura_do_inventario_ia import AvisoEmitido, Resultado
 
 #: Estados em que a importação não muda mais (fim do caminho).
@@ -24,6 +24,9 @@ CONCLUIDAS_COM_LINHAS = 5
 
 #: Meses que o original fica no Blob (IA-D11).
 MESES_DO_ORIGINAL = 12
+
+#: Extensões aceitas no envio; o tipo continua saindo do conteúdo (IA-V12).
+EXTENSOES = (".csv", ".html", ".htm")
 
 _DATA_NO_NOME = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
@@ -44,6 +47,18 @@ _ROTULOS = {
     "cancelado": "cancelada",
     "falhou": "com falha",
 }
+
+
+def exigir_extensao(nome: str | None) -> None:
+    """Recusa arquivo que não termina em .csv ou .html (extensão, formato, tipo de arquivo).
+
+    Raises:
+        RegraViolada: outra extensão, ou nome vazio (422).
+    """
+    if not (nome or "").lower().endswith(EXTENSOES):
+        raise RegraViolada(
+            "Envie o export em .csv ou o painel do Base360 em .html, como saíram da origem."
+        )
 
 
 def data_de_referencia_sugerida(nome: str | None, hoje: date) -> date:

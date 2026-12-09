@@ -355,3 +355,10 @@ def test_classificacao_repetida_nao_repete_o_item(carregado):
     assert _um(carregado, "select sum(creditos_faturados) from ia_item") == _um(
         carregado, "select sum(creditos_faturados) from ia_consumo_item"
     )
+
+
+def test_a_aplicacao_nao_le_a_coluna_das_instrucoes(sessao):
+    """IA-D3 no banco: a leitura é por coluna e `instrucoes` fica de fora."""
+    sql = "select has_column_privilege('painel_app', :t, :c, 'SELECT')"
+    assert not _um(sessao, sql, t="ia_agente_inventario", c="instrucoes")
+    assert _um(sessao, sql, t="ia_agente_inventario", c="nome")

@@ -54,9 +54,7 @@ def limite(monkeypatch):
     """Troca o limite de rejeição da configuração (CA-04 usa 25%)."""
 
     def trocar(fracao: str) -> None:
-        configuracao = Configuracao(
-            _env_file=None, inventario_ia_limite_de_rejeicao=Decimal(fracao)
-        )
+        configuracao = Configuracao(_env_file=None, inventario_ia_limite_rejeicao=Decimal(fracao))
         monkeypatch.setattr(importar, "obter_configuracao", lambda: configuracao)
 
     return trocar
@@ -186,6 +184,38 @@ def test_data_anterior_a_da_ativa_pede_confirmacao(cliente, csrf, guardados):
         cliente, csrf, "consumo_agente", conteudo=conteudo, data_referencia="2026-11-01"
     )
     assert [a["codigo"] for a in anterior["avisos"]] == ["data_referencia_anterior"]
+
+
+def test_confirmar_depois_de_outra_ficar_ativa_mostra_o_aviso_novo(cliente, csrf, guardados):
+    """Aviso que surgiu depois do envio volta a pedir confirmação, em vez de passar calado."""
+    _enviar(cliente, csrf, "consumo_agente")
+    repetida = _enviar(cliente, csrf, "consumo_agente")
+    assert [a["codigo"] for a in repetida["avisos"]] == ["arquivo_repetido"]
+    conteudo = _conteudo("consumo_agente") + b"\r\n"
+    _enviar(cliente, csrf, "consumo_agente", conteudo=conteudo, data_referencia="2026-11-30")
+    de_novo = _acao(cliente, csrf, repetida, "confirmacao")
+    assert de_novo["status"] == "aguardando_confirmacao"
+    assert "data_referencia_anterior" in [a["codigo"] for a in de_novo["avisos"]]
+    assert _acao(cliente, csrf, repetida, "confirmacao")["status"] == "concluido"
+
+
+def test_erro_inesperado_na_leitura_vira_falhou_e_o_original_fica(
+    cliente, csrf, guardados, monkeypatch
+):
+    def quebra(*_):
+        raise RuntimeError("valor de uma celula")
+
+    monkeypatch.setattr(importar.leitura, "ler", quebra)
+    falha = _enviar(cliente, csrf, "consumo_agente")
+    assert falha["status"] == "falhou" and falha["mensagem"]
+    assert "celula" not in falha["mensagem"] and len(guardados) == 1
+
+
+def test_extensao_que_nao_e_csv_nem_html_e_422(cliente, csrf, guardados):
+    arquivo = ("programa.exe", _conteudo("consumo_agente"), "text/csv")
+    resposta = cliente.post(URL, files={"arquivo": arquivo}, headers=csrf)
+    assert resposta.status_code == 422 and ".csv" in resposta.json()["detalhe"]
+    assert not guardados
 
 
 def test_carga_que_falha_no_meio_fica_em_falhou_sem_linhas_e_a_ativa_nao_muda(
@@ -402,12 +432,13 @@ def test_o_original_vai_e_volta_do_azurite(cliente, csrf, monkeypatch, limite):
 
 
 def test_a_rota_de_envio_e_rota_de_arquivo_com_teto_proprio():
-    """Fila de arquivos, sessão conferida antes do corpo e teto de 50 MB mais a margem."""
+    """Fila de arquivos (envio e confirmação, que relê o original), sessão antes do corpo, teto."""
     from app.api.sessao_antes_do_corpo import ENVIOS
     from app.seguranca.limite_de_concorrencia import _ARQUIVOS
     from app.seguranca.protecao_http import teto_do_caminho
 
     assert ENVIOS.match(URL) and _ARQUIVOS.match(URL)
-    assert not ENVIOS.match(f"{URL}/tipos") and not _ARQUIVOS.match(f"{URL}/x/confirmacao")
+    assert _ARQUIVOS.match(f"{URL}/x/confirmacao") and not _ARQUIVOS.match(f"{URL}/tipos")
+    assert not ENVIOS.match(f"{URL}/tipos") and not ENVIOS.match(f"{URL}/x/confirmacao")
     assert teto_do_caminho(URL, 501 * 2**20, 2**20) == 51 * 2**20
     assert teto_do_caminho(f"{URL}/x/confirmacao", 501 * 2**20, 2**20) == 2**20
