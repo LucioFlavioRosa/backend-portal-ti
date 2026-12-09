@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import insert, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_inventario_ia import IA_AGENTE_EVENTO, IA_AGENTE_GOVERNANCA
@@ -40,6 +41,8 @@ def definir_responsavel(
 ) -> ItemFicha:
     """Atribui ou troca o responsável do item (responsável, dono, owner, atribuição).
 
+    Returns:
+        A ficha atualizada, com a nova `versao`.
     Raises:
         NaoEncontrado: item que não está na ficha (404).
         Conflito: versão da governança desatualizada (409).
@@ -57,6 +60,8 @@ def pedir_revisao(
 ) -> ItemFicha:
     """Registra um pedido de revisão ao responsável (revisão, pedido, solicitação, cobrança).
 
+    Returns:
+        A ficha atualizada, com o evento no histórico.
     Raises:
         NaoEncontrado: item que não está na ficha (404).
         Conflito: item sem responsável (409, CA-21).
@@ -74,6 +79,8 @@ def marcar_desativacao(
 
     Repetir o valor que já está gravado não grava nem cria evento.
 
+    Returns:
+        A ficha atualizada; a `versao` só sobe se o valor mudou.
     Raises:
         NaoEncontrado: item que não está na ficha (404).
         Conflito: versão da governança desatualizada (409).
@@ -109,19 +116,28 @@ _AUTORIA = {
 def _gravar(
     sessao: Session, chave: str, atual: Any, autor: UsuarioAtual, **valores: object
 ) -> None:  # noqa: ANN401
-    """Grava a governança do item com quem e quando; a versão sobe a cada gravação."""
+    """Grava a governança do item com quem e quando; a versão sobe a cada gravação.
+
+    Fora a trava, a própria gravação confere a versão: se outra entrou antes, é 409.
+    """
     agora = datetime.now(UTC)
     for coluna, (por, em) in _AUTORIA.items():
         if coluna in valores:
             valores |= {por: autor.id, em: agora}
     if atual is None:
-        sessao.execute(insert(_G).values(chave_item=chave, **valores))
-        return
-    sessao.execute(
-        update(_G)
-        .where(_G.c.chave_item == chave)
-        .values(**valores, versao=_G.c.versao + 1, atualizado_em=agora)
-    )
+        comando = (
+            pg_insert(_G)
+            .values(chave_item=chave, **valores)
+            .on_conflict_do_nothing(index_elements=[_G.c.chave_item])
+        )
+    else:
+        comando = (
+            update(_G)
+            .where(_G.c.chave_item == chave, _G.c.versao == atual["versao"])
+            .values(**valores, versao=_G.c.versao + 1, atualizado_em=agora)
+        )
+    if sessao.execute(comando).rowcount != 1:
+        raise Conflito(GOVERNANCA_DESATUALIZADA)
 
 
 def _registrar(

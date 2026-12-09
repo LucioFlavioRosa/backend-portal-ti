@@ -152,7 +152,8 @@ def test_cada_acao_entra_no_historico_com_autor_e_data(carregado, csrf, sessao):
         "revisao_solicitada",
         "responsavel_definido",
     ]
-    assert all(e["autor"] and e["criado_em"] for e in historico)
+    eu = carregado.get("/api/eu").json()["nome"]
+    assert {e["autor"] for e in historico} == {eu} and all(e["criado_em"] for e in historico)
     assert historico[-1]["descricao"] == regra.descricao_do_evento(
         "responsavel_definido", email=RESPONSAVEL
     )
@@ -186,12 +187,36 @@ def test_item_que_nao_existe_e_404(carregado, csrf):  # noqa: F811
 
 
 def test_o_e_mail_atribuido_nao_sai_na_lista_nem_na_exportacao(carregado, csrf):  # noqa: F811
-    _responsavel(carregado, csrf, _um(carregado, csrf, alerta="sem_dono"), 0)
     assert (
-        RESPONSAVEL not in carregado.get(f"{URL}/itens", params={"tamanho": 100}, headers=csrf).text
+        _responsavel(carregado, csrf, _um(carregado, csrf, alerta="sem_dono"), 0).status_code == 200
     )
-    exportado = carregado.get(f"{URL}/itens/exportacao", headers=csrf).content
-    assert RESPONSAVEL not in exportado.decode("utf-8-sig")
+    lista = carregado.get(f"{URL}/itens", params={"tamanho": 100}, headers=csrf)
+    exportado = carregado.get(f"{URL}/itens/exportacao", headers=csrf)
+    assert lista.status_code == exportado.status_code == 200
+    assert RESPONSAVEL not in lista.text
+    assert RESPONSAVEL not in exportado.content.decode("utf-8-sig")
+
+
+def test_sem_inventario_ativo_as_acoes_sao_404(cliente, csrf, guardados):  # noqa: F811
+    _importar(cliente, csrf, ["consumo_agente"])
+    chave = "C_" + "d" * 8
+    assert _responsavel(cliente, csrf, chave, 0).status_code == 404
+    assert cliente.post(f"{URL}/itens/{chave}/revisoes", headers=csrf).status_code == 404
+    assert _desativacao(cliente, csrf, chave, True, 0).status_code == 404
+
+
+def test_cada_acao_le_o_corpo_do_seu_modelo_no_openapi():
+    from main import app
+
+    caminhos = app.openapi()["paths"]
+    corpo = {
+        "responsavel": "ResponsavelEntrada",
+        "desativacao": "DesativacaoDoItemEntrada",
+    }
+    for acao, modelo in corpo.items():
+        rota = caminhos[f"{URL}/itens/{{chave}}/{acao}"]["put"]["requestBody"]
+        assert rota["required"] is True
+        assert rota["content"]["application/json"]["schema"]["$ref"].endswith(f"/{modelo}")
 
 
 @pytest.mark.parametrize(
@@ -212,3 +237,19 @@ def test_descricao_do_evento_leva_a_observacao_no_fim():
     assert regra.descricao_do_evento("desativacao_marcada", observacao="fim do projeto") == (
         "Marcado para desativação. Observação: fim do projeto"
     )
+
+
+def test_a_gravacao_confere_a_versao_mesmo_sem_a_trava(sessao):  # noqa: F811
+    from types import SimpleNamespace
+
+    from app.casos_de_uso import governar_inventario_ia as governar
+    from app.dominio.erros import Conflito
+
+    autor = SimpleNamespace(id=apoio.usuario_com_papel(sessao, "comum").id)
+    chave = "T_versao"
+    governar._gravar(sessao, chave, None, autor, marcado_desativacao=True)
+    with pytest.raises(Conflito):
+        governar._gravar(sessao, chave, None, autor, marcado_desativacao=False)
+    with pytest.raises(Conflito):
+        governar._gravar(sessao, chave, {"versao": 0}, autor, marcado_desativacao=False)
+    governar._gravar(sessao, chave, {"versao": 1}, autor, marcado_desativacao=False)
