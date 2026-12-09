@@ -37,7 +37,7 @@ SituacaoDaFonte = Literal["carregado", "carregado_com_aviso", "nao_enviado", "de
 
 
 class AvisoSaida(BaseModel):
-    """Aviso da importação (alerta, qualidade, confirmação); `linhas` nulo vale pelo arquivo todo."""
+    """Aviso da importação (alerta, qualidade, confirmação); `linhas` nulo vale pelo arquivo."""
 
     codigo: str
     mensagem: str

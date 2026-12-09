@@ -1,4 +1,5 @@
-"""Inventário de Agentes de IA (IA-3): importações da página Arquivos. Só `importa_agentes_ia`.
+"""Inventário de Agentes de IA: painel e temas (`le_inventario`) e importações da página Arquivos
+(só `importa_agentes_ia`).
 
 Não há rota que baixe o original (IA-D15): o export do inventário traz as instruções dos
 agentes, que nunca saem pela API (IA-D3).
@@ -18,6 +19,7 @@ from app.api.parametros import Pagina
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import importar_inventario_ia as importar
+from app.casos_de_uso import painel_inventario_ia as painel
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.inventario_ia import (
@@ -27,14 +29,47 @@ from app.esquemas.inventario_ia import (
     TipoDeArquivo,
     TipoDeArquivoSaida,
 )
+from app.esquemas.painel_inventario_ia import (
+    ConsumoDetalhe,
+    Painel,
+    Tema,
+    TemaAdocao,
+    TemaClassificacao,
+    TemaConsumo,
+    TemaOrigem,
+    TipoDeDetalhe,
+)
 
 rotas = APIRouter(prefix="/api/inventario-ia", tags=["inventário de agentes de IA"])
 
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_agentes_ia"))]
+QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 
 
 def _sem_armazenamento(erro: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
+
+
+@rotas.get("/painel")
+def ler_painel(sessao: SessaoDoPedido, _usuario: QuemLe) -> Painel:
+    """Lê a visão geral do inventário de IA (painel, dashboard, indicadores, gráficos, fontes)."""
+    return painel.painel(sessao)
+
+
+@rotas.get("/painel/temas/{tema}")
+def ler_tema(
+    sessao: SessaoDoPedido, _usuario: QuemLe, tema: Tema
+) -> TemaOrigem | TemaClassificacao | TemaAdocao | TemaConsumo:
+    """Lê uma página de tema: origem, classificação, adoção ou consumo (tema, aprofundamento)."""
+    return painel.tema(sessao, tema)
+
+
+@rotas.get("/consumo/detalhe")
+def ler_detalhe_de_consumo(
+    sessao: SessaoDoPedido, _usuario: QuemLe, tipo: TipoDeDetalhe, valor: str
+) -> ConsumoDetalhe:
+    """Lê o detalhe do consumo de um dia, modelo ou recurso (créditos, drill-down, ranking)."""
+    return painel.detalhe_de_consumo(sessao, tipo, valor)
 
 
 @rotas.get("/importacoes/tipos")
@@ -70,7 +105,7 @@ def listar(
     pagina: Pagina = 1,
     tamanho: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> PaginaDeImportacoes:
-    """Lista o histórico de importações por tipo e estado (histórico, envios, importações antigas)."""
+    """Lista o histórico de importações por tipo e estado (histórico, envios, antigas)."""
     return importar.listar(
         sessao, tipo=tipo_arquivo, estado=status_da_importacao, pagina=pagina, tamanho=tamanho
     )
