@@ -13,6 +13,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from pydantic import Field
 
 from app.api.dependencias import exigir_bandeira
 from app.api.parametros import Pagina
@@ -44,6 +45,10 @@ rotas = APIRouter(prefix="/api/inventario-ia", tags=["inventário de agentes de 
 
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_agentes_ia"))]
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
+#: Uma das quatro páginas de tema, discriminada pelo campo `tema` (contrato).
+PaginaDeTema = Annotated[
+    TemaOrigem | TemaClassificacao | TemaAdocao | TemaConsumo, Field(discriminator="tema")
+]
 
 
 def _sem_armazenamento(erro: Exception) -> HTTPException:
@@ -57,9 +62,7 @@ def ler_painel(sessao: SessaoDoPedido, _usuario: QuemLe) -> Painel:
 
 
 @rotas.get("/painel/temas/{tema}")
-def ler_tema(
-    sessao: SessaoDoPedido, _usuario: QuemLe, tema: Tema
-) -> TemaOrigem | TemaClassificacao | TemaAdocao | TemaConsumo:
+def ler_tema(sessao: SessaoDoPedido, _usuario: QuemLe, tema: Tema) -> PaginaDeTema:
     """Lê uma página de tema: origem, classificação, adoção ou consumo (tema, aprofundamento)."""
     return painel.tema(sessao, tema)
 
@@ -105,7 +108,7 @@ def listar(
     pagina: Pagina = 1,
     tamanho: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> PaginaDeImportacoes:
-    """Lista o histórico de importações por tipo e estado (histórico, envios, antigas)."""
+    """Lista o histórico de importações por tipo e estado (histórico, envios, antigas, filtro)."""
     return importar.listar(
         sessao, tipo=tipo_arquivo, estado=status_da_importacao, pagina=pagina, tamanho=tamanho
     )

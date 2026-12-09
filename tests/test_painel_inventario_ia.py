@@ -130,13 +130,26 @@ def test_o_tema_de_consumo_e_o_detalhe_reproduzem_os_blocos(carregado, csrf):  #
     assert _sem(consumo["top_agentes"], "chave_item") == ESPERADO["consumo_top_agentes"]
     assert all(linha["chave_item"] for linha in consumo["top_agentes"])
     assert consumo["dias_maior_consumo"][0] == {"data_uso": "2026-11-03", "total": 5920.5}
+    assert consumo["consumo_diario"] == ESPERADO["consumo_diario"]
+    for campo, bloco, nome in (
+        ("por_modelo", "consumo_por_modelo", "modelo"),
+        ("por_recurso", "consumo_por_recurso", "recurso"),
+    ):
+        esperado = [{"nome": linha[nome], **_sem([linha], nome)[0]} for linha in ESPERADO[bloco]]
+        assert consumo[campo] == esperado, campo
     dia = _get(carregado, csrf, "/consumo/detalhe", tipo="dia", valor="2026-11-03")
-    assert dia["ambientes"] == ESPERADO["consumo_dia_por_ambiente"]
+    assert dia["ambientes"] == ESPERADO["consumo_dia_por_ambiente"] and dia["agentes"] == []
     modelo = ESPERADO["parametros"]["consumo_agentes_de_um_modelo"]["modelo"]
     detalhe = _get(carregado, csrf, "/consumo/detalhe", tipo="modelo", valor=modelo)
     assert _sem(detalhe["agentes"], "chave_item", "pos") == ESPERADO["consumo_agentes_de_um_modelo"]
     recurso = _get(carregado, csrf, "/consumo/detalhe", tipo="recurso", valor="Agent action")
-    assert {a["agent_id"] for a in recurso["agentes"]} and recurso["ambientes"] is None
+    por_recurso = {linha["recurso"]: linha for linha in ESPERADO["consumo_por_recurso"]}
+    assert len(recurso["agentes"]) == por_recurso["Agent action"]["agentes"]
+    assert (
+        sum(a["nao_faturados"] for a in recurso["agentes"])
+        == (por_recurso["Agent action"]["nao_faturados"])
+    )
+    assert recurso["ambientes"] == []
 
 
 def test_os_temas_de_origem_classificacao_e_adocao(carregado, csrf):  # noqa: F811
@@ -174,7 +187,10 @@ def test_sem_arquivo_nenhum_tudo_vem_vazio_sem_erro(cliente, csrf):  # noqa: F81
         obtido["fontes"]
     ) == 9
     for tema in ("origem", "classificacao", "adocao", "consumo"):
-        assert _get(cliente, csrf, f"/painel/temas/{tema}")["tema"] == tema
+        pagina = _get(cliente, csrf, f"/painel/temas/{tema}")
+        assert pagina.pop("tema") == tema
+        assert set(pagina.pop("indicadores").values()) == {None}
+        assert all(linhas == [] for linhas in pagina.values()), tema
     assert _get(cliente, csrf, "/consumo/detalhe", tipo="dia", valor=DATA)["ambientes"] == []
 
 
@@ -206,10 +222,15 @@ def test_tema_ou_detalhe_invalido_e_422(cliente, csrf):  # noqa: F811
     assert cliente.get(f"{URL}/painel/temas/outro", headers=csrf).status_code == 422
     sem_valor = cliente.get(f"{URL}/consumo/detalhe", params={"tipo": "dia"}, headers=csrf)
     assert sem_valor.status_code == 422
-    dia_ruim = cliente.get(
-        f"{URL}/consumo/detalhe", params={"tipo": "dia", "valor": "03/11/2026"}, headers=csrf
+    for valor in ("03/11/2026", "20261103", "2026-W45-1", "2026-02-30"):
+        dia_ruim = cliente.get(
+            f"{URL}/consumo/detalhe", params={"tipo": "dia", "valor": valor}, headers=csrf
+        )
+        assert dia_ruim.status_code == 422 and "AAAA-MM-DD" in dia_ruim.json()["detalhe"], valor
+    outro_tipo = cliente.get(
+        f"{URL}/consumo/detalhe", params={"tipo": "semana", "valor": DATA}, headers=csrf
     )
-    assert dia_ruim.status_code == 422 and "AAAA-MM-DD" in dia_ruim.json()["detalhe"]
+    assert outro_tipo.status_code == 422
 
 
 def test_o_perfil_comum_le_o_painel(cliente, sessao):  # noqa: F811
@@ -224,5 +245,28 @@ def test_nenhuma_resposta_do_painel_traz_as_instrucoes(carregado, csrf):  # noqa
     corpos = [carregado.get(f"{URL}/painel", headers=csrf).text]
     for tema in ("origem", "classificacao", "adocao", "consumo"):
         corpos.append(carregado.get(f"{URL}/painel/temas/{tema}", headers=csrf).text)
+    modelo = ESPERADO["parametros"]["consumo_agentes_de_um_modelo"]["modelo"]
+    for tipo, valor in (("dia", "2026-11-03"), ("modelo", modelo), ("recurso", "Agent action")):
+        detalhe = carregado.get(
+            f"{URL}/consumo/detalhe", params={"tipo": tipo, "valor": valor}, headers=csrf
+        )
+        corpos.append(detalhe.text)
     for corpo in corpos:
         assert not any(trecho in corpo for trecho in instrucoes)
+
+
+def test_destaque_so_ordena_por_coluna_conhecida():
+    from app.banco.consultas_do_inventario_ia import destaque
+
+    assert ":limite" in str(destaque("criado_em"))
+    with pytest.raises(ValueError, match="desconhecida"):
+        destaque("nome; drop table ia_item")
+
+
+def test_o_contrato_publica_o_discriminador_do_tema():
+    from main import app
+
+    resposta = app.openapi()["paths"]["/api/inventario-ia/painel/temas/{tema}"]["get"]
+    esquema = resposta["responses"]["200"]["content"]["application/json"]["schema"]
+    assert esquema["discriminator"]["propertyName"] == "tema"
+    assert "tema" in app.openapi()["components"]["schemas"]["TemaOrigem"]["required"]

@@ -17,6 +17,20 @@ from app.esquemas.inventario_ia import SituacaoDaFonte, TipoDeArquivo
 
 Tema = Literal["origem", "classificacao", "adocao", "consumo"]
 TipoDeDetalhe = Literal["dia", "modelo", "recurso"]
+TipoDeItem = Literal["Agente", "Fluxo"]
+Origem = Literal["tenant", "catalogo", "fora_inventario"]
+StatusDoItem = Literal["Available", "Draft", "Not activated", "Sem cadastro"]
+CodigoDeAlerta = Literal[
+    "sem_dono",
+    "sp_sem_dono",
+    "consumo_alto",
+    "sem_uso",
+    "parado_90d",
+    "fora_inventario",
+    "sem_descricao",
+    "desativacao",
+]
+CodigoDeCapacidade = Literal["codigo", "imagens", "sharepoint", "arquivos", "acoes"]
 
 
 #: Indicadores do contrato, pelo tipo do valor; nulo quando falta o arquivo de que dependem.
@@ -85,14 +99,14 @@ class LacunaLinha(BaseModel):
 
     lacuna: str
     agentes: int
-    pct: float | None
+    pct: float
     filtro: dict[str, str]
 
 
 class CapacidadeLinha(BaseModel):
     """Capacidade usada pelos agentes do tenant (capacidade, recurso, conector)."""
 
-    codigo: str
+    codigo: CodigoDeCapacidade
     capacidade: str
     agentes: int
     filtro: dict[str, str]
@@ -168,11 +182,11 @@ class ItemResumo(BaseModel):
     """Item na lista ou num destaque (agente, fluxo, resumo, linha da lista), sem e-mail."""
 
     chave_item: str
-    tipo: str
-    origem: str
+    tipo: TipoDeItem
+    origem: Origem
     nome: str | None
     plataforma: str
-    status: str
+    status: StatusDoItem
     empresa: str | None
     fornecedor: str | None
     criado_em: datetime | None
@@ -181,7 +195,7 @@ class ItemResumo(BaseModel):
     usuarios_ativos: int
     total_sessoes: int
     creditos_faturados: float
-    alertas: list[str]
+    alertas: list[CodigoDeAlerta]
 
 
 class FonteSituacao(BaseModel):
@@ -239,24 +253,35 @@ def _tema(nome: str, resumo: str) -> type[BaseModel]:
     return create_model(
         f"Tema{nome.capitalize()}",
         __doc__=resumo,
-        tema=(Literal[nome], nome),  # type: ignore[valid-type]
+        tema=(Literal[nome], ...),  # type: ignore[valid-type]
         indicadores=(Indicadores, ...),
         **_listas(regra.TEMAS[nome]),
     )
 
 
-TemaOrigem = _tema("origem", "Página de tema origem: criação e plataformas (origem, recentes).")
-TemaClassificacao = _tema(
-    "classificacao", "Página de tema classificação: funil e categorias (critério C, Base360)."
+TemaOrigem = _tema(
+    "origem",
+    "Página de tema origem: criação e plataformas (origem, recentes, criação, plataforma).",
 )
-TemaAdocao = _tema("adocao", "Página de tema adoção: agentes, empresas e sessões (engajamento).")
-TemaConsumo = _tema("consumo", "Página de tema consumo: créditos por dia, agente e modelo.")
+TemaClassificacao = _tema(
+    "classificacao",
+    "Tema classificação: funil e categorias (classificação, critério C, Base360, categoria).",
+)
+TemaAdocao = _tema(
+    "adocao", "Tema adoção: agentes, empresas e sessões (adoção, uso, engajamento, sessões)."
+)
+TemaConsumo = _tema(
+    "consumo",
+    "Tema consumo: créditos por dia, agente e modelo (consumo, custo, créditos, faturamento).",
+)
 
 
 class ConsumoDetalhe(BaseModel):
-    """Quadro de detalhe do consumo por dia, modelo ou recurso (detalhe, drill-down)."""
+    """Quadro de detalhe do consumo (detalhe, drill-down, dia, modelo, recurso)."""
 
     tipo: TipoDeDetalhe
     valor: str
-    ambientes: list[ConsumoAmbienteLinha] | None = None
-    agentes: list[ConsumoAgenteLinha] | None = None
+    #: Preenchido quando `tipo=dia`; vazio nos outros.
+    ambientes: list[ConsumoAmbienteLinha] = []
+    #: Preenchido quando `tipo=modelo` ou `tipo=recurso`; vazio no dia.
+    agentes: list[ConsumoAgenteLinha] = []

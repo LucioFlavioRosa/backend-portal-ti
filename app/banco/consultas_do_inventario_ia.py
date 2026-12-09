@@ -31,6 +31,23 @@ def consulta(nome: str) -> TextClause:
     return text(_blocos()[nome])
 
 
-def sql_de(nome: str) -> str:
-    """Devolve o texto de um bloco, para compor com ordem e limite (SQL bruto, fragmento)."""
-    return _blocos()[nome]
+#: Colunas de `ia_item` que ordenam um destaque; nenhuma outra entra no SQL.
+COLUNAS_DE_DESTAQUE = frozenset({"criado_em", "total_sessoes"})
+
+
+def destaque(coluna: str) -> TextClause:
+    """Monta a consulta dos itens com maior valor numa coluna (destaque, ranking, top, recentes).
+
+    Args:
+        coluna: uma de `COLUNAS_DE_DESTAQUE`; itens sem valor ficam de fora.
+    Returns:
+        A consulta, com o parâmetro `:limite`.
+    Raises:
+        ValueError: coluna fora de `COLUNAS_DE_DESTAQUE`.
+    """
+    if coluna not in COLUNAS_DE_DESTAQUE:
+        raise ValueError(f"coluna de destaque desconhecida: {coluna}")
+    return text(
+        f"select * from ({_blocos()['item_resumo']}) item where {coluna} is not null "
+        f"order by {coluna} desc, chave_item limit :limite"
+    )

@@ -7,13 +7,14 @@ todo item como fora do inventário (07-api, "Sem inventário carregado").
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.banco.consultas_do_inventario_ia import consulta, sql_de
+from app.banco.consultas_do_inventario_ia import consulta, destaque
 from app.banco.tabelas_inventario_ia import IA_IMPORTACAO
 from app.casos_de_uso import importar_inventario_ia as importar
 from app.configuracao import obter_configuracao
@@ -38,18 +39,21 @@ _TEMAS = {
     "consumo": TemaConsumo,
 }
 _DIA_INVALIDO = "Informe o dia no formato AAAA-MM-DD."
+_FORMATO_DO_DIA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: Sem a importação ativa deste tipo, o painel não mostra nada (07, "Sem inventário carregado").
+INVENTARIO = "inventario_agentes"
 
 
 def painel(sessao: Session) -> Painel:
     """Monta a visão geral: indicadores, onze gráficos e fontes (painel, dashboard, resumo)."""
     ativos = _tipos_ativos(sessao)
-    com_inventario = "inventario_agentes" in ativos
+    com_inventario = INVENTARIO in ativos
     _aplicar_limites(sessao)
     graficos = {
         campo: _linhas(sessao, bloco, com_inventario) for campo, bloco in regra.GRAFICOS.items()
     }
     return Painel(
-        data_referencia=ativos.get("inventario_agentes"),
+        data_referencia=ativos.get(INVENTARIO),
         indicadores=_indicadores(sessao, ativos),
         graficos=Graficos(**graficos),
         fontes=_fontes(sessao),
@@ -63,7 +67,7 @@ def tema(sessao: Session, nome: str) -> TemaOrigem | TemaClassificacao | TemaAdo
         nome: um dos quatro temas de `regra.TEMAS`; a rota já recusa outro valor.
     """
     ativos = _tipos_ativos(sessao)
-    com_inventario = "inventario_agentes" in ativos
+    com_inventario = INVENTARIO in ativos
     _aplicar_limites(sessao)
     campos: dict[str, Any] = {}
     for campo, fonte in regra.TEMAS[nome].items():
@@ -71,11 +75,11 @@ def tema(sessao: Session, nome: str) -> TemaOrigem | TemaClassificacao | TemaAdo
             campos[campo] = _destaque(sessao, fonte, com_inventario)
         else:
             campos[campo] = _linhas(sessao, fonte, com_inventario)
-    return _TEMAS[nome](indicadores=_indicadores(sessao, ativos), **campos)
+    return _TEMAS[nome](tema=nome, indicadores=_indicadores(sessao, ativos), **campos)
 
 
 def detalhe_de_consumo(sessao: Session, tipo: str, valor: str) -> ConsumoDetalhe:
-    """Lista o consumo de um dia por ambiente, ou os dez agentes de um modelo ou recurso.
+    """Detalha o consumo de um dia, modelo ou recurso (créditos, drill-down, ambientes, agentes).
 
     Args:
         tipo: `dia`, `modelo` ou `recurso`.
@@ -83,18 +87,20 @@ def detalhe_de_consumo(sessao: Session, tipo: str, valor: str) -> ConsumoDetalhe
     Raises:
         RegraViolada: dia fora do formato AAAA-MM-DD (422).
     """
-    if tipo == "dia":
-        try:
-            date.fromisoformat(valor)
-        except ValueError as erro:
-            raise RegraViolada(_DIA_INVALIDO) from erro
+    parametro: str | date = _dia(valor) if tipo == "dia" else valor
     bloco, campo = regra.DETALHES[tipo]
-    com_inventario = "inventario_agentes" in _tipos_ativos(sessao)
-    linhas = _linhas(sessao, bloco, com_inventario, valor=valor)
+    com_inventario = INVENTARIO in _tipos_ativos(sessao)
+    linhas = _linhas(sessao, bloco, com_inventario, valor=parametro)
     return ConsumoDetalhe(tipo=tipo, valor=valor, **{campo: linhas})
 
 
-# -- partes ---------------------------------------------------------------------------------------
+def _dia(valor: str) -> date:
+    try:
+        if not _FORMATO_DO_DIA.fullmatch(valor):
+            raise ValueError(valor)
+        return date.fromisoformat(valor)
+    except ValueError as erro:
+        raise RegraViolada(_DIA_INVALIDO) from erro
 
 
 def _tipos_ativos(sessao: Session) -> dict[str, date]:
@@ -127,16 +133,13 @@ def _linhas(sessao: Session, bloco: str, com_inventario: bool, **parametros) -> 
 def _destaque(sessao: Session, nome: str, com_inventario: bool) -> list[dict]:
     if not com_inventario:
         return []
-    coluna = regra.DESTAQUES[nome]
-    sql = (
-        f"select * from ({sql_de('item_resumo')}) item where {coluna} is not null "
-        f"order by {coluna} desc, chave_item limit {regra.ITENS_POR_DESTAQUE}"
-    )
-    return [dict(linha) for linha in sessao.execute(text(sql)).mappings()]
+    consulta_do_destaque = destaque(regra.DESTAQUES[nome])
+    parametros = {"limite": regra.ITENS_POR_DESTAQUE}
+    return [dict(linha) for linha in sessao.execute(consulta_do_destaque, parametros).mappings()]
 
 
 def _indicadores(sessao: Session, ativos: dict[str, date]) -> Indicadores:
-    if "inventario_agentes" not in ativos:
+    if INVENTARIO not in ativos:
         return Indicadores()
     valores: dict[str, Any] = {}
     for bloco, tipo in regra.INDICADORES_POR_ARQUIVO.items():

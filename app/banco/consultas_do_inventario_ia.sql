@@ -111,7 +111,8 @@ from ia_item where recorte = 'confirmado' and categoria is not null
 group by categoria order by total desc, categoria;
 
 -- @lacunas
-select l.lacuna, l.agentes, round(100.0 * l.agentes / nullif(t.internos, 0), 1) as pct, l.filtro
+select l.lacuna, l.agentes, coalesce(round(100.0 * l.agentes / nullif(t.internos, 0), 1), 0) as pct,
+       l.filtro
 from (select count(*) filter (where origem = 'tenant') as internos from ia_item) t,
 lateral (
     select 1 as ordem, 'Sem rótulo de sensibilidade' as lacuna, count(*) filter (where la_sem_sensibilidade) as agentes,
@@ -209,7 +210,10 @@ group by 1 order by sum(c.creditos_faturados + c.creditos_nao_faturados) desc, 1
 -- @detalhe_modelo
 select (array_agg(c.agent_nome order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] as agente,
        c.agent_id,
-       (select min(t.chave_item) from ia_item t where t.bot_id = c.agent_id) as chave_item,
+       (select t.chave_item from ia_item t where t.bot_id = c.agent_id
+        order by t.environment_id is not distinct from
+                 (array_agg(c.environment_id order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] desc, t.chave_item
+        limit 1) as chave_item,
        (array_agg(c.environment_nome order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] as ambiente,
        round(sum(c.creditos_faturados), 1) as faturados, round(sum(c.creditos_nao_faturados), 1) as nao_faturados
 from ia_consumo_agente c join ia_importacao i on i.id = c.importacao_id and i.ativa
@@ -219,7 +223,10 @@ group by c.agent_id order by sum(c.creditos_faturados + c.creditos_nao_faturados
 -- @detalhe_recurso
 select (array_agg(c.agent_nome order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] as agente,
        c.agent_id,
-       (select min(t.chave_item) from ia_item t where t.bot_id = c.agent_id) as chave_item,
+       (select t.chave_item from ia_item t where t.bot_id = c.agent_id
+        order by t.environment_id is not distinct from
+                 (array_agg(c.environment_id order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] desc, t.chave_item
+        limit 1) as chave_item,
        (array_agg(c.environment_nome order by c.creditos_faturados + c.creditos_nao_faturados desc))[1] as ambiente,
        round(sum(c.creditos_faturados), 1) as faturados, round(sum(c.creditos_nao_faturados), 1) as nao_faturados
 from ia_consumo_agente c join ia_importacao i on i.id = c.importacao_id and i.ativa
@@ -229,7 +236,10 @@ group by c.agent_id order by sum(c.creditos_faturados + c.creditos_nao_faturados
 -- @consumo_top_agentes
 select row_number() over (order by sum(c.creditos_faturados) desc, c.agent_id) as pos,
        (array_agg(c.agent_nome order by c.creditos_faturados desc))[1] as agente, c.agent_id,
-       (select min(t.chave_item) from ia_item t where t.bot_id = c.agent_id) as chave_item,
+       (select t.chave_item from ia_item t where t.bot_id = c.agent_id
+        order by t.environment_id is not distinct from
+                 (array_agg(c.environment_id order by c.creditos_faturados desc))[1] desc, t.chave_item
+        limit 1) as chave_item,
        (array_agg(c.environment_nome order by c.creditos_faturados desc))[1] as ambiente,
        round(sum(c.creditos_faturados), 1) as faturados, round(sum(c.creditos_nao_faturados), 1) as nao_faturados
 from ia_consumo_agente c join ia_importacao i on i.id = c.importacao_id and i.ativa
