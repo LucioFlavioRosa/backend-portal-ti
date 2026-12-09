@@ -6,6 +6,7 @@ As nove fixtures entram pela rota de importação; as ações vão pela API (CA-
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
 from app.dominio import governanca_do_inventario_ia as regra
 from tests import apoio_de_ativos as apoio
@@ -141,19 +142,23 @@ def test_repetir_o_mesmo_valor_nao_cria_evento(carregado, csrf):  # noqa: F811
 # -- CA-23, CA-24 ---------------------------------------------------------------------------------
 
 
-def test_cada_acao_entra_no_historico_com_autor_e_data(carregado, csrf, sessao):  # noqa: F811
-    chave = _um(carregado, csrf, alerta="sem_dono")
-    ficha = _responsavel(carregado, csrf, chave, 0).json()
-    carregado.post(f"{URL}/itens/{chave}/revisoes", headers=csrf)
-    _desativacao(carregado, csrf, chave, True, ficha["versao"])
-    historico = _get(carregado, csrf, f"/itens/{chave}")["historico"]
+def test_cada_acao_entra_no_historico_com_autor_e_data(carregado, sessao):  # noqa: F811
+    quem = apoio.usuario_com_papel(sessao, "superusuario")
+    quem.nome = "Autora da Governança"
+    sessao.flush()
+    autora = apoio.entra(carregado, quem)
+    chave = _um(carregado, autora, alerta="sem_dono")
+    ficha = _responsavel(carregado, autora, chave, 0).json()
+    carregado.post(f"{URL}/itens/{chave}/revisoes", headers=autora)
+    _desativacao(carregado, autora, chave, True, ficha["versao"])
+    historico = _get(carregado, autora, f"/itens/{chave}")["historico"]
     assert [e["tipo"] for e in historico] == [
         "desativacao_marcada",
         "revisao_solicitada",
         "responsavel_definido",
     ]
-    eu = carregado.get("/api/eu").json()["nome"]
-    assert {e["autor"] for e in historico} == {eu} and all(e["criado_em"] for e in historico)
+    assert {e["autor"] for e in historico} == {"Autora da Governança"}
+    assert all(e["criado_em"] for e in historico)
     assert historico[-1]["descricao"] == regra.descricao_do_evento(
         "responsavel_definido", email=RESPONSAVEL
     )
@@ -197,9 +202,11 @@ def test_o_e_mail_atribuido_nao_sai_na_lista_nem_na_exportacao(carregado, csrf):
     assert RESPONSAVEL not in exportado.content.decode("utf-8-sig")
 
 
-def test_sem_inventario_ativo_as_acoes_sao_404(cliente, csrf, guardados):  # noqa: F811
+def test_sem_inventario_ativo_as_acoes_sao_404(cliente, csrf, guardados, sessao):  # noqa: F811
     _importar(cliente, csrf, ["consumo_agente"])
-    chave = "C_" + "d" * 8
+    # Um agente que está no consumo: com o inventário ativo, ele abriria como fora do inventário.
+    chave = sessao.scalar(text("select 'C_' || min(agent_id) from ia_consumo_agente"))
+    assert chave is not None
     assert _responsavel(cliente, csrf, chave, 0).status_code == 404
     assert cliente.post(f"{URL}/itens/{chave}/revisoes", headers=csrf).status_code == 404
     assert _desativacao(cliente, csrf, chave, True, 0).status_code == 404
