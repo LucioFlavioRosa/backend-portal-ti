@@ -88,11 +88,14 @@ def celula_de_planilha(valor: object) -> str:
     """Escreve o valor numa célula de CSV sem virar fórmula (planilha, Excel, CSV injection).
 
     Lista vira texto separado por vírgula, cada parte protegida. Texto que, sem os espaços e
-    quebras do começo, começa por `=`, `+`, `-`, `@` ou `|` ganha um apóstrofo na frente.
+    quebras do começo, começa por `=`, `+`, `-`, `@` ou `|`, ou que começa por tabulação ou
+    retorno de carro, ganha um apóstrofo na frente.
     """
     if valor is None:
         return ""
     if isinstance(valor, list):
         return ", ".join(celula_de_planilha(parte) for parte in valor)
     texto = str(valor)
-    return f"'{texto}" if texto.lstrip().startswith(("=", "+", "-", "@", "|")) else texto
+    if texto.startswith(("\t", "\r")) or texto.lstrip().startswith(("=", "+", "-", "@", "|")):
+        return f"'{texto}"
+    return texto

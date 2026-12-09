@@ -172,6 +172,7 @@ def test_a_exportacao_traz_os_itens_do_filtro_em_csv_com_bom(carregado, csrf):  
         (" =1+1", "' =1+1"),
         ("\n@x", "'\n@x"),
         ("|cmd", "'|cmd"),
+        ("\ttexto", "'\ttexto"),
         (["a", "=x"], "a, '=x"),
     ],
 )
