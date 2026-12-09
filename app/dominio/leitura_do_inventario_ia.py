@@ -8,8 +8,6 @@ motivos de `MENSAGENS`.
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import re
 from collections.abc import Iterator
@@ -54,6 +52,10 @@ MENSAGENS = {
         "Linhas rejeitadas demais: o arquivo passa do limite aceito. Veja os motivos no "
         "histórico, exporte de novo e envie outra vez."
     ),
+    "arquivo_ilegivel": (
+        "Há aspas sem fechar na linha {linha}, coluna {coluna}: o resto do arquivo não pôde ser "
+        "lido. Exporte de novo e envie outra vez, sem editar o arquivo."
+    ),
     "bloco_json_ausente": (
         "O HTML do Base360 não traz, ou traz ilegíveis, os blocos de dados dos agentes "
         "(mainData e cutData). Envie o painel como foi gerado, sem editar."
@@ -62,17 +64,31 @@ MENSAGENS = {
 
 _HTML = re.compile(r"\s*<(!doctype\s+html|html)", re.IGNORECASE)
 
+#: Campo do CSV entre aspas (`""` é uma aspa), com o que vier colado depois da aspa que fecha.
+_ENTRE_ASPAS = re.compile(r'"([^"]*+(?:""[^"]*+)*+)"([^,\r\n]*)')
+_SEM_ASPAS = re.compile(r"[^,\r\n]*")
+_FIM_DO_REGISTRO = re.compile(r"\r\n|\n|\r")
+
 
 class ArquivoRecusado(RegraViolada):
     """O arquivo inteiro não serve (tipo, vazio, rejeição demais, bloco ausente). Vira 422.
 
     Args:
         motivo: código de `MENSAGENS`, gravado em `ia_importacao.motivo_rejeicao`.
+        onde: o que a mensagem do motivo cita (linha e coluna de `arquivo_ilegivel`).
     """
 
-    def __init__(self, motivo: str) -> None:
-        super().__init__(MENSAGENS[motivo])
+    def __init__(self, motivo: str, **onde: object) -> None:
+        super().__init__(MENSAGENS[motivo].format(**onde))
         self.motivo = motivo
+
+
+class _AspasSemFechar(ValueError):
+    """O campo abre aspas e o arquivo acaba antes de elas fecharem (índice do campo)."""
+
+    def __init__(self, indice: int) -> None:
+        super().__init__(indice)
+        self.indice = indice
 
 
 class _LinhaInvalida(ValueError):
@@ -89,11 +105,15 @@ class Rejeicao:
 
 @dataclass(frozen=True)
 class AvisoEmitido:
-    """Aviso de qualidade com a quantidade de linhas que ele cobre (alerta, ressalva)."""
+    """Aviso de qualidade com a quantidade de linhas que ele cobre (alerta, ressalva).
+
+    Args:
+        linhas: quantas linhas o aviso cobre; nulo no aviso que vale para o arquivo inteiro.
+    """
 
     codigo: str
     mensagem: str
-    linhas: int
+    linhas: int | None
     pede_confirmacao: bool
 
 
@@ -120,8 +140,13 @@ def _e_html(texto: str) -> bool:
 
 def _bloco_json(texto: str, bloco: str) -> str | None:
     """Extrai o conteúdo do `<script id="bloco" type="application/json">` (bloco, JSON, dados)."""
-    achado = re.search(rf'<script id="{bloco}" type="application/json">(.*?)</script>', texto, re.S)
-    return achado.group(1) if achado else None
+    abertura = f'<script id="{bloco}" type="application/json">'
+    inicio = texto.find(abertura)
+    if inicio < 0:
+        return None
+    inicio += len(abertura)
+    fim = texto.find("</script>", inicio)
+    return texto[inicio:fim] if fim >= 0 else None
 
 
 def _decodificar(conteudo: bytes) -> str:
@@ -134,11 +159,45 @@ def _decodificar(conteudo: bytes) -> str:
         raise ArquivoRecusado("tipo_nao_reconhecido") from None
 
 
+def _campo(texto: str, inicio: int, indice: int) -> tuple[str, int]:
+    """Lê um campo do CSV a partir de `inicio` (valor, posição seguinte), como o módulo `csv`."""
+    if texto.startswith('"', inicio):
+        achado = _ENTRE_ASPAS.match(texto, inicio)
+        if achado is None:
+            raise _AspasSemFechar(indice)
+        return achado.group(1).replace('""', '"') + achado.group(2), achado.end()
+    achado = _SEM_ASPAS.match(texto, inicio)
+    return achado.group(), achado.end()
+
+
+def _registros(texto: str) -> Iterator[list[str]]:
+    """Separa o CSV em registros sem teto de tamanho por célula (IA-P18; o teto é o do arquivo).
+
+    Lê como o módulo `csv`: aspas, quebra de linha dentro de campo e texto colado depois da
+    aspa que fecha.
+
+    Raises:
+        _AspasSemFechar: campo que abre aspas e não fecha até o fim do arquivo.
+    """
+    posicao = 0
+    while posicao < len(texto):
+        valores: list[str] = []
+        while True:
+            valor, posicao = _campo(texto, posicao, len(valores))
+            valores.append(valor)
+            if not texto.startswith(",", posicao):
+                break
+            posicao += 1
+        fim = _FIM_DO_REGISTRO.match(texto, posicao)
+        posicao = fim.end() if fim else len(texto)
+        yield valores
+
+
 def _cabecalho(texto: str) -> set[str]:
     try:
-        primeira = next(csv.reader(io.StringIO(texto[:20000], newline="")), [])
-    except csv.Error:
-        return set()
+        primeira = next(_registros(texto), [])
+    except _AspasSemFechar as erro:
+        raise ArquivoRecusado("arquivo_ilegivel", linha=1, coluna=erro.indice + 1) from None
     return {coluna.strip() for coluna in primeira}
 
 
@@ -160,16 +219,24 @@ def _registros_csv(texto: str) -> Iterator[tuple[int, dict | str]]:
 
     O número conta registros do CSV, com o cabeçalho como 1: um campo com quebra de linha não
     muda a numeração. Linhas sem conteúdo ficam de fora.
+
+    Raises:
+        ArquivoRecusado: `arquivo_ilegivel`, com a linha e a coluna das aspas sem fechar.
     """
-    leitor = csv.reader(io.StringIO(texto, newline=""))
+    leitor = _registros(texto)
     cabecalho = [coluna.strip() for coluna in next(leitor, [])]
-    for numero, valores in enumerate(leitor, start=2):
-        if not any(valor.strip() for valor in valores):
-            continue
-        if len(valores) != len(cabecalho):
-            yield numero, "número de colunas diferente do cabeçalho"
-            continue
-        yield numero, dict(zip(cabecalho, valores, strict=True))
+    numero = 1
+    try:
+        for numero, valores in enumerate(leitor, start=2):
+            if not any(valor.strip() for valor in valores):
+                continue
+            if len(valores) != len(cabecalho):
+                yield numero, "número de colunas diferente do cabeçalho"
+                continue
+            yield numero, dict(zip(cabecalho, valores, strict=True))
+    except _AspasSemFechar as erro:
+        coluna = cabecalho[erro.indice] if erro.indice < len(cabecalho) else erro.indice + 1
+        raise ArquivoRecusado("arquivo_ilegivel", linha=numero + 1, coluna=coluna) from None
 
 
 def _registros_html(texto: str) -> Iterator[tuple[int, dict | str]]:
@@ -279,7 +346,8 @@ def ler(conteudo: bytes, tipo_informado: str | None = None) -> Resultado:
     Returns:
         As linhas aceitas, com as chaves das colunas da tabela do tipo, as rejeitadas e os avisos.
     Raises:
-        ArquivoRecusado: tipo não reconhecido, tipo diferente do informado ou bloco JSON ausente.
+        ArquivoRecusado: tipo não reconhecido, tipo diferente do informado, bloco JSON ausente
+            ou aspas sem fechar.
     """
     texto = _decodificar(conteudo)
     tipo = _tipo_do_texto(texto)

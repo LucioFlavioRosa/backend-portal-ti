@@ -17,6 +17,7 @@ import pytest
 
 from app.dominio import arquivos_do_inventario_ia as arquivos
 from app.dominio import conversoes_do_inventario_ia as conv
+from app.dominio import leitura_do_inventario_ia as leitura
 from app.dominio.leitura_do_inventario_ia import (
     ArquivoRecusado,
     avaliar,
@@ -419,3 +420,69 @@ def test_data_no_extremo_do_calendario_nao_quebra_a_janela():
     janela = conv.janela_das_atividades(["01/01/0001 00:00:00", "24/11/2026 14:56:16"])
     assert janela.contem(datetime(2026, 11, 5))
     assert conv.janela_das_atividades(["01/01/0001 00:00:00"]).inicio is None
+
+
+# -- IA-P18: sem teto de célula além do teto do arquivo; aspas sem fechar dizem linha e coluna --
+
+_INVENTARIO = (
+    "Title ID,Name,Status,Date created,Last Modified,Publisher Type,Bot Id,Platform,Creator UPN,"
+    "Instructions"
+)
+
+
+def test_celula_acima_do_teto_do_modulo_csv_e_aceita_sem_mexer_no_teto_global():
+    import csv
+
+    teto = csv.field_size_limit()
+    longa = "x" * (teto + 70_000)
+    lido = ler(_csv(_INVENTARIO, f'T_1,Agente,Available,,,Shared,,Copilot,,"{longa}"'))
+    assert not lido.rejeitadas
+    assert len(lido.linhas[0]["instrucoes"]) == len(longa)
+    assert csv.field_size_limit() == teto
+
+
+def test_aspas_sem_fechar_recusam_o_arquivo_com_linha_e_coluna():
+    conteudo = _csv(
+        _INVENTARIO,
+        "T_1,Agente,Available,,,Shared,,Copilot,,curta",
+        'T_2,Outro,Available,,,Shared,,Copilot,,"sem fechar',
+        "T_3,Mais um,Available,,,Shared,,Copilot,,curta",
+    )
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(conteudo)
+    assert recusa.value.motivo == "arquivo_ilegivel"
+    assert "linha 3" in str(recusa.value) and "coluna Instructions" in str(recusa.value)
+
+
+def test_campo_com_aspas_quebra_de_linha_e_texto_depois_da_aspa_como_o_modulo_csv():
+    import csv
+    import io
+
+    texto = 'a,b\r\n"um ""dois""\r\ntres"x,z\rc,"d"\n\n,\n'
+    esperado = [v for v in csv.reader(io.StringIO(texto, newline="")) if any(v)]
+    assert [v for v in leitura._registros(texto) if any(v)] == esperado
+
+
+def test_aspa_escapada_no_fim_nao_fecha_o_campo():
+    """`"abc""` no fim do arquivo é um campo aberto, não `abc"` fechado (revisão cruzada)."""
+    conteudo = _csv(_INVENTARIO, 'T_1,Agente,Available,,,Shared,,Copilot,,"abc""')
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(conteudo)
+    assert recusa.value.motivo == "arquivo_ilegivel" and "linha 2" in str(recusa.value)
+
+
+def test_aspas_sem_fechar_no_cabecalho_dizem_a_linha_1():
+    with pytest.raises(ArquivoRecusado) as recusa:
+        ler(_csv('Title ID,"Bot Id,Publisher Type'))
+    assert recusa.value.motivo == "arquivo_ilegivel" and "linha 1" in str(recusa.value)
+
+
+def test_html_com_a_abertura_repetida_sem_fechar_e_lido_em_tempo_linear():
+    import time
+
+    abertura = b'<script id="mainData" type="application/json">'
+    conteudo = b"<!DOCTYPE html>" + abertura * 200_000
+    inicio = time.perf_counter()
+    with pytest.raises(ArquivoRecusado):
+        ler(conteudo)
+    assert time.perf_counter() - inicio < 2

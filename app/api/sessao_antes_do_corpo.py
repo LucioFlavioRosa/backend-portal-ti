@@ -29,7 +29,8 @@ from app.seguranca import sessao_assinada
 
 #: As rotas que recebem arquivo. As mesmas de `protecao_http._CAMINHOS_DE_UPLOAD`.
 ENVIOS = re.compile(
-    r"^/api/(ativos/[^/]+/evidencias|importacoes-da-varredura(/[^/]+/aplicacao)?)$"
+    r"^/api/(ativos/[^/]+/evidencias|importacoes-da-varredura(/[^/]+/aplicacao)?"
+    r"|inventario-ia/importacoes)$"
 )
 
 #: Quanto o envio pode ficar parado entre dois pedaços. Parado mais que isso, o pedido é

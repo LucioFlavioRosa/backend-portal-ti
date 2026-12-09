@@ -15,6 +15,7 @@ from app.api import (
     grafo,
     identificadores,
     importacao_da_varredura,
+    inventario_ia,
     leituras,
     limite_por_pessoa,
     organizacao,
@@ -108,6 +109,7 @@ def criar_app() -> FastAPI:
     app.include_router(catalogo.rotas)
     app.include_router(qualidade.rotas)
     app.include_router(classificacao.rotas)
+    app.include_router(inventario_ia.rotas)
     app.include_router(leituras.rotas)
     app.include_router(diretorio.rotas)
     app.include_router(identificadores.rotas)
