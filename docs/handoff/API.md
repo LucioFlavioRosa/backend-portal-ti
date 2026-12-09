@@ -386,7 +386,7 @@ entrega, no mesmo PR.
 
 | Grupo | Rotas | Quem | Etapa |
 |---|---|---|---|
-| Importações | `GET /tipos`, `POST /importacoes`, `GET /importacoes`, `GET /importacoes/{id}`, `POST .../confirmacao`, `POST .../cancelamento`, `POST .../ativacao` | `importa_agentes_ia` | IA-3 |
+| Importações | `GET /importacoes/tipos`, `POST /importacoes`, `GET /importacoes`, `GET /importacoes/{id}`, `POST .../confirmacao`, `POST .../cancelamento`, `POST .../ativacao` | `importa_agentes_ia` | IA-3 |
 | Painel | `GET /painel`, `GET /painel/temas/{tema}`, `GET /consumo/detalhe` | `le_inventario` | IA-4 |
 | Itens e alertas | `GET /itens`, `GET /itens/filtros`, `GET /itens/exportacao`, `GET /itens/{chave}`, `GET /alertas` | `le_inventario` | IA-5 |
 | Governança | `PUT /itens/{chave}/responsavel`, `POST /itens/{chave}/revisoes`, `PUT /itens/{chave}/desativacao` | `governa_agentes_ia` | IA-6 |
@@ -394,3 +394,22 @@ entrega, no mesmo PR.
 As instruções dos agentes não saem em resposta nenhuma (IA-D3, CA-19); por isso não há rota que baixe
 o original de uma importação (IA-D15). `GET /importacoes/{id}` traz, além do estado, das contagens,
 dos avisos e dos erros, o SHA-256 e os metadados do original (CA-05).
+
+### Importações (IA-3)
+
+Todas sob `/api/inventario-ia`, só para quem tem `importa_agentes_ia`. A importação roda na
+própria requisição (IA-D1): o envio responde 201 com a importação no estado em que parou.
+
+| Método | Caminho | Corpo ou parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/importacoes/tipos` | — | os nove tipos, na ordem da detecção: `tipo_arquivo`, `nome`, `descricao`, `extensoes`, `assinatura` (vazia no HTML), `situacao` (`carregado`, `carregado_com_aviso`, `nao_enviado`, `desatualizado`) e `importacao_ativa` |
+| POST | `/importacoes` | `multipart/form-data`: `arquivo`, `data_referencia` (opcional; sem ela, a data `AAAA-MM-DD` do nome ou a do envio) e `tipo_arquivo` (opcional; diferente do detectado rejeita) | 201 com a importação: `concluido`, `aguardando_confirmacao`, `rejeitado` (com `motivo_rejeicao` e `mensagem`) ou `falhou`. 409 com outra do mesmo tipo em andamento; 422 vazio ou acima de 50 MB (IA-V17); 503 sem armazenamento |
+| GET | `/importacoes` | `tipo_arquivo`, `status`, `pagina`, `tamanho` (1 a 100, padrão 10) | `{itens, total, pagina, tamanho}`, da mais recente para a mais antiga |
+| GET | `/importacoes/{id}` | — | a importação: estado, contagens, `avisos` (`codigo`, `mensagem`, `linhas`, `exige_confirmacao`), até 100 `erros` (`linha`, `motivo`, nunca o conteúdo), `sha256`, `nome_arquivo`, `tamanho_bytes`, `data_referencia`, `enviado_por` (nome da conta), `enviado_em` |
+| POST | `/importacoes/{id}/confirmacao` | — | relê o original do Blob e importa; 409 fora de `aguardando_confirmacao` |
+| POST | `/importacoes/{id}/cancelamento` | — | `cancelado`; 409 fora de `aguardando_confirmacao` |
+| POST | `/importacoes/{id}/ativacao` | — | a importação concluída volta a ser a ativa do tipo; 409 se já for a ativa, se não estiver concluída ou se a retenção apagou as linhas (IA-P20) |
+
+Motivos de rejeição: `tipo_nao_reconhecido`, `tipo_divergente`, `arquivo_vazio`,
+`muitas_linhas_rejeitadas`, `bloco_json_ausente` e `arquivo_ilegivel` (aspas sem fechar, com a
+linha e a coluna na mensagem, IA-D18).

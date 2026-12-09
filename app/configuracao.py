@@ -6,6 +6,7 @@ Variável nova sem padrão seguro exige mudança no Terraform no mesmo ciclo.
 from __future__ import annotations
 
 import secrets
+from decimal import Decimal
 from functools import lru_cache
 
 from pydantic import Field, field_validator
@@ -121,6 +122,13 @@ class Configuracao(BaseSettings):
     blob_contenedor: str = "arquivos"
     blob_tamanho_maximo: int = 500 * 1024 * 1024
     blob_tamanho_maximo_da_planilha: int = 25 * 1024 * 1024
+
+    #: Inventário de Agentes de IA (IA-D12, IA-V8): teto de cada arquivo enviado, fração das
+    #: linhas lidas que pode ser rejeitada sem recusar o arquivo e dias de atraso da data de
+    #: referência em relação à do inventário para a fonte aparecer como desatualizada.
+    inventario_ia_tamanho_maximo: int = 50 * 1024 * 1024
+    inventario_ia_limite_de_rejeicao: Decimal = Decimal("0.05")
+    inventario_ia_dias_para_desatualizar: int = 30
 
     @property
     def blob_ligado(self) -> bool:

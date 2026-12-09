@@ -500,11 +500,13 @@ index (simulada_em desc)
 papel.importa_varredura boolean        -- só a Plataforma
 ```
 
-## 11. Inventário de Agentes de IA (0040)
+## 11. Inventário de Agentes de IA (0040, 0041)
 
 O desenho está em `inventario-ia/04-modelo-de-dados.md` e o DDL de referência em
 `inventario-ia/banco/schema.sql` e `visoes.sql`. A migration `0040_inventario_de_agentes_de_ia.sql`
-(etapa IA-1) segue as convenções desta página, com as diferenças de `PENDENCIAS.md`:
+(etapa IA-1) segue as convenções desta página, com as diferenças de `PENDENCIAS.md`. A 0041 (IA-3)
+acrescenta o motivo de recusa `arquivo_ilegivel` ao `check` de `ia_importacao.motivo_rejeicao`
+(IA-D18):
 
 - sem schema `inv_ia`: as doze tabelas e as três visões ficam em `public`, com o prefixo `ia_`
   (IA-V1); o ORM fica em `banco/tabelas_inventario_ia.py`;

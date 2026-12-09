@@ -1,6 +1,7 @@
 """Evidências e anexos da ficha, no Blob. O Azurite local fala a mesma API.
 
 Árvore única, achada pelo ativo: ativos/<ativo>/evidencias/<pergunta>/<aaaa-mm-dd>-<arquivo>-<nome>
+Originais do Inventário de Agentes de IA: inventario-ia/<aaaa>/<mm>/<importação>/<nome>
 """
 
 from __future__ import annotations
@@ -100,10 +101,17 @@ def tamanho_maximo_da_planilha() -> int:
     return obter_configuracao().blob_tamanho_maximo_da_planilha
 
 
-def exigir_tamanho_aceito(tamanho: int, tipo_conteudo: str = "") -> None:
+def exigir_tamanho_aceito(tamanho: int, tipo_conteudo: str = "", maximo: int | None = None) -> None:
+    """Recusa arquivo vazio ou acima do teto (limite, tamanho, MB, upload).
+
+    Args:
+        maximo: teto próprio de quem chama, em bytes; nulo usa o do Blob ou o da planilha.
+    """
     if tamanho <= 0:
         raise RegraViolada("O arquivo está vazio.")
-    maximo = tamanho_maximo_da_planilha() if tipo_conteudo == TIPO_DE_PLANILHA else tamanho_maximo()
+    if maximo is None:
+        planilha = tipo_conteudo == TIPO_DE_PLANILHA
+        maximo = tamanho_maximo_da_planilha() if planilha else tamanho_maximo()
     if tamanho > maximo:
         limite = maximo // (1024 * 1024)
         atual = tamanho / (1024 * 1024)
@@ -133,6 +141,20 @@ def caminho_da_evidencia(
     """ativos/<ativo>/evidencias/<pergunta>/<aaaa-mm-dd>-<arquivo>-<nome>"""
     seguro = _sem_acento_nem_surpresa(nome)
     return f"ativos/{ativo_id}/evidencias/{pergunta_id}/{dia.isoformat()}-{arquivo_id}-{seguro}"
+
+
+#: Raiz dos originais do inventário de IA; o mês do envio vem logo abaixo, para a retenção.
+PASTA_DO_INVENTARIO_IA = "inventario-ia/"
+
+
+def caminho_do_inventario_ia(*, importacao_id: UUID, dia: date, nome: str) -> str:
+    """Monta o caminho do original de uma importação do inventário de IA (blob, upload, export).
+
+    O tipo ainda não é conhecido quando o original é gravado, e o caminho não depende dele; o
+    nome do arquivo entra saneado, e quem identifica é o `importacao_id`.
+    """
+    seguro = _sem_acento_nem_surpresa(nome)
+    return f"{PASTA_DO_INVENTARIO_IA}{dia:%Y/%m}/{importacao_id}/{seguro}"
 
 
 def _servico(endereco: str) -> BlobServiceClient:
@@ -204,6 +226,11 @@ def abrir(caminho: str) -> Iterator[bytes]:
         raise NaoEncontrado(
             "O arquivo desta evidência não está mais no armazenamento."
         ) from erro
+
+
+def listar(prefixo: str) -> list[str]:
+    """Lista os caminhos guardados que começam com o prefixo (pasta, arquivos, retenção)."""
+    return [item.name for item in _contenedor().list_blobs(name_starts_with=prefixo)]
 
 
 def apagar(caminho: str) -> None:

@@ -9,7 +9,7 @@ como em `docs/handoff/inventario-ia/03-arquivos-de-entrada.md`. A leitura é uma
 from __future__ import annotations
 
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from app.dominio.conversoes_do_inventario_ia import CONVERSOES, CONVERSOES_DA_JANELA
@@ -90,14 +90,20 @@ def tabela(texto: str) -> tuple[Coluna, ...]:
         ValueError: linha sem as três partes ou conversão que não existe.
     """
     colunas = []
+    for destino, origem, conversao in _tres_partes(texto):
+        if conversao not in CONVERSOES and conversao not in CONVERSOES_DA_JANELA:
+            raise ValueError(f"conversão desconhecida: {conversao!r}")
+        colunas.append(Coluna(destino, (origem,), conversao))
+    return tuple(colunas)
+
+
+def _tres_partes(texto: str) -> Iterator[list[str]]:
+    """Separa cada linha `a | b | c` de uma tabela de texto nas três partes, sem espaços."""
     for linha in texto.strip().splitlines():
         partes = [parte.strip() for parte in linha.split("|")]
         if len(partes) != 3 or not all(partes):
             raise ValueError(f"linha da especificação sem as três partes: {linha!r}")
-        if partes[2] not in CONVERSOES and partes[2] not in CONVERSOES_DA_JANELA:
-            raise ValueError(f"conversão desconhecida: {partes[2]!r}")
-        colunas.append(Coluna(partes[0], (partes[1],), partes[2]))
-    return tuple(colunas)
+        yield partes
 
 
 def _quantas(destino: str, valor: object) -> Callable[[list[dict]], int]:
@@ -365,3 +371,22 @@ ESPECIFICACOES_CSV: tuple[Especificacao, ...] = tuple(
     for especificacao in ESPECIFICACOES.values()
     if especificacao is not CLASSIFICACAO_BASE360
 )
+
+
+#: Tipo de arquivo | como a página Arquivos o chama | o que traz e de onde se exporta (IA-P22).
+_ROTULOS = """
+inventario_agentes | Inventário de agentes | Agentes do tenant, criador e status (admin do M365).
+declarativos_usuarios_agentes | Declarativos: pessoa e agente | Uso por pessoa e agente em 30 dias.
+declarativos_agentes | Agentes declarativos | Usuários e respostas por agente em 30 dias.
+declarativos_usuarios | Usuários de declarativos | Agentes e respostas por pessoa em 30 dias.
+usuarios_ativos | Usuários ativos de agentes | Sessões e última atividade por pessoa (M365).
+consumo_ambiente | Consumo por ambiente | Créditos por ambiente e dia em 180 dias (Copilot Studio).
+consumo_agente | Consumo por agente | Créditos faturados e não faturados por agente em 180 dias.
+consumo_usuario | Consumo por usuário | Créditos por pessoa e agente em 180 dias (Copilot Studio).
+classificacao_base360 | Classificação do Base360 | Confirmados e recortados pelo critério C (HTML).
+"""
+
+#: Tipo de arquivo -> (nome, descrição) na página Arquivos.
+ROTULOS: dict[str, tuple[str, str]] = {
+    tipo: (nome, descricao) for tipo, nome, descricao in _tres_partes(_ROTULOS)
+}

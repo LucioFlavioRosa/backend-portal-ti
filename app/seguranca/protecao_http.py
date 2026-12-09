@@ -33,6 +33,7 @@ import re
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.configuracao import obter_configuracao
 from app.dominio.arquivo_da_varredura import TAMANHO_MAXIMO as TAMANHO_MAXIMO_DA_IMPORTACAO
 
 #: Um megabyte. O maior corpo legítimo em JSON é o formulário de interação —
@@ -171,6 +172,9 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     # Importação da varredura pela tela (U1): o CSV de detalhes passa de 1 MiB. O teto dela
     # (10 MB) é o de `dominio/arquivo_da_varredura.TAMANHO_MAXIMO`, conferido na rota.
     re.compile(r"^/api/importacoes-da-varredura(/[^/]+/aplicacao)?$"),
+    # Envio do Inventário de Agentes de IA (IA-3): o export do Base360 tem 19 MB. O teto dele
+    # é `inventario_ia_tamanho_maximo` (50 MB), conferido na rota.
+    re.compile(r"^/api/inventario-ia/importacoes$"),
 )
 
 
@@ -184,9 +188,17 @@ def _fora_do_limite_de_corpo(caminho: str) -> bool:
     return any(padrao.match(caminho) for padrao in _CAMINHOS_DE_UPLOAD)
 
 
+#: O envio do inventário de IA também tem teto próprio, pelo mesmo motivo, com a mesma margem.
+_INVENTARIO_IA = re.compile(r"^/api/inventario-ia/importacoes$")
+
+
 def teto_do_caminho(caminho: str, maximo_de_upload: int, maximo: int) -> int:
+    """Diz o teto do corpo de uma rota (limite, upload, 413), em bytes."""
     if _IMPORTACAO.match(caminho):
         return min(TETO_DA_IMPORTACAO, maximo_de_upload)
+    if _INVENTARIO_IA.match(caminho):
+        teto = obter_configuracao().inventario_ia_tamanho_maximo + 1024 * 1024
+        return min(teto, maximo_de_upload)
     return maximo_de_upload if _fora_do_limite_de_corpo(caminho) else maximo
 
 
