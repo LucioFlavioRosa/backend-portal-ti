@@ -46,6 +46,9 @@ BANDEIRAS = (
     "mantem_identificadores",
     # Importação da varredura pela tela (U1): sobe, simula e aplica os CSVs da conciliação.
     "importa_varredura",
+    # Inventário de Agentes de IA (PERFIS-E-PERMISSOES.md §7): Governança e Administração.
+    "governa_agentes_ia",
+    "importa_agentes_ia",
 )
 
 
@@ -73,6 +76,8 @@ class Papel:
     administra_dicionarios: bool = False
     mantem_identificadores: bool = False
     importa_varredura: bool = False
+    governa_agentes_ia: bool = False
+    importa_agentes_ia: bool = False
 
 
 @dataclass(frozen=True, slots=True)

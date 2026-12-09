@@ -18,6 +18,7 @@ from sqlalchemy.orm import configure_mappers
 from app.banco import (  # noqa: F401
     tabelas_acesso,
     tabelas_ativos,
+    tabelas_inventario_ia,
     tabelas_organizacao,
     tabelas_vocabulario,
 )

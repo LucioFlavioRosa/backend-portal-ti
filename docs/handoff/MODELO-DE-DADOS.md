@@ -508,11 +508,22 @@ O desenho está em `inventario-ia/04-modelo-de-dados.md` e o DDL de referência 
 
 - sem schema `inv_ia`: as doze tabelas e as três visões ficam em `public`, com o prefixo `ia_`
   (IA-V1); o ORM fica em `banco/tabelas_inventario_ia.py`;
-- `painel_app` recebe `select` e `insert` em tudo; `update` em `ia_importacao` e
-  `ia_agente_governanca`; `delete` só nas tabelas de carga (carga que falhou, importação rejeitada
-  ou cancelada, retenção). O registro da importação não se apaga (IA-V9) e `ia_agente_evento` é
-  trilha: os dois só com `select` e `insert` (mais o `update` da importação);
+- `painel_app` lê tudo e insere em todas as tabelas (as visões são só leitura); `delete` só nas tabelas de carga (carga que
+  falhou, importação rejeitada ou cancelada, retenção). O registro da importação não se apaga
+  (IA-V9): o `update` vale só nas colunas de estado, e o arquivo, o hash e quem enviou ficam como
+  entraram. A governança tem `update` em tudo menos na `chave_item`. `ia_agente_evento` é trilha,
+  só `select` e `insert`. As sequences só com `usage`;
+- `ia_importacao` tem os checks do importador da varredura: nome de 1 a 255 caracteres, tamanho
+  positivo, contagens não negativas e `sha256` em hexadecimal minúsculo (como `hexdigest()`);
 - `ia_agente_governanca` ganha `versao` (IA-V6);
+- quem enviou, definiu, marcou ou registrou é a conta do portal (`uuid` em `usuario`), não o
+  e-mail (IA-V14);
+- os limites da visão `ia_item` vêm de `ia_limite(codigo, padrao)`, que lê
+  `inventario_ia.<codigo>` da transação e cai no padrão do pacote (IA-V8);
+- nenhuma visão traz `instrucoes`, só `tem_instrucoes` (IA-D3); a coluna fica na tabela de carga;
+- `la_sem_uso_antigo` usa os 91 dias do pacote, fixos: o limite de dias parado não o move;
+- uma classificação por item em `ia_item`: com duas para o mesmo `title_id` ou id de consumo, vale
+  a de menor `agent_id_canonico`, para o item e os créditos não se repetirem (R6);
 - as bandeiras `papel.governa_agentes_ia` e `papel.importa_agentes_ia`, verdadeiras só no
   superusuário (`PERFIS-E-PERMISSOES.md` §7).
 

@@ -13,6 +13,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.banco.sessao import Tabela
 
 
+def _bandeira() -> Mapped[bool]:
+    """Bandeira de permissão do papel (perfil, direito), desligada por padrão."""
+    return mapped_column(Boolean, default=False)
+
+
 class Papel(Tabela):
     """Conjunto nomeado de bandeiras. O escopo fica em `UsuarioEscopo`."""
 
@@ -40,6 +45,9 @@ class Papel(Tabela):
     administra_dicionarios: Mapped[bool] = mapped_column(Boolean, default=False)
     mantem_identificadores: Mapped[bool] = mapped_column(Boolean, default=False)
     importa_varredura: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Inventário de Agentes de IA (0040).
+    governa_agentes_ia: Mapped[bool] = _bandeira()
+    importa_agentes_ia: Mapped[bool] = _bandeira()
 
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(
