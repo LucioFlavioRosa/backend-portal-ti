@@ -30,6 +30,7 @@ from app.api.dependencias import exigir_bandeira
 from app.api.parametros import Pagina
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import governar_inventario_ia as governar
 from app.casos_de_uso import importar_inventario_ia as importar
 from app.casos_de_uso import itens_inventario_ia as itens
 from app.casos_de_uso import painel_inventario_ia as painel
@@ -45,10 +46,13 @@ from app.esquemas.inventario_ia import (
 from app.esquemas.itens_inventario_ia import (
     AlertaResumo,
     ConsultaDaLista,
+    DesativacaoDoItemEntrada,
     FiltroDaLista,
     FiltrosItens,
     ItemFicha,
     PaginaItens,
+    ResponsavelEntrada,
+    RevisaoEntrada,
 )
 from app.esquemas.painel_inventario_ia import (
     ConsumoDetalhe,
@@ -65,6 +69,7 @@ rotas = APIRouter(prefix="/api/inventario-ia", tags=["inventário de agentes de 
 
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_agentes_ia"))]
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
+QuemGoverna = Annotated[UsuarioAtual, Depends(exigir_bandeira("governa_agentes_ia"))]
 #: Horário de Brasília, sem horário de verão: dá a data do nome da exportação.
 BRASILIA = timezone(timedelta(hours=-3))
 #: Uma das quatro páginas de tema, discriminada pelo campo `tema` (contrato).
@@ -143,6 +148,45 @@ for _nome, (_caminho, _leitura, _modelo, _resumo) in _LEITURAS.items():
 def ler_ficha(sessao: SessaoDoPedido, _usuario: QuemLe, chave: str) -> ItemFicha:
     """Lê a ficha de um item com alertas e histórico (ficha, detalhe, agente, governança)."""
     return itens.ficha(sessao, chave)
+
+
+@rotas.post("/itens/{chave}/revisoes", status_code=status.HTTP_201_CREATED)
+def pedir_revisao(
+    sessao: SessaoDoPedido, usuario: QuemGoverna, chave: str, dados: RevisaoEntrada | None = None
+) -> ItemFicha:
+    """Registra um pedido de revisão ao responsável (revisão, pedido, cobrança, governança)."""
+    return governar.pedir_revisao(sessao, chave, dados or RevisaoEntrada(), usuario)
+
+
+def _rota_de_governanca(acao: Callable[..., ItemFicha], entrada: type) -> Callable[..., ItemFicha]:
+    """Monta a rota de uma ação de governança com versão (responsável, desativação)."""
+
+    def rota(sessao: SessaoDoPedido, usuario: QuemGoverna, chave: str, dados: Any) -> ItemFicha:  # noqa: ANN401
+        return acao(sessao, chave, dados, usuario)
+
+    # O corpo de cada ação tem o seu modelo; o FastAPI lê o tipo daqui.
+    rota.__annotations__ = {**rota.__annotations__, "dados": entrada}
+    return rota
+
+
+#: Caminho -> a ação, o modelo do corpo e o resumo. Respondem a ficha depois da ação.
+_GOVERNANCA = {
+    "responsavel": (governar.definir_responsavel, ResponsavelEntrada, "Atribui o responsável."),
+    "desativacao": (
+        governar.marcar_desativacao,
+        DesativacaoDoItemEntrada,
+        "Marca ou desfaz a desativação.",
+    ),
+}
+for _caminho, (_acao, _entrada, _resumo) in _GOVERNANCA.items():
+    rotas.add_api_route(
+        f"/itens/{{chave}}/{_caminho}",
+        _rota_de_governanca(_acao, _entrada),
+        methods=["PUT"],
+        name=f"governanca_{_caminho}",
+        summary=_resumo,
+        response_model=ItemFicha,
+    )
 
 
 @rotas.get("/importacoes/tipos")

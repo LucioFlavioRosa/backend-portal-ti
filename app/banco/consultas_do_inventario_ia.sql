@@ -319,7 +319,9 @@ select chave_item, tipo, origem, nome, plataforma, status, title_id, bot_id, env
        categoria, eixo_valor, confianca_categoria, recorte, sensibilidade,
        descricao, marcado_desativacao, data_ref as data_referencia,
        al_sem_dono, al_sp_sem_dono, al_consumo_alto, al_sem_uso, al_parado_90d, al_fora_inventario,
-       al_sem_descricao, al_desativacao
+       al_sem_descricao, al_desativacao,
+       coalesce((select g.versao from ia_agente_governanca g where g.chave_item = ia_item.chave_item), 0)
+           as versao
 from ia_item where chave_item = :chave;
 
 -- @historico_do_item

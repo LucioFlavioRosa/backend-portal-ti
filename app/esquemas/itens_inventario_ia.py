@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, create_model
 
+from app.esquemas.organizacao import EmailObrigatorio
 from app.esquemas.painel_inventario_ia import (
     CodigoDeAlerta,
     CodigoDeCapacidade,
@@ -189,3 +190,31 @@ class ItemFicha(BaseModel):
     alertas: list[AlertaDoItem]
     historico: list[Evento]
     data_referencia: date | None
+    #: Versão da governança do item, para responsável e desativação (IA-V6); 0 sem registro.
+    versao: int
+
+
+_Observacao = Annotated[str | None, Field(default=None, max_length=500)]
+_Versao = Annotated[int, Field(ge=0)]
+
+
+class ResponsavelEntrada(BaseModel):
+    """Responsável que a governança atribui ao item (responsável, dono, atribuição, owner)."""
+
+    email: EmailObrigatorio
+    observacao: _Observacao
+    versao: _Versao
+
+
+class RevisaoEntrada(BaseModel):
+    """Pedido de revisão ao responsável do item (revisão, pedido, solicitação, cobrança)."""
+
+    observacao: _Observacao
+
+
+class DesativacaoDoItemEntrada(BaseModel):
+    """Marcação ou desmarcação do item para desativação (desativação, desligar, aposentar)."""
+
+    marcado: bool
+    observacao: _Observacao
+    versao: _Versao

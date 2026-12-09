@@ -31,6 +31,17 @@ TextoOpcional = Annotated[
 Email = Annotated[str | None, Field(default=None), AfterValidator(_email_valido)]
 
 
+def _email_exigido(valor: str) -> str:
+    limpo = _email_valido(valor)
+    if limpo is None:
+        raise ValueError("Informe um e-mail válido, como nome@empresa.com.br.")
+    return limpo
+
+
+#: E-mail que o pedido tem de trazer (contato, endereço, responsável), com a mesma conferência.
+EmailObrigatorio = Annotated[str, AfterValidator(_email_exigido)]
+
+
 class TorreNova(BaseModel):
     nome: Nome
     lider: TextoOpcional

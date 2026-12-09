@@ -440,3 +440,15 @@ e a exportação vêm vazias, os alertas com total 0 e a ficha é 404 (IA-P30).
 | GET | `/itens/exportacao` | os mesmos filtros e ordem, sem página | CSV com `;`, UTF-8 com BOM, `attachment` com a data de Brasília no nome; colunas chave, tipo, nome, plataforma, status, empresa, último uso, usuários ativos, créditos faturados e alertas, sem o e-mail (IA-V7). Texto que, sem os espaços do começo, começa com `=`, `+`, `-`, `@` ou `|` sai com apóstrofo |
 | GET | `/itens/{chave}` | — | a ficha: dados do item, `responsavel_email` e `responsavel_origem`, `capacidades` (com `tem_instrucoes`, nunca o texto), `classificacao`, `alertas` e `historico` (do mais recente); 404 sem o item |
 | GET | `/alertas` | — | as oito regras na ordem de severidade, com `nome`, `severidade`, `regra` (limites da configuração no texto) e `total` |
+
+### Governança (IA-6)
+
+Sob `/api/inventario-ia`, para quem tem `governa_agentes_ia`. Cada ação devolve a ficha atualizada,
+com `versao` (a da governança do item; 0 sem registro). O item tem de abrir na ficha: sem ele, ou
+sem inventário ativo, 404.
+
+| Método | Caminho | Corpo | Resposta |
+|---|---|---|---|
+| PUT | `/itens/{chave}/responsavel` | `{email, observacao?, versao}`; observação até 500 caracteres | 200 com a ficha; grava a governança e o evento `responsavel_definido`, mesmo que o e-mail seja o mesmo. Versão desatualizada: 409. E-mail inválido: 422 |
+| POST | `/itens/{chave}/revisoes` | `{observacao?}`, opcional; sem versão (IA-V6) | 201 com a ficha e o evento `revisao_solicitada`; só registra (IA-D10). Item sem responsável: 409 que orienta a atribuir um (CA-21) |
+| PUT | `/itens/{chave}/desativacao` | `{marcado, observacao?, versao}` | 200 com a ficha; `desativacao_marcada` ou `desativacao_desfeita`. Repetir o valor gravado não grava nem cria evento. Versão desatualizada: 409 |
