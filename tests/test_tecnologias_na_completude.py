@@ -38,6 +38,7 @@ def test_a_ficha_sem_tecnologia_so_pede_o_campo_com_a_configuracao_ligada(
     assert pendente is ligada
     na_base = next(a for a in base_do_inventario.carregar(sessao) if str(a.id) == f["id"])
     assert na_base.completude == pytest.approx(f["completude"])
+    assert na_base.pendencias == len(f["pendencias"])
 
 
 def test_a_previa_do_registro_conta_um_campo_a_menos_sem_tecnologias(
