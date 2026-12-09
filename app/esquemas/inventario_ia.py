@@ -52,7 +52,7 @@ class LinhaRejeitada(BaseModel):
     motivo: str
 
 
-class ImportacaoSaida(BaseModel):
+class Importacao(BaseModel):
     """Uma importação (envio, carga, ficha): estado, contagens, avisos, até 100 erros, original."""
 
     id: UUID
@@ -81,7 +81,7 @@ class ImportacaoSaida(BaseModel):
 class PaginaDeImportacoes(BaseModel):
     """Histórico paginado de importações (lista, página, envios), da mais recente à mais antiga."""
 
-    itens: list[ImportacaoSaida]
+    itens: list[Importacao]
     total: int
     pagina: int
     tamanho: int
@@ -97,4 +97,4 @@ class TipoDeArquivoSaida(BaseModel):
     #: Colunas que identificam o tipo pelo cabeçalho; vazia no HTML do Base360.
     assinatura: list[str]
     situacao: SituacaoDaFonte
-    importacao_ativa: ImportacaoSaida | None = None
+    importacao_ativa: Importacao | None = None
