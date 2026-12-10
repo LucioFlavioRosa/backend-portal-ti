@@ -35,6 +35,7 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
+from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
     PERGUNTAS_DE_PRODUTO,
     SITUACOES_DO_REGISTRO,
@@ -251,7 +252,11 @@ def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> Profundi
     # Só as da ficha: restrita e retirada não são pedidas a ninguém.
     gerais = [p for p in catalogo if not p.so_para_naturezas and p.destino == "ficha"]
     return ProfundidadeSaida(
-        campos_da_camada_1=len(campos_aplicaveis_da_camada_1(ctx)),
+        campos_da_camada_1=len(
+            campos_aplicaveis_da_camada_1(
+                ctx, com_tecnologias=obter_configuracao().tecnologias_na_completude
+            )
+        ),
         perguntas_obrigatorias=len(obrigatorias(catalogo, ctx)),
         profundidade=codigo,
         perguntas_previstas=PerguntasPrevistas(

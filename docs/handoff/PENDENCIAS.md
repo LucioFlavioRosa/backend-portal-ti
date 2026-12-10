@@ -10,6 +10,7 @@ que o encontrou.
 
 | # | Pendência | Provisório (o que o protótipo faz) | Quem decide |
 |---|---|---|---|
+| P88 | **Tecnologias fora da completude, mas cobradas nos relatórios.** Com `TECNOLOGIAS_NA_COMPLETUDE=false`, a completude, as pendências e a prévia do registro deixam de contar "Tecnologias de base". A Avaliação (`dominio/avaliacao.py`: "Tecnologias de base informadas" e o crítico sem tecnologia contado como falta) e a frase do risco em `ler_telas.py` ("ainda não informaram as tecnologias") continuam cobrando | **provisório:** como está; as duas telas ficam fora do menu do MVP. Pergunta: com a chave desligada, esses indicadores somem, passam a dizer "não se aplica" ou ficam? | Dono do produto |
 | P1 | **"Não sei" na triagem conta como "não".** Pode subestimar a profundidade de um ativo arriscado | conta como "não" (`profundidade.contar_sim`) | Aegea (TI + Segurança) |
 | P2 | **Base da fila de classificação.** A fila conta todos os ativos não desativados; os outros números contam a base em uso. Os números do Início não são da mesma base | fila sem o filtro de situação, igual ao protótipo; o Início mostra a nota "inclui implantação e a confirmar" | Peers + Aegea |
 | P3 | **Dados e analytics fora de SaaS informam tecnologias de base?** (`COMP_CFG.dados = true`) | sim, informam | Arquitetura |

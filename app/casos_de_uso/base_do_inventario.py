@@ -48,6 +48,7 @@ from app.casos_de_uso.ler_ficha import (
     esta_na_fila,
     motivo_da_fila,
 )
+from app.configuracao import obter_configuracao
 from app.dominio.catalogo import (
     TecnologiaDoAtivo,
     nome_da_tecnologia,
@@ -298,6 +299,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         return por_contexto[ctx]
 
     base = []
+    com_tecnologias = obter_configuracao().tecnologias_na_completude
     for a in ativos:
         # A sugestão da varredura não vale para regra nenhuma (suporte, radar, mapa).
         hosp = (
@@ -420,6 +422,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             ferramenta_da_automacao=resp.get(FERRAMENTA_DA_AUTOMACAO.id),
             origens_das_tecnologias=tuple(origens),
             tipo=a.tipo,
+            tecnologias_na_completude=com_tecnologias,
         )
         marcas = Marcas(
             sem_dados=resp.get("d1") == SEM_DADOS,

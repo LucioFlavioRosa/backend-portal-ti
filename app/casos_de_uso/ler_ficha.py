@@ -34,6 +34,7 @@ from app.casos_de_uso import (
     consultar_varredura,
 )
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
+from app.configuracao import obter_configuracao
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
@@ -357,6 +358,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ferramenta_da_automacao=_valor(ferramenta),
         origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
+        tecnologias_na_completude=obter_configuracao().tecnologias_na_completude,
     )
     pai = de_quem_herda(sessao, a)
     ctx = contexto_do_ativo(a, hospedagens, pai.nome if pai else None)

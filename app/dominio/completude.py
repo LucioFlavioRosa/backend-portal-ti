@@ -45,13 +45,22 @@ def respondidas_da_ficha(
 NATUREZAS_SEM_TECNOLOGIAS = frozenset({"modulo", "extensao", "dados"})
 
 
-def campos_aplicaveis_da_camada_1(ctx: ContextoDoAtivo) -> tuple[str, ...]:
-    """O que fica fora: responsável de negócio e funções no componente; tecnologias de base no SaaS,
+def campos_aplicaveis_da_camada_1(
+    ctx: ContextoDoAtivo, *, com_tecnologias: bool = True
+) -> tuple[str, ...]:
+    """Lista os campos da Camada 1 que contam no ativo (aplicáveis, completude, total de campos).
+
+    O que fica fora: responsável de negócio e funções no componente; tecnologias de base no SaaS,
     no módulo, na extensão, nos dados e no low-code (vêm do sistema principal ou da plataforma).
+
+    Args:
+        com_tecnologias: falso tira "tecnologias" de todo ativo (`tecnologias_na_completude`).
     """
     so_saas = set(ctx.hospedagens) == {"saas"}
     low_code = ctx.natureza == "desenvolvida" and ctx.quem == "area"
-    sem_tecnologias = so_saas or low_code or ctx.natureza in NATUREZAS_SEM_TECNOLOGIAS
+    sem_tecnologias = (
+        not com_tecnologias or so_saas or low_code or ctx.natureza in NATUREZAS_SEM_TECNOLOGIAS
+    )
     return tuple(
         campo
         for campo, vale in (
@@ -115,6 +124,12 @@ class PaisagemDoAtivo:
     #: A resposta `a3`.
     ferramenta_da_automacao: str | None = None
     tipo: str = "sistema"
+    #: `tecnologias_na_completude` da configuração: falso, "tecnologias" não se aplica.
+    tecnologias_na_completude: bool = True
+
+
+def _aplicaveis(p: PaisagemDoAtivo) -> tuple[str, ...]:
+    return campos_aplicaveis_da_camada_1(_contexto(p), com_tecnologias=p.tecnologias_na_completude)
 
 
 def _contexto(p: PaisagemDoAtivo) -> ContextoDoAtivo:
@@ -129,7 +144,7 @@ def _responsavel_tecnico(p: PaisagemDoAtivo) -> str:
 
 def _tecnologias(p: PaisagemDoAtivo) -> str:
     if (
-        "tecnologias" not in campos_aplicaveis_da_camada_1(_contexto(p))
+        "tecnologias" not in _aplicaveis(p)
         or not regra_de_tecnologia(p.natureza, p.hospedagens).aplica
     ):
         return NAO_SE_APLICA
@@ -186,9 +201,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
 
 def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
     """Os aplicáveis, e "onde roda" quando está a confirmar ou veio da varredura."""
-    contam = [
-        c for c in campos_aplicaveis_da_camada_1(_contexto(p)) if situacoes[c] != NAO_SE_APLICA
-    ]
+    contam = [c for c in _aplicaveis(p) if situacoes[c] != NAO_SE_APLICA]
     return contam + (["onde_roda"] if situacoes["onde_roda"] in (FALTA, PROPOSTA) else [])
 
 
