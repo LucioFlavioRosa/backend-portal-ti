@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -73,7 +74,6 @@ from app.dominio.perguntas import (
 )
 from app.dominio.politica import e_superusuario
 from app.dominio.profundidade import profundidade_da_triagem
-from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
 from app.esquemas.ativos import (
     AvisosDaIdentificacao,
     DuplicadoParecido,
@@ -530,44 +530,37 @@ def pessoa_da_conta(sessao: Session, autor: UsuarioAtual) -> Pessoa:
     )
 
 
-def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
-    """Confere os blocos da ficha do registro antes de gravar (respostas, integrações, ligações).
-
-    Args:
-        ativo_id: o id que o ativo novo vai receber; as pontas das ligações apontam para ele.
-        dados: o corpo do registro; só `respostas_da_ficha`, `ligacoes` e `sem_dados` contam.
-    Returns:
-        As pontas de cada ligação, na ordem do corpo.
-    Raises:
-        RegraViolada: pergunta repetida ou fora do registro, integrações demais, "não troca
-            dados" com integração, ou ligação com ativo do inventário sem sentido.
-    """
-    conferir_corpo(
-        perguntas=[r.pergunta_id for r in dados.respostas_da_ficha],
-        total_de_ligacoes=len(dados.ligacoes),
-        sem_dados=dados.sem_dados,
-    )
-    return [
-        pontas_da_ligacao(
-            ativo_id,
-            sentido=x.sentido,
-            destino_id=x.destino_id,
-            destino_externo=x.destino_externo,
-        )
-        for x in dados.ligacoes
-    ]
+def concluir_registro(sessao: Session, ativo: Ativo, autor: UsuarioAtual) -> Ficha:
+    """Conclui o ativo recém-registrado (derivados, ligações por resposta, montar a ficha)."""
+    reaplicar_derivados(sessao, ativo)
+    ligacoes_por_resposta.ligar_respostas_anteriores(sessao, ativo, autor)
+    return montar_ficha(sessao, ativo, autor)
 
 
-def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
+def registrar[T](
+    sessao: Session,
+    dados: RegistroDeAtivo,
+    autor: UsuarioAtual,
+    *,
+    ativo_id: UUID | None = None,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = concluir_registro,
+) -> T:
     """Registra o ativo novo; quem registra vira o responsável técnico, e por isso owner.
 
+    Grava só a Camada 1: os blocos da ficha do corpo (`respostas_da_ficha`, `ligacoes`,
+    paisagem) são ignorados aqui; quem os grava é `registrar_completo`.
+
+    Args:
+        ativo_id: o id do ativo novo, quando quem chama precisa dele antes do insert; nulo,
+            o banco escolhe.
+        depois: o passo final, com o ativo já gravado (`flush` feito). O padrão,
+            `concluir_registro`, reaplica os derivados e devolve a ficha.
+    Returns:
+        O que `depois` devolve: a ficha, no padrão.
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo.
     """
     exigir_pode_registrar(sessao, autor)
-    # O id nasce aqui, antes do insert: as ligações do corpo são conferidas apontando para ele.
-    ativo_id = uuid4()
-    conferir_blocos_da_ficha(ativo_id, dados)
     if dados.situacao not in SITUACOES_DO_REGISTRO:
         raise RegraViolada("Só se registram ativos em produção.")
     conferir_identificacao(dados.nome, dados.descricao)
@@ -694,6 +687,4 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         )
     )
     sessao.flush()
-    reaplicar_derivados(sessao, ativo)
-    ligacoes_por_resposta.ligar_respostas_anteriores(sessao, ativo, autor)
-    return montar_ficha(sessao, ativo, autor)
+    return depois(sessao, ativo, autor)

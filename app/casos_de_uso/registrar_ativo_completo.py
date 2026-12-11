@@ -1,0 +1,134 @@
+"""O registro em fluxo único: o ativo, a paisagem, as respostas e as ligações num passo só."""
+
+from __future__ import annotations
+
+from uuid import UUID, uuid4
+
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import Ativo
+from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.editar_paisagem import editar_paisagem
+from app.casos_de_uso.manter_dependencias import gravar_dependencias
+from app.casos_de_uso.registrar_ativo import (
+    concluir_registro,
+    exigir_pode_registrar,
+    registrar,
+)
+from app.casos_de_uso.responder_ficha import gravar_resposta
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
+from app.esquemas.ativos import (
+    DependenciasEdicao,
+    Ficha,
+    LigacaoDoRegistro,
+    LigacaoEntrada,
+    PaisagemEdicao,
+    RegistroDeAtivo,
+    RespostaEdicao,
+)
+
+#: Os campos da paisagem que o registro aceita; os outros da `PATCH /paisagem` vêm da Camada 1.
+CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
+    "n2_id",
+    "criticidade",
+    "tolerancia",
+    "cmdb_codigo",
+    "acesso_suporte_url",
+    "responsavel_negocio_id",
+    "responsavel_negocio_informado",
+)
+
+
+def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
+    """Registra o ativo e a ficha num passo (fluxo único, modal, cadastro completo, novo ativo).
+
+    Cada bloco grava pelo mesmo miolo da sua rota individual, com as mesmas mensagens e
+    códigos. Qualquer recusa desfaz tudo: o ativo não fica pela metade. Sem bloco novo no
+    corpo, o resultado é o de `registrar`.
+
+    Args:
+        dados: o corpo do registro, com os blocos da ficha opcionais.
+    Returns:
+        A ficha do ativo novo.
+    Raises:
+        NaoAutorizado: a pessoa não registra ativo novo, pergunta restrita ou pessoa nova
+            como responsável por quem não é superusuário.
+        NaoEncontrado: pergunta que não existe no catálogo.
+        RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
+    """
+    exigir_pode_registrar(sessao, autor)
+    ativo_id = uuid4()
+    pontas = conferir_blocos_da_ficha(ativo_id, dados)
+    # O savepoint desfaz o ativo inteiro mesmo quando quem chama não desfaz a transação.
+    with sessao.begin_nested():
+        a = registrar(sessao, dados, autor, ativo_id=ativo_id, depois=_o_ativo)
+        paisagem = dados.model_fields_set.intersection(CAMPOS_DA_PAISAGEM_NO_REGISTRO)
+        if paisagem:
+            campos = {c: getattr(dados, c) for c in paisagem}
+            paisagem_nova = PaisagemEdicao(versao=a.versao, **campos)
+            editar_paisagem(sessao, a.id, paisagem_nova, autor, depois=_o_ativo)
+        for r in sorted(dados.respostas_da_ficha, key=lambda r: r.pergunta_id):
+            valor = None if r.nao_sei else r.valor
+            ligacoes_por_resposta.travar_antes_de_responder(sessao, r.pergunta_id, valor)
+            resposta = RespostaEdicao(
+                valor=r.valor, nao_sei=r.nao_sei, complemento=r.complemento, versao=0
+            )
+            gravar_resposta(sessao, a, r.pergunta_id, resposta, autor)
+        if dados.ligacoes or dados.sem_dados:
+            ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
+            dependencias = DependenciasEdicao(
+                versao=a.versao, ligacoes=ligacoes, sem_dados=dados.sem_dados
+            )
+            gravar_dependencias(sessao, a, dependencias, autor)
+        # A ficha monta dentro do savepoint: se ela falhar, nada do registro fica na sessão.
+        return concluir_registro(sessao, a, autor)
+
+
+def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
+    """Confere os blocos da ficha do registro antes de gravar (respostas, integrações, ligações).
+
+    Args:
+        ativo_id: o id que o ativo novo vai receber; as pontas das ligações apontam para ele.
+        dados: o corpo do registro; só `respostas_da_ficha`, `ligacoes` e `sem_dados` contam.
+    Returns:
+        As pontas de cada ligação, na ordem do corpo.
+    Raises:
+        RegraViolada: pergunta repetida ou fora do registro, integrações demais, "não troca
+            dados" com integração, ou ligação com ativo do inventário sem sentido.
+    """
+    conferir_corpo(
+        perguntas=[r.pergunta_id for r in dados.respostas_da_ficha],
+        total_de_ligacoes=len(dados.ligacoes),
+        sem_dados=dados.sem_dados,
+    )
+    return [
+        pontas_da_ligacao(
+            ativo_id,
+            sentido=x.sentido,
+            destino_id=x.destino_id,
+            destino_externo=x.destino_externo,
+        )
+        for x in dados.ligacoes
+    ]
+
+
+def _o_ativo(_sessao: Session, a: Ativo, _autor: UsuarioAtual) -> Ativo:
+    """O passo final que só devolve o ativo: os derivados e a ficha ficam para o fim."""
+    return a
+
+
+def _ligacao(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
+    """A integração do registro na forma de `PUT /dependencias`: sempre uma ligação de dados."""
+    return LigacaoEntrada(
+        tipo="dados",
+        origem_id=pontas.origem_id,
+        destino_id=pontas.destino_id,
+        destino_externo=pontas.destino_externo,
+        sentido_externo=pontas.sentido_externo,
+        meio=x.meio,
+        frequencia=x.frequencia,
+        mantido_por=x.mantido_por,
+        situacao=x.situacao,
+        observacao=x.observacao,
+    )

@@ -1,0 +1,605 @@
+{
+ "paths": {
+  "/api/registro/funil": {
+   "post": {
+    "operationId": "avaliar_funil_api_registro_funil_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FunilEntrada"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FunilSaida"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Avaliar Funil",
+    "tags": [
+     "ativos"
+    ]
+   }
+  },
+  "/api/registro/identificacao": {
+   "post": {
+    "operationId": "checar_identificacao_api_registro_identificacao_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IdentificacaoEntrada"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IdentificacaoSaida"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Checar Identificacao",
+    "tags": [
+     "ativos"
+    ]
+   }
+  },
+  "/api/registro/profundidade": {
+   "post": {
+    "operationId": "prever_profundidade_api_registro_profundidade_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProfundidadeEntrada"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/app__esquemas__ativos__ProfundidadeSaida"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Prever Profundidade",
+    "tags": [
+     "ativos"
+    ]
+   }
+  }
+ },
+ "schemas": {
+  "AvisosDaIdentificacao": {
+   "properties": {
+    "duplicado_parecido": {
+     "items": {
+      "$ref": "#/components/schemas/DuplicadoParecido"
+     },
+     "title": "Duplicado Parecido",
+     "type": "array"
+    },
+    "parece_tecnologia": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Parece Tecnologia",
+     "type": "array"
+    }
+   },
+   "required": [
+    "duplicado_parecido",
+    "parece_tecnologia"
+   ],
+   "title": "AvisosDaIdentificacao",
+   "type": "object"
+  },
+  "DescartadasSaida": {
+   "properties": {
+    "naturezas": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Naturezas",
+     "type": "array"
+    },
+    "pergunta": {
+     "title": "Pergunta",
+     "type": "string"
+    },
+    "valor": {
+     "title": "Valor",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pergunta",
+    "valor",
+    "naturezas"
+   ],
+   "title": "DescartadasSaida",
+   "type": "object"
+  },
+  "DuplicadoParecido": {
+   "properties": {
+    "id": {
+     "format": "uuid",
+     "title": "Id",
+     "type": "string"
+    },
+    "nome": {
+     "title": "Nome",
+     "type": "string"
+    },
+    "torre": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Torre"
+    }
+   },
+   "required": [
+    "id",
+    "nome",
+    "torre"
+   ],
+   "title": "DuplicadoParecido",
+   "type": "object"
+  },
+  "FunilEntrada": {
+   "properties": {
+    "antes": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Antes"
+    },
+    "respostas_do_registro": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": "Respostas Do Registro",
+     "type": "object"
+    },
+    "ultima": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ultima"
+    }
+   },
+   "required": [
+    "respostas_do_registro"
+   ],
+   "title": "FunilEntrada",
+   "type": "object"
+  },
+  "FunilSaida": {
+   "properties": {
+    "confirmar": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Confirmar"
+    },
+    "descartadas_pela_ultima": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DescartadasSaida"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "desconhecidas": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Desconhecidas",
+     "type": "array"
+    },
+    "falta": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Falta"
+    },
+    "natureza": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Natureza"
+    },
+    "pede_produto_digital": {
+     "title": "Pede Produto Digital",
+     "type": "boolean"
+    },
+    "porque": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Porque"
+    },
+    "possiveis": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Possiveis",
+     "type": "array"
+    },
+    "total": {
+     "title": "Total",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "possiveis",
+    "total",
+    "natureza",
+    "porque",
+    "falta",
+    "confirmar",
+    "desconhecidas",
+    "descartadas_pela_ultima",
+    "pede_produto_digital"
+   ],
+   "title": "FunilSaida",
+   "type": "object"
+  },
+  "HTTPValidationError": {
+   "properties": {
+    "detail": {
+     "items": {
+      "$ref": "#/components/schemas/ValidationError"
+     },
+     "title": "Detail",
+     "type": "array"
+    }
+   },
+   "title": "HTTPValidationError",
+   "type": "object"
+  },
+  "IdentificacaoEntrada": {
+   "properties": {
+    "descricao": {
+     "default": "",
+     "title": "Descricao",
+     "type": "string"
+    },
+    "instancia_propria": {
+     "default": false,
+     "title": "Instancia Propria",
+     "type": "boolean"
+    },
+    "nome": {
+     "title": "Nome",
+     "type": "string"
+    }
+   },
+   "required": [
+    "nome"
+   ],
+   "title": "IdentificacaoEntrada",
+   "type": "object"
+  },
+  "IdentificacaoSaida": {
+   "properties": {
+    "avisos": {
+     "$ref": "#/components/schemas/AvisosDaIdentificacao"
+    },
+    "bloqueio": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bloqueio"
+    },
+    "ok": {
+     "title": "Ok",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "ok",
+    "avisos"
+   ],
+   "title": "IdentificacaoSaida",
+   "type": "object"
+  },
+  "PerguntasPrevistas": {
+   "properties": {
+    "camada_1": {
+     "title": "Camada 1",
+     "type": "integer"
+    },
+    "intermediaria": {
+     "title": "Intermediaria",
+     "type": "integer"
+    },
+    "profunda": {
+     "title": "Profunda",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "camada_1",
+    "intermediaria",
+    "profunda"
+   ],
+   "title": "PerguntasPrevistas",
+   "type": "object"
+  },
+  "ProfundidadeEntrada": {
+   "properties": {
+    "ferramenta_id": {
+     "anyOf": [
+      {
+       "format": "uuid",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ferramenta Id"
+    },
+    "hospedagens": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 10,
+     "title": "Hospedagens",
+     "type": "array"
+    },
+    "modelo_gestao": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Modelo Gestao"
+    },
+    "produto": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "default": {},
+     "title": "Produto",
+     "type": "object"
+    },
+    "respostas_do_registro": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Respostas Do Registro"
+    },
+    "triagem": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Triagem",
+     "type": "array"
+    }
+   },
+   "required": [
+    "triagem"
+   ],
+   "title": "ProfundidadeEntrada",
+   "type": "object"
+  },
+  "ValidationError": {
+   "properties": {
+    "ctx": {
+     "title": "Context",
+     "type": "object"
+    },
+    "input": {
+     "title": "Input"
+    },
+    "loc": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "integer"
+       }
+      ]
+     },
+     "title": "Location",
+     "type": "array"
+    },
+    "msg": {
+     "title": "Message",
+     "type": "string"
+    },
+    "type": {
+     "title": "Error Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "loc",
+    "msg",
+    "type"
+   ],
+   "title": "ValidationError",
+   "type": "object"
+  },
+  "app__esquemas__ativos__ProfundidadeSaida": {
+   "properties": {
+    "campos_da_camada_1": {
+     "title": "Campos Da Camada 1",
+     "type": "integer"
+    },
+    "meses_do_selo": {
+     "title": "Meses Do Selo",
+     "type": "integer"
+    },
+    "perguntas_obrigatorias": {
+     "title": "Perguntas Obrigatorias",
+     "type": "integer"
+    },
+    "perguntas_previstas": {
+     "$ref": "#/components/schemas/PerguntasPrevistas"
+    },
+    "profundidade": {
+     "title": "Profundidade",
+     "type": "string"
+    },
+    "tempo_estimado": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Tempo Estimado"
+    }
+   },
+   "required": [
+    "profundidade",
+    "perguntas_previstas",
+    "tempo_estimado",
+    "meses_do_selo",
+    "campos_da_camada_1",
+    "perguntas_obrigatorias"
+   ],
+   "title": "ProfundidadeSaida",
+   "type": "object"
+  }
+ }
+}

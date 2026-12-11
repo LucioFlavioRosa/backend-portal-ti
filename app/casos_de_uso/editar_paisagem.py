@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -103,7 +104,34 @@ def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: st
         raise RegraViolada(frase)
 
 
-def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: UsuarioAtual) -> Ficha:
+def reaplicar_e_montar(sessao: Session, a: Ativo, autor: UsuarioAtual) -> Ficha:
+    """Conclui a edição da paisagem (reaplicar derivados, propostas, montar a ficha)."""
+    reaplicar_derivados(sessao, a)
+    return montar_ficha(sessao, a, autor)
+
+
+def editar_paisagem[T](
+    sessao: Session,
+    id: UUID,
+    dados: PaisagemEdicao,
+    autor: UsuarioAtual,
+    *,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = reaplicar_e_montar,
+) -> T:
+    """Confere e grava os campos da paisagem do ativo (criticidade, N2, CMDB, responsáveis, link).
+
+    Args:
+        dados: só os campos enviados contam (`model_fields_set`); `versao` é a do ativo.
+        depois: o passo final, com o ativo gravado. O padrão, `reaplicar_e_montar`, reaplica
+            os derivados e devolve a ficha.
+    Returns:
+        O que `depois` devolve: a ficha, no padrão.
+    Raises:
+        Conflito: versão desatualizada.
+        NaoAutorizado: sem permissão de editar a ficha, ou pessoa nova como responsável por
+            quem não é superusuário.
+        RegraViolada: campo desconhecido ou valor fora do dicionário.
+    """
     a = buscar_ativo(sessao, id, trava=True)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
 
@@ -166,8 +194,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
+    return depois(sessao, a, autor)
 
 
 def _responsaveis_informados(

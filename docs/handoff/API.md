@@ -94,10 +94,19 @@ responde 503, porque ninguém deveria chegar a ele.
 O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 **conclusão** (grava tudo numa transação).
 
-O registro em fluxo único (`registro-unico/`, etapas RU-0 a RU-2) estende, **a partir da RU-2**, a conclusão com a
+O registro em fluxo único (`registro-unico/`, etapas RU-0 a RU-2) estende a conclusão com a
 paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o contrato está em
 `registro-unico/03-contrato-da-api.md`, e as divergências com o que está aqui, na série `RU-P` de
-`PENDENCIAS.md`.
+`PENDENCIAS.md`. Os blocos, todos opcionais, entram no mesmo corpo do `POST /api/ativos`:
+
+| Campo | Grava como | Erros |
+|---|---|---|
+| `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem; pessoa nova por quem não é superusuário é 403 |
+| `respostas_da_ficha: [{pergunta_id, valor?, nao_sei?, complemento?}]` | `PUT /api/ativos/{id}/respostas/{pergunta_id}` com `versao = 0`, em ordem de `pergunta_id` | os da resposta: pergunta que não existe 404, restrita 403, dispensada ou fora das opções 422. Pergunta repetida 422 "A mesma pergunta foi respondida duas vezes…"; a `a3` 422, porque a plataforma vem em `ferramenta_id` (RU-P8) |
+| `ligacoes: [{sentido, destino_id? \| destino_externo?, meio?, frequencia?, mantido_por?, situacao?, observacao?}]` e `sem_dados` | `PUT /api/ativos/{id}/dependencias`, ligação `tipo = dados`: `envia` faz do ativo novo a origem, `recebe` o destino; com sistema externo, o ativo novo é a origem e o `sentido` vai em `sentido_externo` | os das dependências (ativo que não existe é 422, RU-P4). Até 50 ligações (RU-P2); ligação com ativo do inventário sem `recebe` nem `envia` é 422 "Diga se ele recebe dados do outro sistema ou envia dados para ele." |
+
+Tudo numa transação: qualquer recusa desfaz o ativo inteiro, a pessoa nova inclusive. Sem os
+blocos, a resposta é a de antes.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
@@ -204,7 +213,7 @@ nome: um homônimo não é owner.
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
-| POST | `/api/ativos/{id}/classificacao` | edição | conclui: mesmo corpo do registro, sem nome e descrição. Só para ativo na fila (409 se não estiver) |
+| POST | `/api/ativos/{id}/classificacao` | edição | conclui: mesmo corpo do registro, sem nome e descrição e sem os blocos do registro em fluxo único (paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`). Só para ativo na fila (409 se não estiver) |
 | POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
 | GET | `/api/reclassificacoes?situacao=…` | `le` | os pedidos gravados antes da reclassificação direta, só para leitura. `situacao`: `pendente`, `aprovado`, `recusado` ou `arquivado`. Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
 

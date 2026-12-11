@@ -30,7 +30,9 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 
 O registro em fluxo único (`registro-unico/`) troca a **forma** de registrar, não as regras
 desta página: onde o pacote dele discordar daqui, vale o que está aqui e no código, e a
-divergência está na série `RU-P` de `PENDENCIAS.md`.
+divergência está na série `RU-P` de `PENDENCIAS.md`. O registro é **um passo só**: o ativo, a
+paisagem, as respostas e as ligações gravam juntos ou nada grava, cada bloco com a regra e a
+frase da sua edição na ficha.
 
 ---
 

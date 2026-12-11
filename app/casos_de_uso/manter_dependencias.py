@@ -218,6 +218,24 @@ def _retrato(sessao: Session, a: Ativo) -> tuple:
 
 def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
+    gravar_dependencias(sessao, a, dados, autor)
+    return montar_ficha(sessao, a, autor)
+
+
+def gravar_dependencias(
+    sessao: Session, a: Ativo, dados: DependenciasEdicao, autor: UsuarioAtual
+) -> None:
+    """Confere e grava as ligações declaradas na ficha (dependências, integrações, sem dados).
+
+    O conjunto enviado substitui o que a ficha declarava; a ficha fica com quem chama.
+
+    Args:
+        a: o ativo, com a linha travada, a permissão de editar a ficha e a versão já conferidas.
+        dados: as ligações, as funções afetadas e as marcas "sem dados", "sem infra" e
+            "sem impacto"; a `versao` não é conferida aqui.
+    Raises:
+        RegraViolada: ligação inválida, repetida, ativo fora do inventário ou marca incoerente.
+    """
     _conferir(sessao, a, dados)
     antes = _retrato(sessao, a)
     _aplicar_ligacoes(sessao, a, dados.ligacoes, autor)
@@ -230,4 +248,3 @@ def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioA
     if _retrato(sessao, a) != antes:
         quebrar_selo(sessao, a.id, ["Dependências alteradas"], autor.id)
         sessao.flush()
-    return montar_ficha(sessao, a, autor)

@@ -31,6 +31,7 @@ from app.casos_de_uso import (
     ler_ficha,
     ler_telas,
     registrar_ativo,
+    registrar_ativo_completo,
     responder_ficha,
 )
 from app.casos_de_uso import editar_paisagem as edicao
@@ -84,7 +85,7 @@ def prever_profundidade(
 
 @rotas.post("/ativos", status_code=status.HTTP_201_CREATED)
 def registrar(sessao: SessaoDoPedido, usuario: QuemEOwner, dados: RegistroDeAtivo) -> Ficha:
-    return registrar_ativo.registrar(sessao, dados, usuario)
+    return registrar_ativo_completo.registrar_completo(sessao, dados, usuario)
 
 
 @rotas.get("/ativos", response_model=list[AtivoDaBase])
