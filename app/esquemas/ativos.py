@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
@@ -100,6 +100,35 @@ class ProfundidadeSaida(BaseModel):
 CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA: Literal["ignore", "forbid"] = "ignore"
 
 
+def _opcional(descricao: str) -> Any:  # noqa: ANN401
+    """Campo opcional, nulo quando ausente, com a descrição que o OpenAPI mostra ao front."""
+    return Field(default=None, description=descricao)
+
+
+class RespostaDoRegistro(BaseModel):
+    """Uma resposta das camadas 2 a 5 dada no registro (pergunta da ficha, não sei, complemento)."""
+
+    pergunta_id: str = Field(description="O id da pergunta do catálogo (`GET /api/perguntas`).")
+    valor: str | None = _opcional("Uma das opções da pergunta, ou o texto, o mês ou o número.")
+    nao_sei: bool = Field(default=False, description="A pessoa respondeu que não sabe.")
+    complemento: str | None = _opcional("O complemento, só nas perguntas que têm um.")
+
+
+class LigacaoDoRegistro(BaseModel):
+    """Uma integração de dados do ativo que está sendo registrado (ligação, fluxo, interface)."""
+
+    sentido: str | None = _opcional("`recebe` ou `envia`, do ponto de vista do ativo registrado.")
+    destino_id: UUID | None = _opcional("O outro ativo, quando ele está no inventário.")
+    destino_externo: str | None = _opcional(
+        "O nome do outro sistema, quando ele não está no inventário."
+    )
+    meio: str | None = _opcional("Como integra (API, arquivo, banco…).")
+    frequencia: str | None = _opcional("Com que frequência os dados passam.")
+    mantido_por: str | None = _opcional("Quem mantém a integração.")
+    situacao: str = Field(default="ativa", description="`ativa` ou `planejada`.")
+    observacao: str | None = _opcional("Os dados que passam e o que mais valer anotar.")
+
+
 class RegistroDeAtivo(BaseModel):
     """O que o assistente manda. A natureza não vem daqui: o servidor recalcula."""
 
@@ -126,6 +155,29 @@ class RegistroDeAtivo(BaseModel):
     funcoes: list[str] = Field(default_factory=list, max_length=200)
     #: Opcional: onde ele roda. Respondido aqui, nasce confirmado; vazio fica a proposta.
     hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    # Blocos do registro em fluxo único: ausentes, o resultado é o do registro sem eles (CA-203).
+    n2_id: str | None = _opcional("O N2 da torre escolhida.")
+    criticidade: str | None = _opcional("A criticidade, do dicionário `criticidades`.")
+    tolerancia: str | None = _opcional("A tolerância à parada, do dicionário `tolerancias`.")
+    cmdb_codigo: str | None = _opcional("O código do ativo na CMDB.")
+    acesso_suporte_url: str | None = _opcional(
+        "O link para pedir acesso ou suporte: http(s), sem usuário nem senha."
+    )
+    responsavel_negocio_id: UUID | None = _opcional(
+        "O responsável de negócio, entre as pessoas cadastradas."
+    )
+    responsavel_negocio_informado: PessoaNova | None = _opcional(
+        "O responsável de negócio por nome e e-mail; pessoa nova só o superusuário cadastra."
+    )
+    respostas_da_ficha: list[RespostaDoRegistro] = Field(
+        default_factory=list, description="As respostas das camadas 2 a 5, uma por pergunta."
+    )
+    ligacoes: list[LigacaoDoRegistro] = Field(
+        default_factory=list, description="As integrações de dados do ativo registrado."
+    )
+    sem_dados: bool = Field(
+        default=False, description="Não troca dados com outros sistemas; exclui `ligacoes`."
+    )
 
 
 class ClassificacaoEntrada(BaseModel):

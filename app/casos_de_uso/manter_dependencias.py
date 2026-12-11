@@ -16,6 +16,7 @@ from app.casos_de_uso.responder_ficha import esvaziar
 from app.dominio.dependencias import (
     GRAUS,
     SEM_DADOS,
+    SEM_DADOS_COM_INTEGRACAO,
     SEM_IMPACTO,
     SEM_INFRA,
     conferir_ligacao,
@@ -75,7 +76,7 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
         for x in dados.ligacoes
     )
     if dados.sem_dados and "dados" in tipos:
-        raise RegraViolada("Marque que não troca dados só quando não houver integração.")
+        raise RegraViolada(SEM_DADOS_COM_INTEGRACAO)
     if dados.sem_infra and depende:
         raise RegraViolada("Marque que não depende de infraestrutura só quando não houver nenhuma.")
     if dados.sem_impacto and (derruba or dados.funcoes_afetadas):

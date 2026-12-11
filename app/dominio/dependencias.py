@@ -23,6 +23,7 @@ SEM_DADOS = "Não troca dados com outros sistemas"
 SEM_INFRA = "Não depende de serviços de infraestrutura da Aegea"
 SEM_IMPACTO = "Nada para junto"
 SEM_INTEGRACOES = "Sem integrações"
+SEM_DADOS_COM_INTEGRACAO = "Marque que não troca dados só quando não houver integração."
 
 TIPOS = frozenset({"dados", "infra", "para"})
 GRAUS = frozenset({"para", "degrada"})
