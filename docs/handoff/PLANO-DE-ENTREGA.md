@@ -42,6 +42,22 @@ CA-xx em `PLANO-DE-TESTES.md` §3.16; decisões e divergências em `PENDENCIAS.m
 A conferência com os exports reais (CA-12 e CA-13) é manual, feita pelo dono do produto em
 ambiente de teste, e não usa este repositório para guardar dado real.
 
+## Registro de ativo em fluxo único
+
+Especificação em `registro-unico/`; critérios CA-201 a CA-216 em `PLANO-DE-TESTES.md` §3.17;
+divergências e decisões em `PENDENCIAS.md` (série `RU-P`). O front tem as etapas RU-F1 a RU-F3, no
+repositório dele, a partir do OpenAPI da RU-2.
+
+**As três etapas são empilhadas**, ao contrário do "um PR a partir da `main` atualizada" do resto
+deste plano: foram feitas na mesma rodada, sem mesclar uma antes da outra, e cada branch sai da
+anterior. A ordem de abertura e de rebase está na RU-P1.
+
+| # | Etapa | Entra | Pronto quando | Depende de |
+|---|---|---|---|---|
+| RU-0 | **Pacote na base** | `docs/handoff/registro-unico/`, esta seção, os critérios, as pendências `RU-P` e as ligações nos documentos. Sem código | os documentos conferidos; `ruff check .` e `quality-gates` verdes | — |
+| RU-1 | **Contrato e regras** | campos opcionais em `RegistroDeAtivo` (paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`) e as regras puras do corpo em `dominio/`, com teste sem banco | CA-211, CA-212, CA-213 | RU-0 |
+| RU-2 | **Caso de uso e rota** | o registro completo numa transação, reaproveitando o miolo de `registrar`, `editar_paisagem`, `responder` e `salvar`; testes de permissão e de atomicidade; `API.md`, `REGRAS-DE-NEGOCIO.md`; o OpenAPI exportado para o front | CA-201 a CA-210, CA-212 a CA-216 | RU-1 |
+
 ## Paralelismo com o front
 
 O front já existe. Para não travar:

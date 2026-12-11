@@ -28,6 +28,10 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
    owner escolhe para o próprio ativo entradas que já existem; criar ou editar o que é
    global (vocabulários, catálogo, radar, organização) é do superusuário.
 
+O registro em fluxo único (`registro-unico/`) troca a **forma** de registrar, não as regras
+desta página: onde o pacote dele discordar daqui, vale o que está aqui e no código, e a
+divergência está na série `RU-P` de `PENDENCIAS.md`.
+
 ---
 
 ## 1. Identificação do ativo (passo 1 do registro) [`regOk('ident')`, `tecHits`, `normNome`]

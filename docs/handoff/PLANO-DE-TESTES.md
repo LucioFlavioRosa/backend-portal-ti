@@ -310,6 +310,32 @@ fixtures tem 1 linha inválida em 5.
 | CA-28 | Os logs da importação não contêm e-mails, nomes de pessoas nem conteúdo de linhas | IA-3 | back |
 | CA-29 | Os testes que já existiam no portal continuam passando | todas | CI |
 
+### 3.17 Registro de ativo em fluxo único
+
+Os critérios do back do pacote (`registro-unico/05-criterios-de-aceite.md`) são cenários desta
+página. O texto é o do pacote, sem cortes; onde o código de hoje é diferente, vale o código, e a
+adaptação fica só na coluna da direita, com a pendência. Os critérios do front (CA-231 a CA-246) ficam no repositório
+do front.
+
+| # | Critério | Etapa | Onde se prova |
+|---|---|---|---|
+| CA-201 | `POST /api/ativos` com todos os blocos novos grava o ativo, a paisagem, as respostas e as ligações; ler a ficha em seguida (`GET /api/ativos/{id}`) devolve tudo: N2, criticidade, tolerância, CMDB, link, responsável de negócio, respostas e ligações | RU-2 | back, com banco |
+| CA-202 | **Atomicidade.** Em cada caso de falha (N2 de outra torre, criticidade fora do dicionário, URL com credencial, pergunta dispensada, pergunta restrita, valor fora das opções, ligação externa sem sentido, ligação com ativo inexistente), a resposta é 4xx e o banco fica **igual**: nenhum ativo, pessoa, resposta, dependência nem evento a mais (contagem de linhas antes e depois, em todas as tabelas tocadas) | RU-2 | back, com banco (ativo inexistente é 422, não 404: RU-P4) |
+| CA-203 | **Compatibilidade.** O corpo de hoje, sem os blocos novos, produz o mesmo resultado de hoje, e os testes de registro que já existem passam **sem edição** | RU-2 | back, com banco |
+| CA-204 | **Uma regra, uma frase.** Para o mesmo erro, o registro completo devolve o **mesmo** código e a **mesma** mensagem que o caso de uso individual (`editar_paisagem`, `responder`, `salvar`). Teste parametrizado que compara os dois | RU-2 | back, com banco |
+| CA-205 | A natureza segue calculada pelo servidor: corpo com campo de natureza é recusado com a frase de hoje; a natureza gravada é a do funil | RU-2 | back, com banco (hoje o campo é ignorado, não recusado: P82 e RU-P3) |
+| CA-206 | **Origens.** Resposta que a pessoa deu é gravada com origem `declarada` e a pessoa como autora; a triagem leva as origens de `origens_da_triagem`; criticidade informada não é sobrescrita por `reaplicar_derivados`; pergunta que não veio no corpo **não** vira resposta (a não ser derivado marcado com a origem) | RU-2 | back, com banco |
+| CA-207 | **Permissões** (matriz de `PERFIS-E-PERMISSOES.md`): quem registra hoje registra completo; quem não pode registrar recebe 403; fora do escopo de torre, como hoje; responsável de negócio novo por perfil sem direito recebe 403 "escolha uma pessoa da lista". Há teste para quem pode, quem não pode e quem está fora do escopo (regra do `CLAUDE.md`) | RU-2 | back, com banco |
+| CA-208 | Pergunta restrita no corpo, para perfil sem direito: 403 e **nada** gravado | RU-2 | back, com banco |
+| CA-209 | **Selo e histórico.** O ativo nasce "Nunca aprovado"; não há evento de quebra de selo; existe o evento `registrado`. Os eventos de paisagem e de resposta que o registro completo acrescentar estão **listados e justificados** na pendência D-20 | RU-2 | back, com banco (o pacote supunha eventos por bloco; o que entra no histórico está na RU-P5, que corrige a D-20) |
+| CA-210 | **Convivência de ligações.** A resposta `s4 = SSO pelo Microsoft Entra ID` e as ligações de dados enviadas no mesmo corpo coexistem; nenhuma apaga a outra, em qualquer ordem das respostas | RU-2 | back, com banco |
+| CA-211 | **Regras puras sem banco.** Toda regra nova de `dominio/` (conjunto de perguntas repetidas, `sem_dados` com ligações, montagem de origem e destino a partir do sentido, teto de linhas) tem teste unitário sem banco | RU-1 | back |
+| CA-212 | **Camadas.** `tests/test_as_camadas_sao_respeitadas.py` verde; rota sem regra de negócio; caso de uso sem SQL fora de `banco/`; `dominio` não importa ninguém | RU-1, RU-2 | back |
+| CA-213 | **Sem mudança de banco.** Nenhum arquivo em `app/banco/migrations/` novo ou alterado; `test_schema_bate_com_migration` verde | RU-1, RU-2 | back |
+| CA-214 | **Contrato.** O OpenAPI (`/api/openapi.json`) mostra os campos novos com descrição em português e os nomes do `03-contrato-da-api.md`; `test_nomes_do_openapi` verde; o arquivo `saida-do-back\openapi.json` existe | RU-2 | back (o arquivo exportado fica na pasta do pacote, fora do repositório) |
+| CA-215 | **As pré-checagens não mudam.** `POST /api/registro/identificacao`, `/funil` e `/profundidade` têm contrato e testes iguais aos de hoje | RU-2 | back |
+| CA-216 | **Documentação e gates.** `API.md`, `REGRAS-DE-NEGOCIO.md` (a seção do registro diz "um passo só"), `PLANO-DE-ENTREGA.md`, `PLANO-DE-TESTES.md` (seção nova com estes critérios), `PENDENCIAS.md` e `docs/historico.md` atualizados; `ruff check .`, `python -m pytest` e `quality-gates --base origin/main` verdes | todas | back |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

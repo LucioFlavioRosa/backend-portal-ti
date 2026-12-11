@@ -94,6 +94,11 @@ responde 503, porque ninguém deveria chegar a ele.
 O assistente é do front. O back oferece **pré-checagem** (sem gravar) e
 **conclusão** (grava tudo numa transação).
 
+O registro em fluxo único (`registro-unico/`, etapas RU-0 a RU-2) estende, **a partir da RU-2**, a conclusão com a
+paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o contrato está em
+`registro-unico/03-contrato-da-api.md`, e as divergências com o que está aqui, na série `RU-P` de
+`PENDENCIAS.md`.
+
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | POST | `/api/registro/identificacao` | owner | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}`. Nome acima de 200 ou descrição acima de 4000 caracteres é 422, com a mesma frase do `POST /api/ativos`. Nome de ativo descontinuado vem em `bloqueio` com a frase própria (abaixo) |

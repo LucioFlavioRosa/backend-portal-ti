@@ -206,3 +206,21 @@ se confundirem com as do portal. Onde o pacote diverge do padrão do portal, val
 | IA-P25 | Original no Blob sem importação (traz as instruções dos agentes) | provisório: o original sobe antes do registro, como a evidência (`anexar_evidencia.py`, blob antes da linha, para nenhum registro apontar para o vazio); se a requisição cair entre os dois, sobra só o arquivo. A retenção (`_apagar_originais_antigos`) percorre o Blob pelo caminho, sem olhar o registro, e apaga órfão ou não com mais de doze meses, mas só roda quando uma importação conclui: sem importação nova, nada expira. Registrar antes do blob foge do precedente. Proposta: regra de ciclo de vida no contêiner do Blob (infra, fora deste repositório) apagando o prefixo `inventario-ia/` com mais de 365 dias, que vale sem depender de importação. Pergunta: adotar a regra na infra? | segurança, infra |
 | IA-P26 | Memória e conexão durante a leitura | provisório: o arquivo é lido inteiro na memória, com a transação aberta; o envio e a confirmação vão para a fila de arquivos (`limite_de_concorrencia`), que limita quantos rodam juntos. A F10 mede com arquivo real. | infraestrutura |
 | IA-P27 | Reativar a importação que já é a ativa | provisório: 409 "já é a ativa"; o 07 só define `estado_invalido` fora de `concluido`. | dono do produto |
+
+## Registro de ativo em fluxo único
+
+A especificação está em `registro-unico/`. As dúvidas do pacote (D-01 a D-26 de
+`registro-unico/08-duvidas.md`) ficam lá, com o que o pacote assumiu; a maioria é da tela. Aqui
+entram, na série **RU-P**, as que tocam o back e as que apareceram ao conferir o pacote com o código.
+Em toda divergência vale o que está implementado (RU-D4).
+
+| # | Pendência | Provisório | Quem decide |
+|---|---|---|---|
+| RU-P1 | **Ordem dos PRs (decisão).** RU-0, RU-1 e RU-2 foram feitas na mesma rodada, empilhadas: a RU-1 sai da branch da RU-0, e a RU-2, da RU-1 | abrir na ordem RU-0, RU-1, RU-2; quando um for mesclado, rebasear o seguinte na `main` e conferir o CI antes de abrir o próximo. O front (RU-F1 a RU-F3) só é mesclado depois da RU-2 | dono do produto |
+| RU-P2 | **Teto de ligações no registro (decisão).** `DependenciasEdicao` não tem teto de linhas, e o pacote pede 50 quando não houver | 50 ligações por registro, num ponto só do domínio; acima disso, 422 | dono do produto |
+| RU-P3 | **Campo de natureza no corpo.** O CA-205 diz que ele é recusado "com a frase de hoje", mas hoje o registro **ignora** campo desconhecido (P82, `CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA`) | ignorado, como hoje; a natureza gravada é sempre a do funil. Recusar é trocar a P82 | dono do produto |
+| RU-P4 | **Ligação com ativo inexistente.** O contrato do pacote previa 404; `PUT /dependencias` responde 422 "Escolha ativos que existam no inventário." | 422, a frase de `salvar` (uma regra, uma frase, CA-204) | dono do produto |
+| RU-P5 | **Histórico do ativo novo (D-20).** O pacote supunha um evento por bloco; a paisagem e as respostas não gravam `ativo_evento`, só a trilha (`ativo_auditoria`) | o histórico traz o evento `registrado`, o `profundidade_elevada` quando a criticidade informada eleva a profundidade (como na paisagem, `REGRAS-DE-NEGOCIO.md` §4) e as linhas da trilha de cada campo gravado na mesma transação; a lista exata entra com o teste do CA-209, na RU-2. Um evento só pede tirar a trilha dessas linhas, o que mexe na auditoria | dono do produto |
+| RU-P6 | **Detalhe da ligação.** O servidor não confere `meio`, `frequencia` nem `mantido_por` contra vocabulário, e nenhum perfil tem regra própria para o detalhe | o registro grava o detalhe como `PUT /dependencias` grava; a tela oferece as opções do front | dono do produto |
+| RU-P7 | **Texto dos dados da integração (D-17).** O protótipo pede "dados enviados" e "dados recebidos" em texto; não há coluna para isso | a tela junta o texto dos dados e a observação em `observacao`; uma linha do protótipo vira até duas ligações `tipo = dados`, uma por sentido | dono do produto |
+| RU-P8 | **A `a3` no registro completo.** `respostas_da_ficha` é das camadas 2 a 5, mas `PUT /respostas/a3` aceita a plataforma da Camada 1, que o registro já recebe em `ferramenta_id` | recusada em `respostas_da_ficha` (422), num ponto só do domínio: a plataforma vai em `ferramenta_id` | dono do produto |
