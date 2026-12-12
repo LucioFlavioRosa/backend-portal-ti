@@ -815,9 +815,13 @@ def test_ca247_substituir_dados_com_ligacao_que_nao_e_dado_e_422(cliente, csrf, 
     assert RECUSA_SO_DADOS in r.text
 
 
-def test_ca249_valor_desconhecido_pela_rota_e_422(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area)
-    assert _salvar(cliente, csrf, a, substituir="infra").status_code == 422
+def test_ca249_valor_desconhecido_pela_rota_e_422(cliente, csrf, area, sessao):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
+    antes = _no_banco(sessao, a["id"])
+    r = _salvar(cliente, csrf, a, substituir="infra", ligacoes=[_dados(b["id"], a["id"])])
+    assert r.status_code == 422
+    assert "substituir" in r.text
+    assert _no_banco(sessao, a["id"]) == antes
 
 
 @pytest.mark.parametrize("substituir", [None, "tudo"])

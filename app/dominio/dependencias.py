@@ -129,7 +129,7 @@ def _resumo_de_fluxos(dados: Sequence[Ligacao], marcas: Marcas) -> str:
 def tipos_substituidos(
     substituir: str, campos: Iterable[str], tipos: Iterable[str]
 ) -> frozenset[str]:
-    """Confere o que a gravação substitui e devolve os tipos de ligação trocados (só dados, tudo).
+    """Confere o que o PUT das dependências troca e devolve os tipos (parcial, só dados, gravar).
 
     Args:
         substituir: `tudo` ou `dados`.
