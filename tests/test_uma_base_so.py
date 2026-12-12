@@ -777,14 +777,15 @@ def _indicador(cliente, rotulo):
     )
 
 
-def test_avaliacao_nao_cobra_sla_de_quem_a_ficha_dispensa(cliente, csrf, area):
+def test_avaliacao_nao_cobra_sla_que_a_ficha_nao_pergunta(cliente, csrf, area):
+    """O SLA (o8) saiu da ficha com a 0042: o indicador fica sem base (extensão da P88)."""
     profunda = ["sim", "sim", "sim", "sim"]
     pedido = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="ti")
     isolado = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="isolada")
     i = _indicador(cliente, "SLA do fornecedor registrado (fichas profundas)")
-    assert pedido["id"] in i["ids_falta"]
-    assert isolado["id"] not in i["ids_falta"]
-    assert isolado["id"] not in i["ids_ok"]
+    for a in (pedido, isolado):
+        assert a["id"] not in i["ids_falta"]
+        assert a["id"] not in i["ids_ok"]
 
 
 # -- permissão ----------------------------------------------------------------------------

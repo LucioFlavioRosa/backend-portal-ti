@@ -29,8 +29,9 @@ def _supervisorio(**ajustes):
     )
 
 
-def test_b1_unidades_controladas_sao_obrigatorias_no_supervisorio():
-    assert "t1" in {p.id for p in obrigatorias(CATALOGO, _supervisorio())}
+def test_b1_unidades_controladas_sairam_com_a_0042():
+    """A 0026 as tornou obrigatórias no supervisório; a 0042 as retira: o modal não pergunta."""
+    assert "t1" not in {p.id for p in obrigatorias(CATALOGO, _supervisorio())}
 
 
 def test_b1_a_t2_continua_fora_de_quem_preenche():
@@ -54,7 +55,8 @@ def test_b4_robo_com_plataforma_herda_pais_e_login(pid):
     assert pid not in {p.id for p in obrigatorias(CATALOGO, ctx)}
 
 
-@pytest.mark.parametrize("pid", ["s2", "s4"])
+# A s2 saiu com a 0042; o login (s4) é do registro.
+@pytest.mark.parametrize("pid", ["s4"])
 def test_b4_robo_sem_plataforma_continua_perguntando(pid):
     ctx = _robo()
     assert motivo_da_dispensa(POR_ID[pid], ctx) is None

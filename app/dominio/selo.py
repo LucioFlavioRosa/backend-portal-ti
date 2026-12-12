@@ -16,6 +16,8 @@ RESPONSAVEL_TECNICO = "responsável técnico"
 RESPONSAVEL_DE_NEGOCIO = "responsável de negócio"
 CONTINGENCIA = "plataforma"
 SITUACAO_FINAL = "desativado"
+#: Validade do selo, igual para todo ativo: a profundidade não muda o prazo.
+MESES_DO_SELO = 12
 
 
 @dataclass(frozen=True)

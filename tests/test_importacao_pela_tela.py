@@ -98,6 +98,7 @@ def test_so_quem_importa_varredura(cliente, sessao, papel):
     assert r.status_code == 403
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_simular_nao_grava_e_aplicar_grava(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
     conteudo = _sugestoes(a)

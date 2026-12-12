@@ -89,9 +89,10 @@ class Configuracao(BaseSettings):
     proxies_confiaveis: int = 0
     limite_de_taxa_ligado: bool = True
 
-    #: "Tecnologias de base" conta na completude da ficha. `false` tira o campo dos
-    #: aplicáveis: não conta, não aparece como faltando e o total cai em um.
-    tecnologias_na_completude: bool = True
+    #: "Tecnologias de base" conta na completude da ficha. `false`, o padrão, tira o campo
+    #: dos aplicáveis: o modal de registro não pergunta tecnologias, então não conta, não
+    #: aparece como faltando e o total cai em um.
+    tecnologias_na_completude: bool = False
 
     #: Teto da janela de revogação feita fora da aplicação. A revogação pela tela vale
     #: no ato. `0` relê o banco a cada requisição.

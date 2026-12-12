@@ -404,6 +404,7 @@ def _versao_da(ficha, pergunta: str) -> int | None:
     return None
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_owner_nao_ve_nem_grava_pergunta_restrita(cliente, csrf, sessao):
     a = apoio.registrar(cliente, csrf)
     assert _versao_da(cliente.get(f"/api/ativos/{a['id']}").json(), "i9") is not None

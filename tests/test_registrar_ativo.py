@@ -524,11 +524,11 @@ def test_profundidade_prevista(cliente, sessao):
         headers=csrf,
     ).json()
     assert r["profundidade"] == "profunda"
-    assert r["meses_do_selo"] == 6
+    # Prazo único e as mesmas perguntas em toda profundidade (decisão de 11/12/2026).
+    assert r["meses_do_selo"] == 12
     assert r["tempo_estimado"]
-    # As gerais da ficha depois do refinamento de campos (PR 2): sem retirada nem restrita.
-    assert r["perguntas_previstas"]["intermediaria"] == 9
-    assert r["perguntas_previstas"]["profunda"] == 22
+    assert r["perguntas_previstas"]["intermediaria"] == 6
+    assert r["perguntas_previstas"]["profunda"] == 6
     assert r["perguntas_previstas"]["camada_1"] > 0
 
 

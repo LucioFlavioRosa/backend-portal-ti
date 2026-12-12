@@ -21,7 +21,7 @@ from app.banco.tabelas_ativos import (
     Triagem,
 )
 from app.banco.tabelas_organizacao import Pessoa
-from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, Profundidade, ToleranciaParada
+from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, ToleranciaParada
 from app.casos_de_uso import consultar_uso, consultar_varredura
 from app.dominio.catalogo import nome_da_tecnologia
 from app.dominio.divergencias import Divergencia, FatosDaFicha, abertas, divergencias
@@ -29,6 +29,7 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import (
+    MESES_DO_SELO,
     FatoDatado,
     Quebra,
     avaliar,
@@ -241,11 +242,9 @@ def selo_do_ativo(
         .order_by(SeloAprovacao.aprovado_em.desc())
         .limit(1)
     ).first()
-    profundidade = aprovacao.profundidade if aprovacao else a.profundidade
-    meses = sessao.get(Profundidade, profundidade).meses_do_selo if profundidade else None
     estado = avaliar(
         aprovacao.aprovado_em if aprovacao else None,
-        meses or 0,
+        MESES_DO_SELO,
         relogio.hoje(),
         quebras=(
             [
@@ -275,7 +274,7 @@ def selo_do_ativo(
             papel=papel,
             sem_acesso=bool(responsavel and not responsavel.usuario_id),
         ),
-        meses_de_validade=meses,
+        meses_de_validade=MESES_DO_SELO,
         bloqueio=bloqueio(
             situacao=a.situacao,
             na_fila=na_fila,

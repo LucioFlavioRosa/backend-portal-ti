@@ -66,7 +66,6 @@ from app.dominio.nome_do_ativo import (
 )
 from app.dominio.organizacao import codigo_do_nome
 from app.dominio.perguntas import (
-    NIVEIS_DA_PROFUNDIDADE,
     ContextoDoAtivo,
     herdadas,
     herdam_se_vazias,
@@ -74,6 +73,7 @@ from app.dominio.perguntas import (
 )
 from app.dominio.politica import e_superusuario
 from app.dominio.profundidade import profundidade_da_triagem
+from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
     AvisosDaIdentificacao,
     DuplicadoParecido,
@@ -250,8 +250,9 @@ def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> Profundi
     dicionario = sessao.get(Profundidade, codigo)
     catalogo = catalogo_de_perguntas(sessao)
     ctx = _contexto_previsto(sessao, dados, codigo)
-    # Só as da ficha: restrita e retirada não são pedidas a ninguém.
-    gerais = [p for p in catalogo if not p.so_para_naturezas and p.destino == "ficha"]
+    # Só as da ficha: restrita e retirada não são pedidas a ninguém. Toda profundidade
+    # pede as mesmas, então a previsão por degrau repete o número (o contrato sai na rodada 2).
+    gerais = sum(1 for p in catalogo if not p.so_para_naturezas and p.destino == "ficha")
     return ProfundidadeSaida(
         campos_da_camada_1=len(
             campos_aplicaveis_da_camada_1(
@@ -262,13 +263,11 @@ def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> Profundi
         profundidade=codigo,
         perguntas_previstas=PerguntasPrevistas(
             camada_1=len(CAMPOS_DA_CAMADA_1),
-            intermediaria=sum(
-                1 for p in gerais if p.nivel in NIVEIS_DA_PROFUNDIDADE["intermediaria"]
-            ),
-            profunda=sum(1 for p in gerais if p.nivel in NIVEIS_DA_PROFUNDIDADE["profunda"]),
+            intermediaria=gerais,
+            profunda=gerais,
         ),
         tempo_estimado=dicionario.tempo_estimado,
-        meses_do_selo=dicionario.meses_do_selo,
+        meses_do_selo=MESES_DO_SELO,
     )
 
 

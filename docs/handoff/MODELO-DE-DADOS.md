@@ -80,7 +80,7 @@ mais as colunas próprias de cada um. Os valores estão em
 | `situacao_ativo` | `implementacao`, `em-uso`, `substituicao`, `desativado`, `confirmar` | `conta_na_base bool` (as três primeiras) |
 | `criticidade` | Crítica, Alta, Média, Baixa | `faixa smallint` (0, 0, 1, 2) |
 | `tolerancia_parada` | as 7 de `TOL_OPTS` | `horas int` |
-| `profundidade` | `basica`, `intermediaria`, `profunda` | `nivel smallint` (0, 1, 2), `meses_do_selo smallint` (12, 12, 6), `tempo_estimado` |
+| `profundidade` | `basica`, `intermediaria`, `profunda` | `nivel smallint` (0, 1, 2), `meses_do_selo smallint` (12, 12, 6; só dado desde a P89: o prazo do selo é 12 meses para todos), `tempo_estimado` |
 | `tipo_tecnologia` | `produto`, `banco`, `so`, `runtime`, `framework`, `ot` | — |
 | `radar` | `adotar`, `manter`, `evitar`, `proibido` | `gravidade smallint` |
 | `termo_de_tecnologia` | os 24 termos genéricos (§1 das regras) | — |

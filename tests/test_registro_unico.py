@@ -215,6 +215,7 @@ def test_ca202_falha_em_qualquer_bloco_nao_deixa_nada_gravado(cliente, sessao, c
     assert _linhas(sessao) == antes
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_ca202_ca208_pergunta_restrita_por_quem_nao_tem_o_papel_e_403_sem_gravar(
     cliente,  # noqa: F811
     sessao,  # noqa: F811
@@ -512,6 +513,7 @@ def test_ca204_pergunta_inexistente_tem_o_mesmo_codigo_e_frase(cliente, sessao):
     _mesmo_erro(cliente, csrf, apoio.registrar(cliente, csrf), "zz9", 404)
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_ca204_pergunta_restrita_tem_o_mesmo_codigo_e_frase(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
     # O dono comum edita a própria ficha: é nela que a restrita é recusada.

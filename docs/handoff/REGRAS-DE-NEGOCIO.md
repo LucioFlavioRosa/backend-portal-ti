@@ -205,6 +205,12 @@ forma compartilhada, o aprovador é o responsável técnico.
 
 ## 4. Profundidade (passo 5) [`depthFor`]
 
+**A profundidade é só um dado gravado** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). Ela não decide o que se pergunta (§5.2),
+a completude (§5.3), a pendência, o prazo do selo (§12.2) nem nenhuma regra de criticidade:
+todo ativo responde o mesmo, o que o modal de registro pergunta. O cálculo abaixo continua
+gravando a profundidade, e a elevação pela criticidade continua gravando o evento, até a
+rodada 2 tirar a profundidade das telas, dos filtros e do contrato.
+
 Quatro respostas (`sim`, `nao`, `nao_sei`). A profundidade conta os "sim":
 
 | "sim" | Profundidade |
@@ -246,8 +252,10 @@ sobrescrita.
 
 ### 5.1 Camada 1 — Paisagem (campos do ativo)
 
-**Contam na completude sete campos, quando aplicáveis** (os seis do README de
-refinamento de campos, PR 5, §6.1, e as funções de negócio, desde dezembro de 2026):
+**Contam na completude seis campos, quando aplicáveis** (os do README de refinamento de
+campos, PR 5, §6.1, e as funções de negócio, desde dezembro de 2026). As tecnologias de
+base são o sétimo só com `TECNOLOGIAS_NA_COMPLETUDE=true`: o padrão é `false`, porque o modal
+de registro não as pergunta (P89):
 
 | Campo | Aplica-se |
 |---|---|
@@ -257,7 +265,7 @@ refinamento de campos, PR 5, §6.1, e as funções de negócio, desde dezembro d
 | N2 da torre | sempre |
 | Criticidade | sempre; a proposta da triagem (`derivada`) vale 0,5 |
 | Tolerância à parada | sempre |
-| Tecnologias de base | fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
+| Tecnologias de base | só com `TECNOLOGIAS_NA_COMPLETUDE=true` (padrão `false`); fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
 
 **Opcionais**, fora da completude e com a situação `opcional` (sem "Faltando"):
 código na CMDB (`na` para `isolada`) e **como pedir acesso ou suporte**
@@ -287,10 +295,26 @@ São 48 perguntas, com estes campos em `perguntas.json → perguntas`:
 `nao_se_aplica_a_naturezas`, `nao_se_aplica_a_gestoes`, `texto_por_gestao`,
 `dica_por_gestao`, `dica_por_natureza`, `opcoes` e `tipo_resposta`.
 
-**Uma pergunta é obrigatória para o ativo quando:**
+**A ficha pergunta só o que o modal de registro pergunta** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89), igual em
+qualquer profundidade e criticidade (`dominio/perguntas.PERGUNTAS_DO_REGISTRO`):
 
-1. o nível dela cabe na profundidade (Básica: nenhuma; Intermediária: nível
-   `intermediaria`; Profunda: as duas);
+| Pergunta | No registro e na ficha |
+|---|---|
+| d1 (com quais sistemas troca dados) | obrigatória; respondida pelas ligações de dados ou por "não troca dados" |
+| o2 (quem sustenta) | obrigatória |
+| i10 (documentação) | obrigatória |
+| s4 (como as pessoas entram) | obrigatória |
+| o3 (vencimento do contrato) | opcional |
+| i8 (contingência) | opcional |
+
+Todas as outras são `retirada` (migration 0042), e um teste falha se uma pergunta com
+destino `ficha` ficar fora dessa lista sem exceção aprovada. Esta regra substitui a do nível
+pela profundidade (refinamento de campos, PR 2), a contagem de 9 e 22 gerais, as de
+dependência opcionais na Básica e o "Crítico na Intermediária".
+
+**Uma pergunta da lista é pedida ao ativo quando:**
+
+1. ela está na lista acima;
 2. **e** a natureza casa (`so_para_naturezas` vazio, ou contém a natureza; as
    pseudonaturezas são `ext_aegea` e `ext_terceiro` para extensão por
    subtipo, e `produto` para produto digital);
@@ -311,13 +335,15 @@ A dispensa devolve o **motivo**, em texto.
   Restritas: d4, o6, s6, s8, t2, c3, e3, o9, o10 e i9, todas só do superusuário (0039;
   antes, Arquitetura e Plataforma, e a i9 só Plataforma).
   Retiradas: o7, i2, i12, i7, s5, b1, c2, e2. O histórico esconde a restrita de quem
-  não a vê.
+  não a vê. **Desde a 0042** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89), ficam na ficha só d1, o2, o3, i8, i10 e s4; as outras,
+  restritas incluídas, são `retirada`. As restritas guardam o `restrita_a`: o que já foi
+  respondido continua visível só ao superusuário.
 - **Dispensa por quem construiu e por hospedagem.** A ordem é gestão, natureza, quem
   (`respostas_do_registro.quem`) e hospedagem. o3 e o8 são dispensadas para `quem` em
   `ti`, `area` e `livre`. A hospedagem dispensa quando é a única do ativo (provisório,
   P25); nenhuma pergunta usa ainda.
-- **Crítico na Intermediária.** Com profundidade `intermediaria` e criticidade `Alta`
-  ou `Crítica`, `i5` e `i8` passam a ser obrigatórias, salvo dispensa.
+- **Crítico na Intermediária: saiu** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). A criticidade não muda o que se pergunta;
+  a i5 é retirada, e a i8 é opcional para todos.
 - **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") aceita um complemento,
   guardado só com "Sim".
 - **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
@@ -339,8 +365,8 @@ A dispensa devolve o **motivo**, em texto.
 - A tabela completa das mudanças está na §3.2 do README; o catálogo em
   `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
 
-**Na Básica, `d1`, `d2` e `d3` aparecem como opcionais:** podem ser
-respondidas, alimentam o Impacto e **não** viram pendência.
+**Na Básica nada muda** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89): ela pede o mesmo que as outras profundidades. A regra
+antiga, em que d1, d2 e d3 eram opcionais na Básica, saiu com a d2 e a d3.
 
 **O texto e a dica dependem da gestão e da natureza** (`texto_por_gestao`,
 `dica_por_gestao`, `dica_por_natureza`). O servidor devolve a pergunta já
@@ -355,10 +381,10 @@ quando dispensada.
 - `fornecedor` e `isolada`: vira "Responsável de negócio", com o acréscimo
   ", com apoio do fornecedor" no caso de `fornecedor`.
 
-Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
+Contagem esperada (só perguntas sem natureza):
 
-- [ ] Intermediária = **9** gerais; Profunda = **22** gerais (README de refinamento de campos, §1). Em automação, perguntas gerais deixam de valer e entram as próprias de robô.
-- [ ] Básica não exige nada além da Camada 1, e as três de dependência aparecem como opcionais.
+- [ ] As gerais da ficha são as seis do registro, em qualquer profundidade (eram 9 e 22 no refinamento de campos).
+- [ ] Toda profundidade, e a ficha sem profundidade, pede d1, o2, i10 e s4, salvo dispensa; o3 e i8 são opcionais.
 - [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
 - [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
 
@@ -382,7 +408,7 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 ### 5.3 Completude [`completude`]
 
 ```
-completude = ( Σ dos sete campos aplicáveis (+ onde roda "a confirmar")
+completude = ( Σ dos campos aplicáveis da §5.1 (+ onde roda "a confirmar")
                [ok = 1, proposta = 0,5, falta = 0]
              + nº de perguntas obrigatórias respondidas )
            / ( nº desses campos + nº de perguntas obrigatórias )
@@ -391,7 +417,8 @@ completude = ( Σ dos sete campos aplicáveis (+ onde roda "a confirmar")
 Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio e que não
 é **"Não sei"** (refinamento de campos, PR 5, §6.3): "Não sei" vale 0 e continua nas
 pendências com o texto "A confirmar: <pergunta>". Na triagem, "não sei" segue
-contando como "não" (§4). Pergunta restrita ou retirada não entra na conta.
+contando como "não" (§4). Pergunta restrita ou retirada não entra na conta. As
+obrigatórias são as do registro (§5.2), e a opcional não conta (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
 
 ---
 
@@ -540,8 +567,16 @@ A entrada é um ativo. O cálculo:
    que parou e que ainda não estão no conjunto.
 4. **Funções de negócio:** para cada função de negócio, se algum ativo dela caiu, ela
    **para** quando todos os ativos ativos dela pararam, e fica **parcial**
-   quando só parte parou. Funções declaradas no `d3` do ativo caído entram com o
-   grau declarado.
+   quando só parte parou. As funções declaradas na seção `d3` da ficha ficam no banco,
+   mas **não entram** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
+
+**Só as ligações do registro e da varredura** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89): a simulação e a cobertura
+usam as ligações de dados (d1 e Integrações do registro), as que nascem de resposta do
+registro (§7.2: ferramenta, componente, login) e as da varredura, confirmadas. As ligações
+declaradas nas seções de infraestrutura e de impacto da ficha (fonte `ficha:d2` e `ficha:d3`)
+ficam no banco e fora do Impacto, e a cobertura deixa de contar as respostas d2 e d3.
+Confirmar uma sugestão de infraestrutura da varredura **mantém** a fonte `varredura:<origem>`
+(a de dados vira `ficha:d1`). O que fica de fora e o caso das já confirmadas estão na P90.
 
 **Quem roda dentro** (ajustes pós-teste, A1): todo ativo com `pai_id` igual ao
 ativo simulado (módulo, extensão) **para junto**, nível 1, com o caminho "roda
@@ -552,10 +587,10 @@ em "Se parar, afeta"); a do filho mostra o pai em "Depende de". O filho
 descontinuado não entra, e a "parte de" uma solução (`parte_de_id`) também não
 (P47).
 
-- [ ] Toda ligação `infra` aparece na simulação.
+- [ ] Toda ligação `infra` do registro ou da varredura aparece na simulação; a declarada na seção d2 da ficha, não.
 - [ ] Módulo e extensão param junto com o pai, inclusive em cadeia.
 - [ ] A simulação roda para todos os ativos sem erro e sem laço infinito (grafo com ciclo).
-- [ ] Na Básica, `d2` = Entra ID entra no Impacto e não vira pendência.
+- [ ] Infraestrutura da varredura confirmada continua no Impacto.
 
 ---
 
@@ -580,6 +615,10 @@ Para cada pergunta da triagem, o servidor procura evidência forte na ficha:
 | 2 dados pessoais | `s1` começa com "Sim" | `s1` = "Não" |
 | 3 internet ou terceiro | `s3` contém "internet"; gestão `fornecedor` confirmada; onde roda = SaaS confirmado; `o2` indica terceiro | — |
 | 4 cinco ou mais sistemas | 5+ ativos trocando dados com ele | — |
+
+Desde a 0042, s1 e s3 não são mais perguntadas nem derivadas: num ativo novo, a evidência da
+pergunta 2 não existe, e a da 3 vem só de gestão, onde roda confirmado e o2 (P91; revisto na
+rodada 2).
 
 Há divergência quando a evidência é forte e diz o contrário da resposta. "Não
 sei" não diverge.
@@ -808,8 +847,8 @@ apaga as quebras anteriores: só as posteriores a ela contam.
   - quebras gravadas depois da aprovação (edição de campo da Camada 1 ou de
     resposta, reclassificação);
   - divergência aberta;
-  - prazo vencido: `aprovado_em + 12 meses` (Básica e Intermediária) ou
-    `+ 6 meses` (Profunda);
+  - prazo vencido: `aprovado_em + 12 meses`, para todo ativo (decisão do dono do produto de 11/12/2026, PENDENCIAS P89); o prazo de 6
+    meses da Profunda saiu, e `profundidade.meses_do_selo` fica só como dado;
   - exceção de tecnologia que venceu depois da aprovação;
   - tecnologia ligada que ficou **sem suporte** depois da aprovação, e sem
     exceção válida.

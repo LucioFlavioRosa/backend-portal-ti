@@ -113,25 +113,27 @@ def test_as_perguntas_vem_resolvidas_para_o_ativo(cliente, sessao):
         a.id,
         modelo_gestao="isolada",
         triagem=["sim", "sim", "sim", "nao"],
+        # Construído pela TI: a o3 (vencimento do contrato) vem dispensada.
+        respostas_do_registro={"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
     )
     perguntas = {p["id"]: p for c in f["camadas"] for p in c["perguntas"]}
-    assert perguntas["i5"]["dica"].startswith("Ferramenta na estação do usuário")
+    assert "Ferramenta isolada" in perguntas["o2"]["dica"]
     assert any(c["quem_responde"].startswith("Responsável de negócio") for c in f["camadas"])
     obrigatoria = next(p for p in perguntas.values() if p["obrigatoria"])
     assert obrigatoria["resposta"] is None
     assert any(p["motivo_da_dispensa"] for p in perguntas.values())
 
 
-def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao):
+def test_ca2_na_basica_a_ficha_pede_o_mesmo_que_o_registro(cliente, sessao):
+    """A Básica deixou de ter as de dependência opcionais (decisão de 11/12/2026)."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     # Sem processo crítico: com a pergunta 1 em "sim", a ficha já seria Intermediária (§6.2).
     basica = ["nao", "sim", "nao", "nao"]
     ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=basica)
     perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
     assert ficha["classificacao"]["profundidade"] == "basica"
-    assert perguntas["d1"]["opcional"] is True
-    assert perguntas["d1"]["obrigatoria"] is False
-    assert not any(p["obrigatoria"] for p in perguntas.values())
+    assert {pid for pid, p in perguntas.items() if p["obrigatoria"]} == {"d1", "o2", "i10", "s4"}
+    assert {pid for pid, p in perguntas.items() if p["opcional"]} <= {"o3", "i8"}
 
 
 def test_ativo_inexistente_e_404_sem_eco(cliente, sessao):

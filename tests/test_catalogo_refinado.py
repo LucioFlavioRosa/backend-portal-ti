@@ -3,6 +3,7 @@
 import pytest
 
 from app.dominio.perguntas import (
+    PERGUNTAS_DO_REGISTRO,
     ContextoDoAtivo,
     Dispensa,
     Pergunta,
@@ -11,10 +12,11 @@ from app.dominio.perguntas import (
     opcionais,
     pode_ver,
 )
-from tests.apoio_de_perguntas import CATALOGO, POR_ID
+from tests.apoio_de_perguntas import CATALOGO, POR_ID, POR_ID_ANTES_DA_0042
 
-RETIRADAS = {"o7", "i2", "i12", "i7", "s5", "b1", "c2", "e2", "o6", "a5"}
-RESTRITAS = {"d4", "o9", "o10", "s6", "s8", "t2", "c3", "e3", "i9"}
+#: Desde a 0042 a ficha tem só as perguntas do registro; o resto do catálogo é retirada.
+RETIRADAS = {p.id for p in CATALOGO} - set(PERGUNTAS_DO_REGISTRO)
+RESTRITAS: set[str] = set()
 
 
 def contexto(
@@ -34,14 +36,6 @@ def test_os_destinos_sao_os_da_tabela():
     assert {p.id for p in CATALOGO if p.destino == "restrita"} == RESTRITAS
 
 
-def test_intermediaria_tem_9_gerais_e_profunda_22():
-    """§1 do README: a Profunda fica com 22 perguntas nas Camadas 2 a 5."""
-    gerais = [p for p in CATALOGO if not p.so_para_naturezas and p.destino == "ficha"]
-    assert sum(1 for p in gerais if p.nivel == "intermediaria") == 9
-    assert len(gerais) == 22
-    assert len(obrigatorias(CATALOGO, contexto(profundidade="profunda"))) == 22
-
-
 @pytest.mark.parametrize("natureza", ["produto_mercado", "automacao_to", "dados", "extensao"])
 def test_retirada_e_restrita_nunca_sao_obrigatorias_nem_opcionais(natureza):
     for profundidade in ("basica", "intermediaria", "profunda"):
@@ -51,6 +45,8 @@ def test_retirada_e_restrita_nunca_sao_obrigatorias_nem_opcionais(natureza):
 
 
 def test_so_o_superusuario_ve_a_restrita():
+    """O mecanismo da restrição, com as restritas de antes da 0042."""
+    POR_ID = POR_ID_ANTES_DA_0042  # noqa: N806
     assert pode_ver(POR_ID["d4"], "superusuario") and pode_ver(POR_ID["i9"], "superusuario")
     assert not pode_ver(POR_ID["d4"], "comum")
     assert not pode_ver(POR_ID["i9"], "comum")
@@ -71,8 +67,9 @@ def test_o3_e_o8_dispensadas_por_quem_construiu(quem):
 
 @pytest.mark.parametrize("quem", ["fornecedor", "fabrica", None])
 def test_fornecedor_e_fabrica_continuam_respondendo_contrato(quem):
+    """O vencimento do contrato (o3) é opcional do registro; a o8 saiu com a 0042."""
     ctx = contexto(profundidade="profunda", quem=quem)
-    assert {"o3", "o8"} <= ids(obrigatorias(CATALOGO, ctx))
+    assert "o3" in ids(opcionais(CATALOGO, ctx))
 
 
 def test_a_dispensa_segue_a_ordem_gestao_natureza_quem_hospedagem():
@@ -113,32 +110,19 @@ def test_dispensa_por_hospedagem_vale_quando_ele_roda_so_nela():
     assert motivo_da_dispensa(p, contexto(hospedagens=())) is None
 
 
+@pytest.mark.parametrize("profundidade", ["basica", "intermediaria", "profunda"])
 @pytest.mark.parametrize("criticidade", ["Alta", "Crítica"])
-def test_critico_na_intermediaria_pede_recuperacao_e_contingencia(criticidade):
-    ctx = contexto(criticidade=criticidade)
-    assert {"i5", "i8"} <= ids(obrigatorias(CATALOGO, ctx))
+def test_ca4_a_criticidade_nao_muda_o_que_se_pede(criticidade, profundidade):
+    """"Crítico na Intermediária" saiu (decisão do dono do produto, 11/12/2026)."""
+    critico = contexto(profundidade=profundidade, criticidade=criticidade)
+    comum = contexto(profundidade=profundidade, criticidade="Baixa")
+    assert ids(obrigatorias(CATALOGO, critico)) == ids(obrigatorias(CATALOGO, comum))
+    assert "i5" not in ids(obrigatorias(CATALOGO, critico))
+    assert "i8" in ids(opcionais(CATALOGO, critico))
 
 
-@pytest.mark.parametrize("criticidade", ["Média", "Baixa", None])
-def test_nao_critico_na_intermediaria_nao_pede(criticidade):
-    assert not {"i5", "i8"} & ids(obrigatorias(CATALOGO, contexto(criticidade=criticidade)))
-
-
-def test_critico_na_basica_continua_sem_perguntas():
-    assert obrigatorias(CATALOGO, contexto(profundidade="basica", criticidade="Alta")) == ()
-
-
-def test_critico_respeita_a_dispensa():
-    """Automação não responde o backup: crítica ou não, a i5 não vem."""
-    pedidas = ids(obrigatorias(CATALOGO, contexto("automacao", criticidade="Alta")))
-    assert "i5" not in pedidas
-    assert "i8" in pedidas
-
-
-def test_modulo_critico_responde_o_backup():
-    """24/11/2026: o módulo responde; em branco, vale o do sistema principal."""
-    pedidas = ids(obrigatorias(CATALOGO, contexto("modulo", criticidade="Alta")))
-    assert {"i5", "i8"} <= pedidas
+def test_automacao_tem_contingencia_opcional():
+    assert "i8" in ids(opcionais(CATALOGO, contexto("automacao", criticidade="Alta")))
 
 
 def test_componente_dispensa_usuarios_login_contingencia_e_retencao():

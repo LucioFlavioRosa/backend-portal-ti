@@ -298,6 +298,7 @@ def test_outras_rotas_da_camada_1_derrubam(cliente, csrf, area, rota, corpo, mot
     assert motivo in r.json()["selo"]["motivos"][0]
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_responder_derruba_com_a_pergunta(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
     # Responder o vazio não derruba (§12.2): a resposta muda depois de aprovar.
@@ -924,3 +925,17 @@ def test_mudanca_que_veio_de_fora_da_ficha_entra_no_historico(cliente, csrf, are
     )
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Data de fim de suporte de" in x for x in textos)
+
+
+@pytest.mark.parametrize("profundidade", ["basica", "intermediaria", "profunda"])
+def test_ca3_o_selo_vale_12_meses_em_qualquer_profundidade(
+    cliente, csrf, area, sessao, profundidade
+):
+    """Prazo único (decisão do dono do produto, 11/12/2026): a Profunda deixou de ter 6 meses."""
+    a = _sem_divergencia(cliente, csrf, area)
+    sessao.get(Ativo, a["id"]).profundidade = profundidade
+    sessao.flush()
+
+    selo = _aprovar(cliente, csrf, a).json()["selo"]
+
+    assert (selo["estado"], selo["meses_de_validade"]) == ("aprovado", 12)

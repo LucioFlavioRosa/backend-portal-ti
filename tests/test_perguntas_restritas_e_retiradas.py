@@ -2,11 +2,14 @@
 
 from uuid import uuid4
 
-from sqlalchemy import select
+import pytest
 
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, Evidencia, Resposta
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 PROFUNDA = ["sim", "sim", "sim", "nao"]
 
@@ -179,7 +182,8 @@ def test_so_sete_perguntas_aceitam_evidencia(cliente, sessao):  # noqa: F811
     }
 
 
-def test_critico_na_intermediaria_pede_i5_e_i8(cliente, sessao):  # noqa: F811
+def test_ca4_critico_na_intermediaria_nao_pede_mais_i5_nem_i8(cliente, sessao):  # noqa: F811
+    """A regra "Crítico na Intermediária" saiu (decisão do dono do produto, 11/12/2026)."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     a = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=["nao", "sim", "sim", "nao"])
     x = sessao.get(Ativo, a["id"])
@@ -187,9 +191,8 @@ def test_critico_na_intermediaria_pede_i5_e_i8(cliente, sessao):  # noqa: F811
     x.criticidade = "Alta"
     sessao.flush()
     perguntas = _perguntas(cliente.get(f"/api/ativos/{a['id']}").json())
-    assert perguntas["i5"]["obrigatoria"] and perguntas["i8"]["obrigatoria"]
-    respostas = sessao.scalars(select(Resposta).where(Resposta.ativo_id == a["id"])).all()
-    assert respostas is not None
+    assert (perguntas["i5"]["obrigatoria"], perguntas["i8"]["obrigatoria"]) == (False, False)
+    assert perguntas["i8"]["opcional"] is True
 
 
 # -- revisão do Codex ------------------------------------------------------------------

@@ -4,6 +4,7 @@
 
 from datetime import date
 
+import pytest
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import (
@@ -28,6 +29,9 @@ from tests.test_manter_dependencias import (
     csrf,
     sessao,
 )
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 DEZ = date(2026, 11, 10)
 ONZE = date(2026, 11, 11)

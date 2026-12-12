@@ -301,10 +301,9 @@ def test_reclassificar_quebra_o_selo_e_libera_aprovar_de_novo(cliente, csrf, are
     f = _reclassificar(cliente, csrf, a, area).json()
     assert f["selo"]["estado"] == "verificar"
     assert "Classificação alterada" in f["selo"]["motivos"][0]
-    # A ficha nova (Profunda) traz perguntas novas; respondidas, o selo pode ser aprovado de novo.
-    assert f["selo"]["bloqueio"].endswith("obrigatórias pendentes")
-    apoio.deixar_aprovavel(cliente, a["id"])
-    assert _ficha(cliente, a)["selo"]["bloqueio"] is None
+    # A profundidade nova não muda o que se pergunta (decisão de 11/12/2026): o que já estava
+    # respondido continua valendo, e o selo pode ser aprovado de novo sem resposta nova.
+    assert f["selo"]["bloqueio"] is None
 
 
 def test_a_decisao_responde_que_nao_ha_mais_aprovacao(cliente, csrf, sessao):

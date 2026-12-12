@@ -14,11 +14,13 @@ from app.banco.tabelas_ativos import (
     AtivoFuncao,
     AtivoHospedagem,
     AtivoTecnologia,
+    Resposta,
     SeloQuebra,
     Tecnologia,
 )
 from app.casos_de_uso import manter_catalogo, manter_qualidade
 from app.casos_de_uso.provisionar_usuario import carregar
+from app.dominio.dependencias import SEM_DADOS
 from app.dominio.erros import Conflito
 from app.esquemas.catalogo import (
     EdicaoDeTecnologia,
@@ -75,6 +77,7 @@ def cenario():
             "selo_quebra",
             "selo_aprovacao",
             "ativo_hospedagem",
+            "resposta",
         ):
             c.execute(text(f"delete from {tabela} where ativo_id = :a"), {"a": ids[1]})
         c.execute(text("delete from ativo where id = :a"), {"a": ids[1]})
@@ -238,6 +241,18 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
         s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
         a.hospedagem_confirmada = True
         s.add(AtivoFuncao(ativo_id=ativo_id, funcao_id="P001"))
+        # As obrigatórias do registro valem também na Básica (decisão de 11/12/2026).
+        for pid, valor in {
+            "d1": SEM_DADOS,
+            "o2": "Equipe interna da Aegea",
+            "i10": "Sim",
+            "s4": "SSO pelo Microsoft Entra ID",
+        }.items():
+            s.add(
+                Resposta(
+                    ativo_id=ativo_id, pergunta_id=pid, valor=valor, origem="declarada", versao=1
+                )
+            )
         s.add(
             AtivoTecnologia(
                 ativo_id=ativo_id,

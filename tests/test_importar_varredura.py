@@ -37,6 +37,9 @@ from tests.test_manter_dependencias import (
     sessao,
 )
 
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
+
 CABECALHO = "ativo;alvo;valor;fonte;coletado_em;evidencia"
 
 

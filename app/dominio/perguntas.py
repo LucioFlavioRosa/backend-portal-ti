@@ -5,11 +5,16 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-#: Quais níveis de pergunta cada profundidade pede.
-NIVEIS_DA_PROFUNDIDADE = {
-    "basica": frozenset(),
-    "intermediaria": frozenset({"intermediaria"}),
-    "profunda": frozenset({"intermediaria", "profunda"}),
+#: As perguntas das camadas 2 a 5 que o modal de registro grava, e se cada uma é obrigatória
+#: (o mesmo R-OBR do modal). A ficha só pergunta estas; o resto do catálogo é `retirada`.
+#: d1 vem das Integrações (linhas ou "não troca dados").
+PERGUNTAS_DO_REGISTRO: dict[str, bool] = {
+    "d1": True,
+    "o2": True,
+    "i10": True,
+    "s4": True,
+    "o3": False,
+    "i8": False,
 }
 
 
@@ -182,40 +187,29 @@ def _nao_se_aplica(p: Pergunta, ctx: ContextoDoAtivo) -> bool:
     return not natureza_casa(p, ctx) or motivo_da_dispensa(p, ctx) is not None
 
 
-#: Na Intermediária, ativo crítico também responde recuperação e contingência.
-CRITICIDADES_ALTAS = frozenset({"Alta", "Crítica"})
-PERGUNTAS_DO_CRITICO = frozenset({"i5", "i8"})
-
-
-def _pedida(p: Pergunta, ctx: ContextoDoAtivo, niveis: frozenset[str]) -> bool:
-    if p.nivel in niveis:
-        return True
+def _do_registro(p: Pergunta, ctx: ContextoDoAtivo, *, obrigatoria: bool) -> bool:
     return (
-        ctx.profundidade == "intermediaria"
-        and ctx.criticidade in CRITICIDADES_ALTAS
-        and p.id in PERGUNTAS_DO_CRITICO
+        p.destino == "ficha"
+        and PERGUNTAS_DO_REGISTRO.get(p.id) == obrigatoria
+        and not _nao_se_aplica(p, ctx)
     )
 
 
 def obrigatorias(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergunta, ...]:
-    """Retirada e restrita saem da ficha: não são pedidas a ninguém."""
-    niveis = NIVEIS_DA_PROFUNDIDADE.get(ctx.profundidade or "", frozenset())
-    return tuple(
-        p
-        for p in catalogo
-        if p.destino == "ficha" and _pedida(p, ctx, niveis) and not _nao_se_aplica(p, ctx)
-    )
+    """Lista as perguntas que o ativo deve responder (obrigatórias, pendências, pedidas, R-OBR).
+
+    São as obrigatórias do modal de registro que valem para o ativo, iguais em qualquer
+    profundidade e criticidade. Retirada e restrita não são pedidas a ninguém.
+    """
+    return tuple(p for p in catalogo if _do_registro(p, ctx, obrigatoria=True))
 
 
 def opcionais(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergunta, ...]:
-    """Na Básica, d1, d2 e d3 alimentam o Impacto e não viram pendência."""
-    if ctx.profundidade != "basica":
-        return ()
-    return tuple(
-        p
-        for p in catalogo
-        if p.destino == "ficha" and p.opcional_na_basica and not _nao_se_aplica(p, ctx)
-    )
+    """Lista as perguntas opcionais do ativo (opcionais, sem pendência, fora da completude).
+
+    São as opcionais do modal de registro (contingência e vencimento) que valem para o ativo.
+    """
+    return tuple(p for p in catalogo if _do_registro(p, ctx, obrigatoria=False))
 
 
 def pode_ver(p: Pergunta, papel: str | None) -> bool:

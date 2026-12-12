@@ -6,6 +6,7 @@ from itertools import product
 import pytest
 
 from app.dominio.perguntas import (
+    PERGUNTAS_DO_REGISTRO,
     ContextoDoAtivo,
     Dispensa,
     motivo_da_dispensa,
@@ -30,18 +31,9 @@ def contexto(natureza="produto_mercado", profundidade="profunda", **ajustes) -> 
     )
 
 
-def gerais(profundidade: str) -> int:
-    """Perguntas sem natureza no nível da profundidade, como o cenário B2 do protótipo conta."""
-    niveis = {
-        "basica": (),
-        "intermediaria": ("intermediaria",),
-        "profunda": ("intermediaria", "profunda"),
-    }
-    return sum(
-        1
-        for p in CATALOGO
-        if not p.so_para_naturezas and p.destino == "ficha" and p.nivel in niveis[profundidade]
-    )
+def gerais() -> set[str]:
+    """Perguntas sem natureza que a ficha faz (destino `ficha`)."""
+    return {p.id for p in CATALOGO if not p.so_para_naturezas and p.destino == "ficha"}
 
 
 def test_j9_as_perguntas_removidas_nao_existem():
@@ -49,39 +41,30 @@ def test_j9_as_perguntas_removidas_nao_existem():
     assert not POR_ID.keys() & {"a1", "m1", "i3"}
 
 
-def test_b2_contagem_de_gerais_do_refinamento():
-    """Eram 13 e 32 no protótipo; o README de refinamento de campos deixa 9 e 22."""
-    assert gerais("intermediaria") == 9
-    assert gerais("profunda") == 22
+def test_ca1_as_gerais_da_ficha_sao_as_seis_do_registro():
+    """Decisão do dono do produto (11/12/2026): substitui as 9 e 22 do refinamento de campos."""
+    assert gerais() == set(PERGUNTAS_DO_REGISTRO)
 
 
 @pytest.mark.parametrize("natureza", NATUREZAS)
-def test_b2_basica_nao_exige_nada(natureza):
-    assert obrigatorias(CATALOGO, contexto(natureza, "basica")) == ()
+def test_ca4_toda_profundidade_pede_o_mesmo(natureza):
+    pedidas = {
+        prof: {p.id for p in obrigatorias(CATALOGO, contexto(natureza, prof))}
+        for prof in (*PROFUNDIDADES, None)
+    }
+    opcionais_ = {
+        prof: {p.id for p in opcionais(CATALOGO, contexto(natureza, prof))}
+        for prof in (*PROFUNDIDADES, None)
+    }
+    assert len({frozenset(v) for v in pedidas.values()}) == 1
+    assert len({frozenset(v) for v in opcionais_.values()}) == 1
+    assert pedidas["basica"] <= {"d1", "o2", "i10", "s4"}
+    assert opcionais_["basica"] <= {"o3", "i8"}
 
 
-@pytest.mark.parametrize("natureza", NATUREZAS)
-def test_b3_na_basica_as_tres_de_dependencia_sao_opcionais(natureza):
-    # Dados e analytics dispensa a d3 (README de refinamento de campos, PR 2).
-    esperadas = {"d1", "d2"} if natureza == "dados" else {"d1", "d2", "d3"}
-    assert {p.id for p in opcionais(CATALOGO, contexto(natureza, "basica"))} == esperadas
-
-
-@pytest.mark.parametrize("profundidade", ["intermediaria", "profunda"])
-def test_fora_da_basica_nada_e_opcional(profundidade):
-    assert opcionais(CATALOGO, contexto(profundidade=profundidade)) == ()
-
-
-def test_profunda_inclui_tudo_da_intermediaria():
-    for natureza in NATUREZAS:
-        inter = {p.id for p in obrigatorias(CATALOGO, contexto(natureza, "intermediaria"))}
-        prof = {p.id for p in obrigatorias(CATALOGO, contexto(natureza, "profunda"))}
-        assert inter <= prof
-
-
-def test_produto_de_mercado_ti_pede_todas_as_gerais():
-    ids = {p.id for p in obrigatorias(CATALOGO, contexto())}
-    assert len(ids) == 22
+def test_produto_de_mercado_ti_pede_as_obrigatorias_do_registro():
+    assert {p.id for p in obrigatorias(CATALOGO, contexto())} == {"d1", "o2", "i10", "s4"}
+    assert {p.id for p in opcionais(CATALOGO, contexto())} == {"o3", "i8"}
 
 
 def test_o_motivo_do_seed_e_o_que_a_ficha_mostra():
@@ -99,14 +82,15 @@ def test_em_automacao_dez_gerais_deixam_de_valer_e_entram_as_de_robo():
     assert {"i6", "s7"} <= set(dispensadas)
     ids = {p.id for p in obrigatorias(CATALOGO, ctx)}
     assert not ids & set(dispensadas)
-    assert {"a2", "a4", "a6", "a7"} <= ids
+    # As perguntas de robô (a2, a4, a6, a7) saíram com a 0042: o robô responde o do registro.
+    assert ids == {"d1", "o2", "i10", "s4"} - set(dispensadas)
 
 
 def test_modulo_responde_o_contrato():
     """24/11/2026: antes dispensado; agora pedido, e em branco vale o do sistema principal."""
     ctx = contexto("modulo")
     assert motivo_da_dispensa(POR_ID["o3"], ctx) is None
-    assert "o3" in {p.id for p in obrigatorias(CATALOGO, ctx)}
+    assert "o3" in {p.id for p in opcionais(CATALOGO, ctx)}
 
 
 @pytest.mark.parametrize(
@@ -144,9 +128,10 @@ def test_gestao_isolada_dispensa_e_vem_antes_da_natureza():
     assert motivo_da_dispensa(p, contexto(gestao="ti")) is None
 
 
-def test_ficha_sem_profundidade_nao_exige_nada():
-    assert obrigatorias(CATALOGO, contexto(profundidade=None)) == ()
-    assert opcionais(CATALOGO, contexto(profundidade=None)) == ()
+def test_ca4_ficha_sem_profundidade_pede_o_do_registro():
+    assert {p.id for p in obrigatorias(CATALOGO, contexto(profundidade=None))} == {
+        "d1", "o2", "i10", "s4",
+    }
 
 
 def test_texto_pela_natureza_e_a_dica_da_gestao_vence_a_da_natureza():
@@ -202,7 +187,7 @@ def test_f4_i4_as_24_combinacoes_devolvem_ficha_valida():
         ctx = contexto(natureza, profundidade)
         pedidas = obrigatorias(CATALOGO, ctx)
         assert len({p.id for p in pedidas}) == len(pedidas)
-        assert (profundidade == "basica") == (not pedidas)
+        assert pedidas, "toda natureza responde ao menos o que o registro pede"
         for p in CATALOGO:
             r = resolver(p, ctx)
             assert r.texto

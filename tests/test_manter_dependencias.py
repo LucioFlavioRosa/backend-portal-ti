@@ -16,6 +16,9 @@ from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
 from tests.test_e2e_postgres import URL
 
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
+
 _engine = create_engine(URL, pool_pre_ping=True)
 BASICA = ["nao", "nao", "nao", "nao"]
 INTERMEDIARIA = ["sim", "sim", "nao", "nao"]
@@ -77,6 +80,21 @@ def _dados(origem, destino, **extra):
 
 def _infra(origem, destino):
     return {"tipo": "infra", "origem_id": origem, "destino_id": destino}
+
+
+def _infra_da_varredura(sessao, origem, destino):
+    """Infraestrutura confirmada da varredura: uma das ligações que o Impacto conta."""
+    sessao.add(
+        Dependencia(
+            origem_id=origem["id"],
+            destino_id=destino["id"],
+            tipo="infra",
+            situacao="ativa",
+            fonte="varredura:databricks",
+            declarada_no_ativo=destino["id"],
+        )
+    )
+    sessao.flush()
 
 
 def _pergunta(ficha, pid):
@@ -178,21 +196,13 @@ def test_salvar_aparece_nas_duas_pontas(cliente, csrf, area):
 
 
 def test_ligacao_salva_conta_como_resposta_e_tira_a_pendencia(cliente, csrf, area):
-    # A d2 é da Profunda desde o refinamento de campos (PR 2).
+    # A d1 é obrigatória do registro, em qualquer profundidade.
     a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "nao"])
     b = _ativo(cliente, csrf, area)
-    assert "d2" in {p["chave"] for p in a["pendencias"]}
-    r = _salvar(cliente, csrf, a, ligacoes=[_infra(b["id"], a["id"])])
-    assert "d2" not in {p["chave"] for p in r.json()["pendencias"]}
+    assert "d1" in {p["chave"] for p in a["pendencias"]}
+    r = _salvar(cliente, csrf, a, ligacoes=[_dados(a["id"], b["id"], fluxo="logs", meio="API")])
+    assert "d1" not in {p["chave"] for p in r.json()["pendencias"]}
     assert r.json()["completude"] > a["completude"]
-
-
-def test_d3_na_basica_entra_no_impacto_e_nao_vira_pendencia(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, triagem=BASICA)
-    b = _ativo(cliente, csrf, area)
-    assert "d2" not in {p["chave"] for p in a["pendencias"]}
-    assert _salvar(cliente, csrf, a, ligacoes=[_infra(b["id"], a["id"])]).status_code == 200
-    assert [x["id"] for x in _impacto(cliente, b["id"])["param"]] == [a["id"]]
 
 
 def test_salvar_de_novo_substitui_so_o_que_foi_declarado_aqui(cliente, csrf, area):
@@ -279,21 +289,15 @@ def test_nao_sei_em_dependencia_grava_e_conta(cliente, csrf, area):
     assert "d2" not in {p["chave"] for p in r.json()["pendencias"]}
 
 
-def test_funcoes_declaradas_entram_na_simulacao(cliente, csrf, area):
+def test_funcoes_declaradas_ficam_gravadas_mas_fora_da_simulacao(cliente, csrf, area):
+    """A seção d3 saiu com a 0042: o que foi declarado fica, e o Impacto não o usa."""
     a = _ativo(cliente, csrf, area)
     # Uma função que o próprio ativo não sustenta: a dele (P001) cairia junto e viraria "para".
     funcao = next(f for f in cliente.get("/api/funcoes").json() if f["id"] != "P001")
     r = _salvar(cliente, csrf, a, funcoes_afetadas=[{"funcao_id": funcao["id"], "grau": "degrada"}])
     assert r.status_code == 200, r.text
     assert r.json()["dependencias"]["funcoes_afetadas"][0]["funcao_id"] == funcao["id"]
-    f = next(x for x in _impacto(cliente, a["id"])["funcoes"] if x["id"] == funcao["id"])
-    assert (f["id"], f["nome"], f["estado"], f["declarada"]) == (
-        funcao["id"],
-        funcao["nome"],
-        "degrada",
-        True,
-    )
-    assert f["bloco"] == funcao["bloco"]
+    assert funcao["id"] not in {x["id"] for x in _impacto(cliente, a["id"])["funcoes"]}
 
 
 def test_funcao_inexistente_e_422(cliente, csrf, area):
@@ -367,11 +371,10 @@ def test_gestor_fora_da_torre_nao_salva(cliente, sessao, csrf, area):
 # -- simulação pela API ----------------------------------------------------------
 
 
-def test_simulacao_com_nomes_caminho_e_cobertura(cliente, csrf, area):
+def test_simulacao_com_nomes_caminho_e_cobertura(cliente, csrf, area, sessao):
     provedor = _ativo(cliente, csrf, area)
     robo = _ativo(cliente, csrf, area)
-    r = _salvar(cliente, csrf, robo, ligacoes=[_infra(provedor["id"], robo["id"])])
-    assert r.status_code == 200, r.text
+    _infra_da_varredura(sessao, provedor, robo)
     s = _impacto(cliente, provedor["id"])
     assert s["nome"] == provedor["nome"]
     afetado = s["param"][0]
@@ -387,12 +390,11 @@ def test_simulacao_de_ativo_inexistente_e_404(cliente, csrf):
     assert cliente.get("/api/impacto/00000000-0000-4000-8000-000000000000").status_code == 404
 
 
-def test_simulacao_com_ciclo_pela_api(cliente, csrf, area):
+def test_simulacao_com_ciclo_pela_api(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
     b = _ativo(cliente, csrf, area)
-    a2 = _salvar(cliente, csrf, a, ligacoes=[_infra(a["id"], b["id"])]).json()
-    assert _salvar(cliente, csrf, b, ligacoes=[_infra(b["id"], a["id"])]).status_code == 200
-    assert a2
+    _infra_da_varredura(sessao, a, b)
+    _infra_da_varredura(sessao, b, a)
     assert [x["id"] for x in _impacto(cliente, a["id"])["param"]] == [b["id"]]
 
 
