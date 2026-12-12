@@ -111,7 +111,7 @@ POR_ID_ANTES_DA_0042 = {p.id: p for p in CATALOGO_ANTES_DA_0042}
 
 
 def restaurar_catalogo_antes_da_0042(sessao) -> None:
-    """Devolve à ficha e à restrição as perguntas que a 0042 retirou, só na transação do teste.
+    """Restaura as perguntas retiradas pela 0042 na transação do teste (catálogo antigo, destino).
 
     Para testar um mecanismo (responder, evidência, restrição, derivado, varredura) com as
     perguntas que ele usava, sem depender de quais o produto mantém na ficha. A obrigatoriedade

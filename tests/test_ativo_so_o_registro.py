@@ -107,6 +107,13 @@ def _pendentes(ficha) -> set[str]:
     return {p["chave"] for p in ficha["pendencias"] if p["tipo"] == "pergunta"}
 
 
+def _relida(http, ficha) -> dict:
+    """A ficha lida de novo depois do registro: a pendência não pode ser só da resposta do POST."""
+    r = http.get(f"/api/ativos/{ficha['id']}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 @pytest.mark.parametrize("profundidade", TRIAGENS)
 @pytest.mark.parametrize("criticidade", ["Baixa", "Crítica"])
 def test_ca2_o_registro_completo_nao_deixa_pergunta_pendente(
@@ -127,6 +134,7 @@ def test_ca2_o_registro_completo_nao_deixa_pergunta_pendente(
 
     # A criticidade ainda eleva a profundidade gravada (até a rodada 2); o que se pede não muda.
     assert _pendentes(f) == set()
+    assert _pendentes(_relida(cliente, f)) == set()
 
 
 @pytest.mark.parametrize("falta", ["o2", "i10", "s4"])
@@ -140,6 +148,7 @@ def test_ca2_sem_a_obrigatoria_do_modal_a_pendencia_aparece(cliente, sessao, fal
     )
 
     assert falta in _pendentes(f)
+    assert falta in _pendentes(_relida(cliente, f))
 
 
 def test_ca3_tecnologias_de_base_ficam_fora_da_completude(cliente, sessao):  # noqa: F811
@@ -149,8 +158,9 @@ def test_ca3_tecnologias_de_base_ficam_fora_da_completude(cliente, sessao):  # n
         cliente, csrf, hospedagens=["azure"], respostas_da_ficha=RESPOSTAS_DO_MODAL, sem_dados=True
     )
 
-    assert "tecnologias" not in {p["chave"] for p in f["pendencias"]}
-    assert {c["chave"]: c["situacao"] for c in f["camada_1"]}["tecnologias"] == "na"
+    for ficha in (f, _relida(cliente, f)):
+        assert "tecnologias" not in {p["chave"] for p in ficha["pendencias"]}
+        assert {c["chave"]: c["situacao"] for c in ficha["camada_1"]}["tecnologias"] == "na"
 
 
 def _impacto(http, ativo_id) -> dict:
@@ -163,22 +173,25 @@ def _afetados(impacto) -> set[str]:
     return {x["id"] for chave in ("param", "degradam", "possiveis") for x in impacto[chave]}
 
 
-def test_ca5_o_impacto_ignora_a_infra_declarada_na_ficha(cliente, sessao):  # noqa: F811
+@pytest.mark.parametrize("tipo", ["infra", "para"])
+def test_ca5_o_impacto_ignora_o_declarado_nas_secoes_d2_e_d3(cliente, sessao, tipo):  # noqa: F811
     """A d2 e a d3 saíram: a ligação ainda é aceita e guardada, mas não derruba ninguém."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     a = apoio.registrar(cliente, csrf)
     b = apoio.registrar(cliente, csrf)
+    # infra: a depende de b (fonte ficha:d2); para: b para junto com a... declarado em a (ficha:d3).
+    origem, destino = (b, a) if tipo == "infra" else (a, b)
     r = cliente.put(
         f"/api/ativos/{a['id']}/dependencias",
         json={
             "versao": a["versao"],
-            "ligacoes": [{"tipo": "infra", "origem_id": b["id"], "destino_id": a["id"]}],
+            "ligacoes": [{"tipo": tipo, "origem_id": origem["id"], "destino_id": destino["id"]}],
         },
         headers=csrf,
     )
     assert r.status_code == 200, r.text
 
-    assert a["id"] not in _afetados(_impacto(cliente, b["id"]))
+    assert destino["id"] not in _afetados(_impacto(cliente, origem["id"]))
 
 
 def test_ca5_o_impacto_conta_a_ferramenta_do_registro(cliente, sessao):  # noqa: F811

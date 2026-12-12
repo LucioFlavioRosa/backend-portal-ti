@@ -114,7 +114,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | `test_catalogo_refinado.py` | destinos da §3.2 (desde a 0042, só as seis do registro ficam na ficha); ~~9 gerais na Intermediária e 22 na Profunda~~; retirada e restrita nunca obrigatórias; `pode_ver`; dispensa por quem e a ordem gestão → natureza → quem → hospedagem; ~~i5 e i8 no crítico da Intermediária~~ (a criticidade não muda o que se pede, P89); componente e dados; Sim/Não e evidência |
 | `test_oraculo_do_refinamento.py` | os casos A a F da §10 do README. A, D e F passam; B, C e E ficam `xfail` estrito até a herança do PR 3 |
 | `test_conversoes_do_refinamento.py` | o trecho de conversões da 0020: texto → Sim/Não, i5/i12, c2 → o2, o8; idempotente; o valor anterior em `ativo_auditoria` |
-| `test_perguntas_restritas_e_retiradas.py` | retirada some e a resposta fica; responder retirada é 422; restrita só para os papéis (403 para os outros, inclusive na evidência); histórico esconde a restrita; Sim/Não com complemento; só seis perguntas aceitam evidência; crítico pede i5 e i8 |
+| `test_perguntas_restritas_e_retiradas.py` | retirada some e a resposta fica; responder retirada é 422; restrita só para os papéis (403 para os outros, inclusive na evidência); histórico esconde a restrita; Sim/Não com complemento; só seis perguntas aceitam evidência; ~~crítico pede i5 e i8~~ (desde a P89, a criticidade não muda o que se pede) |
 | `test_derivados.py` (`test_pergunta_retirada_nao_ganha_nem_perde_derivado`) | o derivado não grava nem apaga em pergunta retirada (a c2 derivada que já existe fica) |
 | `test_vocabulario_semeado.py` | a semente bate com `referencias/perguntas.json`, inclusive destino, `restrita_a`, dispensa por quem e texto por natureza |
 
