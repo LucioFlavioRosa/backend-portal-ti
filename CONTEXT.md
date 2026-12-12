@@ -296,6 +296,10 @@ As torres em que um usuário podia escrever. Guardado, sem uso: quem escreve num
 o owner dele ou o superusuário.
 _Evite_: alcance
 
+**Substituir** (nas dependências):
+O que o `PUT` das dependências troca do que a ficha declarou: `tudo` (as ligações dos três tipos, as funções afetadas e as marcas) ou `dados` (só as ligações de dados e a marca "não troca dados").
+_Evite_: escopo (são as torres de quem escreve), parte
+
 ## O Inventário de Agentes de IA
 
 Um módulo à parte: agente de IA **não é ativo**, não tem ficha de ativo, selo nem owner. A

@@ -447,13 +447,13 @@ class FuncaoAfetadaEntrada(BaseModel):
 
 
 class DependenciasEdicao(BaseModel):
-    """O que esta ficha declara: com `escopo` tudo, o que não vier deixa de existir.
+    """O que esta ficha declara: com `substituir` tudo, o que não vier deixa de existir.
 
-    Com `escopo` dados, só as ligações de dados e `sem_dados` são substituídas; o resto fica.
+    Com `substituir` dados, só as ligações de dados e `sem_dados` são trocadas; o resto fica.
     """
 
     versao: int
-    escopo: str = Field(
+    substituir: Literal["tudo", "dados"] = Field(
         default="tudo",
         description=(
             "tudo: substitui as ligações, as funções afetadas e as marcas declaradas nesta ficha. "

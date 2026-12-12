@@ -12,9 +12,9 @@ from app.dominio.dependencias import (
     SEM_DADOS,
     Ligacao,
     Marcas,
-    conferir_escopo,
     conferir_ligacao,
     resumos,
+    tipos_substituidos,
 )
 from app.dominio.erros import RegraViolada
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -660,9 +660,9 @@ def test_resposta_calculada_nao_finge_ser_declarada(cliente, csrf, area):
     assert _pergunta(agora, "d2")["origem"] is None
     assert agora["dependencias"]["sem_infra"] is False
 
-# -- escopo do PUT: só os dados (RF-2) ----------------------------------------------
+# -- substituir só os dados no PUT (RF-2) ----------------------------------------------
 
-RECUSA_DO_ESCOPO = "Com escopo dados, mande só as ligações de dados e a marca sem_dados"
+RECUSA_SO_DADOS = "Com substituir dados, mande só as ligações de dados e a marca sem_dados"
 
 
 @pytest.mark.parametrize(
@@ -675,23 +675,28 @@ RECUSA_DO_ESCOPO = "Com escopo dados, mande só as ligações de dados e a marca
         ({"sem_impacto"}, []),
     ],
 )
-def test_ca249_escopo_dados_recusa_o_que_nao_e_dado(campos, tipos):
-    with pytest.raises(RegraViolada, match=RECUSA_DO_ESCOPO):
-        conferir_escopo("dados", campos, tipos)
+def test_ca249_substituir_dados_recusa_o_que_nao_e_dado(campos, tipos):
+    with pytest.raises(RegraViolada, match=RECUSA_SO_DADOS):
+        tipos_substituidos("dados", campos, tipos)
 
 
-def test_ca249_escopo_dados_aceita_dados_e_sem_dados():
-    conferir_escopo("dados", {"versao", "escopo", "ligacoes", "sem_dados"}, ["dados", "dados"])
+def test_ca249_substituir_dados_troca_so_os_dados():
+    campos = {"versao", "substituir", "ligacoes", "sem_dados"}
+    assert tipos_substituidos("dados", campos, ["dados", "dados"]) == {"dados"}
 
 
-def test_ca249_escopo_tudo_aceita_tudo():
+def test_ca249_substituir_tudo_troca_os_tres_tipos():
     campos = {"ligacoes", "funcoes_afetadas", "sem_dados", "sem_infra", "sem_impacto"}
-    conferir_escopo("tudo", campos, ["dados", "infra", "para"])
+    assert tipos_substituidos("tudo", campos, ["dados", "infra", "para"]) == {
+        "dados",
+        "infra",
+        "para",
+    }
 
 
-def test_ca249_escopo_desconhecido_e_recusado():
-    with pytest.raises(RegraViolada, match="O escopo é tudo ou dados."):
-        conferir_escopo("infra", set(), [])
+def test_ca249_valor_desconhecido_e_recusado():
+    with pytest.raises(RegraViolada, match="Mande substituir tudo ou dados."):
+        tipos_substituidos("infra", set(), [])
 
 
 def _ficha_antiga(cliente, csrf, area, *, marcas: bool):
@@ -705,7 +710,7 @@ def _ficha_antiga(cliente, csrf, area, *, marcas: bool):
         if marcas
         else {
             "ligacoes": [
-                _infra(b["id"], a["id"]),
+                {**_infra(b["id"], a["id"]), "observacao": "Rede da unidade"},
                 {"tipo": "para", "origem_id": a["id"], "destino_id": c["id"], "grau": "degrada"},
                 _dados(a["id"], c["id"]),
             ],
@@ -721,7 +726,17 @@ def _no_banco(sessao, ativo_id) -> dict:
     """O que a ficha declara, lido do banco: ligações por tipo, funções e as respostas d1 a d3."""
     sessao.expire_all()
     ligacoes = sorted(
-        (d.tipo, str(d.origem_id), str(d.destino_id), d.grau, d.fonte)
+        (
+            d.tipo,
+            str(d.origem_id),
+            str(d.destino_id),
+            d.grau,
+            d.fonte,
+            d.fluxo,
+            d.meio,
+            d.situacao,
+            d.observacao,
+        )
         for d in sessao.scalars(
             select(Dependencia).where(Dependencia.declarada_no_ativo == ativo_id)
         )
@@ -732,9 +747,9 @@ def _no_banco(sessao, ativo_id) -> dict:
             select(AtivoImpactoFuncao).where(AtivoImpactoFuncao.ativo_id == ativo_id)
         )
     )
+    linhas = {p: sessao.get(Resposta, (ativo_id, p)) for p in ("d1", "d2", "d3")}
     respostas = {
-        p: (r.valor if (r := sessao.get(Resposta, (ativo_id, p))) else None)
-        for p in ("d1", "d2", "d3")
+        p: (r.valor, r.origem, r.nao_sei, r.versao) if r else None for p, r in linhas.items()
     }
     return {"ligacoes": ligacoes, "funcoes": funcoes, "respostas": respostas}
 
@@ -744,13 +759,15 @@ def _sem_dados(estado: dict) -> dict:
 
 
 @pytest.mark.parametrize("marcas", [False, True], ids=["ligacoes-e-funcoes", "marcas"])
-def test_ca247_escopo_dados_troca_os_dados_e_nao_perde_o_resto(
+def test_ca247_substituir_dados_troca_os_dados_e_nao_perde_o_resto(
     cliente, csrf, area, sessao, marcas
 ):
+    # As marcas e as ligações não convivem (marcar "não depende de infraestrutura" com uma infra
+    # é 422): por isso dois casos, um com as ligações e as funções, outro com as marcas.
     a, b = _ficha_antiga(cliente, csrf, area, marcas=marcas)
     antes = _no_banco(sessao, a["id"])
 
-    r = _salvar(cliente, csrf, a, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    r = _salvar(cliente, csrf, a, substituir="dados", ligacoes=[_dados(b["id"], a["id"])])
     assert r.status_code == 200, r.text
 
     depois = _no_banco(sessao, a["id"])
@@ -758,17 +775,17 @@ def test_ca247_escopo_dados_troca_os_dados_e_nao_perde_o_resto(
     assert {k: depois["respostas"][k] for k in ("d2", "d3")} == {
         k: antes["respostas"][k] for k in ("d2", "d3")
     }
-    assert [x for x in depois["ligacoes"] if x[0] == "dados"] == [
+    assert [x[:5] for x in depois["ligacoes"] if x[0] == "dados"] == [
         ("dados", b["id"], a["id"], None, "ficha:d1")
     ]
 
 
-def test_ca247_escopo_dados_grava_a_marca_sem_dados(cliente, csrf, area, sessao):
+def test_ca247_substituir_dados_grava_a_marca_sem_dados(cliente, csrf, area, sessao):
     a, _ = _ficha_antiga(cliente, csrf, area, marcas=True)
-    r = _salvar(cliente, csrf, a, escopo="dados", sem_dados=True)
+    r = _salvar(cliente, csrf, a, substituir="dados", sem_dados=True)
     assert r.status_code == 200, r.text
     estado = _no_banco(sessao, a["id"])
-    assert estado["respostas"]["d1"] == SEM_DADOS
+    assert estado["respostas"]["d1"][0] == SEM_DADOS
     assert estado["respostas"]["d2"] and estado["respostas"]["d3"]
 
 
@@ -780,32 +797,41 @@ def test_ca247_escopo_dados_grava_a_marca_sem_dados(cliente, csrf, area, sessao)
         {"sem_impacto": True},
     ],
 )
-def test_ca247_escopo_dados_com_campo_do_resto_e_422(cliente, csrf, area, sessao, extra):
+def test_ca247_substituir_dados_com_campo_do_resto_e_422(cliente, csrf, area, sessao, extra):
     a, _ = _ficha_antiga(cliente, csrf, area, marcas=False)
     antes = _no_banco(sessao, a["id"])
-    r = _salvar(cliente, csrf, a, escopo="dados", **extra)
+    r = _salvar(cliente, csrf, a, substituir="dados", **extra)
     assert r.status_code == 422
-    assert RECUSA_DO_ESCOPO in r.text
+    assert RECUSA_SO_DADOS in r.text
     assert _no_banco(sessao, a["id"]) == antes
 
 
-def test_ca247_escopo_dados_com_ligacao_de_infra_e_422(cliente, csrf, area):
+@pytest.mark.parametrize("tipo", ["infra", "para"])
+def test_ca247_substituir_dados_com_ligacao_que_nao_e_dado_e_422(cliente, csrf, area, tipo):
     a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
-    r = _salvar(cliente, csrf, a, escopo="dados", ligacoes=[_infra(b["id"], a["id"])])
+    ligacao = {"tipo": tipo, "origem_id": b["id"], "destino_id": a["id"]}
+    r = _salvar(cliente, csrf, a, substituir="dados", ligacoes=[ligacao])
     assert r.status_code == 422
-    assert RECUSA_DO_ESCOPO in r.text
+    assert RECUSA_SO_DADOS in r.text
 
 
-@pytest.mark.parametrize("escopo", [None, "tudo"])
-def test_ca248_sem_escopo_ou_tudo_substitui_tudo_como_antes(cliente, csrf, area, sessao, escopo):
+def test_ca249_valor_desconhecido_pela_rota_e_422(cliente, csrf, area):
+    a = _ativo(cliente, csrf, area)
+    assert _salvar(cliente, csrf, a, substituir="infra").status_code == 422
+
+
+@pytest.mark.parametrize("substituir", [None, "tudo"])
+def test_ca248_sem_o_campo_ou_tudo_substitui_tudo_como_antes(
+    cliente, csrf, area, sessao, substituir
+):
     a, b = _ficha_antiga(cliente, csrf, area, marcas=False)
     corpo = {"ligacoes": [_dados(b["id"], a["id"])]}
-    if escopo:
-        corpo["escopo"] = escopo
+    if substituir:
+        corpo["substituir"] = substituir
     r = _salvar(cliente, csrf, a, **corpo)
     assert r.status_code == 200, r.text
     estado = _no_banco(sessao, a["id"])
-    assert estado["ligacoes"] == [("dados", b["id"], a["id"], None, "ficha:d1")]
+    assert [x[:5] for x in estado["ligacoes"]] == [("dados", b["id"], a["id"], None, "ficha:d1")]
     assert estado["funcoes"] == []
 
 
@@ -813,7 +839,7 @@ def test_ca250_superusuario_e_responsavel_gravam_so_os_dados(cliente, csrf, area
     a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
     u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
-    a = _salvar(cliente, csrf, a, escopo="dados").json()
+    a = _salvar(cliente, csrf, a, substituir="dados").json()
     a = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
         json={"versao": a["versao"], "responsavel_tecnico_id": str(pessoa.id)},
@@ -821,7 +847,7 @@ def test_ca250_superusuario_e_responsavel_gravam_so_os_dados(cliente, csrf, area
     ).json()
     limpar_todos()
     dono = apoio.entra(cliente, u)
-    r = _salvar(cliente, dono, a, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    r = _salvar(cliente, dono, a, substituir="dados", ligacoes=[_dados(b["id"], a["id"])])
     assert r.status_code == 200, r.text
 
 
@@ -829,14 +855,14 @@ def test_ca250_quem_so_le_e_quem_esta_fora_nao_gravam_os_dados(cliente, csrf, ar
     t = apoio.torre(sessao)
     a = _ativo(cliente, csrf, area, torre_id=t.id)
     leitura = apoio.entra_com_papel(cliente, sessao, "comum")
-    assert _salvar(cliente, leitura, a, escopo="dados").status_code == 403
+    assert _salvar(cliente, leitura, a, substituir="dados").status_code == 403
     alheio = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
-    assert _salvar(cliente, alheio, a, escopo="dados").status_code == 403
+    assert _salvar(cliente, alheio, a, substituir="dados").status_code == 403
 
 
-def test_ca250_versao_desatualizada_com_escopo_dados_e_409(cliente, csrf, area, sessao):
+def test_ca250_versao_desatualizada_com_substituir_dados_e_409(cliente, csrf, area, sessao):
     a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
     antes = _no_banco(sessao, a["id"])
-    r = _salvar(cliente, csrf, a, versao=1, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    r = _salvar(cliente, csrf, a, versao=1, substituir="dados", ligacoes=[_dados(b["id"], a["id"])])
     assert r.status_code == 409
     assert _no_banco(sessao, a["id"]) == antes

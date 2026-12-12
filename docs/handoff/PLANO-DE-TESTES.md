@@ -359,10 +359,10 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 
 | Critério | O que prova | Onde |
 |---|---|---|
-| CA-247 | Ativo com infraestrutura, "para junto", funções afetadas e as duas marcas: `escopo` = `dados` troca as ligações de dados e `sem_dados` e não perde nada do resto (banco comparado antes e depois); campo do resto no corpo, ou ligação `infra`, é 422 e não grava | `test_manter_dependencias.py` |
-| CA-248 | Sem `escopo`, ou com `tudo`, substitui tudo como antes; os testes de dependências e do registro único passam sem alteração | `test_manter_dependencias.py`, `test_registro_unico.py` |
-| CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; escopo desconhecido é recusado | `test_manter_dependencias.py` (`conferir_escopo`) |
-| CA-250 | Com `escopo` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
+| CA-247 | Ativo com infraestrutura, "para junto", funções afetadas e as duas marcas: `substituir` = `dados` troca as ligações de dados e `sem_dados` e não perde nada do resto (banco comparado antes e depois); campo do resto no corpo, ou ligação `infra` ou `para`, é 422 e não grava | `test_manter_dependencias.py` |
+| CA-248 | Sem `substituir`, ou com `tudo`, substitui tudo como antes; os testes de dependências e do registro único passam sem alteração | `test_manter_dependencias.py`, `test_registro_unico.py` |
+| CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; outro valor é recusado, também pela rota | `test_manter_dependencias.py` (`tipos_substituidos`) |
+| CA-250 | Com `substituir` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
 
 ## 4. Critério de pronto
 

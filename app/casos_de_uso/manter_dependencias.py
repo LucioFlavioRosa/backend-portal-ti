@@ -19,9 +19,8 @@ from app.dominio.dependencias import (
     SEM_DADOS_COM_INTEGRACAO,
     SEM_IMPACTO,
     SEM_INFRA,
-    TIPOS,
-    conferir_escopo,
     conferir_ligacao,
+    tipos_substituidos,
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -237,7 +236,7 @@ def gravar_dependencias(
 ) -> None:
     """Confere e grava as ligações declaradas na ficha (dependências, integrações, sem dados).
 
-    Com `escopo` tudo, o conjunto enviado substitui o que a ficha declarava; com `dados`, só as
+    Com `substituir` tudo, o conjunto enviado substitui o que a ficha declarava; com `dados`, só as
     ligações de dados e a marca "sem dados", e o resto fica como está. A ficha fica com quem chama.
 
     Args:
@@ -246,15 +245,16 @@ def gravar_dependencias(
             "sem impacto"; a `versao` não é conferida aqui.
     Raises:
         RegraViolada: ligação inválida, repetida, ativo fora do inventário, marca incoerente ou
-            corpo que o escopo não aceita.
+            corpo que `substituir` não aceita.
     """
-    conferir_escopo(dados.escopo, dados.model_fields_set, [x.tipo for x in dados.ligacoes])
+    trocados = tipos_substituidos(
+        dados.substituir, dados.model_fields_set, [x.tipo for x in dados.ligacoes]
+    )
     _conferir(sessao, a, dados)
     antes = _retrato(sessao, a)
-    tudo = dados.escopo == "tudo"
-    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor, TIPOS if tudo else frozenset({"dados"}))
+    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor, trocados)
     _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
-    if tudo:
+    if dados.substituir == "tudo":
         _aplicar_funcoes(sessao, a, dados)
         _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
         _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)

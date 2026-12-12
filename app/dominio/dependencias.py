@@ -26,13 +26,14 @@ SEM_INTEGRACOES = "Sem integrações"
 SEM_DADOS_COM_INTEGRACAO = "Marque que não troca dados só quando não houver integração."
 
 TIPOS = frozenset({"dados", "infra", "para"})
-#: `tudo` substitui o que a ficha declara; `dados` só as ligações de dados e a marca sem_dados.
-ESCOPOS = frozenset({"tudo", "dados"})
-#: Campos do corpo que o escopo `dados` não aceita: são do que a ficha não pergunta mais (P89).
+#: O que cada valor de `substituir` troca: `tudo`, as ligações dos três tipos (com as funções e as
+#: três marcas); `dados`, só as ligações de dados e a marca sem_dados.
+TIPOS_SUBSTITUIDOS = {"tudo": TIPOS, "dados": frozenset({"dados"})}
+#: Campos que `substituir` = `dados` não aceita: são do que a ficha não pergunta mais (P89).
 CAMPOS_FORA_DOS_DADOS = frozenset({"funcoes_afetadas", "sem_infra", "sem_impacto"})
-ESCOPO_SO_DADOS = (
-    "Com escopo dados, mande só as ligações de dados e a marca sem_dados; para mudar "
-    "infraestrutura, o que para junto ou funções, use escopo tudo."
+SO_DADOS = (
+    "Com substituir dados, mande só as ligações de dados e a marca sem_dados; para mudar "
+    "infraestrutura, o que para junto ou funções, use substituir tudo."
 )
 GRAUS = frozenset({"para", "degrada"})
 FLUXOS = frozenset({"negocio", "identidade", "logs", "arquivos"})
@@ -125,23 +126,30 @@ def _resumo_de_fluxos(dados: Sequence[Ligacao], marcas: Marcas) -> str:
     )
 
 
-def conferir_escopo(escopo: str, campos: Iterable[str], tipos: Iterable[str]) -> None:
-    """Confere o escopo da gravação das dependências (só dados, parcial, substituir tudo).
+def tipos_substituidos(
+    substituir: str, campos: Iterable[str], tipos: Iterable[str]
+) -> frozenset[str]:
+    """Confere o que a gravação substitui e devolve os tipos de ligação trocados (só dados, tudo).
 
     Args:
-        escopo: `tudo` ou `dados`.
+        substituir: `tudo` ou `dados`.
         campos: os campos presentes no corpo, mesmo vazios ou falsos.
         tipos: o tipo de cada ligação do corpo.
+    Returns:
+        Os tipos de ligação declarados na ficha que o corpo substitui; com `tudo`, as funções
+        afetadas e as três marcas também.
     Raises:
-        RegraViolada: escopo desconhecido, ou `dados` com ligação que não é de dados ou com campo
+        RegraViolada: valor desconhecido, ou `dados` com ligação que não é de dados ou com campo
             de infraestrutura, de impacto ou de funções.
     """
-    if escopo not in ESCOPOS:
-        raise RegraViolada("O escopo é tudo ou dados.")
-    if escopo == "dados" and (
-        CAMPOS_FORA_DOS_DADOS & set(campos) or any(t != "dados" for t in tipos)
+    if substituir not in TIPOS_SUBSTITUIDOS:
+        raise RegraViolada("Mande substituir tudo ou dados.")
+    trocados = TIPOS_SUBSTITUIDOS[substituir]
+    if substituir != "tudo" and (
+        CAMPOS_FORA_DOS_DADOS & set(campos) or any(t not in trocados for t in tipos)
     ):
-        raise RegraViolada(ESCOPO_SO_DADOS)
+        raise RegraViolada(SO_DADOS)
+    return trocados
 
 
 def conferir_ligacao(  # noqa: PLR0913
