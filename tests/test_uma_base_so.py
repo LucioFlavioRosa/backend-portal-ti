@@ -378,6 +378,22 @@ def test_base_bate_com_a_ficha_quando_o_suporte_vence_depois_da_aprovacao(
     assert linha["selo"] == "verificar"
 
 
+def test_ca3_a_profunda_aprovada_ha_9_meses_segue_aprovada_na_ficha_e_na_base(
+    cliente, csrf, area, sessao
+):
+    """O prazo do selo é 12 meses para todos (P89): antes, a Profunda vencia em 6."""
+    a = _ativo(cliente, csrf, area)
+    apoio.deixar_aprovavel(cliente, a["id"])
+    assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
+    sessao.get(Ativo, a["id"]).profundidade = "profunda"
+    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).first()
+    z.aprovado_em -= timedelta(days=270)
+    sessao.flush()
+    _comparar(cliente, a)
+    linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == a["id"])
+    assert linha["selo"] == "aprovado"
+
+
 def test_base_bate_com_a_ficha_em_resposta_calculada_das_ligacoes(cliente, csrf, area):
     b = _ativo(cliente, csrf, area)
     a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "sim"])

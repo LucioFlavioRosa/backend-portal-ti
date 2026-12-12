@@ -4,6 +4,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+from sqlalchemy import text
+
 from app.dominio.perguntas import Dispensa, Pergunta, Variante
 
 REFERENCIAS = Path(__file__).resolve().parents[1] / "docs/handoff/referencias"
@@ -115,8 +117,6 @@ def restaurar_catalogo_antes_da_0042(sessao) -> None:
     perguntas que ele usava, sem depender de quais o produto mantém na ficha. A obrigatoriedade
     não volta: ela segue `PERGUNTAS_DO_REGISTRO`.
     """
-    from sqlalchemy import text
-
     sessao.execute(
         text("update pergunta set destino = 'ficha' where id = any(:ids)"),
         {"ids": sorted(FICHA_ANTES_DA_0042)},

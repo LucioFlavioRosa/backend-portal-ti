@@ -182,8 +182,8 @@ def _confirmar_um(
         fonte = d.fonte.removeprefix("varredura:")
         _evento(sessao, a, texto_do_confirmado(fonte, d.varredura_em), autor, alvo=ALVO_DEPENDENCIA)
         d.a_confirmar = False
-        # A ligação de dados vira a da d1 da ficha. A de infraestrutura guarda a fonte da
-        # varredura: a d2 saiu da ficha, e o Impacto conta só o registro e a varredura.
+        # A ligação de dados vira a da d1 da ficha. As outras guardam a fonte da varredura, porque
+        # o Impacto não conta as declaradas nas seções d2 e d3 (P90).
         if d.tipo == "dados":
             d.fonte = FONTE_DA_FICHA_POR_TIPO[d.tipo]
         d.declarada_no_ativo = a.id

@@ -21,6 +21,7 @@ from app.casos_de_uso.consultar_dependencias import (
     saida_de_quem_roda_dentro,
 )
 from app.casos_de_uso.ler_ficha import buscar_ativo
+from app.casos_de_uso.sugestoes_da_varredura import FONTE_DA_FICHA_POR_TIPO
 from app.dominio.impacto import DENTRO, Afetado, Aresta, simular
 from app.esquemas.ativos import (
     AfetadoSaida,
@@ -30,9 +31,9 @@ from app.esquemas.ativos import (
     LigacaoSaida,
 )
 
-#: Ligações declaradas nas seções de infraestrutura (d2) e de impacto (d3) da ficha, que saíram
-#: com a 0042: ficam no banco, mas o Impacto conta só o registro, a d1 e a varredura.
-FONTES_FORA_DO_IMPACTO = ("ficha:d2", "ficha:d3")
+#: Ligações declaradas nas seções de infraestrutura e de impacto da ficha: ficam no banco, mas o
+#: Impacto conta só o registro, a d1 e a varredura (P90).
+FONTES_FORA_DO_IMPACTO = (FONTE_DA_FICHA_POR_TIPO["infra"], FONTE_DA_FICHA_POR_TIPO["para"])
 
 
 def _ligacoes_do_impacto(sessao: Session) -> list[Dependencia]:
@@ -60,9 +61,9 @@ def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
             .where(SituacaoAtivo.conta_na_base, Ativo.tipo == "sistema")
         )
     )
-    # As respostas e as funções afetadas da d2 e da d3 saíram com a 0042: só as ligações contam.
-    infra: set = set()
-    para: set = set()
+    # A cobertura conta só as ligações do Impacto; as respostas d2 e d3 não entram (P90).
+    infra: set[UUID] = set()
+    para: set[UUID] = set()
     for d in arestas:
         if d.a_confirmar:
             continue
@@ -100,8 +101,8 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
         .where(Ativo.situacao != "desativado")
     ):
         funcoes.setdefault(funcao, []).append(str(a))
-    # As funções afetadas declaradas na seção d3 da ficha saíram com a 0042: ficam no banco,
-    # mas a simulação usa só as ligações e as funções que o ativo sustenta.
+    # As funções afetadas declaradas na seção d3 da ficha ficam no banco, mas a simulação usa só
+    # as ligações e as funções que o ativo sustenta (P90).
     r = simular(str(id), arestas, funcoes=funcoes, declaradas={})
 
     nomes = nomes_dos_ativos(sessao, linhas)
