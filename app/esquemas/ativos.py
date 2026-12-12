@@ -447,9 +447,20 @@ class FuncaoAfetadaEntrada(BaseModel):
 
 
 class DependenciasEdicao(BaseModel):
-    """O conjunto inteiro declarado nesta ficha: o que não vier aqui deixa de existir."""
+    """O que esta ficha declara: com `escopo` tudo, o que não vier deixa de existir.
+
+    Com `escopo` dados, só as ligações de dados e `sem_dados` são substituídas; o resto fica.
+    """
 
     versao: int
+    escopo: str = Field(
+        default="tudo",
+        description=(
+            "tudo: substitui as ligações, as funções afetadas e as marcas declaradas nesta ficha. "
+            "dados: substitui só as ligações de dados e sem_dados; recusa infraestrutura, "
+            "o que para junto, funcoes_afetadas, sem_infra e sem_impacto."
+        ),
+    )
     ligacoes: list[LigacaoEntrada] = []
     funcoes_afetadas: list[FuncaoAfetadaEntrada] = []
     sem_dados: bool = False

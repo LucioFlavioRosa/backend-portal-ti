@@ -6,9 +6,16 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_ativos import AtivoAuditoria, Dependencia
+from app.banco.tabelas_ativos import AtivoAuditoria, AtivoImpactoFuncao, Dependencia, Resposta
 from app.configuracao import obter_configuracao
-from app.dominio.dependencias import SEM_DADOS, Ligacao, Marcas, conferir_ligacao, resumos
+from app.dominio.dependencias import (
+    SEM_DADOS,
+    Ligacao,
+    Marcas,
+    conferir_escopo,
+    conferir_ligacao,
+    resumos,
+)
 from app.dominio.erros import RegraViolada
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -652,3 +659,184 @@ def test_resposta_calculada_nao_finge_ser_declarada(cliente, csrf, area):
     assert _pergunta(agora, "d2")["resposta"] == a["nome"]
     assert _pergunta(agora, "d2")["origem"] is None
     assert agora["dependencias"]["sem_infra"] is False
+
+# -- escopo do PUT: só os dados (RF-2) ----------------------------------------------
+
+RECUSA_DO_ESCOPO = "Com escopo dados, mande só as ligações de dados e a marca sem_dados"
+
+
+@pytest.mark.parametrize(
+    ("campos", "tipos"),
+    [
+        ({"ligacoes"}, ["infra"]),
+        ({"ligacoes"}, ["dados", "para"]),
+        ({"funcoes_afetadas"}, []),
+        ({"sem_infra"}, []),
+        ({"sem_impacto"}, []),
+    ],
+)
+def test_ca249_escopo_dados_recusa_o_que_nao_e_dado(campos, tipos):
+    with pytest.raises(RegraViolada, match=RECUSA_DO_ESCOPO):
+        conferir_escopo("dados", campos, tipos)
+
+
+def test_ca249_escopo_dados_aceita_dados_e_sem_dados():
+    conferir_escopo("dados", {"versao", "escopo", "ligacoes", "sem_dados"}, ["dados", "dados"])
+
+
+def test_ca249_escopo_tudo_aceita_tudo():
+    campos = {"ligacoes", "funcoes_afetadas", "sem_dados", "sem_infra", "sem_impacto"}
+    conferir_escopo("tudo", campos, ["dados", "infra", "para"])
+
+
+def test_ca249_escopo_desconhecido_e_recusado():
+    with pytest.raises(RegraViolada, match="O escopo é tudo ou dados."):
+        conferir_escopo("infra", set(), [])
+
+
+def _ficha_antiga(cliente, csrf, area, *, marcas: bool):
+    """Ativo com o que a ficha declarava antes da RF-1: infra, para, funções e as duas marcas."""
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    c = _ativo(cliente, csrf, area)
+    funcao = next(f for f in cliente.get("/api/funcoes").json() if f["id"] != "P001")
+    corpo = (
+        {"sem_infra": True, "sem_impacto": True}
+        if marcas
+        else {
+            "ligacoes": [
+                _infra(b["id"], a["id"]),
+                {"tipo": "para", "origem_id": a["id"], "destino_id": c["id"], "grau": "degrada"},
+                _dados(a["id"], c["id"]),
+            ],
+            "funcoes_afetadas": [{"funcao_id": funcao["id"], "grau": "degrada"}],
+        }
+    )
+    r = _salvar(cliente, csrf, a, **corpo)
+    assert r.status_code == 200, r.text
+    return r.json(), b
+
+
+def _no_banco(sessao, ativo_id) -> dict:
+    """O que a ficha declara, lido do banco: ligações por tipo, funções e as respostas d1 a d3."""
+    sessao.expire_all()
+    ligacoes = sorted(
+        (d.tipo, str(d.origem_id), str(d.destino_id), d.grau, d.fonte)
+        for d in sessao.scalars(
+            select(Dependencia).where(Dependencia.declarada_no_ativo == ativo_id)
+        )
+    )
+    funcoes = sorted(
+        (f.funcao_id, f.grau)
+        for f in sessao.scalars(
+            select(AtivoImpactoFuncao).where(AtivoImpactoFuncao.ativo_id == ativo_id)
+        )
+    )
+    respostas = {
+        p: (r.valor if (r := sessao.get(Resposta, (ativo_id, p))) else None)
+        for p in ("d1", "d2", "d3")
+    }
+    return {"ligacoes": ligacoes, "funcoes": funcoes, "respostas": respostas}
+
+
+def _sem_dados(estado: dict) -> dict:
+    return {**estado, "ligacoes": [x for x in estado["ligacoes"] if x[0] != "dados"]}
+
+
+@pytest.mark.parametrize("marcas", [False, True], ids=["ligacoes-e-funcoes", "marcas"])
+def test_ca247_escopo_dados_troca_os_dados_e_nao_perde_o_resto(
+    cliente, csrf, area, sessao, marcas
+):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=marcas)
+    antes = _no_banco(sessao, a["id"])
+
+    r = _salvar(cliente, csrf, a, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    assert r.status_code == 200, r.text
+
+    depois = _no_banco(sessao, a["id"])
+    assert _sem_dados(depois) | {"respostas": None} == _sem_dados(antes) | {"respostas": None}
+    assert {k: depois["respostas"][k] for k in ("d2", "d3")} == {
+        k: antes["respostas"][k] for k in ("d2", "d3")
+    }
+    assert [x for x in depois["ligacoes"] if x[0] == "dados"] == [
+        ("dados", b["id"], a["id"], None, "ficha:d1")
+    ]
+
+
+def test_ca247_escopo_dados_grava_a_marca_sem_dados(cliente, csrf, area, sessao):
+    a, _ = _ficha_antiga(cliente, csrf, area, marcas=True)
+    r = _salvar(cliente, csrf, a, escopo="dados", sem_dados=True)
+    assert r.status_code == 200, r.text
+    estado = _no_banco(sessao, a["id"])
+    assert estado["respostas"]["d1"] == SEM_DADOS
+    assert estado["respostas"]["d2"] and estado["respostas"]["d3"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"funcoes_afetadas": []},
+        {"sem_infra": False},
+        {"sem_impacto": True},
+    ],
+)
+def test_ca247_escopo_dados_com_campo_do_resto_e_422(cliente, csrf, area, sessao, extra):
+    a, _ = _ficha_antiga(cliente, csrf, area, marcas=False)
+    antes = _no_banco(sessao, a["id"])
+    r = _salvar(cliente, csrf, a, escopo="dados", **extra)
+    assert r.status_code == 422
+    assert RECUSA_DO_ESCOPO in r.text
+    assert _no_banco(sessao, a["id"]) == antes
+
+
+def test_ca247_escopo_dados_com_ligacao_de_infra_e_422(cliente, csrf, area):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
+    r = _salvar(cliente, csrf, a, escopo="dados", ligacoes=[_infra(b["id"], a["id"])])
+    assert r.status_code == 422
+    assert RECUSA_DO_ESCOPO in r.text
+
+
+@pytest.mark.parametrize("escopo", [None, "tudo"])
+def test_ca248_sem_escopo_ou_tudo_substitui_tudo_como_antes(cliente, csrf, area, sessao, escopo):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=False)
+    corpo = {"ligacoes": [_dados(b["id"], a["id"])]}
+    if escopo:
+        corpo["escopo"] = escopo
+    r = _salvar(cliente, csrf, a, **corpo)
+    assert r.status_code == 200, r.text
+    estado = _no_banco(sessao, a["id"])
+    assert estado["ligacoes"] == [("dados", b["id"], a["id"], None, "ficha:d1")]
+    assert estado["funcoes"] == []
+
+
+def test_ca250_superusuario_e_responsavel_gravam_so_os_dados(cliente, csrf, area, sessao):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
+    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+    a = _salvar(cliente, csrf, a, escopo="dados").json()
+    a = cliente.patch(
+        f"/api/ativos/{a['id']}/paisagem",
+        json={"versao": a["versao"], "responsavel_tecnico_id": str(pessoa.id)},
+        headers=csrf,
+    ).json()
+    limpar_todos()
+    dono = apoio.entra(cliente, u)
+    r = _salvar(cliente, dono, a, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    assert r.status_code == 200, r.text
+
+
+def test_ca250_quem_so_le_e_quem_esta_fora_nao_gravam_os_dados(cliente, csrf, area, sessao):
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
+    leitura = apoio.entra_com_papel(cliente, sessao, "comum")
+    assert _salvar(cliente, leitura, a, escopo="dados").status_code == 403
+    alheio = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
+    assert _salvar(cliente, alheio, a, escopo="dados").status_code == 403
+
+
+def test_ca250_versao_desatualizada_com_escopo_dados_e_409(cliente, csrf, area, sessao):
+    a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
+    antes = _no_banco(sessao, a["id"])
+    r = _salvar(cliente, csrf, a, versao=1, escopo="dados", ligacoes=[_dados(b["id"], a["id"])])
+    assert r.status_code == 409
+    assert _no_banco(sessao, a["id"]) == antes

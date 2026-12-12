@@ -539,6 +539,15 @@ Mais:
 - **destino fora do inventário** é aceito como texto (`externo`), sem virar
   ativo.
 
+**Gravar só os dados** (RF-2, 12/12/2026). O `PUT /dependencias` substitui o que a ficha declarou.
+Com `escopo` = `tudo` (o padrão), entram as ligações dos três tipos, as funções afetadas e as marcas
+"não troca dados", "não depende de infraestrutura" e "nada para junto". Com `escopo` = `dados`,
+substitui só as ligações `dados` declaradas no ativo e a marca "não troca dados" (d1). As ligações
+`infra` e `para`, as funções afetadas e as respostas d2 e d3 ficam como estão. Se o corpo trouxer
+ligação `infra` ou `para`, ou os campos `funcoes_afetadas`, `sem_infra` ou `sem_impacto` (mesmo
+vazios ou falsos), a resposta é 422. A regra fica em `dominio.dependencias.conferir_escopo`. A ficha
+usa `dados` desde que deixou de perguntar a d2 e a d3 (P89); o registro único usa `tudo`.
+
 ### 7.2 Ligações que nascem de outra resposta
 
 Estas ligações levam `fonte = resposta:<pergunta>` e são recalculadas quando a

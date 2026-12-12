@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
@@ -26,6 +26,14 @@ SEM_INTEGRACOES = "Sem integrações"
 SEM_DADOS_COM_INTEGRACAO = "Marque que não troca dados só quando não houver integração."
 
 TIPOS = frozenset({"dados", "infra", "para"})
+#: `tudo` substitui o que a ficha declara; `dados` só as ligações de dados e a marca sem_dados.
+ESCOPOS = frozenset({"tudo", "dados"})
+#: Campos do corpo que o escopo `dados` não aceita: são do que a ficha não pergunta mais (P89).
+CAMPOS_FORA_DOS_DADOS = frozenset({"funcoes_afetadas", "sem_infra", "sem_impacto"})
+ESCOPO_SO_DADOS = (
+    "Com escopo dados, mande só as ligações de dados e a marca sem_dados; para mudar "
+    "infraestrutura, o que para junto ou funções, use escopo tudo."
+)
 GRAUS = frozenset({"para", "degrada"})
 FLUXOS = frozenset({"negocio", "identidade", "logs", "arquivos"})
 SITUACOES = frozenset({"ativa", "planejada"})
@@ -115,6 +123,25 @@ def _resumo_de_fluxos(dados: Sequence[Ligacao], marcas: Marcas) -> str:
     return f"{prontas} de {len(dados)} " + (
         "integrações detalhadas" if len(dados) > 1 else "integração detalhada"
     )
+
+
+def conferir_escopo(escopo: str, campos: Iterable[str], tipos: Iterable[str]) -> None:
+    """Confere o escopo da gravação das dependências (só dados, parcial, substituir tudo).
+
+    Args:
+        escopo: `tudo` ou `dados`.
+        campos: os campos presentes no corpo, mesmo vazios ou falsos.
+        tipos: o tipo de cada ligação do corpo.
+    Raises:
+        RegraViolada: escopo desconhecido, ou `dados` com ligação que não é de dados ou com campo
+            de infraestrutura, de impacto ou de funções.
+    """
+    if escopo not in ESCOPOS:
+        raise RegraViolada("O escopo é tudo ou dados.")
+    if escopo == "dados" and (
+        CAMPOS_FORA_DOS_DADOS & set(campos) or any(t != "dados" for t in tipos)
+    ):
+        raise RegraViolada(ESCOPO_SO_DADOS)
 
 
 def conferir_ligacao(  # noqa: PLR0913

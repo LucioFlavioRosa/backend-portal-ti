@@ -355,6 +355,15 @@ Os testes de mecanismo (responder, evidência, restrição, derivado, varredura)
 `catalogo_antes_da_0042` (`tests/conftest.py`), que devolve à ficha, só na transação do teste,
 as perguntas que eles usavam; a obrigatoriedade não volta.
 
+### 3.19 PUT das dependências só com os dados (RF-2)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-247 | Ativo com infraestrutura, "para junto", funções afetadas e as duas marcas: `escopo` = `dados` troca as ligações de dados e `sem_dados` e não perde nada do resto (banco comparado antes e depois); campo do resto no corpo, ou ligação `infra`, é 422 e não grava | `test_manter_dependencias.py` |
+| CA-248 | Sem `escopo`, ou com `tudo`, substitui tudo como antes; os testes de dependências e do registro único passam sem alteração | `test_manter_dependencias.py`, `test_registro_unico.py` |
+| CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; escopo desconhecido é recusado | `test_manter_dependencias.py` (`conferir_escopo`) |
+| CA-250 | Com `escopo` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

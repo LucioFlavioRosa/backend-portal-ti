@@ -19,6 +19,8 @@ from app.dominio.dependencias import (
     SEM_DADOS_COM_INTEGRACAO,
     SEM_IMPACTO,
     SEM_INFRA,
+    TIPOS,
+    conferir_escopo,
     conferir_ligacao,
 )
 from app.dominio.erros import RegraViolada
@@ -84,7 +86,11 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
 
 
 def _aplicar_ligacoes(
-    sessao: Session, a: Ativo, ligacoes: list[LigacaoEntrada], autor: UsuarioAtual
+    sessao: Session,
+    a: Ativo,
+    ligacoes: list[LigacaoEntrada],
+    autor: UsuarioAtual,
+    tipos: frozenset[str],
 ) -> None:
     atuais = {
         _chave(d): d
@@ -95,7 +101,11 @@ def _aplicar_ligacoes(
         )
     }
     def e_daqui(d: Dependencia) -> bool:
-        return d.declarada_no_ativo == a.id and d.fonte.startswith(PREFIXO_DA_FICHA)
+        return (
+            d.declarada_no_ativo == a.id
+            and d.fonte.startswith(PREFIXO_DA_FICHA)
+            and d.tipo in tipos
+        )
 
     desejadas = {_chave(x) for x in ligacoes}
     for chave, d in atuais.items():
@@ -227,22 +237,27 @@ def gravar_dependencias(
 ) -> None:
     """Confere e grava as ligações declaradas na ficha (dependências, integrações, sem dados).
 
-    O conjunto enviado substitui o que a ficha declarava; a ficha fica com quem chama.
+    Com `escopo` tudo, o conjunto enviado substitui o que a ficha declarava; com `dados`, só as
+    ligações de dados e a marca "sem dados", e o resto fica como está. A ficha fica com quem chama.
 
     Args:
         a: o ativo, com a linha travada, a permissão de editar a ficha e a versão já conferidas.
         dados: as ligações, as funções afetadas e as marcas "sem dados", "sem infra" e
             "sem impacto"; a `versao` não é conferida aqui.
     Raises:
-        RegraViolada: ligação inválida, repetida, ativo fora do inventário ou marca incoerente.
+        RegraViolada: ligação inválida, repetida, ativo fora do inventário, marca incoerente ou
+            corpo que o escopo não aceita.
     """
+    conferir_escopo(dados.escopo, dados.model_fields_set, [x.tipo for x in dados.ligacoes])
     _conferir(sessao, a, dados)
     antes = _retrato(sessao, a)
-    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor)
-    _aplicar_funcoes(sessao, a, dados)
+    tudo = dados.escopo == "tudo"
+    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor, TIPOS if tudo else frozenset({"dados"}))
     _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
-    _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
-    _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
+    if tudo:
+        _aplicar_funcoes(sessao, a, dados)
+        _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
+        _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
     carimbar(a)
     sessao.flush()
     if _retrato(sessao, a) != antes:
