@@ -397,7 +397,7 @@ class EvidenciaSaida(BaseModel):
 
 
 class VersaoDaDocumentacao(BaseModel):
-    """Uma versão da documentação do ativo na ficha (link, arquivo, manual, versão anterior)."""
+    """Descreve uma versão da documentação na ficha (link, arquivo, manual, versão anterior)."""
 
     numero: int = Field(description="1, 2, 3... por ativo; a de número mais alto é a atual.")
     tipo: Literal["link", "arquivo"]
@@ -412,14 +412,17 @@ class VersaoDaDocumentacao(BaseModel):
 
 
 class DocumentacaoDoAtivo(BaseModel):
-    """A documentação do ativo (i10): a versão atual e as anteriores, da mais nova à mais velha."""
+    """Mostra a documentação do ativo, atual e anteriores (i10, manual, versões, histórico).
+
+    As anteriores vêm da mais nova à mais velha.
+    """
 
     atual: VersaoDaDocumentacao | None = Field(description="Nula enquanto não há versão.")
     anteriores: list[VersaoDaDocumentacao]
 
 
 class DocumentacaoLinkEntrada(BaseModel):
-    """Uma versão nova da documentação por link (atualizar documentação, URL, wiki)."""
+    """Pede uma versão nova da documentação por link (atualizar documentação, URL, wiki)."""
 
     url: str = Field(description="http(s), até 2048 caracteres, sem usuário nem senha.")
     versao_atual: int = Field(

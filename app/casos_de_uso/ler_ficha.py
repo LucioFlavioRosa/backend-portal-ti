@@ -51,6 +51,7 @@ from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO
 from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
+from app.dominio.links import sem_credenciais
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
@@ -139,6 +140,8 @@ def buscar_ativo(sessao: Session, id: UUID, *, trava: bool = False) -> Ativo:
 def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtivo:
     """Lê as versões da documentação do ativo (i10, manual, link, arquivo, versões anteriores).
 
+    O link sai sem usuário nem senha embutidos; o gravado fica como está.
+
     Returns:
         A versão de número mais alto como atual, e as outras da mais nova à mais velha.
     """
@@ -153,7 +156,7 @@ def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtiv
         VersaoDaDocumentacao(
             numero=v.numero,
             tipo=v.tipo,
-            url=v.url,
+            url=sem_credenciais(v.url) if v.url else None,
             evidencia_id=v.evidencia_id,
             nome=nome_do_arquivo,
             enviada_por=quem,
@@ -407,7 +410,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
-    documentacao = {PERGUNTA_DA_DOCUMENTACAO: documentacao_do_ativo(sessao, a.id)}
+    documentacao = documentacao_do_ativo(sessao, a.id)
     # A sugestão da varredura não conta como resposta (§15.2): fica fora das marcas, das
     # respondidas e das divergências até uma pessoa confirmar.
     confirmadas = {pid: r for pid, r in respostas.items() if r.origem != ORIGEM_DA_VARREDURA}
@@ -534,7 +537,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
-            documentacao=documentacao.get(p.id),
+            documentacao=documentacao if p.id == PERGUNTA_DA_DOCUMENTACAO else None,
             complemento=gravada.complemento if tem_valor else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
@@ -566,7 +569,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
             # A documentação é do próprio ativo: a herança é só da resposta.
-            documentacao=documentacao.get(p.id),
+            documentacao=documentacao if p.id == PERGUNTA_DA_DOCUMENTACAO else None,
             complemento=do_pai_p.complemento if tem else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,

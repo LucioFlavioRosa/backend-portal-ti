@@ -8,6 +8,7 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     LargeBinary,
     SmallInteger,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -236,9 +238,20 @@ class Evidencia(Tabela):
 
 
 class DocumentacaoVersao(Tabela):
-    """Uma versão da documentação do ativo (i10): um link ou um arquivo (migration 0045)."""
+    """Guarda uma versão da documentação do ativo (i10, link, arquivo, manual, histórico)."""
 
     __tablename__ = "documentacao_versao"
+    #: As mesmas do DDL, com os nomes que o Postgres deu: o número único é o que o caso de
+    #: uso traduz em 409.
+    __table_args__ = (
+        UniqueConstraint("ativo_id", "numero", name="documentacao_versao_numero_unico"),
+        CheckConstraint("numero >= 1", name="documentacao_versao_numero_check"),
+        CheckConstraint(
+            "(tipo = 'link' and url is not null and evidencia_id is null) "
+            "or (tipo = 'arquivo' and evidencia_id is not null and url is null)",
+            name="documentacao_versao_coerente",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))

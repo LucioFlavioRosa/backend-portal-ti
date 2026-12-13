@@ -133,6 +133,26 @@ def test_ca274_link_novo_cria_a_versao_seguinte_e_a_ficha_mostra(cliente, sessao
     assert len(eventos) == 2
 
 
+def test_ca275_link_antigo_com_credencial_sai_sem_ela(cliente, sessao, ficha):  # noqa: F811
+    """A 0046 pode ter levado um link com usuário e senha: o gravado fica, a leitura corta."""
+    sessao.execute(
+        text(
+            "insert into documentacao_versao (ativo_id, numero, tipo, url) "
+            "values (:a, 1, 'link', 'https://u:p@host/x')"
+        ),
+        {"a": ficha["id"]},
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _i10(cliente, ficha["id"])["documentacao"]["atual"]["url"] == "https://host/x"
+    r = _documentar(cliente, csrf, ficha["id"], "https://wiki/v2", 1)
+    assert r.json()["anteriores"][0]["url"] == "https://host/x"
+    gravado = sessao.scalar(
+        text("select url from documentacao_versao where ativo_id = :a and numero = 1"),
+        {"a": ficha["id"]},
+    )
+    assert gravado == "https://u:p@host/x"
+
+
 def test_ca274_versao_atual_desatualizada_da_409(cliente, sessao, ficha):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0).status_code == 201

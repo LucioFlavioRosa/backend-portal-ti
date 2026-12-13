@@ -155,7 +155,11 @@ def exigir_o_que_o_registro_pergunta(sessao: Session, dados: RegistroDeAtivo) ->
 
 
 def _link_da_documentacao(dados: RegistroDeAtivo) -> str | None:
-    """Confere o `documentacao_link` contra a i10 do mesmo registro; None sem link."""
+    """Confere o link da documentação contra a i10 do registro (documentacao_link, Sim, cadastro).
+
+    Returns:
+        O link conferido, ou None sem link.
+    """
     i10 = next(
         (r for r in dados.respostas_da_ficha if r.pergunta_id == PERGUNTA_DA_DOCUMENTACAO), None
     )

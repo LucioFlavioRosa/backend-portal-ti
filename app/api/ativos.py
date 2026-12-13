@@ -234,7 +234,7 @@ def _recebido(arquivo: UploadFile) -> anexar_evidencia.ArquivoRecebido:
 def documentar_por_link(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: DocumentacaoLinkEntrada
 ) -> DocumentacaoDoAtivo:
-    """Cria a versão seguinte da documentação do ativo com um link (atualizar documentação)."""
+    """Cria a versão seguinte da documentação com um link (atualizar documentação, URL, wiki)."""
     return documentacao.registrar_link(sessao, id, dados.url, dados.versao_atual, usuario)
 
 
