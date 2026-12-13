@@ -278,6 +278,81 @@ def test_ca274_o_envio_da_documentacao_tem_o_tratamento_de_arquivo():
     assert not _fora_do_limite_de_corpo(link)
 
 
+def test_ca274_o_anexo_generico_recusa_a_i10(cliente, sessao, ficha):  # noqa: F811
+    """Nenhum arquivo da i10 fica fora das versões."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        f"/api/ativos/{ficha['id']}/evidencias",
+        data={"pergunta_id": "i10"},
+        files={"arquivo": ("manual.pdf", PDF, "application/pdf")},
+        headers=csrf,
+    )
+    assert r.status_code == 422
+    assert "Atualizar documentação" in r.json()["detalhe"]
+
+
+def _guardar_e_depois(monkeypatch, depois):
+    """Guarda de verdade no Blob e roda `depois`, como se outro pedido entrasse no meio."""
+    original = blob.guardar
+
+    def guardar(caminho, dados, tipo):
+        original(caminho, dados, tipo)
+        depois()
+
+    monkeypatch.setattr(blob, "guardar", guardar)
+
+
+def _guardados(ativo_id):
+    return blob.listar(f"ativos/{ativo_id}/")
+
+
+@precisa_do_azurite
+def test_ca274_conflito_depois_do_envio_apaga_o_arquivo(
+    cliente, sessao, ficha, blob_ligado, monkeypatch  # noqa: F811
+):
+    inserir = text(
+        "insert into documentacao_versao (ativo_id, numero, tipo, url) "
+        "values (:a, 1, 'link', 'https://wiki/outro')"
+    )
+    _guardar_e_depois(monkeypatch, lambda: sessao.execute(inserir, {"a": ficha["id"]}))
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _enviar(cliente, csrf, ficha["id"], 0)
+    assert r.status_code == 409, r.text
+    assert _guardados(ficha["id"]) == []
+    total = sessao.scalar(
+        select(func.count()).select_from(Evidencia).where(Evidencia.ativo_id == ficha["id"])
+    )
+    assert total == 0
+
+
+@precisa_do_azurite
+def test_ca274_perder_a_edicao_durante_o_envio_da_403_e_apaga_o_arquivo(
+    cliente, sessao, ficha, blob_ligado, monkeypatch  # noqa: F811
+):
+    conta = apoio.owner(sessao, ficha["id"])
+    outra = apoio.pessoa(sessao)
+    trocar = text("update ativo set responsavel_tecnico_id = :p where id = :a")
+    _guardar_e_depois(
+        monkeypatch, lambda: sessao.execute(trocar, {"p": outra.id, "a": ficha["id"]})
+    )
+    csrf = apoio.entra(cliente, conta)
+    r = _enviar(cliente, csrf, ficha["id"], 0)
+    assert r.status_code == 403, r.text
+    assert _guardados(ficha["id"]) == []
+
+
+def test_ca274_numero_repetido_no_banco_vira_409(cliente, sessao, ficha, monkeypatch):  # noqa: F811
+    """A unique fecha a corrida que a trava deixasse passar: a mesma frase do 409."""
+    from app.casos_de_uso import registrar_versao_da_documentacao as caso
+
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0).status_code == 201
+    monkeypatch.setattr(caso, "numero_da_versao_atual", lambda _s, _a: 0)
+    r = _documentar(cliente, csrf, ficha["id"], "https://wiki/v2", 0)
+    assert r.status_code == 409, r.text
+    assert "Recarregue a ficha" in r.json()["detalhe"]
+
+
 def test_ca274_leitor_e_anonimo_nao_enviam_arquivo(cliente, sessao, ficha):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _enviar(cliente, csrf, ficha["id"], 0).status_code == 403

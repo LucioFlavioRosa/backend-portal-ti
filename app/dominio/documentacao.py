@@ -25,6 +25,21 @@ LINK_SO_COM_SIM = (
 )
 
 
+DOCUMENTACAO_PELAS_VERSOES = (
+    'A documentação se envia por "Atualizar documentação", que guarda as versões.'
+)
+
+
+def exigir_anexo_fora_da_documentacao(pergunta_id: str) -> None:
+    """Recusa o anexo avulso na i10, que se documenta por versões (evidência, upload, arquivo).
+
+    Raises:
+        RegraViolada: a pergunta é a da documentação.
+    """
+    if pergunta_id == PERGUNTA_DA_DOCUMENTACAO:
+        raise RegraViolada(DOCUMENTACAO_PELAS_VERSOES)
+
+
 def conferir_link(url: str) -> str:
     """Confere o link da documentação (URL, endereço, manual, wiki): http(s), tamanho, sem senha.
 
