@@ -397,7 +397,10 @@ A dispensa devolve o **motivo**, em texto.
   versões: a ficha mostra a atual só com "Sim". O link antigo da 0024 continua no
   complemento (nenhuma resposta o apaga), e a 0046 o transformou em versão, com os arquivos
   já anexados à i10, em ordem de data. O complemento da i10 continua fechado em
-  `PUT /respostas` (422): o link novo entra só pelas rotas da documentação.
+  `PUT /respostas` (422): o link novo entra só pelas rotas da documentação. Pelo mesmo
+  motivo, o anexo avulso (`POST .../evidencias`) recusa a i10 (422): nenhum arquivo da i10
+  fica fora das versões. O link mostrado nunca traz usuário nem senha embutidos (o link
+  antigo pode tê-los; o gravado fica, a leitura os corta), e o link novo com eles é recusado.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
