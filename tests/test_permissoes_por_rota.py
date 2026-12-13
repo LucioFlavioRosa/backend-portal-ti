@@ -1,12 +1,13 @@
-"""I8: a matriz inteira de `API.md` × perfis (superusuário, comum e owner do ativo).
+"""I8: a matriz inteira de `API.md` × perfis (superusuário, Owner, comum e Owner do ativo).
 
 Três conferências:
 
 1. toda rota do app está na matriz, e a matriz não tem rota que o app não tenha;
 2. a bandeira que o código cobra na dependência é a da matriz;
 3. cada perfil chama as rotas de verdade e leva 403 exatamente onde a matriz diz; nas
-   rotas de um ativo, o superusuário, o owner daquele ativo, o owner de outro ativo, o
-   comum, o responsável sem conta e o homônimo.
+   rotas de um ativo, o superusuário, o Owner daquele ativo, o Owner de outro ativo, os
+   responsáveis com conta, o Owner do registro sem o perfil, o comum, o Owner sem conta e
+   o homônimo (CA-279).
 
 O selo tem o aprovador como regra e o teste fica no fim deste arquivo e em `test_selo.py`.
 """
@@ -37,6 +38,8 @@ from tests.test_camada_1 import _cache_limpo, sessao
 
 PERFIS: dict[str, set[str]] = {
     "superusuario": set(BANDEIRAS),
+    # CA-278: o perfil da 0047.
+    "owner": {"le_inventario", "registra_ativo", "edita_ficha_propria"},
     "comum": {"le_inventario"},
 }
 PAPEIS_ANTIGOS = {
@@ -53,9 +56,9 @@ PAPEIS_ANTIGOS = {
 
 PUBLICO = "publico"
 LOGADO = "logado"
-#: Superusuário ou owner daquele ativo (`politica.pode_editar_ficha`).
+#: Superusuário ou o Owner daquele ativo (`politica.pode_editar_ficha`).
 EDICAO = "edicao"
-#: Superusuário ou owner de algum ativo (`registrar_ativo.pode_registrar`).
+#: Superusuário ou perfil Owner (`registrar_ativo.pode_registrar`).
 REGISTRA = "registra"
 APROVADOR = "aprovador"
 
@@ -71,6 +74,11 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("PUT", "/api/acessos/{id}"): "administra_acessos",
     ("PATCH", "/api/acessos/{id}/situacao"): "administra_acessos",
     ("GET", "/api/acessos/{id}/historico"): "administra_acessos",
+    # CA-282: a transição para o perfil Owner.
+    ("GET", "/api/acessos/sugestoes-de-owner"): "administra_acessos",
+    ("PUT", "/api/acessos/{id}/ativos-do-owner"): "administra_acessos",
+    # A lista de Owners do registro e da paisagem: quem registra.
+    ("GET", "/api/pessoas/owners"): REGISTRA,
     ("GET", "/api/dicionarios"): "le_inventario",
     ("GET", "/api/perguntas"): "le_inventario",
     ("GET", "/api/funcoes"): "le_inventario",
@@ -183,6 +191,7 @@ MATRIZ: dict[tuple[str, str], str] = {
 CORPOS: dict[tuple[str, str], dict] = {
     ("PUT", "/api/acessos/{id}"): {"papel": "comum", "versao_vista": None},
     ("PATCH", "/api/acessos/{id}/situacao"): {"ativo": True},
+    ("PUT", "/api/acessos/{id}/ativos-do-owner"): {"ativo_ids": [str(uuid4())]},
     ("POST", "/api/acessos/do-diretorio"): {"oid": "fora-do-grupo"},
 }
 
@@ -317,15 +326,21 @@ def _motivo_esperado(regra: str, papel: str | None) -> str:
     return f"permissão {regra}"
 
 
-# -- 3: as rotas de um ativo, com owner de verdade -------------------------------------
+# -- 3: as rotas de um ativo, com Owner de verdade (CA-279) ----------------------------
 
-#: Quem altera o ativo: o superusuário e os dois owners (técnico e de negócio).
-PODEM = {"superusuario", "owner_tecnico", "owner_de_negocio"}
+#: Quem altera o ativo: o superusuário e o Owner do ativo com o perfil Owner.
+PODEM = {"superusuario", "owner_do_ativo"}
+#: Quem pede sem o perfil Owner; os outros casos pedem com ele.
+SEM_PERFIL_DE_OWNER = {"comum", "owner_do_registro_sem_perfil"}
 CASOS = [
     *sorted(PODEM),
     "owner_de_outro_ativo",
+    # Os responsáveis são só informação, mesmo com o perfil Owner.
+    "tecnico_com_conta",
+    "negocio_com_conta",
+    "owner_do_registro_sem_perfil",
     "comum",
-    "responsavel_sem_conta",
+    "owner_sem_conta",
     "homonimo",
 ]
 #: rota -> (método, sufixo). Corpos válidos: a autorização do caso de uso vem depois do
@@ -398,48 +413,45 @@ def _corpo(rota: str, versao: int, quem: str) -> dict | None:
 
 
 def _cenario(cliente, sessao, caso: str):
-    """Um ativo com os dois owners e quem pede, conforme o caso. Devolve a ficha e quem."""
+    """Um ativo com Owner e responsáveis, e quem pede, conforme o caso. Devolve a ficha e quem."""
+    from app.banco.tabelas_ativos import Ativo
+
     su = apoio.usuario_com_papel(sessao, "superusuario")
     admin = apoio.entra(cliente, su)
-    tecnico = apoio.usuario_com_papel(sessao, "comum")
-    negocio = apoio.usuario_com_papel(sessao, "comum")
-    quem = apoio.usuario_com_papel(sessao, "comum")
+    dono = apoio.usuario_com_papel(sessao, "owner")
+    tecnico = apoio.usuario_com_papel(sessao, "owner")
+    negocio = apoio.usuario_com_papel(sessao, "owner")
+    quem = apoio.usuario_com_papel(
+        sessao, "comum" if caso in SEM_PERFIL_DE_OWNER else "owner"
+    )
     quem.nome = f"Fulano {uuid4().hex[:6]}"
     sessao.flush()
-    p_tecnico = apoio.pessoa(sessao, usuario=tecnico)
-    p_negocio = apoio.pessoa(sessao, usuario=negocio)
-    if caso == "responsavel_sem_conta":
-        # O responsável de negócio tem o nome de quem pede, mas nenhuma conta ligada.
-        p_negocio = apoio.pessoa(sessao, nome=quem.nome)
+    p_dono = apoio.pessoa(sessao, usuario=dono)
+    if caso == "owner_do_registro_sem_perfil":
+        # O campo Owner aponta para quem pede, que não tem o perfil Owner.
+        p_dono = apoio.pessoa(sessao, usuario=quem)
+    if caso == "owner_sem_conta":
+        # O Owner tem o nome de quem pede, mas nenhuma conta ligada.
+        p_dono = apoio.pessoa(sessao, nome=quem.nome)
     if caso == "homonimo":
-        # O técnico tem o mesmo nome de quem pede, mas é outra conta.
-        tecnico.nome = quem.nome
-        p_tecnico.nome = quem.nome
-        sessao.flush()
+        # O Owner tem o mesmo nome de quem pede, mas é outra conta.
+        dono.nome = quem.nome
+        p_dono.nome = quem.nome
     ficha = apoio.registrar(cliente, admin)
-    ficha = cliente.patch(
-        f"/api/ativos/{ficha['id']}/paisagem",
-        json={
-            "versao": ficha["versao"],
-            "responsavel_tecnico_id": str(p_tecnico.id),
-            "responsavel_negocio_id": str(p_negocio.id),
-        },
-        headers=admin,
-    ).json()
+    a = sessao.get(Ativo, ficha["id"])
+    a.owner_id = p_dono.id
+    a.responsavel_tecnico_id = apoio.pessoa(sessao, usuario=tecnico).id
+    a.responsavel_negocio_id = apoio.pessoa(sessao, usuario=negocio).id
     if caso == "owner_de_outro_ativo":
         outro = apoio.registrar(cliente, admin)
-        cliente.patch(
-            f"/api/ativos/{outro['id']}/paisagem",
-            json={
-                "versao": outro["versao"],
-                "responsavel_tecnico_id": str(apoio.pessoa(sessao, usuario=quem).id),
-            },
-            headers=admin,
-        )
+        sessao.get(Ativo, outro["id"]).owner_id = apoio.pessoa(sessao, usuario=quem).id
+    sessao.flush()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}").json()
     pede = {
         "superusuario": su,
-        "owner_tecnico": tecnico,
-        "owner_de_negocio": negocio,
+        "owner_do_ativo": dono,
+        "tecnico_com_conta": tecnico,
+        "negocio_com_conta": negocio,
     }.get(caso, quem)
     return ficha, pede
 
@@ -465,7 +477,7 @@ def test_rota_do_ativo_so_para_superusuario_e_owner(cliente, sessao, rota, caso)
         assert resposta.status_code != 403, resposta.text
     else:
         assert resposta.status_code == 403, resposta.text
-        assert "Só os responsáveis deste ativo" in resposta.json()["detalhe"]
+        assert "Só o Owner deste ativo" in resposta.json()["detalhe"]
 
 
 @pytest.mark.parametrize("caso", CASOS)
@@ -498,17 +510,19 @@ def test_arquivo_da_documentacao_so_para_superusuario_e_owner(cliente, sessao, c
 
 
 @pytest.mark.parametrize("caso", CASOS)
-def test_registrar_e_escolher_responsavel_so_superusuario_e_owner_de_algum(cliente, sessao, caso):
+def test_ca280_registrar_e_escolher_so_superusuario_e_perfil_owner(cliente, sessao, caso):
     _ficha, pede = _cenario(cliente, sessao, caso)
     limpar_todos()
     csrf = apoio.entra(cliente, pede)
-    # O owner de outro ativo também já responde por algum: registra.
-    registra = caso in PODEM | {"owner_de_outro_ativo"}
+    # Registra quem tem a bandeira `registra_ativo`, sem olhar os ativos de que é Owner.
+    registra = caso not in SEM_PERFIL_DE_OWNER
     registro = cliente.post("/api/ativos", json=apoio.corpo_do_registro(), headers=csrf)
     sugestoes = cliente.get("/api/organizacao/sugestoes-de-pessoa", headers=csrf)
     tipos = cliente.get("/api/identificadores/tipos", headers=csrf)
+    owners = cliente.get("/api/pessoas/owners", headers=csrf)
     eu = cliente.get("/api/eu").json()
     assert (registro.status_code == 201) == registra, registro.text
     assert (sugestoes.status_code == 200) == registra, sugestoes.text
     assert (tipos.status_code == 200) == registra, tipos.text
+    assert (owners.status_code == 200) == registra, owners.text
     assert eu["bandeiras"]["registra_ativo"] == registra

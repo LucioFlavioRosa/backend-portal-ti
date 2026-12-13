@@ -220,8 +220,8 @@ def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
     assert selo["aprovado_por"]
     assert selo["vence_em"]
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    # Quem registrou é o responsável técnico: aprova como o aprovador, não como contingência.
-    assert z.papel_do_aprovador == "responsável técnico"
+    # Quem registra não vira responsável técnico (P106): o superusuário aprova como contingência.
+    assert z.papel_do_aprovador == "plataforma"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Selo aprovado por" in t for t in textos)
 
@@ -828,12 +828,12 @@ def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
 
 
 def test_owner_que_nao_e_o_aprovador_nao_aprova(cliente, csrf, area, sessao):
-    """Na TI aprova o técnico: o owner de negócio edita a ficha, mas não aprova o selo."""
-    u = apoio.usuario_com_papel(sessao, "comum")
+    """Na TI aprova o técnico: o Owner do ativo edita a ficha, mas não aprova o selo (P107)."""
+    u = apoio.usuario_com_papel(sessao, "owner")
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
     x.modelo_gestao = "ti"
-    x.responsavel_negocio_id = _responsavel(sessao, u).id
+    x.owner_id = _responsavel(sessao, u).id
     sessao.flush()
     h = apoio.entra(cliente, u)
     assert _ficha(cliente, a)["permissoes"]["editar_ficha"] is True

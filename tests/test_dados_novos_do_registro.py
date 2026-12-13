@@ -22,7 +22,7 @@ from app.dominio.completude import (
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_conversoes_do_refinamento import conexao  # noqa: F401
-from tests.test_registro_unico import _dono_comum
+from tests.test_registro_unico import _dono, _dono_comum
 
 _MIGRATION_0044 = (
     Path(__file__).resolve().parents[1] / "app/banco/migrations/0044_dados_novos_do_registro.sql"
@@ -460,11 +460,11 @@ def test_ca260_desmarcar_nao_se_aplica_quebra_o_selo(cliente, sessao):  # noqa: 
     assert selo["estado"] != "aprovado"
 
 
-# -- CA-261: quem escolhe outro técnico perde a edição -----------------------------------
+# -- CA-261 e CA-280: quem escolhe outro Owner perde a edição ----------------------------
 
 
-def test_ca261_quem_registra_e_escolhe_outro_tecnico_nao_edita_depois(cliente, sessao):  # noqa: F811
-    dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
+def test_ca261_ca280_quem_registra_e_escolhe_outro_owner_nao_edita_depois(cliente, sessao):  # noqa: F811
+    dono = _dono_comum(cliente, sessao)
     outro = apoio.pessoa(sessao)
     r = _registrar(cliente, dono, responsavel_tecnico_id=str(outro.id))
     assert r.status_code == 201, r.text
@@ -479,11 +479,12 @@ def test_ca261_quem_registra_e_escolhe_outro_tecnico_nao_edita_depois(cliente, s
     assert r.status_code == 403, r.text
 
 
-def test_ca261_sem_escolher_o_tecnico_e_quem_registra(cliente, sessao):  # noqa: F811
-    dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
-    r = _registrar(cliente, dono)
+def test_ca261_ca280_sem_tecnico_e_owner_escolhido_e_quem_registra(cliente, sessao):  # noqa: F811
+    dono, pessoa = _dono(cliente, sessao)
+    r = _registrar(cliente, dono, owner_id=str(pessoa.id))
     assert r.status_code == 201, r.text
     ficha = r.json()
+    assert ficha["paisagem"]["responsavel_tecnico_id"] is None
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
         json={"versao": ficha["versao"], "familia": "Outra família"},
@@ -606,10 +607,10 @@ def test_ca263_mudar_de_torre_tira_o_lider_da_torre_antiga(cliente, sessao):  # 
     assert r.json()["paisagem"]["lider_da_torre_id"] is None
 
 
-def test_ca263_owner_por_nome_vira_o_id_de_quem_ja_esta_no_cadastro(cliente, sessao):  # noqa: F811
+def test_ca263_ca281_owner_por_nome_e_recusado_mesmo_de_quem_ja_esta_no_cadastro(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
-    conhecida = apoio.pessoa(sessao)
+    conhecida = apoio.pessoa_owner(sessao)
 
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
@@ -620,8 +621,11 @@ def test_ca263_owner_por_nome_vira_o_id_de_quem_ja_esta_no_cadastro(cliente, ses
         headers=csrf,
     )
 
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["owner_id"] == str(conhecida.id)
+    assert r.status_code == 422, r.text
+    assert "escolha-o na lista de usuários com perfil Owner" in r.json()["detalhe"]
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["owner_id"] == (
+        ficha["paisagem"]["owner_id"]
+    )
 
 
 def test_ca260_reclassificar_sem_o_fornecedor_mantem_o_gravado(cliente, sessao):  # noqa: F811

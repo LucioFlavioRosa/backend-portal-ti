@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.casos_de_uso import administrar_acessos, ler_ficha, manter_organizacao, registrar_ativo
+from app.casos_de_uso import administrar_acessos, ler_ficha, manter_organizacao
 from app.configuracao import obter_configuracao
 from app.dominio import busca_por_palavras, politica, respostas
 from app.esquemas import ativos as esquemas_de_ativos
@@ -82,8 +82,8 @@ def test_p79_ativo_descontinuado_continua_editavel(cliente, sessao):
     assert _responder(cliente, csrf, ficha["id"], "o3", "2027-03").status_code == 200
 
 
-def test_p80_comum_sem_ativo_nao_registra_o_primeiro(cliente, sessao):
-    assert registrar_ativo.COMUM_SEM_ATIVO_REGISTRA is False
+def test_p80_p106_comum_nao_registra(cliente, sessao):
+    """P80 mudou com a P106: registra só quem tem a bandeira, o perfil Owner ou Superusuário."""
     csrf = apoio.entra_com_papel(cliente, sessao, "comum")
 
     assert cliente.get("/api/eu").json()["bandeiras"]["registra_ativo"] is False

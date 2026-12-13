@@ -308,13 +308,13 @@ def test_gestor_fora_da_torre_nao_responde(cliente, sessao, ficha):
     assert _responder(cliente, csrf, ficha["id"], "o4", valor="x").status_code == 403
 
 
-def test_responsavel_responde_a_propria(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def test_owner_responde_a_propria(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
-        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(p.id)},
+        json={"versao": ficha["versao"], "owner_id": str(p.id)},
         headers=plataforma,
     )
     assert r.status_code == 200, r.text

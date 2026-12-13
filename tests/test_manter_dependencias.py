@@ -842,14 +842,14 @@ def test_ca248_sem_o_campo_ou_tudo_substitui_tudo_como_antes(
     assert estado["funcoes"] == []
 
 
-def test_ca250_superusuario_e_responsavel_gravam_so_os_dados(cliente, csrf, area, sessao):
+def test_ca250_superusuario_e_owner_gravam_so_os_dados(cliente, csrf, area, sessao):
     a, b = _ficha_antiga(cliente, csrf, area, marcas=True)
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     a = _salvar(cliente, csrf, a, substituir="dados").json()
     a = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": a["versao"], "responsavel_tecnico_id": str(pessoa.id)},
+        json={"versao": a["versao"], "owner_id": str(pessoa.id)},
         headers=csrf,
     ).json()
     limpar_todos()
