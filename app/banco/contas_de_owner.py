@@ -4,6 +4,7 @@ atribuição."""
 from __future__ import annotations
 
 from datetime import date
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, exists, or_, select
 from sqlalchemy.orm import Session
@@ -44,6 +45,12 @@ def pode_ser_owner(hoje: date | None = None) -> ColumnElement[bool]:
     return and_(conta_em_vigor(hoje), com_perfil_de_owner())
 
 
-def a_conta_pode_ser_owner(sessao: Session, conta: Usuario) -> bool:
-    """Diz se esta conta pode ser Owner de ativo agora (perfil Owner, em vigor, elegível)."""
-    return bool(sessao.scalar(select(Usuario.id).where(Usuario.id == conta.id, pode_ser_owner())))
+def a_conta_pode_ser_owner(sessao: Session, conta_id: UUID | None) -> bool:
+    """Diz se esta conta pode ser Owner de ativo agora (perfil Owner, em vigor, elegível).
+
+    Args:
+        conta_id: o id da conta; nulo (pessoa sem conta) não pode.
+    """
+    if conta_id is None:
+        return False
+    return bool(sessao.scalar(select(Usuario.id).where(Usuario.id == conta_id, pode_ser_owner())))

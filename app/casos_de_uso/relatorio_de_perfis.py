@@ -64,7 +64,6 @@ def _owner_de(sessao: Session) -> dict:
     linhas = sessao.execute(
         select(pessoa.usuario_id, func.count(func.distinct(Ativo.id)))
         .join(Ativo, Ativo.owner_id == pessoa.id)
-
         .where(pessoa.usuario_id.is_not(None))
         .group_by(pessoa.usuario_id)
     )

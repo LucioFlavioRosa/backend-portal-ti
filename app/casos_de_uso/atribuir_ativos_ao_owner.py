@@ -49,7 +49,7 @@ def atribuir_ativos_ao_owner(
     conta = sessao.get(Usuario, usuario_id)
     if conta is None:
         raise NaoEncontrado("Usuário não encontrado.")
-    if not a_conta_pode_ser_owner(sessao, conta):
+    if not a_conta_pode_ser_owner(sessao, conta.id):
         raise RegraViolada(SEM_PERFIL_DE_OWNER)
     # Em ordem de id: duas atribuições ao mesmo tempo travam os ativos na mesma ordem.
     ativos = [buscar_ativo(sessao, i, trava=True) for i in sorted(set(ativo_ids))]

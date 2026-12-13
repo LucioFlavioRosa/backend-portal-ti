@@ -363,7 +363,7 @@ create table divergencia_resolvida (
 create table selo_aprovacao (
   id uuid primary key default gen_random_uuid(), ativo_id uuid not null references ativo(id),
   profundidade text not null references profundidade(codigo),
-  aprovado_por uuid not null references usuario(id), papel_do_aprovador text not null,  -- 'responsável técnico' | 'responsável de negócio' | 'plataforma'
+  aprovado_por uuid not null references usuario(id), papel_do_aprovador text not null,  -- 'Owner' | 'plataforma' (superusuário que não é o Owner); antes da OWN-1, 'responsável técnico' | 'responsável de negócio'
   aprovado_em timestamptz not null default now()
 );
 create table selo_quebra (

@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.banco.contas_de_owner import a_conta_pode_ser_owner
 from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
@@ -269,7 +270,7 @@ def selo_do_ativo(
         aprovador=AprovadorSaida(
             nome=owner.nome if owner else None,
             papel=APROVADOR,
-            sem_acesso=bool(owner and not owner.usuario_id),
+            sem_acesso=bool(owner and not a_conta_pode_ser_owner(sessao, owner.usuario_id)),
         ),
         meses_de_validade=MESES_DO_SELO,
         bloqueio=bloqueio(

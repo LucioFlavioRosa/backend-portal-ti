@@ -208,7 +208,7 @@ def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
     assert selo["aprovado_por"]
     assert selo["vence_em"]
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    # O ativo novo não tem Owner com conta: o superusuário aprova como contingência.
+    # Quem aprova é o superusuário, que não é o Owner do ativo: grava a contingência.
     assert z.papel_do_aprovador == "plataforma"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Selo aprovado por" in t for t in textos)
@@ -827,6 +827,30 @@ def test_owner_sem_conta_aparece_na_ficha_sem_acesso(cliente, csrf, area, sessao
         True,
     )
 
+
+@pytest.mark.parametrize("estado", ["sem_perfil", "vencida", "desativada"])
+def test_owner_cuja_conta_nao_pode_ser_owner_aparece_sem_acesso(
+    cliente, csrf, area, sessao, estado
+):
+    a, u = _com_owner(cliente, csrf, area, sessao)
+    if estado == "sem_perfil":
+        u.papel_id = sessao.scalar(select(Papel.id).where(Papel.codigo == "comum"))
+    elif estado == "vencida":
+        u.acesso_expira_em = date.today() - timedelta(days=1)
+    else:
+        u.ativo = False
+    sessao.flush()
+    assert _ficha(cliente, a)["selo"]["aprovador"]["sem_acesso"] is True
+
+
+def test_superusuario_que_e_o_owner_aprova_como_owner(cliente, csrf, area, sessao):
+    a = _sem_divergencia(cliente, csrf, area)
+    su = apoio.usuario_com_papel(sessao, "superusuario")
+    sessao.get(Ativo, a["id"]).owner_id = _responsavel(sessao, su).id
+    sessao.flush()
+    h = apoio.entra(cliente, su)
+    assert _aprovar(cliente, h, a).status_code == 200
+    assert _papel_gravado(sessao, a) == "Owner"
 
 def test_resolver_pede_bandeira_e_edicao(cliente, csrf, area, sessao):
     f = _com_divergencia(cliente, csrf, area)

@@ -105,5 +105,5 @@ def ligar_pessoa_de_quem_pode_ser_owner(sessao: Session, conta: Usuario, autor_i
     Raises:
         Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
     """
-    if a_conta_pode_ser_owner(sessao, conta):
+    if a_conta_pode_ser_owner(sessao, conta.id):
         pessoa_da_conta(sessao, conta, autor_id)

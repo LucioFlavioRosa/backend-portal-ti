@@ -74,7 +74,7 @@ from app.dominio.perguntas import (
     herdam_se_vazias,
     obrigatorias,
 )
-from app.dominio.politica import e_superusuario
+from app.dominio.politica import e_superusuario, tem_perfil_de_owner
 from app.dominio.profundidade import profundidade_da_triagem
 from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
@@ -466,15 +466,11 @@ SO_QUEM_REGISTRA = (
 def pode_registrar(u: UsuarioAtual) -> bool:
     """Diz se a pessoa registra ativo novo (cadastrar, criar ativo, novo sistema, Owner).
 
-    Registra quem tem a bandeira `registra_ativo`: os perfis Owner e Superusuário. O comum
-    só lê, mesmo sendo responsável de algum ativo.
+    Registra quem pode ser Owner (`politica.tem_perfil_de_owner`, a régua de
+    `banco.contas_de_owner.pode_ser_owner`): os perfis Owner e Superusuário, com a conta em
+    vigor. O comum só lê, mesmo sendo responsável de algum ativo.
     """
-    return (
-        u.papel is not None
-        and u.ativo
-        and not u.acesso_vencido()
-        and u.pode("registra_ativo")
-    )
+    return tem_perfil_de_owner(u)
 
 
 def exigir_pode_registrar(u: UsuarioAtual) -> None:

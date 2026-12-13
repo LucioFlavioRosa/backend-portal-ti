@@ -244,7 +244,7 @@ def test_ca279_pessoa_ja_no_owner_passa_a_editar_ao_receber_o_perfil(cliente, se
     assert _eventos_de_owner(sessao, x.id) == []
 
 
-def test_ca279_o_login_liga_pelo_email_e_a_conta_edita_onde_ja_e_owner(cliente, sessao):
+def test_ca279_a_pessoa_ligada_no_login_pelo_email_edita_onde_ja_e_owner(cliente, sessao):
     admin = apoio.entra_com_papel(cliente, sessao)
     conta = apoio.usuario_com_papel(sessao, "owner")
     sem_ligacao = apoio.pessoa(sessao, email=conta.email.upper())
@@ -260,6 +260,30 @@ def test_ca279_o_login_liga_pelo_email_e_a_conta_edita_onde_ja_e_owner(cliente, 
     assert sem_ligacao.usuario_id == conta.id
     apoio.entra(cliente, conta)
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"]["editar_ficha"] is True
+
+
+def test_ca278_o_login_cadastra_a_pessoa_de_quem_tem_o_perfil_owner(cliente, sessao):
+    conta = apoio.usuario_com_papel(sessao, "owner")
+    assert sessao.scalar(select(Pessoa).where(Pessoa.email == conta.email)) is None
+
+    provisionar_usuario.provisionar(
+        sessao, entra_object_id=conta.entra_object_id, email=conta.email, nome=conta.nome
+    )
+
+    nova = sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == conta.id))
+    assert (nova.nome, nova.email) == (conta.nome, conta.email)
+    apoio.entra(cliente, conta)
+    owners = cliente.get("/api/pessoas/owners").json()
+    assert {"pessoa_id": str(nova.id), "nome": nova.nome, "email": conta.email} in owners
+
+
+def test_o_login_nao_cadastra_pessoa_de_quem_nao_pode_ser_owner(sessao):
+    conta = apoio.usuario_com_papel(sessao, "comum")
+    provisionar_usuario.provisionar(
+        sessao, entra_object_id=conta.entra_object_id, email=conta.email, nome=conta.nome
+    )
+    assert sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == conta.id)) is None
+
 
 # -- CA-280: o registro ------------------------------------------------------------------
 
@@ -612,10 +636,9 @@ def test_ca282_trocar_um_owner_que_existia_quebra_o_selo_e_grava_o_evento(client
 
 def test_ca282_anonimo_nao_atribui(cliente, sessao):
     conta = apoio.usuario_com_papel(sessao, "owner")
-    r = cliente.put(_rota(conta), json={"ativo_ids": [str(uuid4())]})
-    assert r.status_code in (401, 403)
     cliente.cookies.clear()
-    assert cliente.put(_rota(conta), json={"ativo_ids": [str(uuid4())]}).status_code == 401
+    r = cliente.put(_rota(conta), json={"ativo_ids": [str(uuid4())]})
+    assert r.status_code == 401, r.text
 
 
 # -- A pessoa de quem pode ser Owner ------------------------------------------------------
