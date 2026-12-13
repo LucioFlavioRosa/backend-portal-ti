@@ -112,6 +112,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/ativos/{id}/evidencias"): EDICAO,
     ("GET", "/api/ativos/{id}/evidencias/{evidencia_id}"): "le_inventario",
     ("POST", "/api/ativos/{id}/documentacao"): EDICAO,
+    ("POST", "/api/ativos/{id}/documentacao/arquivo"): EDICAO,
     ("GET", "/api/fila-de-classificacao"): "le_inventario",
     ("POST", "/api/ativos/{id}/classificacao"): EDICAO,
     ("POST", "/api/ativos/{id}/reclassificacoes"): EDICAO,
@@ -475,6 +476,21 @@ def test_evidencia_so_para_superusuario_e_owner(cliente, sessao, caso):
     resposta = cliente.post(
         f"/api/ativos/{ficha['id']}/evidencias",
         data={"pergunta_id": "i10"},
+        files={"arquivo": ("x.txt", b"conteudo", "text/plain")},
+        headers=csrf,
+    )
+    assert (resposta.status_code == 403) == (caso not in PODEM), resposta.text
+
+
+@pytest.mark.parametrize("caso", CASOS)
+def test_arquivo_da_documentacao_so_para_superusuario_e_owner(cliente, sessao, caso):
+    """CA-274: a permissão vem antes do tipo do arquivo e da versão."""
+    ficha, pede = _cenario(cliente, sessao, caso)
+    limpar_todos()
+    csrf = apoio.entra(cliente, pede)
+    resposta = cliente.post(
+        f"/api/ativos/{ficha['id']}/documentacao/arquivo",
+        data={"versao_atual": "0"},
         files={"arquivo": ("x.txt", b"conteudo", "text/plain")},
         headers=csrf,
     )

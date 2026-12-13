@@ -213,17 +213,21 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
-    recebido = anexar_evidencia.ArquivoRecebido(
+    try:
+        evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, _recebido(arquivo), usuario)
+    except blob.ArmazenamentoDesligado as erro:
+        raise _sem_armazenamento(erro) from erro
+    return EvidenciaSaida.model_validate(evidencia)
+
+
+def _recebido(arquivo: UploadFile) -> anexar_evidencia.ArquivoRecebido:
+    """O arquivo do multipart como o caso de uso o recebe (upload, anexo, arquivo enviado)."""
+    return anexar_evidencia.ArquivoRecebido(
         nome=arquivo.filename or "",
         tipo=arquivo.content_type or "",
         tamanho=arquivo.size or 0,
         conteudo=arquivo.file,
     )
-    try:
-        evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, recebido, usuario)
-    except blob.ArmazenamentoDesligado as erro:
-        raise _sem_armazenamento(erro) from erro
-    return EvidenciaSaida.model_validate(evidencia)
 
 
 @rotas.post("/ativos/{id}/documentacao", status_code=status.HTTP_201_CREATED)
@@ -232,6 +236,23 @@ def documentar_por_link(
 ) -> DocumentacaoDoAtivo:
     """Cria a versão seguinte da documentação do ativo com um link (atualizar documentação)."""
     return documentacao.registrar_link(sessao, id, dados.url, dados.versao_atual, usuario)
+
+
+@rotas.post("/ativos/{id}/documentacao/arquivo", status_code=status.HTTP_201_CREATED)
+def documentar_por_arquivo(
+    sessao: SessaoDoPedido,
+    usuario: UsuarioLogado,
+    id: UUID,
+    versao_atual: Annotated[int, Form(ge=0)],
+    arquivo: Annotated[UploadFile, File()],
+) -> DocumentacaoDoAtivo:
+    """Cria a versão seguinte da documentação do ativo com um arquivo (upload, manual, anexo)."""
+    try:
+        return documentacao.registrar_arquivo(
+            sessao, id, _recebido(arquivo), versao_atual, usuario
+        )
+    except blob.ArmazenamentoDesligado as erro:
+        raise _sem_armazenamento(erro) from erro
 
 
 @rotas.get("/ativos/{id}/evidencias/{evidencia_id}")

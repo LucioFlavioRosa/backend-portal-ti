@@ -4,14 +4,17 @@ CA-273 (registro) fica em `test_documentacao_no_registro.py`; aqui, o CA-274.
 """
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.banco.tabelas_ativos import AtivoEvento
+from app.armazenamento import blob
+from app.banco.tabelas_ativos import AtivoEvento, Evidencia
+from app.configuracao import Configuracao
 from app.dominio import documentacao
 from app.dominio.erros import Conflito, RegraViolada
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
+from tests.test_evidencia_no_blob import AZURITE, PDF, blob_ligado, precisa_do_azurite  # noqa: F401
 
 # -- domínio, sem banco (CA-274) ----------------------------------------------------------
 
@@ -135,6 +138,91 @@ def test_ca274_leitor_e_anonimo_nao_documentam(cliente, sessao, ficha):  # noqa:
     assert _documentar(cliente, {}, ficha["id"], "https://wiki/v1", 0).status_code == 401
     apoio.entra_com_papel(cliente, sessao)
     assert _i10(cliente, ficha["id"])["documentacao"]["atual"] is None
+
+
+# -- arquivo, contra o Azurite (CA-274) -----------------------------------------------------
+
+
+def _enviar(cliente, csrf, ativo_id, versao_atual, *, nome="manual.pdf", dados=PDF, tipo=None):  # noqa: F811
+    return cliente.post(
+        f"/api/ativos/{ativo_id}/documentacao/arquivo",
+        data={"versao_atual": str(versao_atual)},
+        files={"arquivo": (nome, dados, tipo or "application/pdf")},
+        headers=csrf,
+    )
+
+
+@precisa_do_azurite
+def test_ca274_arquivo_cria_a_versao_seguinte_e_qualquer_leitor_baixa(
+    cliente, sessao, ficha, blob_ligado  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0).status_code == 201
+    r = _enviar(cliente, csrf, ficha["id"], 1)
+    assert r.status_code == 201, r.text
+    atual = r.json()["atual"]
+    assert (atual["numero"], atual["tipo"], atual["nome"], atual["url"]) == (
+        2,
+        "arquivo",
+        "manual.pdf",
+        None,
+    )
+    assert [v["tipo"] for v in r.json()["anteriores"]] == ["link"]
+    tipos = sessao.scalars(
+        select(AtivoEvento.tipo).where(AtivoEvento.ativo_id == ficha["id"])
+    ).all()
+    assert tipos.count("documentacao") == 2
+    assert "evidencia" not in tipos
+
+    apoio.entra_com_papel(cliente, sessao, "comum")
+    baixado = cliente.get(f"/api/ativos/{ficha['id']}/evidencias/{atual['evidencia_id']}")
+    assert baixado.status_code == 200
+    assert baixado.content == PDF
+
+
+@precisa_do_azurite
+def test_ca274_arquivo_com_versao_desatualizada_da_409_sem_guardar(
+    cliente, sessao, ficha, blob_ligado  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0).status_code == 201
+    r = _enviar(cliente, csrf, ficha["id"], 0)
+    assert r.status_code == 409
+    assert "Recarregue a ficha" in r.json()["detalhe"]
+    total = sessao.scalar(
+        select(func.count()).select_from(Evidencia).where(Evidencia.ativo_id == ficha["id"])
+    )
+    assert total == 0
+
+
+@precisa_do_azurite
+def test_ca274_arquivo_fora_do_tipo_ou_do_tamanho_e_recusado(
+    cliente, sessao, ficha, monkeypatch  # noqa: F811
+):
+    monkeypatch.setattr(
+        blob,
+        "obter_configuracao",
+        lambda: Configuracao(
+            _env_file=None,
+            blob_url=AZURITE,
+            blob_contenedor="evidencias-teste",
+            blob_tamanho_maximo=10,
+        ),
+    )
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    texto = _enviar(cliente, csrf, ficha["id"], 0, nome="x.txt", dados=b"oi", tipo="text/plain")
+    assert texto.status_code == 422
+    grande = _enviar(cliente, csrf, ficha["id"], 0)
+    assert grande.status_code == 422
+    assert "limite" in grande.json()["detalhe"]
+    assert _i10(cliente, ficha["id"])["documentacao"]["atual"] is None
+
+
+def test_ca274_leitor_e_anonimo_nao_enviam_arquivo(cliente, sessao, ficha):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    assert _enviar(cliente, csrf, ficha["id"], 0).status_code == 403
+    cliente.cookies.clear()
+    assert _enviar(cliente, {}, ficha["id"], 0).status_code == 401
 
 
 def test_ca274_o_banco_recusa_numero_repetido_e_versao_incoerente(sessao, ficha):  # noqa: F811

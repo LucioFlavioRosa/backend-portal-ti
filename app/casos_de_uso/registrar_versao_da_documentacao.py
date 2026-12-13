@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, DocumentacaoVersao
+from app.casos_de_uso.anexar_evidencia import ArquivoRecebido, anexar
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -103,4 +104,31 @@ def registrar_link(
     numero = proxima_versao(numero_da_versao_atual(sessao, a.id), versao_atual=versao_atual)
     marcar_autor_na_sessao(sessao, autor.id)
     gravar_versao(sessao, a.id, numero, autor, url=link)
+    return documentacao_do_ativo(sessao, a.id)
+
+
+def registrar_arquivo(
+    sessao: Session, id: UUID, arquivo: ArquivoRecebido, versao_atual: int, autor: UsuarioAtual
+) -> DocumentacaoDoAtivo:
+    """Cria a versão seguinte da documentação com um arquivo no Blob (upload, manual, anexo).
+
+    O arquivo é guardado como evidência da i10, com os tipos e o tamanho da evidência, e
+    baixa pela rota da evidência. O número é conferido antes do envio, para não guardar à
+    toa, e de novo com o ativo travado, depois do envio, que pode levar minutos.
+
+    Args:
+        versao_atual: o número da versão atual que a pessoa viu; 0 sem nenhuma.
+    Returns:
+        A documentação do ativo, já com a versão nova como atual.
+    Raises:
+        NaoAutorizado: a pessoa não edita este ativo.
+        RegraViolada: tipo, tamanho, nome ou conteúdo do arquivo fora da regra.
+        Conflito: `versao_atual` não é mais a atual.
+    """
+    a = _para_documentar(sessao, id, autor)
+    proxima_versao(numero_da_versao_atual(sessao, a.id), versao_atual=versao_atual)
+    evidencia = anexar(sessao, id, PERGUNTA_DA_DOCUMENTACAO, arquivo, autor, anotar=False)
+    a = buscar_ativo(sessao, id, trava=True)
+    numero = proxima_versao(numero_da_versao_atual(sessao, a.id), versao_atual=versao_atual)
+    gravar_versao(sessao, a.id, numero, autor, evidencia_id=evidencia.id)
     return documentacao_do_ativo(sessao, a.id)
