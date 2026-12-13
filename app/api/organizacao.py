@@ -98,6 +98,7 @@ def definir_lider_unico_da_torre(
     """
     return manter_organizacao.definir_lider_unico_da_torre(sessao, id, dados, usuario)
 
+
 @rotas.post("/organizacao/n2", status_code=status.HTTP_201_CREATED)
 def cadastrar_n2(sessao: SessaoDoPedido, usuario: QuemMantem, dados: N2Novo) -> N2Saida:
     return manter_organizacao.cadastrar_n2(sessao, dados, usuario)

@@ -355,9 +355,6 @@ def definir_lider_unico_da_torre(
     torre = _para_editar(sessao, Torre, torre_id, dados.versao)
     if torre.business_partners:
         raise RegraViolada(_BPS_SEM_LIDER)
-    pessoa = sessao.get(Pessoa, dados.pessoa_id) if dados.pessoa_id else None
-    if dados.pessoa_id and pessoa is None:
-        raise RegraViolada(_PESSOA_DO_LIDER)
     atuais = list(
         sessao.scalars(
             select(LiderDaTorre)
@@ -366,22 +363,58 @@ def definir_lider_unico_da_torre(
             .with_for_update()
         )
     )
-    fica = None
-    if pessoa is not None:
-        fica = next((x for x in atuais if x.nome.lower() == pessoa.nome.lower()), None)
-        fica = fica or (atuais[0] if atuais else None)
-    saem = [x for x in atuais if x is not fica]
-    if fica is None and pessoa is not None:
-        fica = inserir(
-            sessao,
-            LiderDaTorre(
-                torre_id=torre_id, nome=pessoa.nome, ordem=1, versao=1, criado_por=autor.id
-            ),
-            ao_colidir=_ALGUEM_ALTEROU,
+    fica = (
+        _lider_da_pessoa(sessao, torre_id, atuais, dados.pessoa_id, autor)
+        if dados.pessoa_id
+        else None
+    )
+    _tirar_os_outros_lideres(sessao, [x for x in atuais if x is not fica], fica)
+    _carimbar(torre)
+    sessao.flush()
+    n2 = sessao.scalars(select(N2).where(N2.torre_id == torre_id).order_by(*ORDEM_DO_N2))
+    return _torre_saida(
+        torre,
+        [N2Saida.model_validate(x) for x in n2],
+        [LiderDaTorreSaida.model_validate(fica)] if fica is not None else [],
+    )
+
+
+def _lider_da_pessoa(
+    sessao: Session,
+    torre_id: str,
+    atuais: list[LiderDaTorre],
+    pessoa_id: UUID,
+    autor: UsuarioAtual,
+) -> LiderDaTorre:
+    """Devolve a linha do líder que fica com o nome da pessoa: a do mesmo nome, a primeira ou nova.
+
+    Raises:
+        RegraViolada: a pessoa não está no cadastro.
+    """
+    pessoa = sessao.get(Pessoa, pessoa_id)
+    if pessoa is None:
+        raise RegraViolada(_PESSOA_DO_LIDER)
+    mesmo_nome = [x for x in atuais if x.nome.lower() == pessoa.nome.lower()]
+    fica = (mesmo_nome or atuais or [None])[0]
+    if fica is None:
+        novo = LiderDaTorre(
+            torre_id=torre_id, nome=pessoa.nome, ordem=1, versao=1, criado_por=autor.id
         )
-    elif fica is not None and fica.nome != pessoa.nome:
+        return inserir(sessao, novo, ao_colidir=_ALGUEM_ALTEROU)
+    if fica.nome != pessoa.nome:
         fica.nome = pessoa.nome
         _carimbar(fica)
+    return fica
+
+
+def _tirar_os_outros_lideres(
+    sessao: Session, saem: list[LiderDaTorre], fica: LiderDaTorre | None
+) -> None:
+    """Retira os líderes substituídos, levando os ativos deles para o que fica (trocar, tirar).
+
+    Raises:
+        Conflito: sem líder que fica, algum ativo ainda usa um dos que saem.
+    """
     if saem and fica is not None:
         sessao.execute(
             update(Ativo)
@@ -395,11 +428,6 @@ def definir_lider_unico_da_torre(
             "Este líder",
             sistemas=_contar(sessao, select(func.count()).where(Ativo.lider_da_torre_id == x.id)),
         )
-    _carimbar(torre)
-    sessao.flush()
-    lideres = [LiderDaTorreSaida.model_validate(fica)] if fica is not None else []
-    n2 = sessao.scalars(select(N2).where(N2.torre_id == torre_id).order_by(*ORDEM_DO_N2))
-    return _torre_saida(torre, [N2Saida.model_validate(x) for x in n2], lideres)
 
 
 def _remover_se_nenhum_ativo_usa(  # noqa: PLR0913
