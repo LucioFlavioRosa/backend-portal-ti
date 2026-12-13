@@ -126,10 +126,8 @@ def apagar_guardado(guardado: ArquivoGuardado) -> None:
 
     Melhor esforço: se o apagamento falhar, fica o registro no log e o byte órfão.
     """
-    try:
-        blob.apagar(guardado.caminho)
-    except Exception:
-        _log.exception("Não foi possível apagar o arquivo órfão %s", guardado.caminho)
+    if not blob.apagar_se_der(guardado.caminho):
+        _log.warning("Não foi possível apagar o arquivo órfão %s", guardado.caminho)
 
 
 def anexar(

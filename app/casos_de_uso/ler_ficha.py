@@ -410,7 +410,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
-    documentacao = documentacao_do_ativo(sessao, a.id)
+    # Por pergunta, como as evidências: a condição dentro de `_pergunta` passaria o limite de
+    # complexidade do gate.
+    documentacao_por_pergunta = {PERGUNTA_DA_DOCUMENTACAO: documentacao_do_ativo(sessao, a.id)}
     # A sugestão da varredura não conta como resposta (§15.2): fica fora das marcas, das
     # respondidas e das divergências até uma pessoa confirmar.
     confirmadas = {pid: r for pid, r in respostas.items() if r.origem != ORIGEM_DA_VARREDURA}
@@ -537,7 +539,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
-            documentacao=documentacao if p.id == PERGUNTA_DA_DOCUMENTACAO else None,
+            documentacao=documentacao_por_pergunta.get(p.id),
             complemento=gravada.complemento if tem_valor else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
@@ -569,7 +571,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
             # A documentação é do próprio ativo: a herança é só da resposta.
-            documentacao=documentacao if p.id == PERGUNTA_DA_DOCUMENTACAO else None,
+            documentacao=documentacao_por_pergunta.get(p.id),
             complemento=do_pai_p.complemento if tem else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
