@@ -77,6 +77,18 @@ def gravar_versao(
     sessao.flush()
 
 
+def documentar_no_registro(
+    sessao: Session, ativo_id: UUID, link: str | None, autor: UsuarioAtual
+) -> None:
+    """Grava a versão 1 da documentação do ativo novo com o link do registro (cadastro, i10).
+
+    Args:
+        link: o link já conferido por `conferir_link_do_registro`; None não grava nada.
+    """
+    if link:
+        gravar_versao(sessao, ativo_id, 1, autor, url=link)
+
+
 def _para_documentar(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ativo:
     """Trava o ativo e confere quem documenta; a trava fecha a corrida entre ler e gravar."""
     a = buscar_ativo(sessao, id, trava=True)

@@ -17,8 +17,10 @@ from app.casos_de_uso.registrar_ativo import (
     exigir_pode_registrar,
     registrar,
 )
+from app.casos_de_uso.registrar_versao_da_documentacao import documentar_no_registro
 from app.casos_de_uso.responder_ficha import gravar_resposta
 from app.dominio.dados_do_registro import RegistroParaConferir, falta_no_registro
+from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO, conferir_link_do_registro
 from app.dominio.erros import RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.registro_completo import (
@@ -83,6 +85,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
     ativo_id = uuid4()
     pontas = conferir_blocos_da_ficha(ativo_id, dados)
     exigir_o_que_o_registro_pergunta(sessao, dados)
+    link = _link_da_documentacao(dados)
     # O savepoint desfaz o ativo inteiro mesmo quando quem chama não desfaz a transação.
     with sessao.begin_nested():
         a = registrar(sessao, dados, autor, ativo_id=ativo_id, depois=_o_ativo)
@@ -101,6 +104,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
             # Depois de gravar: o valor que não existe no catálogo fica com a frase de
             # PUT /respostas (CA-204); o savepoint desfaz a gravação recusada aqui.
             conferir_opcao_do_registro(r.pergunta_id, valor)
+        documentar_no_registro(sessao, a.id, link, autor)
         if dados.ligacoes or dados.sem_dados:
             ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
             dependencias = DependenciasEdicao(
@@ -148,6 +152,15 @@ def exigir_o_que_o_registro_pergunta(sessao: Session, dados: RegistroDeAtivo) ->
     )
     if falta:
         raise RegraViolada(falta)
+
+
+def _link_da_documentacao(dados: RegistroDeAtivo) -> str | None:
+    """Confere o `documentacao_link` contra a i10 do mesmo registro; None sem link."""
+    i10 = next(
+        (r for r in dados.respostas_da_ficha if r.pergunta_id == PERGUNTA_DA_DOCUMENTACAO), None
+    )
+    resposta = None if i10 is None or i10.nao_sei else i10.valor
+    return conferir_link_do_registro(dados.documentacao_link, resposta)
 
 
 def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001

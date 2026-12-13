@@ -219,6 +219,10 @@ class RegistroDeAtivo(BaseModel):
     acesso_canal: str | None = _opcional("Como pedir acesso ou suporte: `servicenow` ou `outros`.")
     acesso_outro_canal: str | None = _opcional("O canal, quando não é o ServiceNow.")
     tecnologias_texto: str | None = _opcional("As tecnologias de base, em texto livre.")
+    documentacao_link: str | None = _opcional(
+        'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
+        "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
+    )
 
 
 class ClassificacaoEntrada(BaseModel):
