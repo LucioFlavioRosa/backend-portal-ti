@@ -380,12 +380,24 @@ A dispensa devolve o **motivo**, em texto.
 - **Crítico na Intermediária: saiu** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). A criticidade não muda o que se pergunta;
   a i5 é retirada, e a i8 é opcional para todos.
 - **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") aceita um complemento,
-  guardado só com "Sim".
+  guardado só com "Sim". O "Sim" da i10 abre a documentação, link ou arquivo (abaixo).
 - **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
-- **Documentação se anexa, não se linka (17/11/2026, migration 0024).** A i10 perdeu o
-  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento:
-  nenhuma resposta o apaga (nem Não, Não sei ou Limpar), e a ficha o mostra, só para leitura,
-  quando a resposta é Sim.
+- **Documentação por link ou arquivo, com versões (decisão do dono do produto de 13/12/2026,
+  PENDENCIAS P103, migrations 0045 e 0046).** Substitui "Documentação se anexa, não se linka"
+  (17/11/2026, 0024). Com "Sim" na i10, a documentação é um link (http ou https, até 2048
+  caracteres, sem usuário nem senha, a mesma regra de `acesso_suporte_url`) ou um arquivo
+  (os tipos e o tamanho da evidência; o arquivo é uma evidência da i10). Cada envio é uma
+  **versão** nova, numerada 1, 2, 3... por ativo; a de número mais alto é a atual, e
+  atualizar pode trocar de link para arquivo e vice-versa. A versão não se altera nem se
+  apaga. Quem envia é quem edita a ficha (superusuário ou owner); quem lê o inventário vê e
+  baixa todas as versões. A nova versão leva o número da atual que a pessoa viu
+  (`versao_atual`); se outra entrou antes, é 409. O registro aceita o link junto
+  (`documentacao_link`, só com "Sim", versão 1); o arquivo sobe logo depois do registro. Na
+  ficha, o "Sim" sem versão continua aceito (ativos antigos), e responder "Não" não apaga
+  versões: a ficha mostra a atual só com "Sim". O link antigo da 0024 continua no
+  complemento (nenhuma resposta o apaga), e a 0046 o transformou em versão, com os arquivos
+  já anexados à i10, em ordem de data. O complemento da i10 continua fechado em
+  `PUT /respostas` (422): o link novo entra só pelas rotas da documentação.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita

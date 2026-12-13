@@ -170,6 +170,17 @@ as perguntas obrigatórias respondidas, sobre o total aplicável.
 **Pendência**:
 Uma pergunta obrigatória sem resposta, ou um campo da Camada 1 em falta.
 
+**Documentação**:
+A resposta da i10 ("Existe documentação (manual do usuário e documentação
+técnica)?"). Com "Sim", aponta a versão atual da documentação.
+
+**Versão da documentação**:
+Cada link ou arquivo enviado como documentação do ativo, numerado 1, 2, 3... A
+de número mais alto é a atual; as outras são as versões anteriores. Uma versão
+não se altera nem se apaga (tabela `documentacao_versao`). O arquivo é guardado
+como evidência da i10.
+_Evite_: anexo da documentação, revisão
+
 ## A qualidade
 
 **Divergência**:
