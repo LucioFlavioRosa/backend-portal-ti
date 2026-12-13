@@ -8,8 +8,15 @@ from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
 
 
-def _alteracao(historico, campo):
-    return next(i for i in historico if i["tipo"] == "alteracao" and i["campo"] == campo)
+def _alteracao(historico, campo, valor_novo=None):
+    # Na transação do teste, toda a trilha tem o mesmo horário: o valor novo escolhe a linha.
+    return next(
+        i
+        for i in historico
+        if i["tipo"] == "alteracao"
+        and i["campo"] == campo
+        and (valor_novo is None or i["valor_novo"] == str(valor_novo))
+    )
 
 
 def test_ca288_campos_de_id_trazem_o_nome_de_antes_e_o_de_depois(cliente, sessao):
@@ -31,17 +38,17 @@ def test_ca288_campos_de_id_trazem_o_nome_de_antes_e_o_de_depois(cliente, sessao
 
     h = cliente.get(f"/api/ativos/{ficha['id']}/historico").json()
 
-    item = _alteracao(h, "torre_id")
+    item = _alteracao(h, "torre_id", torre.id)
     assert (item["valor_anterior"], item["valor_novo"]) == (torre_antes, torre.id)
     assert (item["valor_anterior_nome"], item["valor_novo_nome"]) == (
         nome_da_torre_antes,
         torre.nome,
     )
-    assert _alteracao(h, "n2_id")["valor_novo_nome"] == n2.nome
-    assert _alteracao(h, "bp_n2_id")["valor_novo_nome"] == n2.nome
-    assert _alteracao(h, "lider_da_torre_id")["valor_novo_nome"] == "Líder Novo"
-    assert _alteracao(h, "owner_id")["valor_novo_nome"] == "Owner Novo"
-    assert _alteracao(h, "responsavel_tecnico_id")["valor_novo_nome"] == "Técnica Nova"
+    assert _alteracao(h, "n2_id", n2.id)["valor_novo_nome"] == n2.nome
+    assert _alteracao(h, "bp_n2_id", n2.id)["valor_novo_nome"] == n2.nome
+    assert _alteracao(h, "lider_da_torre_id", lider.id)["valor_novo_nome"] == "Líder Novo"
+    assert _alteracao(h, "owner_id", owner.id)["valor_novo_nome"] == "Owner Novo"
+    assert _alteracao(h, "responsavel_tecnico_id", tecnico.id)["valor_novo_nome"] == "Técnica Nova"
 
 
 def test_ca288_campo_que_nao_e_id_vem_sem_nome(cliente, sessao):
