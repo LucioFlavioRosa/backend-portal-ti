@@ -5,7 +5,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.banco.tabelas_acesso import Papel, Usuario
-from app.banco.tabelas_organizacao import N2, Area, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, Area, LiderDaTorre, Pessoa, Torre
 from app.seguranca import sessao_assinada
 from tests.test_acesso_http import SEGREDO
 
@@ -76,6 +76,13 @@ def n2(sessao, torre_id: str) -> N2:
     return registro
 
 
+def lider(sessao, torre_id: str, nome: str | None = None) -> LiderDaTorre:
+    registro = LiderDaTorre(torre_id=torre_id, nome=nome or f"Líder {sufixo()}", versao=1)
+    sessao.add(registro)
+    sessao.flush()
+    return registro
+
+
 _SEM = object()
 
 
@@ -95,9 +102,50 @@ def pessoa(sessao, *, usuario: Usuario | None = None, email=_SEM, nome=None) -> 
     return registro
 
 
-def corpo_do_registro(_area_id=None, **ajustes) -> dict:
-    """O corpo de um registro válido. `_area_id` sobra de quando o registro levava quem usa."""
-    return {
+def _sessao_do_cliente():
+    """A sessão que o cliente de teste usa, ou nula fora dele."""
+    from app.banco.sessao import obter_sessao
+    from main import app
+
+    fabrica = app.dependency_overrides.get(obter_sessao)
+    return fabrica() if fabrica else None
+
+
+def estrutura_do_registro(sessao=None, *, nova_torre: bool = True) -> dict:
+    """Torre com líder e N2, e um owner, na sessão do teste, para o registro novo.
+
+    Sem `nova_torre`, a torre é a do teste: só o owner é criado, e o N2 e o líder ficam com o
+    teste. Sem `sessao`, usa a do cliente de teste; sem cliente, devolve vazio e o registro
+    pela rota recusa a falta.
+    """
+    sessao = sessao or _sessao_do_cliente()
+    if sessao is None:
+        return {}
+    estrutura = {"owner_id": str(pessoa(sessao).id)}
+    if nova_torre:
+        t = torre(sessao)
+        estrutura |= {
+            "torre_id": t.id,
+            "n2_id": n2(sessao, t.id).id,
+            "lider_da_torre_id": str(lider(sessao, t.id).id),
+        }
+    return estrutura
+
+
+#: "Onde roda" padrão dos testes: as unidades operacionais (`ot`) não geram resposta derivada,
+#: então o resto da ficha fica como sem hospedagem.
+ONDE_RODA_DOS_TESTES = ["ot"]
+
+
+def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
+    """O corpo de um registro válido. `_area_id` sobra de quando o registro levava quem usa.
+
+    Traz o que o registro novo exige (Rodada AL): torre com líder e N2 e o owner, de
+    `estrutura_do_registro` (com a torre do ajuste, quando ele a diz); o fornecedor nas
+    respostas que não o trazem; onde roda quando não é herdado; e "não se aplica" no BP e no
+    responsável de negócio que o ajuste não escolhe. `_sessao` serve ao teste sem cliente.
+    """
+    corpo = {
         "nome": f"Sistema {sufixo()}",
         "descricao": "Faz o trabalho de teste",
         "instancia_propria": False,
@@ -113,8 +161,41 @@ def corpo_do_registro(_area_id=None, **ajustes) -> dict:
         "produto": {"produto": "nao"},
         "situacao": "em-uso",
         "triagem": ["sim", "nao", "nao_sei", "nao"],
+        "familia": "Família de teste",
+        "acesso_canal": "servicenow",
+        "bp_nao_se_aplica": "bp_n2_id" not in ajustes,
+        "responsavel_negocio_nao_se_aplica": not (
+            {"responsavel_negocio_id", "responsavel_negocio_informado"} & set(ajustes)
+        ),
+        **estrutura_do_registro(_sessao, nova_torre="torre_id" not in ajustes),
         **ajustes,
     }
+    respostas = dict(corpo["respostas_do_registro"] or {})
+    respostas.setdefault("fornecedor", "Fornecedor de teste")
+    corpo["respostas_do_registro"] = respostas
+    herda = respostas.get("dentro") == "sim" or corpo.get("ferramenta_id")
+    if "hospedagens" not in ajustes and not herda:
+        corpo["hospedagens"] = list(ONDE_RODA_DOS_TESTES)
+    return corpo
+
+
+def registrar_como_carga(sessao=None, **ajustes) -> dict:
+    """Registra pelo caso de uso, sem as exigências da rota (carga, semeador, legado).
+
+    O ativo nasce como os da carga: sem onde roda declarado (com a proposta, se houver, ou
+    "a confirmar") e sem os dados que só o modal pergunta. Sem `sessao`, usa a do cliente.
+
+    Returns:
+        A ficha, como a rota a devolve em JSON.
+    """
+    from app.casos_de_uso import provisionar_usuario, registrar_ativo
+    from app.esquemas.ativos import RegistroDeAtivo
+
+    sessao = sessao or _sessao_do_cliente()
+    autor = provisionar_usuario.carregar(sessao, usuario_com_papel(sessao, "superusuario").id)
+    ajustes.setdefault("hospedagens", [])
+    corpo = RegistroDeAtivo.model_validate(corpo_do_registro(_sessao=sessao, **ajustes))
+    return registrar_ativo.registrar(sessao, corpo, autor).model_dump(mode="json")
 
 
 def registrar(cliente, csrf, area_id=None, **ajustes) -> dict:
@@ -162,6 +243,15 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
     a.criticidade_origem = "Plataforma"
     a.tolerancia = a.tolerancia or _TOLERANCIA_DA_CRITICIDADE[a.criticidade]
     a.tolerancia_origem = a.tolerancia_origem or "Plataforma"
+    # Os dados do modal de registro (Rodada AL), que a completude e o selo conferem.
+    a.familia = a.familia or "Família de teste"
+    if not (a.respostas_do_registro or {}).get("fornecedor"):
+        a.respostas_do_registro = {**(a.respostas_do_registro or {}), "fornecedor": "Fornecedor"}
+    a.owner_id = a.owner_id or pessoa(sessao).id
+    a.bp_nao_se_aplica = a.bp_nao_se_aplica or a.bp_n2_id is None
+    a.acesso_canal = a.acesso_canal or "servicenow"
+    da_torre = sessao.scalars(select(LiderDaTorre).where(LiderDaTorre.torre_id == a.torre_id))
+    a.lider_da_torre_id = a.lider_da_torre_id or next((x.id for x in da_torre), None)
     confirmar = sessao.get(AtivoHospedagem, (a.id, "confirmar"))
     if confirmar is not None:
         sessao.delete(confirmar)
@@ -197,3 +287,7 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
             )
         )
     sessao.flush()
+    o2 = sessao.get(Resposta, (a.id, "o2"))
+    if o2 is not None and not o2.complemento:
+        o2.complemento = "Empresa terceira de teste"
+        sessao.flush()

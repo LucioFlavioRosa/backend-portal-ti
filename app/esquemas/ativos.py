@@ -6,7 +6,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
@@ -100,6 +107,16 @@ class ProfundidadeSaida(BaseModel):
 CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA: Literal["ignore", "forbid"] = "ignore"
 
 
+def _sem_espaco_ou_nulo(valor: str | None) -> str | None:
+    return (valor or "").strip() or None
+
+
+#: Que dados passam por uma ligação: texto livre, aparado; vazio grava nulo.
+DadosDaLigacao = Annotated[
+    str | None, Field(max_length=1000), AfterValidator(_sem_espaco_ou_nulo)
+]
+
+
 def _opcional(descricao: str) -> Any:  # noqa: ANN401
     """Campo opcional, nulo quando ausente, com a descrição que o OpenAPI mostra ao front."""
     return Field(default=None, description=descricao)
@@ -126,7 +143,8 @@ class LigacaoDoRegistro(BaseModel):
     frequencia: str | None = _opcional("Com que frequência os dados passam.")
     mantido_por: str | None = _opcional("Quem mantém a integração.")
     situacao: str = Field(default="ativa", description="`ativa` ou `planejada`.")
-    observacao: str | None = _opcional("Os dados que passam e o que mais valer anotar.")
+    observacao: str | None = _opcional("O que mais valer anotar sobre a integração.")
+    dados: DadosDaLigacao = Field(default=None, description="Que dados passam pela integração.")
 
 
 class RegistroDeAtivo(BaseModel):
@@ -178,6 +196,29 @@ class RegistroDeAtivo(BaseModel):
     sem_dados: bool = Field(
         default=False, description="Não troca dados com outros sistemas; exclui `ligacoes`."
     )
+    # Rodada AL: o que o modal pergunta além da classificação. O registro novo exige família,
+    # fornecedor, torre, líder (se a torre tem), N2 (se a torre tem), owner, BP ou "não se
+    # aplica", responsável de negócio ou "não se aplica", canal de acesso e onde roda.
+    familia: str | None = _opcional("A família do produto (ex.: SAP S/4 HANA).")
+    natureza_declarada: str | None = _opcional("O tipo que quem registra declara, do dicionário.")
+    lider_da_torre_id: UUID | None = _opcional("O líder da torre, entre os cadastrados nela.")
+    owner_id: UUID | None = _opcional("O owner do ativo, entre as pessoas cadastradas.")
+    owner_informado: PessoaNova | None = _opcional("O owner por nome e e-mail.")
+    responsavel_tecnico_id: UUID | None = _opcional(
+        "O responsável técnico; ausente, é quem registra. Outra pessoa tira de quem registra "
+        "a edição da ficha."
+    )
+    responsavel_tecnico_informado: PessoaNova | None = _opcional(
+        "O responsável técnico por nome e e-mail."
+    )
+    bp_n2_id: str | None = _opcional("O BP de negócio: um N2 do grupo dos Business Partners.")
+    bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
+    responsavel_negocio_nao_se_aplica: bool = Field(
+        default=False, description="O responsável de negócio não se aplica."
+    )
+    acesso_canal: str | None = _opcional("Como pedir acesso ou suporte: `servicenow` ou `outros`.")
+    acesso_outro_canal: str | None = _opcional("O canal, quando não é o ServiceNow.")
+    tecnologias_texto: str | None = _opcional("As tecnologias de base, em texto livre.")
 
 
 class ClassificacaoEntrada(BaseModel):
@@ -219,6 +260,18 @@ class PaisagemEdicao(BaseModel):
     #: Em vez do id: nome (e e-mail, se veio de uma conta). O servidor acha ou cadastra.
     responsavel_tecnico_informado: PessoaNova | None = None
     responsavel_negocio_informado: PessoaNova | None = None
+    # Rodada AL: o que o modal de registro pergunta além da classificação.
+    familia: str | None = None
+    natureza_declarada: str | None = None
+    lider_da_torre_id: UUID | None = None
+    owner_id: UUID | None = None
+    owner_informado: PessoaNova | None = None
+    bp_n2_id: str | None = None
+    bp_nao_se_aplica: bool = False
+    responsavel_negocio_nao_se_aplica: bool = False
+    acesso_canal: str | None = None
+    acesso_outro_canal: str | None = None
+    tecnologias_texto: str | None = None
 
 
 class FuncoesEdicao(BaseModel):
@@ -302,6 +355,23 @@ class PaisagemSaida(BaseModel):
     funcoes_confirmadas: bool
     #: Quando foi descontinuado; nulo em ativo em uso.
     descontinuado_em: datetime | None = None
+    familia: str | None = None
+    #: O tipo que quem registrou disse; a natureza calculada é a da classificação.
+    natureza_declarada: str | None = None
+    lider_da_torre_id: UUID | None = None
+    lider_da_torre_nome: str | None = None
+    owner_id: UUID | None = None
+    owner_nome: str | None = None
+    #: O BP de negócio: um N2 do grupo dos Business Partners.
+    bp_n2_id: str | None = None
+    bp_nome: str | None = None
+    bp_nao_se_aplica: bool = False
+    responsavel_negocio_nao_se_aplica: bool = False
+    #: `servicenow` ou `outros`; nulo quando ainda não foi dito.
+    acesso_canal: str | None = None
+    acesso_outro_canal: str | None = None
+    #: Tecnologias de base em texto livre, fora do Catálogo.
+    tecnologias_texto: str | None = None
 
 
 class CampoDaCamada1(BaseModel):
@@ -398,6 +468,8 @@ class LigacaoSaida(BaseModel):
     mantido_por: str | None
     situacao: str
     observacao: str | None
+    #: Que dados passam pela ligação.
+    dados: str | None = None
     fonte: str
     declarada_no_ativo: UUID
     declarada_nome: str
@@ -439,6 +511,7 @@ class LigacaoEntrada(BaseModel):
     mantido_por: str | None = None
     situacao: str = "ativa"
     observacao: str | None = None
+    dados: DadosDaLigacao = None
 
 
 class FuncaoAfetadaEntrada(BaseModel):

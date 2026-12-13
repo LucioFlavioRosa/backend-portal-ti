@@ -86,6 +86,17 @@ class Ativo(Tabela):
     profundidade: Mapped[str | None] = mapped_column(Text, ForeignKey("profundidade.codigo"))
     classificacao_origem: Mapped[str | None] = mapped_column(Text)
     respostas_q2: Mapped[dict] = mapped_column(JSONB, default=dict)
+    #: Rodada AL: o que o modal de registro pergunta (0044).
+    familia: Mapped[str | None] = mapped_column(Text)
+    natureza_declarada: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
+    lider_da_torre_id: Mapped[uuid.UUID | None] = _chave("lider_da_torre.id")
+    owner_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
+    bp_n2_id: Mapped[str | None] = mapped_column(Text, ForeignKey("n2.id"))
+    bp_nao_se_aplica: Mapped[bool] = mapped_column(Boolean, default=False)
+    responsavel_negocio_nao_se_aplica: Mapped[bool] = mapped_column(Boolean, default=False)
+    acesso_canal: Mapped[str | None] = mapped_column(Text)
+    acesso_outro_canal: Mapped[str | None] = mapped_column(Text)
+    tecnologias_texto: Mapped[str | None] = mapped_column(Text)
     versao: Mapped[int] = mapped_column(Integer, default=1)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -240,6 +251,8 @@ class Dependencia(Tabela):
     mantido_por: Mapped[str | None] = mapped_column(Text)
     situacao: Mapped[str] = mapped_column(Text, default="ativa")
     observacao: Mapped[str | None] = mapped_column(Text)
+    #: Que dados passam pela ligação, separado da observação (0044).
+    dados: Mapped[str | None] = mapped_column(Text)
     fonte: Mapped[str] = mapped_column(Text)
     declarada_no_ativo: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("ativo.id")

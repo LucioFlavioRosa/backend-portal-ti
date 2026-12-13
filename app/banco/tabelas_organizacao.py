@@ -48,6 +48,19 @@ class N2(_Editavel, Tabela):
     ordem: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class LiderDaTorre(_Editavel, Tabela):
+    """Um líder da torre: a torre pode ter mais de um, e o ativo escolhe o dele."""
+
+    __tablename__ = "lider_da_torre"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    torre_id: Mapped[str] = mapped_column(Text, ForeignKey("torre.id"))
+    nome: Mapped[str] = mapped_column(Text)
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class LiderDaTi(_Editavel, Tabela):
     """A caixa fixa do topo do organograma. Uma linha só, e nenhuma até alguém cadastrar."""
 

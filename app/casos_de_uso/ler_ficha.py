@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.armazenamento import blob
@@ -22,7 +22,7 @@ from app.banco.tabelas_ativos import (
     Resposta,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, Pessoa
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.casos_de_uso import (
@@ -146,6 +146,62 @@ def motivo_da_fila(a: Ativo) -> str | None:
     if a.natureza:
         return "modelo de gestão a definir"
     return falta_saber(respostas_do_json(a.respostas_do_registro)) or "sem natureza"
+
+
+def dados_do_registro_na_completude(
+    a: Ativo, *, torre_tem_lider: bool, suporte: str | None, empresa_terceira: str | None
+) -> dict:
+    """Os dados do modal de registro que a completude confere (família, owner, BP, canal).
+
+    Args:
+        torre_tem_lider: a torre do ativo tem algum líder cadastrado.
+        suporte: a resposta da o2 (quem dá suporte).
+        empresa_terceira: o complemento da o2.
+    Returns:
+        Os campos de `PaisagemDoAtivo` que vêm desses dados.
+    """
+    return {
+        "familia": a.familia,
+        "fornecedor": (a.respostas_do_registro or {}).get("fornecedor"),
+        "torre": a.torre_id,
+        "lider_da_torre": str(a.lider_da_torre_id) if a.lider_da_torre_id else None,
+        "torre_tem_lider": torre_tem_lider,
+        "owner_do_ativo": str(a.owner_id) if a.owner_id else None,
+        "bp": a.bp_n2_id,
+        "bp_nao_se_aplica": a.bp_nao_se_aplica,
+        "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,
+        "acesso_canal": a.acesso_canal,
+        "suporte": suporte,
+        "empresa_terceira": empresa_terceira,
+    }
+
+
+def _torre_tem_lider(sessao: Session, torre_id: str | None) -> bool:
+    if torre_id is None:
+        return False
+    return bool(sessao.scalar(select(exists().where(LiderDaTorre.torre_id == torre_id))))
+
+
+def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
+    """Os dados do protótipo HTML na paisagem, com o nome de quem é escolhido (owner, líder, BP)."""
+    lider = sessao.get(LiderDaTorre, a.lider_da_torre_id) if a.lider_da_torre_id else None
+    owner = _pessoa(sessao, a.owner_id)
+    bp = sessao.get(N2, a.bp_n2_id) if a.bp_n2_id else None
+    return {
+        "familia": a.familia,
+        "natureza_declarada": a.natureza_declarada,
+        "lider_da_torre_id": a.lider_da_torre_id,
+        "lider_da_torre_nome": lider.nome if lider else None,
+        "owner_id": a.owner_id,
+        "owner_nome": owner.nome if owner else None,
+        "bp_n2_id": a.bp_n2_id,
+        "bp_nome": bp.nome if bp else None,
+        "bp_nao_se_aplica": a.bp_nao_se_aplica,
+        "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,
+        "acesso_canal": a.acesso_canal,
+        "acesso_outro_canal": a.acesso_outro_canal,
+        "tecnologias_texto": a.tecnologias_texto,
+    }
 
 
 def _descontinuado_em(sessao: Session, a: Ativo) -> datetime | None:
@@ -359,6 +415,12 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         origens_das_tecnologias=do_catalogo.origens,
         tipo=a.tipo,
         tecnologias_na_completude=obter_configuracao().tecnologias_na_completude,
+        **dados_do_registro_na_completude(
+            a,
+            torre_tem_lider=_torre_tem_lider(sessao, a.torre_id),
+            suporte=_valor(confirmadas.get("o2")),
+            empresa_terceira=getattr(confirmadas.get("o2"), "complemento", None),
+        ),
     )
     pai = de_quem_herda(sessao, a)
     ctx = contexto_do_ativo(a, hospedagens, pai.nome if pai else None)
@@ -634,6 +696,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             funcoes=funcoes,
             funcoes_confirmadas=a.funcoes_confirmadas,
             descontinuado_em=_descontinuado_em(sessao, a),
+            **_dados_do_registro(sessao, a),
         ),
         camada_1=[
             CampoDaCamada1(

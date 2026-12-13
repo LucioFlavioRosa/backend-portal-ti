@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_organizacao import N2, LiderDaTorre
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
@@ -16,6 +18,8 @@ from app.casos_de_uso.registrar_ativo import (
     registrar,
 )
 from app.casos_de_uso.responder_ficha import gravar_resposta
+from app.dominio.dados_do_registro import RegistroParaConferir, falta_no_registro
+from app.dominio.erros import RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.registro_completo import (
     Pontas,
@@ -42,6 +46,19 @@ CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
     "acesso_suporte_url",
     "responsavel_negocio_id",
     "responsavel_negocio_informado",
+    "responsavel_tecnico_id",
+    "responsavel_tecnico_informado",
+    "familia",
+    "natureza_declarada",
+    "lider_da_torre_id",
+    "owner_id",
+    "owner_informado",
+    "bp_n2_id",
+    "bp_nao_se_aplica",
+    "responsavel_negocio_nao_se_aplica",
+    "acesso_canal",
+    "acesso_outro_canal",
+    "tecnologias_texto",
 )
 
 
@@ -65,6 +82,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
     exigir_pode_registrar(sessao, autor)
     ativo_id = uuid4()
     pontas = conferir_blocos_da_ficha(ativo_id, dados)
+    exigir_o_que_o_registro_pergunta(sessao, dados)
     # O savepoint desfaz o ativo inteiro mesmo quando quem chama não desfaz a transação.
     with sessao.begin_nested():
         a = registrar(sessao, dados, autor, ativo_id=ativo_id, depois=_o_ativo)
@@ -91,6 +109,49 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
             gravar_dependencias(sessao, a, dependencias, autor)
         # A ficha monta dentro do savepoint: se ela falhar, nada do registro fica na sessão.
         return concluir_registro(sessao, a, autor)
+
+
+def exigir_o_que_o_registro_pergunta(sessao: Session, dados: RegistroDeAtivo) -> None:
+    """Recusa o registro novo sem algum dado obrigatório do modal (exigência, falta, completo).
+
+    Vale só para o registro pela rota: o ativo que já existe não é cobrado aqui, e a falta
+    dele aparece na completude.
+
+    Raises:
+        RegraViolada: a frase do primeiro dado que falta, na ordem do modal.
+    """
+    suporte = next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
+    torre = dados.torre_id
+    falta = falta_no_registro(
+        RegistroParaConferir(
+            familia=dados.familia,
+            fornecedor=dados.respostas_do_registro.get("fornecedor"),
+            torre_id=torre,
+            lider_da_torre_id=dados.lider_da_torre_id,
+            torre_tem_lider=_existe(sessao, LiderDaTorre.torre_id == torre),
+            n2_id=dados.n2_id,
+            torre_tem_n2=_existe(sessao, N2.torre_id == torre),
+            owner=bool(dados.owner_id or dados.owner_informado),
+            bp_n2_id=dados.bp_n2_id,
+            bp_nao_se_aplica=dados.bp_nao_se_aplica,
+            negocio=bool(dados.responsavel_negocio_id or dados.responsavel_negocio_informado),
+            negocio_nao_se_aplica=dados.responsavel_negocio_nao_se_aplica,
+            acesso_canal=dados.acesso_canal,
+            onde_roda=bool(
+                dados.hospedagens
+                or dados.ferramenta_id
+                or dados.respostas_do_registro.get("dentro") == "sim"
+            ),
+            suporte=None if suporte is None or suporte.nao_sei else suporte.valor,
+            empresa_terceira=suporte.complemento if suporte else None,
+        )
+    )
+    if falta:
+        raise RegraViolada(falta)
+
+
+def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
+    return sessao.scalar(select(exists().where(condicao))) or False
 
 
 def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
@@ -139,4 +200,5 @@ def _ligacao(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
         mantido_por=x.mantido_por,
         situacao=x.situacao,
         observacao=x.observacao,
+        dados=x.dados,
     )

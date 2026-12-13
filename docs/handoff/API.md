@@ -79,10 +79,14 @@ responde 503, porque ninguém deveria chegar a ele.
 | GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário, e as listas `meios_de_integracao` e `frequencias` das ligações de dados (Rodada AL) |
 | GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes. Sem as retiradas e sem as restritas que o papel de quem pede não vê (refinamento de campos, PR 2). Cada pergunta traz `rotulo_do_complemento` e `opcoes_do_registro`: as opções que o modal de registro oferece, quando são menos que `opcoes` (a o2 tem 5 das 7; Rodada AL), ou nulo |
 | GET | `/api/funcoes` | `le` | as funções de negócio, para escolher na Camada 1: `[{id, nome, bloco, grupo}]`, na ordem do mapa. O mapa com os ativos é `GET /api/capabilities` |
-| GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
+| GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}], lideres: [{id, torre_id, nome, ordem, versao}]}]}`. `torres[].lider` é o texto antigo, mantido até a P98; os líderes que o ativo escolhe estão em `lideres`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
 | POST | `/api/organizacao/{torres,n2,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
 | PUT | `/api/organizacao/{torres,n2,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Torre inativa não recebe concessão nova. Renomear o grupo dos BPs é 422 |
 | PUT | `/api/organizacao/lider` | `administra_dicionarios` | `{nome, cargo, versao}`: a caixa fixa do topo do organograma. `versao` 0 cadastra; desatualizada é 409 |
+| POST | `/api/organizacao/lideres` | `administra_dicionarios` | `{torre_id, nome}`: cadastra um líder da torre no fim da fila (201). Nome repetido na torre (sem diferença de maiúscula) é 409 (Rodada AL) |
+| PUT | `/api/organizacao/lideres/{id}` | `administra_dicionarios` | `{nome, versao}`: renomeia; versão desatualizada é 409 |
+| POST | `/api/organizacao/lideres/{id}/mover` | `administra_dicionarios` | `{direcao}`: troca de lugar com o vizinho na torre; devolve a organização |
+| DELETE | `/api/organizacao/lideres/{id}` | `administra_dicionarios` | retira o líder (204). Líder de algum ativo, de qualquer situação, é 409 "Este líder tem N sistema(s)…". A torre com líder não se remove (409, com a contagem) |
 | POST | `/api/organizacao/business-partners` | `administra_dicionarios` | `{nome, owner}`: cadastra um BP e devolve o N2 (201). O primeiro cria o grupo "Business Partners" |
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
@@ -103,7 +107,8 @@ paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o
 |---|---|---|
 | `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem; pessoa nova por quem não é superusuário é 403 |
 | `respostas_da_ficha: [{pergunta_id, valor?, nao_sei?, complemento?}]` | `PUT /api/ativos/{id}/respostas/{pergunta_id}` com `versao = 0`, em ordem de `pergunta_id` | os da resposta: pergunta que não existe 404, restrita 403, dispensada ou fora das opções 422. Pergunta repetida 422 "A mesma pergunta foi respondida duas vezes…"; a `a3` 422, porque a plataforma vem em `ferramenta_id` (RU-P8) |
-| `ligacoes: [{sentido, destino_id? \| destino_externo?, meio?, frequencia?, mantido_por?, situacao?, observacao?}]` e `sem_dados` | `PUT /api/ativos/{id}/dependencias`, ligação `tipo = dados`: `envia` faz do ativo novo a origem, `recebe` o destino; com sistema externo, o ativo novo é a origem e o `sentido` vai em `sentido_externo` | os das dependências (ativo que não existe é 422, RU-P4). Até 50 ligações (RU-P2); ligação com ativo do inventário sem `recebe` nem `envia` é 422 "Diga se ele recebe dados do outro sistema ou envia dados para ele." |
+| `familia`, `natureza_declarada`, `lider_da_torre_id`, `owner_id`, `owner_informado`, `responsavel_tecnico_id`, `responsavel_tecnico_informado`, `bp_n2_id`, `bp_nao_se_aplica`, `responsavel_negocio_nao_se_aplica`, `acesso_canal`, `acesso_outro_canal`, `tecnologias_texto` (Rodada AL) | `PATCH /api/ativos/{id}/paisagem` | os da paisagem. O registro novo exige os dados da REGRAS §1.1 e recusa a falta com 422, antes de gravar |
+| `ligacoes: [{sentido, destino_id? \| destino_externo?, meio?, frequencia?, mantido_por?, situacao?, observacao?, dados?}]` e `sem_dados` | `PUT /api/ativos/{id}/dependencias`, ligação `tipo = dados`: `envia` faz do ativo novo a origem, `recebe` o destino; com sistema externo, o ativo novo é a origem e o `sentido` vai em `sentido_externo` | os das dependências (ativo que não existe é 422, RU-P4). Até 50 ligações (RU-P2); ligação com ativo do inventário sem `recebe` nem `envia` é 422 "Diga se ele recebe dados do outro sistema ou envia dados para ele." |
 
 Tudo numa transação: qualquer recusa desfaz o ativo inteiro, a pessoa nova inclusive. Sem os
 blocos, a resposta é a de antes.
@@ -146,6 +151,20 @@ Ajustes pós-teste, PR B (REGRAS §2, §3, §6.1.1 e §13.2):
 { "respostas_do_registro": {"campo": "supervisorio", "fornecedor": "Fabricante X"},
   "hospedagens": ["ot"], "ferramenta_id": null }
 ```
+
+Rodada AL, AL-2 (REGRAS §1.1, §5.1, §5.3 e §12.1): `PATCH /api/ativos/{id}/paisagem` aceita e
+a ficha devolve em `paisagem` os dados do modal: `familia`, `natureza_declarada`,
+`lider_da_torre_id` (e `lider_da_torre_nome`), `owner_id` (e `owner_nome`; `owner_informado` por
+nome e e-mail, como o responsável), `bp_n2_id` (e `bp_nome`), `bp_nao_se_aplica`,
+`responsavel_negocio_nao_se_aplica`, `acesso_canal` (`servicenow` ou `outros`; outro valor é
+422), `acesso_outro_canal` e `tecnologias_texto`. Mandar a pessoa (ou o BP) limpa a marca "não se
+aplica", e mandar a marca limpa a pessoa; as duas no mesmo pedido são 422. Líder de outra torre ou
+BP fora do grupo dos Business Partners é 422; mudar de torre sem dizer o líder tira o líder da
+torre antiga. A `camada_1` ganha `familia`, `fornecedor`, `torre`, `lider_da_torre`, `owner`,
+`bp`, `acesso_canal` e `empresa_terceira`, que entram na completude e no bloqueio do selo. As
+ligações (`PUT /dependencias`, registro e leitura) ganham `dados`, separado de `observacao`
+(até 1000 caracteres). A o2 guarda o complemento (a empresa terceira) em toda resposta que não é
+"Equipe interna da Aegea".
 
 Refinamento de campos, PR 7: `GET /api/inicio` devolve `fichas_a_completar[].grupo` ("Torre · N2") no lugar do nome do responsável. `GET /api/inicio/minhas-fichas` (`le_inventario`) → `{fichas: [{id, nome, papel, completude, pendencias}]}`, só as fichas da pessoa ligada ao usuário, fora do cache das telas.
 

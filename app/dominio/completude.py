@@ -6,7 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from app.dominio.catalogo import regra_de_tecnologia
-from app.dominio.perguntas import ContextoDoAtivo
+from app.dominio.dados_do_registro import SUPORTE_INTERNO
+from app.dominio.perguntas import OPCOES_DO_REGISTRO, ContextoDoAtivo
 
 OK = "ok"
 PROPOSTA = "proposta"
@@ -91,7 +92,27 @@ CAMPOS_DA_CAMADA_1 = {
     "tolerancia": ("Tolerância à parada", "Responsável de negócio"),
     "tecnologias": ("Tecnologias de base", "Responsável técnico"),
     "ferramenta_da_automacao": ("Ferramenta da automação", "Responsável técnico"),
+    "familia": ("Família do produto", "Responsável técnico"),
+    "fornecedor": ("Fornecedor", "Responsável técnico"),
+    "torre": ("Torre", "Gestor da torre"),
+    "lider_da_torre": ("Líder da torre", "Gestor da torre"),
+    "owner": ("Owner do ativo", "Gestor da torre"),
+    "bp": ("BP de negócio", "Gestor da torre"),
+    "acesso_canal": ("Canal para pedir acesso ou suporte", "Responsável técnico"),
+    "empresa_terceira": ("Empresa terceira do suporte", "Responsável técnico"),
 }
+#: Os dados que o modal de registro pergunta (Rodada AL, Q13): contam em todo sistema, menos
+#: quando não se aplicam (líder em torre sem líder, empresa terceira no suporte interno).
+CAMPOS_DO_REGISTRO_NA_COMPLETUDE = (
+    "familia",
+    "fornecedor",
+    "torre",
+    "lider_da_torre",
+    "owner",
+    "bp",
+    "acesso_canal",
+    "empresa_terceira",
+)
 
 
 @dataclass(frozen=True)
@@ -126,6 +147,22 @@ class PaisagemDoAtivo:
     tipo: str = "sistema"
     #: `tecnologias_na_completude` da configuração: falso, "tecnologias" não se aplica.
     tecnologias_na_completude: bool = True
+    # Rodada AL: os dados do modal de registro.
+    familia: str | None = None
+    #: `respostas_do_registro.fornecedor`.
+    fornecedor: str | None = None
+    torre: str | None = None
+    lider_da_torre: str | None = None
+    #: A torre tem algum líder cadastrado: sem ele, o líder não se aplica.
+    torre_tem_lider: bool = False
+    owner_do_ativo: str | None = None
+    bp: str | None = None
+    bp_nao_se_aplica: bool = False
+    responsavel_negocio_nao_se_aplica: bool = False
+    acesso_canal: str | None = None
+    #: A resposta da o2 e o complemento dela (a empresa terceira).
+    suporte: str | None = None
+    empresa_terceira: str | None = None
 
 
 def _aplicaveis(p: PaisagemDoAtivo) -> tuple[str, ...]:
@@ -185,7 +222,11 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
             if "confirmar" in p.hospedagens
             else OK
         ),
-        "responsavel_negocio": NAO_SE_APLICA if componente else _preenchido(p.responsavel_negocio),
+        "responsavel_negocio": (
+            NAO_SE_APLICA
+            if componente
+            else _preenchido(p.responsavel_negocio or p.responsavel_negocio_nao_se_aplica)
+        ),
         "criticidade": (
             PROPOSTA
             if p.criticidade and p.criticidade_origem == "derivada"
@@ -196,13 +237,33 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "ferramenta_da_automacao": (
             _opcional(p.ferramenta_da_automacao) if p.natureza == "automacao" else NAO_SE_APLICA
         ),
+        **_dados_do_registro(p),
+    }
+
+
+def _dados_do_registro(p: PaisagemDoAtivo) -> dict[str, str]:
+    """A situação dos dados do modal; "não se aplica" marcado vale como respondido."""
+    terceiro = p.suporte in OPCOES_DO_REGISTRO["o2"] and p.suporte != SUPORTE_INTERNO
+    return {
+        "familia": _preenchido(p.familia),
+        "fornecedor": _preenchido(p.fornecedor),
+        "torre": _preenchido(p.torre),
+        "lider_da_torre": _preenchido(p.lider_da_torre) if p.torre_tem_lider else NAO_SE_APLICA,
+        "owner": _preenchido(p.owner_do_ativo),
+        "bp": _preenchido(p.bp or p.bp_nao_se_aplica),
+        "acesso_canal": _preenchido(p.acesso_canal),
+        "empresa_terceira": _preenchido(p.empresa_terceira) if terceiro else NAO_SE_APLICA,
     }
 
 
 def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
-    """Os aplicáveis, e "onde roda" quando está a confirmar ou veio da varredura."""
-    contam = [c for c in _aplicaveis(p) if situacoes[c] != NAO_SE_APLICA]
-    return contam + (["onde_roda"] if situacoes["onde_roda"] in (FALTA, PROPOSTA) else [])
+    """Os aplicáveis, onde roda e os dados do modal de registro que se aplicam."""
+    contam = [
+        c
+        for c in (*_aplicaveis(p), "onde_roda", *CAMPOS_DO_REGISTRO_NA_COMPLETUDE)
+        if situacoes[c] != NAO_SE_APLICA
+    ]
+    return contam
 
 
 def campos_em_falta(p: PaisagemDoAtivo) -> list[str]:

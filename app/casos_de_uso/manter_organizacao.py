@@ -14,7 +14,7 @@ from app.banco.busca_por_palavras import contem_todas
 from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
 from app.banco.tabelas_ativos import Ativo
-from app.banco.tabelas_organizacao import N2, LiderDaTi, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTi, LiderDaTorre, Pessoa, Torre
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -22,6 +22,9 @@ from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
 from app.dominio.politica import e_superusuario
 from app.esquemas.organizacao import (
     BusinessPartnerNovo,
+    LiderDaTorreEdicao,
+    LiderDaTorreNovo,
+    LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
     Movimento,
@@ -41,11 +44,13 @@ TETO_DA_BUSCA = 50
 #: O grupo dos BPs vai por último: ele não ocupa lugar na fila das torres.
 ORDEM_DA_TORRE = (Torre.business_partners, Torre.ordem, Torre.nome)
 ORDEM_DO_N2 = (N2.ordem, N2.nome)
+ORDEM_DO_LIDER = (LiderDaTorre.ordem, LiderDaTorre.nome)
 GRUPO_DE_BPS = "Business Partners"
 _GRUPO_FIXO = "O grupo dos Business Partners é fixo: edite, mova ou remova cada BP."
 
 _TORRE_REPETIDA = "Já existe uma torre com este nome. Use outro nome ou edite a existente."
 _N2_REPETIDO = "Já existe um N2 com este nome nesta torre. Use outro nome ou edite o existente."
+_LIDER_REPETIDO = "Esta torre já tem um líder com este nome. Use outro nome ou edite o existente."
 _PESSOA_REPETIDA = "Já existe uma pessoa com este e-mail. Procure por ele e edite o cadastro."
 
 
@@ -56,12 +61,15 @@ def consultar(sessao: Session) -> OrganizacaoSaida:
     n2_por_torre: dict[str, list[N2Saida]] = {}
     for n2 in sessao.scalars(select(N2).order_by(*ORDEM_DO_N2)):
         n2_por_torre.setdefault(n2.torre_id, []).append(N2Saida.model_validate(n2))
+    lideres: dict[str, list[LiderDaTorreSaida]] = {}
+    for x in sessao.scalars(select(LiderDaTorre).order_by(*ORDEM_DO_LIDER)):
+        lideres.setdefault(x.torre_id, []).append(LiderDaTorreSaida.model_validate(x))
     lider = sessao.get(LiderDaTi, True)
 
     return OrganizacaoSaida(
         lider=LiderSaida.model_validate(lider) if lider else None,
         torres=[
-            _torre_saida(t, n2_por_torre.get(t.id, []))
+            _torre_saida(t, n2_por_torre.get(t.id, []), lideres.get(t.id, []))
             for t in sessao.scalars(select(Torre).order_by(*ORDEM_DA_TORRE))
         ],
     )
@@ -80,6 +88,8 @@ def carimbo_da_estrutura(sessao: Session) -> tuple:
                 select(func.count()).select_from(Torre).scalar_subquery(),
                 select(func.max(N2.atualizado_em)).scalar_subquery(),
                 select(func.count()).select_from(N2).scalar_subquery(),
+                select(func.max(LiderDaTorre.atualizado_em)).scalar_subquery(),
+                select(func.count()).select_from(LiderDaTorre).scalar_subquery(),
                 select(LiderDaTi.atualizado_em).scalar_subquery(),
             )
         ).one()
@@ -120,7 +130,7 @@ def cadastrar_torre(sessao: Session, dados: TorreNova, autor: UsuarioAtual) -> T
         versao=1,
         criado_por=autor.id,
     )
-    return _torre_saida(inserir(sessao, registro, ao_colidir=_TORRE_REPETIDA), [])
+    return _torre_saida(inserir(sessao, registro, ao_colidir=_TORRE_REPETIDA), [], [])
 
 
 def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
@@ -136,7 +146,14 @@ def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
 
     alterar(sessao, registro, mudanca, ao_colidir=_TORRE_REPETIDA)
     n2 = sessao.scalars(select(N2).where(N2.torre_id == id).order_by(*ORDEM_DO_N2))
-    return _torre_saida(registro, [N2Saida.model_validate(item) for item in n2])
+    lideres = sessao.scalars(
+        select(LiderDaTorre).where(LiderDaTorre.torre_id == id).order_by(*ORDEM_DO_LIDER)
+    )
+    return _torre_saida(
+        registro,
+        [N2Saida.model_validate(item) for item in n2],
+        [LiderDaTorreSaida.model_validate(item) for item in lideres],
+    )
 
 
 def mover_torre(sessao: Session, id: str, movimento: Movimento) -> OrganizacaoSaida:
@@ -164,6 +181,7 @@ def remover_torre(sessao: Session, id: str) -> None:
         "Esta torre",
         sistemas=_contar(sessao, select(func.count()).where(Ativo.torre_id == id)),
         n2=_contar(sessao, select(func.count()).where(N2.torre_id == id)),
+        lideres=_contar(sessao, select(func.count()).where(LiderDaTorre.torre_id == id)),
         acessos=_contar(
             sessao,
             select(func.count()).where(
@@ -226,14 +244,87 @@ def mover_n2(sessao: Session, id: str, movimento: Movimento) -> OrganizacaoSaida
 
 
 def remover_n2(sessao: Session, id: str) -> None:
-    registro = sessao.get(N2, id, with_for_update=True)
+    _remover_a_caixa_de_um_ativo(sessao, N2, id, Ativo.n2_id, "Este N2", "N2 não encontrado.")
+
+
+# -- líderes da torre -----------------------------------------------------------
+
+
+def cadastrar_lider_da_torre(
+    sessao: Session, dados: LiderDaTorreNovo, autor: UsuarioAtual
+) -> LiderDaTorreSaida:
+    """Cadastra um líder da torre, no fim da fila (líder, liderança, gestor da torre)."""
+    _exigir_torre(sessao, dados.torre_id)
+    registro = LiderDaTorre(
+        torre_id=dados.torre_id,
+        nome=dados.nome,
+        ordem=_proxima_ordem(
+            sessao,
+            select(func.max(LiderDaTorre.ordem)).where(LiderDaTorre.torre_id == dados.torre_id),
+        ),
+        versao=1,
+        criado_por=autor.id,
+    )
+    return LiderDaTorreSaida.model_validate(inserir(sessao, registro, ao_colidir=_LIDER_REPETIDO))
+
+
+def editar_lider_da_torre(
+    sessao: Session, id: UUID, dados: LiderDaTorreEdicao
+) -> LiderDaTorreSaida:
+    """Renomeia o líder da torre, com versão otimista.
+
+    Raises:
+        Conflito: versão desatualizada ou nome repetido na torre.
+    """
+    registro = _para_editar(sessao, LiderDaTorre, id, dados.versao)
+
+    def mudanca() -> None:
+        registro.nome = dados.nome
+        _carimbar(registro)
+
+    return LiderDaTorreSaida.model_validate(
+        alterar(sessao, registro, mudanca, ao_colidir=_LIDER_REPETIDO)
+    )
+
+
+def mover_lider_da_torre(sessao: Session, id: UUID, movimento: Movimento) -> OrganizacaoSaida:
+    """Troca o líder de lugar com o vizinho na fila da torre (ordem, posição)."""
+    alvo = sessao.get(LiderDaTorre, id)
+    if alvo is None:
+        raise NaoEncontrado("Líder não encontrado.")
+    filtro = LiderDaTorre.torre_id == alvo.torre_id
+    _trocar_com_a_vizinha(sessao, LiderDaTorre, filtro, ORDEM_DO_LIDER, id, movimento)
+    return consultar(sessao)
+
+
+def remover_lider_da_torre(sessao: Session, id: UUID) -> None:
+    """Retira o líder da torre que nenhum ativo usa (apagar, excluir).
+
+    Raises:
+        Conflito: algum ativo, inclusive desativado, tem este líder.
+    """
+    _remover_a_caixa_de_um_ativo(
+        sessao, LiderDaTorre, id, Ativo.lider_da_torre_id, "Este líder", "Líder não encontrado."
+    )
+
+
+def _remover_a_caixa_de_um_ativo(  # noqa: PLR0913
+    sessao: Session,
+    tabela,  # noqa: ANN001
+    id: str | UUID,
+    coluna_no_ativo,  # noqa: ANN001
+    quem: str,
+    nao_achado: str,
+) -> None:
+    """Remove o N2 ou o líder que nenhum ativo usa, travando a linha (apagar, retirar)."""
+    registro = sessao.get(tabela, id, with_for_update=True)
     if registro is None:
-        raise NaoEncontrado("N2 não encontrado.")
+        raise NaoEncontrado(nao_achado)
     _remover(
         sessao,
         registro,
-        "Este N2",
-        sistemas=_contar(sessao, select(func.count()).where(Ativo.n2_id == id)),
+        quem,
+        sistemas=_contar(sessao, select(func.count()).where(coluna_no_ativo == id)),
     )
 
 
@@ -382,7 +473,9 @@ def _usuario_do_email(sessao: Session, email: str | None) -> UUID | None:
     return sessao.scalar(select(Usuario.id).where(Usuario.email == email))
 
 
-def _torre_saida(torre: Torre, n2: list[N2Saida]) -> TorreSaida:
+def _torre_saida(
+    torre: Torre, n2: list[N2Saida], lideres: list[LiderDaTorreSaida]
+) -> TorreSaida:
     return TorreSaida(
         id=torre.id,
         nome=torre.nome,
@@ -392,6 +485,7 @@ def _torre_saida(torre: Torre, n2: list[N2Saida]) -> TorreSaida:
         business_partners=torre.business_partners,
         versao=torre.versao,
         n2=n2,
+        lideres=lideres,
     )
 
 

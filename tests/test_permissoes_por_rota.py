@@ -81,7 +81,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/organizacao/sugestoes-de-pessoa"): REGISTRA,
     **{
         (metodo, f"/api/organizacao/{coisa}{sufixo}"): "administra_dicionarios"
-        for coisa in ("torres", "n2", "pessoas")
+        for coisa in ("torres", "n2", "pessoas", "lideres")
         for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
     },
     # O grupo do Entra ID: escolher responsáveis e conceder acesso antes do login.
@@ -94,7 +94,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/organizacao/business-partners"): "administra_dicionarios",
     **{
         (metodo, f"/api/organizacao/{caixa}/{{id}}{sufixo}"): "administra_dicionarios"
-        for caixa in ("torres", "n2")
+        for caixa in ("torres", "n2", "lideres")
         for metodo, sufixo in (("POST", "/mover"), ("DELETE", ""))
     },
     ("POST", "/api/registro/identificacao"): REGISTRA,

@@ -15,6 +15,9 @@ from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import (
     BusinessPartnerNovo,
+    LiderDaTorreEdicao,
+    LiderDaTorreNovo,
+    LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
     Movimento,
@@ -108,6 +111,33 @@ def mover_n2(
 @rotas.delete("/organizacao/n2/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def remover_n2(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
     manter_organizacao.remover_n2(sessao, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@rotas.post("/organizacao/lideres", status_code=status.HTTP_201_CREATED)
+def cadastrar_lider_da_torre(
+    sessao: SessaoDoPedido, usuario: QuemMantem, dados: LiderDaTorreNovo
+) -> LiderDaTorreSaida:
+    return manter_organizacao.cadastrar_lider_da_torre(sessao, dados, usuario)
+
+
+@rotas.put("/organizacao/lideres/{id}")
+def editar_lider_da_torre(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, dados: LiderDaTorreEdicao
+) -> LiderDaTorreSaida:
+    return manter_organizacao.editar_lider_da_torre(sessao, id, dados)
+
+
+@rotas.post("/organizacao/lideres/{id}/mover")
+def mover_lider_da_torre(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, movimento: Movimento
+) -> OrganizacaoSaida:
+    return manter_organizacao.mover_lider_da_torre(sessao, id, movimento)
+
+
+@rotas.delete("/organizacao/lideres/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover_lider_da_torre(sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID) -> Response:
+    manter_organizacao.remover_lider_da_torre(sessao, id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

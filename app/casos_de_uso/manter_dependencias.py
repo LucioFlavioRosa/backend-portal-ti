@@ -138,6 +138,7 @@ def _aplicar_ligacoes(
         d.mantido_por = x.mantido_por
         d.situacao = x.situacao
         d.observacao = x.observacao
+        d.dados = x.dados
         if nova:
             # Cada ponta trava a própria ficha: a outra pode ter declarado a mesma ligação agora.
             inserir(sessao, d, ao_colidir=LIGACAO_DECLARADA_AGORA)
@@ -208,6 +209,7 @@ def _retrato(sessao: Session, a: Ativo) -> tuple:
                     d.mantido_por,
                     d.situacao,
                     d.observacao,
+                    d.dados,
                 )
             )
             for d in sessao.scalars(

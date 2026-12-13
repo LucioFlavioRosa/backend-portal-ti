@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from app.dominio.erros import RegraViolada
-from app.dominio.perguntas import Pergunta, PerguntaResolvida
+from app.dominio.perguntas import COMPLEMENTO_SALVO_EXCETO, Pergunta, PerguntaResolvida
 
 NAO_SEI = "Não sei"
 TAMANHO_MAXIMO = 4000
@@ -60,10 +60,19 @@ SIM = "Sim"
 
 
 def complemento_da_resposta(p: Pergunta, valor: str | None, complemento: str | None) -> str | None:
-    """O complemento ("Qual?") só acompanha o "Sim" de quem tem complemento."""
+    """O complemento ("Qual?", empresa terceira) que fica gravado com a resposta, ou nulo.
+
+    Acompanha o "Sim" de quem tem complemento; nas perguntas de `COMPLEMENTO_SALVO_EXCETO`,
+    toda resposta que não está na lista de exceções.
+    """
     texto = (complemento or "").strip()
     if texto and not p.rotulo_do_complemento:
         raise RegraViolada("Esta pergunta não tem complemento: responda só Sim ou Não.")
     if len(texto) > TAMANHO_MAXIMO:
         raise RegraViolada(f"Complemento longo demais: o limite é {TAMANHO_MAXIMO} caracteres.")
-    return texto if texto and valor == SIM else None
+    if not texto or valor is None:
+        return None
+    excecoes = COMPLEMENTO_SALVO_EXCETO.get(p.id)
+    if excecoes is not None:
+        return None if valor in excecoes else texto
+    return texto if valor == SIM else None

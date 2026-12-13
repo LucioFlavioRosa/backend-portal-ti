@@ -238,6 +238,10 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
         a.responsavel_tecnico_id = apoio.pessoa(s).id
         a.responsavel_negocio_id = apoio.pessoa(s).id
         a.criticidade, a.tolerancia = "Média", "Até 1 dia"
+        # Os dados do modal de registro também contam (Rodada AL, Q13).
+        a.familia, a.owner_id = "Família", apoio.pessoa(s).id
+        a.respostas_do_registro = {**(a.respostas_do_registro or {}), "fornecedor": "Fornecedor"}
+        a.bp_nao_se_aplica, a.acesso_canal = True, "servicenow"
         s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
         a.hospedagem_confirmada = True
         s.add(AtivoFuncao(ativo_id=ativo_id, funcao_id="P001"))

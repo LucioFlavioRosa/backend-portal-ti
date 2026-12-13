@@ -249,15 +249,29 @@ transição / descontinuação. Todo número de todas as telas sai da mesma base
 ## Quem responde
 
 **Torre**, **N2**:
-A organização da TI: a torre tem um líder; o N2 é a equipe de sustentação
+A organização da TI: a torre tem um ou mais líderes; o N2 é a equipe de sustentação
 dentro da torre, e tem um responsável (o campo `n2.owner`, texto livre, que não dá
 permissão).
+
+**Líder da torre**:
+Uma pessoa que lidera a torre, cadastrada na estrutura (`lider_da_torre`). A torre pode ter
+mais de um, e o ativo registra qual deles responde por ele. Não dá permissão.
+_Evite_: gestor da torre (é o papel de acesso), líder da TI (é a caixa do topo do organograma)
+
+**BP de negócio**:
+O Business Partner que atende a área do ativo: um N2 do grupo dos Business Partners. Pode não
+se aplicar, e a ficha marca isso.
 
 **Owner do ativo**:
 O responsável técnico ou de negócio do ativo que tem conta ligada no portal. Edita
 aquele ativo e registra ativos novos. Não é perfil concedido: vem dos responsáveis.
 Responsável sem conta não é owner, e a ligação é pela conta, nunca pelo nome.
 _Evite_: dono (para a pessoa), owner do N2
+
+**Owner (do registro)**:
+A pessoa que o modal de registro pede no campo "Owner" (`ativo.owner_id`), como no protótipo
+HTML. É um dado do ativo e não dá permissão: quem edita continua sendo o Owner do ativo, pelos
+responsáveis. O nome repete o de cima até a P100 decidir.
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
@@ -266,6 +280,14 @@ ponto focal da TI para cadastro, acessos e segurança.
 **Responsável de negócio**:
 Quem responde pelo ativo do lado da área que usa: define criticidade, funções e
 tolerância à parada.
+
+**Família do produto**:
+O nome que agrupa as instâncias e versões do mesmo produto ("SAP S/4 HANA"), dito por quem
+registra. Não muda a classificação.
+
+**Canal de acesso**:
+Por onde se pede acesso ou suporte ao ativo: o ServiceNow, com o código na CMDB, ou outro
+canal, descrito em texto. O link do item no catálogo de serviços continua opcional.
 
 **Área usuária**:
 A área da Aegea que usava o ativo. Podia haver várias. Na tela, era **Quem usa (áreas)**.

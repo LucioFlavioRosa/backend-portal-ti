@@ -16,10 +16,11 @@ from app.banco.tabelas_ativos import (
     AtivoFuncao,
     AtivoHospedagem,
 )
-from app.banco.tabelas_organizacao import N2, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Hospedagem,
+    Natureza,
     SituacaoAtivo,
     ToleranciaParada,
 )
@@ -35,6 +36,7 @@ from app.casos_de_uso.edicao_de_ativo import (
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
+from app.dominio.dados_do_registro import conferir_nao_se_aplica, conferir_textos
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
@@ -73,12 +75,20 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "n2_id",
     "responsavel_tecnico_id",
     "responsavel_negocio_id",
+    "lider_da_torre_id",
+    "owner_id",
+    "bp_n2_id",
+    "bp_nao_se_aplica",
+    "responsavel_negocio_nao_se_aplica",
 )
 #: O responsável também pode vir por nome; o caso de uso o troca pelo id.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
+    "owner_id": "owner_informado",
 }
+#: Texto livre do registro (protótipo HTML): vazio grava nulo.
+TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
 #: O link de "Como pedir acesso ou suporte": a mesma regra que o banco confere (0022).
 LINK = re.compile(r"https?://\S+", re.IGNORECASE)
 TAMANHO_DO_LINK = 2048
@@ -96,6 +106,11 @@ MOTIVO_DA_QUEBRA = {
     "n2_id": "N2 da torre alterado",
     "responsavel_tecnico_id": "Responsável técnico alterado",
     "responsavel_negocio_id": "Responsável de negócio alterado",
+    "familia": "Família do produto alterada",
+    "lider_da_torre_id": "Líder da torre alterado",
+    "owner_id": "Owner alterado",
+    "bp_n2_id": "BP de negócio alterado",
+    "acesso_canal": "Como pedir acesso alterado",
 }
 
 
@@ -165,6 +180,7 @@ def editar_paisagem[T](
         raise RegraViolada(ATIVO_DESCONTINUADO_NAO_VOLTA)
 
     _conferir_valores(sessao, a, dados, enviados)
+    _conferir_dados_do_registro(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
 
@@ -185,6 +201,7 @@ def editar_paisagem[T](
         a.tolerancia = dados.tolerancia
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
+    _aplicar_dados_do_registro(a, dados, enviados)
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -272,7 +289,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
     )
 
     _exigir_no_dicionario(sessao, Torre, dados.torre_id, "Escolha uma torre cadastrada.")
-    for campo in ("responsavel_tecnico_id", "responsavel_negocio_id"):
+    for campo in ("responsavel_tecnico_id", "responsavel_negocio_id", "owner_id"):
         pessoa_id = getattr(dados, campo)
         if pessoa_id is None or campo not in enviados:
             continue
@@ -294,11 +311,72 @@ def _aplicar_responsabilidade(
     for campo in CAMPOS_DE_RESPONSABILIDADE:
         if campo in enviados:
             setattr(a, campo, getattr(dados, campo))
-    # Mudou de torre sem dizer o N2: o antigo não pertence mais a ela.
+    # Mudou de torre sem dizer o N2 ou o líder: o antigo não pertence mais a ela.
     if "torre_id" in enviados and "n2_id" not in enviados and a.n2_id is not None:
         n2 = sessao.get(N2, a.n2_id)
         if n2 is not None and n2.torre_id != a.torre_id:
             a.n2_id = None
+    if "torre_id" in enviados and "lider_da_torre_id" not in enviados and a.lider_da_torre_id:
+        lider = sessao.get(LiderDaTorre, a.lider_da_torre_id)
+        if lider is not None and lider.torre_id != a.torre_id:
+            a.lider_da_torre_id = None
+
+
+def _conferir_dados_do_registro(
+    sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]
+) -> None:
+    """Confere os dados que o modal de registro pergunta (família, líder, BP, canal de acesso).
+
+    Raises:
+        RegraViolada: valor fora da lista ou da torre, ou escolha junto com "não se aplica".
+    """
+    conferir_textos(**{c: getattr(dados, c) for c in (*TEXTOS_DO_REGISTRO, "acesso_canal")})
+    _exigir_no_dicionario(
+        sessao, Natureza, dados.natureza_declarada, "Escolha o tipo entre as opções da lista."
+    )
+    torre = dados.torre_id if "torre_id" in enviados else a.torre_id
+    if dados.lider_da_torre_id is not None:
+        lider = sessao.get(LiderDaTorre, dados.lider_da_torre_id)
+        if lider is None or lider.torre_id != torre:
+            raise RegraViolada("Escolha um líder da torre deste ativo.")
+    if dados.bp_n2_id is not None:
+        bp = sessao.get(N2, dados.bp_n2_id)
+        grupo = sessao.get(Torre, bp.torre_id) if bp else None
+        if grupo is None or not grupo.business_partners:
+            raise RegraViolada("Escolha o BP de negócio entre os Business Partners cadastrados.")
+    for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
+        if escolha in enviados and marca in enviados:
+            conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+
+
+#: A escolha e a marca "não se aplica" que a exclui. Enviar uma limpa a outra; as duas juntas,
+#: no mesmo pedido, são recusadas.
+_ESCOLHA_OU_NAO_SE_APLICA = (
+    (
+        "bp_n2_id",
+        "bp_nao_se_aplica",
+        "Escolha o BP de negócio ou marque que não se aplica, não os dois.",
+    ),
+    (
+        "responsavel_negocio_id",
+        "responsavel_negocio_nao_se_aplica",
+        "Escolha o responsável de negócio ou marque que não se aplica, não os dois.",
+    ),
+)
+
+
+def _aplicar_dados_do_registro(a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+    for campo in TEXTOS_DO_REGISTRO:
+        if campo in enviados:
+            setattr(a, campo, (getattr(dados, campo) or "").strip() or None)
+    for campo in ("natureza_declarada", "acesso_canal"):
+        if campo in enviados:
+            setattr(a, campo, getattr(dados, campo))
+    for escolha, marca, _ in _ESCOLHA_OU_NAO_SE_APLICA:
+        if escolha in enviados and getattr(a, escolha) is not None:
+            setattr(a, marca, False)
+        if marca in enviados and getattr(a, marca):
+            setattr(a, escolha, None)
 
 
 def _trocar_filhos(sessao: Session, modelo, coluna, a: Ativo, desejados: set[str]) -> None:  # noqa: ANN001

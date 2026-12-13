@@ -7,7 +7,8 @@ from sqlalchemy import func, select, text
 
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, Resposta, Triagem
 from app.casos_de_uso import provisionar_usuario, registrar_ativo, registrar_ativo_completo
-from app.casos_de_uso.editar_paisagem import SO_O_SUPERUSUARIO_CADASTRA_PESSOA
+from app.casos_de_uso.editar_paisagem import SO_O_SUPERUSUARIO_CADASTRA_PESSOA, editar_paisagem
+from app.casos_de_uso.registrar_ativo_completo import CAMPOS_DA_PAISAGEM_NO_REGISTRO
 from app.dominio.dependencias import SEM_DADOS_COM_INTEGRACAO
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.registro_completo import (
@@ -15,7 +16,7 @@ from app.dominio.registro_completo import (
     PERGUNTA_REPETIDA,
     PLATAFORMA_COMO_RESPOSTA,
 )
-from app.esquemas.ativos import RegistroDeAtivo
+from app.esquemas.ativos import PaisagemEdicao, RegistroDeAtivo
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -207,9 +208,10 @@ def _falha(caso, sessao):  # noqa: F811
 def test_ca202_falha_em_qualquer_bloco_nao_deixa_nada_gravado(cliente, sessao, caso):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ajustes, codigo = _falha(caso, sessao)
+    corpo = apoio.corpo_do_registro(**ajustes)
     antes = _linhas(sessao)
 
-    r = cliente.post("/api/ativos", json=apoio.corpo_do_registro(**ajustes), headers=csrf)
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
 
     assert r.status_code == codigo, r.text
     assert _linhas(sessao) == antes
@@ -221,15 +223,12 @@ def test_ca202_ca208_pergunta_restrita_por_quem_nao_tem_o_papel_e_403_sem_gravar
     sessao,  # noqa: F811
 ):
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
+    corpo = apoio.corpo_do_registro(
+        respostas_da_ficha=[{"pergunta_id": "o10", "valor": "CC 4100"}]
+    )
     antes = _linhas(sessao)
 
-    r = cliente.post(
-        "/api/ativos",
-        json=apoio.corpo_do_registro(
-            respostas_da_ficha=[{"pergunta_id": "o10", "valor": "CC 4100"}]
-        ),
-        headers=dono,
-    )
+    r = cliente.post("/api/ativos", json=corpo, headers=dono)
 
     assert r.status_code == 403, r.text
     assert _linhas(sessao) == antes
@@ -370,26 +369,24 @@ def test_ca207_owner_comum_registra_completo_e_comum_sem_ativo_nao(cliente, sess
     assert cliente.post("/api/ativos", json=corpo, headers=dono).status_code == 201
 
     sem_ativo = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
+    corpo = apoio.corpo_do_registro()
     antes = _linhas(sessao)
-    r = cliente.post("/api/ativos", json=apoio.corpo_do_registro(), headers=sem_ativo)
+    r = cliente.post("/api/ativos", json=corpo, headers=sem_ativo)
     assert r.status_code == 403, r.text
     assert _linhas(sessao) == antes
 
 
 def test_ca207_responsavel_de_negocio_novo_por_quem_nao_e_superusuario_e_403(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
+    corpo = apoio.corpo_do_registro(
+        responsavel_negocio_informado={
+            "nome": "Pessoa Nova",
+            "email": f"nova{apoio.sufixo()}@exemplo.invalid",
+        }
+    )
     antes = _linhas(sessao)
 
-    r = cliente.post(
-        "/api/ativos",
-        json=apoio.corpo_do_registro(
-            responsavel_negocio_informado={
-                "nome": "Pessoa Nova",
-                "email": f"nova{apoio.sufixo()}@exemplo.invalid",
-            }
-        ),
-        headers=dono,
-    )
+    r = cliente.post("/api/ativos", json=corpo, headers=dono)
 
     assert r.status_code == 403, r.text
     assert r.json()["detalhe"] == SO_O_SUPERUSUARIO_CADASTRA_PESSOA
@@ -465,10 +462,17 @@ def _sem_identidade(ficha, id_, nome, codigo):
 def test_ca203_o_corpo_de_hoje_da_a_mesma_ficha_pelo_registro_completo(sessao, triagem):  # noqa: F811
     autor = provisionar_usuario.carregar(sessao, apoio.usuario_com_papel(sessao, "superusuario").id)
     ajustes = {"triagem": triagem} if triagem else {}
-    hoje = RegistroDeAtivo.model_validate(apoio.corpo_do_registro(**ajustes))
-    completo = RegistroDeAtivo.model_validate(apoio.corpo_do_registro(**ajustes))
+    corpo = apoio.corpo_do_registro(_sessao=sessao, **ajustes)
+    hoje = RegistroDeAtivo.model_validate(corpo)
+    completo = RegistroDeAtivo.model_validate(corpo | {"nome": f"Sistema {apoio.sufixo()}"})
 
-    a = registrar_ativo.registrar(sessao, hoje, autor)
+    # O corpo traz os dados que o modal pergunta: `registrar` grava a identificação e a
+    # classificação, e a paisagem grava o resto, como o registro completo faz por dentro.
+    registrado = registrar_ativo.registrar(sessao, hoje, autor, depois=lambda _s, x, _a: x)
+    paisagem = {c: corpo[c] for c in CAMPOS_DA_PAISAGEM_NO_REGISTRO if c in corpo}
+    a = editar_paisagem(
+        sessao, registrado.id, PaisagemEdicao(versao=registrado.versao, **paisagem), autor
+    )
     b = registrar_ativo_completo.registrar_completo(sessao, completo, autor)
 
     assert _sem_identidade(a, str(a.id), a.nome, a.codigo) == _sem_identidade(
@@ -480,7 +484,8 @@ def test_ca202_falha_ao_montar_a_ficha_tambem_desfaz_o_registro(sessao, monkeypa
     autor = provisionar_usuario.carregar(sessao, apoio.usuario_com_papel(sessao, "superusuario").id)
     dados = RegistroDeAtivo.model_validate(
         apoio.corpo_do_registro(
-            respostas_da_ficha=[{"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}]
+            _sessao=sessao,
+            respostas_da_ficha=[{"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}],
         )
     )
 

@@ -51,6 +51,16 @@ class N2Edicao(N2Novo):
     versao: int
 
 
+class LiderDaTorreNovo(BaseModel):
+    torre_id: str
+    nome: Nome
+
+
+class LiderDaTorreEdicao(BaseModel):
+    nome: Nome
+    versao: int
+
+
 class BusinessPartnerNovo(BaseModel):
     #: A área de negócio que o BP atende.
     nome: Nome
@@ -90,15 +100,26 @@ class N2Saida(_DoBanco):
     versao: int
 
 
+class LiderDaTorreSaida(_DoBanco):
+    id: UUID
+    torre_id: str
+    nome: str
+    ordem: int
+    versao: int
+
+
 class TorreSaida(_DoBanco):
     id: str
     nome: str
+    #: O texto antigo do líder, mantido até a P98; os líderes estão em `lideres`.
     lider: str | None
     ativo: bool
     ordem: int
     business_partners: bool
     versao: int
     n2: list[N2Saida] = []
+    #: Os líderes da torre, na ordem da tela; o ativo escolhe um deles.
+    lideres: list[LiderDaTorreSaida] = []
 
 
 class SugestaoDePessoa(BaseModel):

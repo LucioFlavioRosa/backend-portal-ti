@@ -86,6 +86,13 @@ def _ativo(cliente, csrf, area, **ajustes):
     return apoio.registrar(cliente, csrf, area.id, **ajustes)
 
 
+def _da_carga(**ajustes):
+    """Ativo como os da carga: sem onde roda declarado e, se o teste quiser, sem torre."""
+    ajustes.setdefault("respostas_do_registro", MERCADO)
+    ajustes.setdefault("triagem", TRIAGEM)
+    return apoio.registrar_como_carga(**ajustes)
+
+
 def _situacao(sessao, a, situacao):
     sessao.get(Ativo, a["id"]).situacao = situacao
     sessao.flush()
@@ -445,8 +452,8 @@ def _na_lista(cliente, **params):
 
 
 def test_lista_filtra_por_natureza_camada_e_hospedagem(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
-    b = _ativo(cliente, csrf, area)
+    a = _da_carga(modelo_gestao="fornecedor")
+    b = _da_carga()
     linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == a["id"])
     assert a["id"] in _na_lista(cliente, natureza=linha["natureza"])
     assert a["id"] not in _na_lista(cliente, natureza="modulo")
@@ -546,10 +553,8 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     vazio = N2(id=f"n2-{apoio.sufixo()}", torre_id=t.id, nome="N2 Vazio", versao=1)
     sessao.add_all([n, vazio])
     sessao.flush()
-    a = _ativo(cliente, csrf, area, torre_id=t.id)
-    b = _ativo(cliente, csrf, area, torre_id=t.id)
-    sessao.get(Ativo, a["id"]).n2_id = n.id
-    sessao.flush()
+    a = _ativo(cliente, csrf, area, torre_id=t.id, n2_id=n.id)
+    b = _da_carga(torre_id=t.id)
     arvore = cliente.get("/api/tech-for-business", params={"torre": t.id}).json()["arvore"]
     [torre] = arvore["torres"]
     assert torre["n_ativos"] == 2
@@ -634,7 +639,7 @@ def test_titulo_da_torre_e_o_lider_e_nao_repete_o_nome(cliente, csrf, sessao):
 
 
 def test_negocio_mostra_quem_nao_tem_torre(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga(torre_id=None)
     arvore = cliente.get("/api/tech-for-business").json()["arvore"]
     sem = next(t for t in arvore["torres"] if t["torre"] == "Sem torre")
     assert a["id"] in [i["id"] for i in sem["sem_n2"]]
@@ -646,7 +651,7 @@ def test_agrupar_por_area_nao_existe_mais(cliente, csrf):  # o csrf abre a sess√
 
 
 def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
+    a = _da_carga(modelo_gestao="fornecedor")
     d = cliente.get("/api/tech-for-tech/onde-roda").json()
     assert d["resumo"]["proposta_peers"] == 1
     cel = next(c for c in d["celulas"] if a["id"] in c["ids"])
@@ -700,7 +705,7 @@ def _instalado(cliente, csrf, area, *tecs, criticidade=None):
 def test_risco_cruza_criticidade_e_suporte(cliente, csrf, area):
     t = _tecnologia(cliente, csrf)
     a = _instalado(cliente, csrf, area, t, criticidade="Alta")
-    b = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
+    b = _da_carga(modelo_gestao="fornecedor")
     d = cliente.get("/api/tech-for-tech/risco").json()
     cel = next(c for c in d["celulas"] if a["id"] in c["ids"])
     assert (cel["criticidade"], cel["suporte"], cel["quente"]) == ("Alta", "sem", True)

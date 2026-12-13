@@ -29,6 +29,7 @@ from tests.test_manter_dependencias import (
     csrf,
     sessao,
 )
+from tests.test_uma_base_so import _da_carga
 
 # Testa o mecanismo com as perguntas que ele usava antes da 0042.
 pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
@@ -346,7 +347,7 @@ def test_descartar_resposta_esvazia_e_nao_volta(cliente, csrf, area, sessao):
 
 
 def test_selo_nao_quebra_com_sugestao_nem_confirmacao(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     apoio.deixar_aprovavel(cliente, a["id"], sessao)
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     ativo = sessao.get(Ativo, a["id"])
@@ -375,7 +376,7 @@ def test_selo_nao_quebra_com_sugestao_nem_confirmacao(cliente, csrf, area, sessa
 
 
 def test_hospedagem_sugerida_vale_proposta_com_fonte(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     antes = _ficha(cliente, a["id"])
     assert antes["paisagem"]["hospedagens"] == ["confirmar"]
 
@@ -424,7 +425,7 @@ def test_hospedagem_confirmada_diferente_abre_divergencia(cliente, csrf, area, s
 
 
 def test_confirmar_todas_numa_operacao(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     ativo = sessao.get(Ativo, a["id"])
     sv.sugerir_resposta(sessao, ativo, "s2", "Exterior", _sug())
     sv.sugerir_hospedagem(sessao, ativo, ["azure"], _sug())

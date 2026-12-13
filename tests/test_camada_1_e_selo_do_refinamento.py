@@ -33,6 +33,13 @@ COMPLETA = PaisagemDoAtivo(
     hospedagens=("azure",),
     origens_das_tecnologias=("pessoa",),
     tem_funcoes=True,
+    # Os dados do modal de registro (Rodada AL): torre sem líder, suporte não informado.
+    familia="Família",
+    fornecedor="Fornecedor",
+    torre="torre",
+    owner_do_ativo="o",
+    bp_nao_se_aplica=True,
+    acesso_canal="outros",
 )
 
 

@@ -46,6 +46,7 @@ def saida_da_ligacao(
         mantido_por=d.mantido_por,
         situacao=d.situacao,
         observacao=d.observacao,
+        dados=d.dados,
         fonte=d.fonte,
         declarada_no_ativo=d.declarada_no_ativo,
         declarada_nome=nomes.get(d.declarada_no_ativo, ""),

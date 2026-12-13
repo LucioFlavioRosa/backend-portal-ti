@@ -97,10 +97,8 @@ def test_derivado_conta_como_respondido(cliente, csrf, area):
 
 
 def test_saas_preenche_e_trocar_a_hospedagem_apaga_os_intactos(cliente, csrf, area):
-    ficha = apoio.registrar(
-        cliente, csrf, area.id, triagem=SEM_DADOS_PESSOAIS, modelo_gestao="fornecedor"
-    )
-    # O registro com fornecedor gerido por ele já propõe SaaS.
+    ficha = apoio.registrar_como_carga(triagem=SEM_DADOS_PESSOAIS, modelo_gestao="fornecedor")
+    # Sem onde roda declarado, o fornecedor que gere o produto já propõe SaaS.
     assert _pergunta(ficha, "i11")["resposta"] == SAAS
     assert _pergunta(ficha, "i11")["derivada_de"] == "onde_roda"
 

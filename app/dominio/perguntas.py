@@ -16,6 +16,12 @@ PERGUNTAS_DO_REGISTRO: dict[str, bool] = {
     "o3": False,
     "i8": False,
 }
+#: As perguntas cujo complemento acompanha toda resposta, menos as listadas: na o2, a empresa
+#: terceira vale para todo suporte que não é só da equipe interna. As outras guardam o
+#: complemento só com "Sim".
+COMPLEMENTO_SALVO_EXCETO: dict[str, frozenset[str]] = {
+    "o2": frozenset({"Equipe interna da Aegea"}),
+}
 #: As opções que o modal de registro oferece, quando são menos que as do catálogo: as outras
 #: continuam válidas na ficha e nas respostas já gravadas (Rodada AL, Q5).
 OPCOES_DO_REGISTRO: dict[str, tuple[str, ...]] = {

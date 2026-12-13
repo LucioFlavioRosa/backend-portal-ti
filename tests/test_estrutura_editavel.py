@@ -5,6 +5,8 @@ Spec: `docs/superpowers/specs/2026-11-07-estrutura-editavel-design.md`.
 
 # ruff: noqa: F401, F811
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import text
 
@@ -178,12 +180,7 @@ def test_area_com_equipe_nao_se_remove(cliente, adm):
 def test_caixa_com_sistema_desativado_nao_se_remove(cliente, sessao, adm):
     t = _torre(cliente, adm)
     e = _n2(cliente, adm, t["id"])
-    ficha = apoio.registrar(cliente, adm, apoio.area(sessao).id, torre_id=t["id"])
-    ficha = cliente.patch(
-        f"/api/ativos/{ficha['id']}/paisagem",
-        json={"versao": ficha["versao"], "n2_id": e["id"]},
-        headers=adm,
-    ).json()
+    ficha = apoio.registrar(cliente, adm, apoio.area(sessao).id, torre_id=t["id"], n2_id=e["id"])
     cliente.post(
         f"/api/ativos/{ficha['id']}/desativacao", json={"versao": ficha["versao"]}, headers=adm
     )
@@ -286,6 +283,10 @@ def test_a_estrutura_mudada_por_outra_replica_aparece_no_pedido_seguinte(cliente
         ("post", "/api/organizacao/n2/qualquer/mover", {"direcao": "anterior"}),
         ("delete", "/api/organizacao/torres/qualquer", None),
         ("delete", "/api/organizacao/n2/qualquer", None),
+        ("post", "/api/organizacao/lideres", {"torre_id": "qualquer", "nome": "Alguém"}),
+        ("put", f"/api/organizacao/lideres/{uuid4()}", {"nome": "Alguém", "versao": 1}),
+        ("post", f"/api/organizacao/lideres/{uuid4()}/mover", {"direcao": "anterior"}),
+        ("delete", f"/api/organizacao/lideres/{uuid4()}", None),
     ],
 )
 def test_quem_nao_administra_a_organizacao_nao_edita_a_estrutura(

@@ -676,7 +676,8 @@ def test_quebra_propagada_pela_reclassificacao_e_de_quem_reclassificou(cliente, 
     from app.banco.tabelas_ativos import SeloAprovacao, SeloQuebra
 
     destino = _ativo(cliente, csrf, area, hospedagens=["onprem"])
-    a = _ativo(cliente, csrf, area)
+    # Sem onde roda declarado: a reclassificação o herda do principal.
+    a = apoio.registrar_como_carga(respostas_do_registro=MERCADO, triagem=TRIAGEM)
     modulo = _modulo(cliente, csrf, area, a)
     do_modulo = sessao.get(Ativo, modulo["id"])
     sessao.add(

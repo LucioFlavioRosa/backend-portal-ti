@@ -47,6 +47,33 @@ frase da sua edição na ficha.
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
 | **situação** | o registro pergunta o status, com os 4 do protótipo HTML (Rodada AL, Q1): `em-uso` "Em uso", `implementacao` "Em implantação", `substituicao` "Em transição / descontinuação" e `desativado` "Desativado". O campo é opcional na entrada (padrão `em-uso`); `confirmar` ou outro valor → 422 "Escolha o status entre as opções da lista.". Registrar como Desativado grava o mesmo evento `desativado` da desativação (§11), sem motivo nem substituto |
 
+### 1.1 O que o registro novo exige além da classificação (Rodada AL, AL-2)
+
+O `POST /api/ativos` recusa com 422 o registro sem algum destes dados, na ordem do
+modal, com a frase do primeiro que falta (`dominio/dados_do_registro.falta_no_registro`).
+A exigência vale só para o registro pela rota: os ativos que já existem e os da carga
+não são cobrados aqui, e a falta deles aparece na completude (§5.3).
+
+| Dado | Regra | Frase |
+|---|---|---|
+| Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
+| Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
+| Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
+| Líder da torre | quando a torre tem líder cadastrado; o líder de outra torre → 422 | "Escolha o líder da torre." |
+| N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
+| Owner do ativo | sempre: uma pessoa, pela lista ou por nome e e-mail | "Escolha o owner do ativo." |
+| BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
+| Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
+| Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
+| Canal de acesso | `servicenow` ou `outros` (com o canal em texto) | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
+| Onde roda | quando não é herdado do sistema principal ou da plataforma | "Diga onde ele roda." |
+
+Escolher e marcar "não se aplica" ao mesmo tempo → 422. O responsável técnico pode vir
+no registro; sem ele, é quem registra. Quem escolhe outra pessoa perde a edição da ficha,
+como em qualquer troca de responsável (P94). O link de acesso continua opcional. O tipo
+declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
+não mudam a classificação nem o Catálogo.
+
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
 impede o duplicado também sob concorrência.
@@ -267,6 +294,12 @@ de registro não as pergunta (P89):
 | Tolerância à parada | sempre |
 | Tecnologias de base | só com `TECNOLOGIAS_NA_COMPLETUDE=true` (padrão `false`); fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
 
+**Os dados do modal de registro** (Rodada AL, Q13) também contam, em todo sistema:
+família, fornecedor, torre, owner do ativo, BP de negócio, canal de acesso, o líder da
+torre (só quando a torre tem líder cadastrado) e a empresa terceira (só quando a o2 é
+uma opção do registro que não é a equipe interna). A marca "não se aplica" vale como
+respondido no BP e no responsável de negócio.
+
 **Opcionais**, fora da completude e com a situação `opcional` (sem "Faltando"):
 código na CMDB (`na` para `isolada`) e **como pedir acesso ou suporte**
 (`ativo.acesso_suporte_url`, link `http(s)` do item no catálogo de serviços; outro
@@ -274,8 +307,8 @@ formato → 422).
 
 O que **veio do registro** (o que faz, áreas, situação, funções, ferramenta da
 automação) aparece só para edição: `ok` se preenchido, `opcional` se vazio, e **não
-conta**. A exceção é **onde roda**: `confirmar` é `falta` e vira pendência; qualquer
-outra resposta é `ok`.
+conta**. A exceção é **onde roda**, que **conta sempre** (Rodada AL): `confirmar` é
+`falta` e vira pendência; qualquer outra resposta é `ok` e entra no total.
 
 **Sem as caixas "Confirmo onde ele roda" e "Confirmo as funções":** salvar as funções
 grava `funcoes_confirmadas = true` (o indicador "Funções de negócio confirmadas pelo
@@ -408,7 +441,7 @@ Contagem esperada (só perguntas sem natureza):
 ### 5.3 Completude [`completude`]
 
 ```
-completude = ( Σ dos campos aplicáveis da §5.1 (+ onde roda "a confirmar")
+completude = ( Σ dos campos aplicáveis da §5.1 (com onde roda e os dados do modal)
                [ok = 1, proposta = 0,5, falta = 0]
              + nº de perguntas obrigatórias respondidas )
            / ( nº desses campos + nº de perguntas obrigatórias )
@@ -849,6 +882,12 @@ superusuário. A aprovação é **recusada** quando:
 | na fila | "Bloqueado: classificação na fila da Peers" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
+
+O bloqueio de campo em falta usa as mesmas pendências da completude (§5.3): os dados do
+modal de registro entram nele (Rodada AL). Um ativo que já existe sem família, líder,
+owner, BP, canal de acesso ou empresa terceira não é aprovado até ter esses dados. O
+selo já aprovado não se quebra por isso: a quebra vem só de edição (§12.2). Mudar um dado do
+modal que já tinha valor (família, líder, owner, BP, canal de acesso) quebra o selo.
 
 A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
 apaga as quebras anteriores: só as posteriores a ela contam.

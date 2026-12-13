@@ -111,7 +111,8 @@ def test_quem_esta_dentro_perde_o_selo_quando_a_classificacao_muda_onde_roda(
 
     destino = _principal(cliente, csrf, area, "onprem")
     respostas = {"campo": "nao", "dentro": "ns", "uso": "e", "quem": "fornecedor"}
-    na_fila = _ativo(cliente, csrf, area, respostas_do_registro=respostas)
+    # Na fila e sem onde roda declarado, como os da carga: a classificação o herda do principal.
+    na_fila = apoio.registrar_como_carga(respostas_do_registro=respostas, triagem=TRIAGEM)
     modulo = _ativo(cliente, csrf, area, respostas_do_registro=_dentro(na_fila, "mesmo"))
     do_modulo = sessao.get(Ativo, modulo["id"])
     sessao.add(

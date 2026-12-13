@@ -98,7 +98,10 @@ def _aplicar(
     a.subtipo_extensao = calc.subtipo
     a.parte_de_id = calc.parte_de_id
     a.produto_digital = calc.produto_digital
-    a.respostas_do_registro = calc.respostas
+    # O fornecedor não muda a classificação: sem ele na resposta nova, o gravado fica.
+    fornecedor = (a.respostas_do_registro or {}).get("fornecedor")
+    manter = {"fornecedor": fornecedor} if fornecedor and "fornecedor" not in calc.respostas else {}
+    a.respostas_do_registro = {**calc.respostas, **manter}
     a.modelo_gestao = calc.gestao
     a.gestao_confirmada = True
     a.profundidade = calc.profundidade
