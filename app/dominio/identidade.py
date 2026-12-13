@@ -15,12 +15,13 @@ from app.dominio.relogio import RelogioDoSistema
 
 
 class Perfil(StrEnum):
-    """Os perfis concedidos (superusuário, comum), para o `AUTH_MOCK` e a concessão.
+    """Os perfis concedidos (superusuário, Owner, comum), para o `AUTH_MOCK` e a concessão.
 
-    Owner não é perfil: é calculado por ativo, pelos responsáveis com conta ligada.
+    O Owner edita só os ativos de que é o Owner (`ativo.owner_id`).
     """
 
     SUPERUSUARIO = "superusuario"
+    OWNER = "owner"
     COMUM = "comum"
 
 
