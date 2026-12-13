@@ -148,6 +148,15 @@ class PessoaSaida(BaseModel):
     versao: int
 
 
+class OwnerDisponivel(BaseModel):
+    """Uma pessoa que pode ser o Owner de um ativo: conta ativa com o perfil Owner."""
+
+    #: O que o registro e a paisagem gravam em `owner_id`.
+    pessoa_id: UUID
+    nome: str
+    email: str | None
+
+
 class LiderSaida(_DoBanco):
     nome: str
     cargo: str | None

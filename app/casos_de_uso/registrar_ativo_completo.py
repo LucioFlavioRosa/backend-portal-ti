@@ -40,6 +40,7 @@ from app.esquemas.ativos import (
 )
 
 #: Os campos da paisagem que o registro aceita; os outros da `PATCH /paisagem` vêm da Camada 1.
+#: O Owner fica de fora: `registrar` o confere na lista de Owners e o grava com o ativo.
 CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
     "n2_id",
     "criticidade",
@@ -53,8 +54,6 @@ CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
     "familia",
     "natureza_declarada",
     "lider_da_torre_id",
-    "owner_id",
-    "owner_informado",
     "bp_n2_id",
     "bp_nao_se_aplica",
     "responsavel_negocio_nao_se_aplica",
@@ -81,7 +80,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
         NaoEncontrado: pergunta que não existe no catálogo.
         RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
     """
-    exigir_pode_registrar(sessao, autor)
+    exigir_pode_registrar(autor)
     ativo_id = uuid4()
     pontas = conferir_blocos_da_ficha(ativo_id, dados)
     exigir_o_que_o_registro_pergunta(sessao, dados)
@@ -93,7 +92,16 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
         if paisagem:
             campos = {c: getattr(dados, c) for c in paisagem}
             paisagem_nova = PaisagemEdicao(versao=a.versao, **campos)
-            editar_paisagem(sessao, a.id, paisagem_nova, autor, depois=_o_ativo)
+            # Quem registra grava a paisagem do ativo novo mesmo quando o Owner é outro: a
+            # permissão já foi conferida por `exigir_pode_registrar`.
+            editar_paisagem(
+                sessao,
+                a.id,
+                paisagem_nova,
+                autor,
+                depois=_o_ativo,
+                conferir_quem_edita=_quem_registra_ja_foi_conferido,
+            )
         for r in sorted(dados.respostas_da_ficha, key=lambda r: r.pergunta_id):
             valor = None if r.nao_sei else r.valor
             ligacoes_por_resposta.travar_antes_de_responder(sessao, r.pergunta_id, valor)
@@ -202,6 +210,12 @@ def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pon
 def _o_ativo(_sessao: Session, a: Ativo, _autor: UsuarioAtual) -> Ativo:
     """O passo final que só devolve o ativo: os derivados e a ficha ficam para o fim."""
     return a
+
+
+def _quem_registra_ja_foi_conferido(
+    _sessao: Session, _a: Ativo, _dados: PaisagemEdicao, _autor: UsuarioAtual
+) -> None:
+    """A permissão da paisagem do ativo novo: a de quem registra, já conferida no início."""
 
 
 def _ligacao(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:

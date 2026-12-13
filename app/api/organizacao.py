@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Response, status
 from app.api.dependencias import QuemEOwner, exigir_bandeira
 from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import listar_owners as listar_owners_caso
 from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
@@ -25,6 +26,7 @@ from app.esquemas.organizacao import (
     N2Novo,
     N2Saida,
     OrganizacaoSaida,
+    OwnerDisponivel,
     PessoaEdicao,
     PessoaNova,
     PessoaSaida,
@@ -54,6 +56,12 @@ def buscar_pessoas(
 ) -> list[PessoaSaida]:
     """Até 50 pessoas, pelas palavras do nome ou do e-mail."""
     return manter_organizacao.buscar_pessoas(sessao, q, usuario)
+
+
+@rotas.get("/pessoas/owners")
+def listar_owners(sessao: SessaoDoPedido, _usuario: QuemEOwner) -> list[OwnerDisponivel]:
+    """Lista quem pode ser o Owner de um ativo (owners, perfil Owner, escolher o dono)."""
+    return listar_owners_caso.listar_owners(sessao)
 
 
 @rotas.get("/organizacao/sugestoes-de-pessoa")

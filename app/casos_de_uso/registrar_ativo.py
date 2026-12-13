@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -19,7 +19,7 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import Pessoa, Torre
+from app.banco.tabelas_organizacao import Torre
 from app.banco.tabelas_vocabulario import (
     Hospedagem,
     ModeloGestao,
@@ -35,6 +35,7 @@ from app.casos_de_uso.ler_ficha import (
     catalogo_de_perguntas,
     montar_ficha,
 )
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
@@ -71,7 +72,6 @@ from app.dominio.perguntas import (
     herdam_se_vazias,
     obrigatorias,
 )
-from app.dominio.politica import e_superusuario
 from app.dominio.profundidade import profundidade_da_triagem
 from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
@@ -101,8 +101,6 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
-#: P80 (provisório): o comum que ainda não responde por nenhum ativo não registra o primeiro.
-COMUM_SEM_ATIVO_REGISTRA = False
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -457,76 +455,28 @@ def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
 
 
 SO_QUEM_E_OWNER_REGISTRA = (
-    "Registra ativo novo quem já responde por algum ativo do portal, ou um superusuário. "
-    "Peça a um superusuário."
-)
-CONTA_DE_OUTRA_PESSOA = (
-    "O seu e-mail está no cadastro de pessoas ligado a outra conta. "
-    "Peça a um superusuário para corrigir o cadastro."
+    "Registra ativo novo quem tem o perfil Owner, ou um superusuário. "
+    "Peça o perfil Owner a um superusuário."
 )
 
 
-def pode_registrar(sessao: Session, u: UsuarioAtual) -> bool:
-    """Diz se a pessoa registra ativo novo (cadastrar, criar ativo, novo sistema).
+def pode_registrar(u: UsuarioAtual) -> bool:
+    """Diz se a pessoa registra ativo novo (cadastrar, criar ativo, novo sistema, Owner).
 
-    Registra o superusuário e quem já é owner de algum ativo: responsável técnico ou de
-    negócio com a conta ligada. O comum que não responde por nada só lê.
+    Registra quem tem a bandeira `registra_ativo`: os perfis Owner e Superusuário. O comum
+    só lê, mesmo sendo responsável de algum ativo.
     """
-    if e_superusuario(u):
-        return True
-    if u.papel is None or not u.ativo:
-        return False
-    if COMUM_SEM_ATIVO_REGISTRA:
-        return True
-    da_conta = select(Pessoa.id).where(Pessoa.usuario_id == u.id).scalar_subquery()
-    algum = sessao.scalar(
-        select(Ativo.id)
-        .where(
-            or_(Ativo.responsavel_tecnico_id == da_conta, Ativo.responsavel_negocio_id == da_conta)
-        )
-        .limit(1)
-    )
-    return algum is not None
+    return u.papel is not None and u.ativo and u.pode("registra_ativo")
 
 
-def exigir_pode_registrar(sessao: Session, u: UsuarioAtual) -> None:
-    """Barra quem não registra ativo novo.
+def exigir_pode_registrar(u: UsuarioAtual) -> None:
+    """Barra quem não registra ativo novo (perfil Owner, superusuário, registro).
 
     Raises:
-        NaoAutorizado: a pessoa não é superusuário nem owner de nenhum ativo.
+        NaoAutorizado: a pessoa não tem o perfil Owner nem é superusuário.
     """
-    if not pode_registrar(sessao, u):
+    if not pode_registrar(u):
         raise NaoAutorizado(SO_QUEM_E_OWNER_REGISTRA)
-
-
-def pessoa_da_conta(sessao: Session, autor: UsuarioAtual) -> Pessoa:
-    """Acha ou cria a pessoa do cadastro ligada à conta (responsável, owner, quem registra).
-
-    Liga pelo id da conta; sem ele, pelo e-mail em minúsculas (o campo é `citext`), nunca
-    pelo nome. Sem pessoa com esse e-mail, cadastra uma com o nome e o e-mail da conta.
-
-    Raises:
-        Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
-    """
-    ligada = sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == autor.id))
-    if ligada is not None:
-        return ligada
-    pelo_email = sessao.scalar(
-        select(Pessoa).where(Pessoa.email == autor.email).with_for_update()
-    )
-    if pelo_email is not None:
-        if pelo_email.usuario_id is not None:
-            raise Conflito(CONTA_DE_OUTRA_PESSOA)
-        pelo_email.usuario_id = autor.id
-        sessao.flush()
-        return pelo_email
-    return inserir(
-        sessao,
-        Pessoa(
-            nome=autor.nome, email=autor.email, usuario_id=autor.id, versao=1, criado_por=autor.id
-        ),
-        ao_colidir=CONTA_DE_OUTRA_PESSOA,
-    )
 
 
 def concluir_registro(sessao: Session, ativo: Ativo, autor: UsuarioAtual) -> Ficha:
@@ -572,10 +522,12 @@ def registrar[T](
     ativo_id: UUID | None = None,
     depois: Callable[[Session, Ativo, UsuarioAtual], T] = concluir_registro,
 ) -> T:
-    """Registra o ativo novo; quem registra vira o responsável técnico, e por isso owner.
+    """Registra o ativo novo (cadastrar, criar ativo, Owner escolhido, Camada 1).
 
-    Grava só a Camada 1: os blocos da ficha do corpo (`respostas_da_ficha`, `ligacoes`,
-    paisagem) são ignorados aqui; quem os grava é `registrar_completo`.
+    Grava só a Camada 1 e o Owner: os blocos da ficha do corpo (`respostas_da_ficha`,
+    `ligacoes`, paisagem) são ignorados aqui; quem os grava é `registrar_completo`. Quem
+    registra não vira Owner nem responsável técnico: o Owner é o que veio no corpo, da
+    lista de Owners.
 
     Args:
         ativo_id: o id do ativo novo, quando quem chama precisa dele antes do insert; nulo,
@@ -586,8 +538,12 @@ def registrar[T](
         O que `depois` devolve: a ficha, no padrão.
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo.
+        RegraViolada: Owner fora da lista de Owners ou informado por nome, e as regras do
+            registro.
     """
-    exigir_pode_registrar(sessao, autor)
+    exigir_pode_registrar(autor)
+    # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes.
+    exigir_owner_escolhido(sessao, dados.owner_id, dados.owner_informado, nulo_vale=True)
     if dados.situacao not in SITUACOES_DO_REGISTRO:
         raise RegraViolada("Escolha o status entre as opções da lista.")
     conferir_identificacao(dados.nome, dados.descricao)
@@ -637,11 +593,10 @@ def registrar[T](
     gestao = sessao.get(ModeloGestao, calc.gestao)
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
-    responsavel = pessoa_da_conta(sessao, autor)
     ativo = Ativo(
         id=ativo_id,
         codigo=_codigo_livre(sessao, nome),
-        responsavel_tecnico_id=responsavel.id,
+        owner_id=dados.owner_id,
         nome=nome,
         nome_normalizado=normalizado,
         instancia_propria=dados.instancia_propria,
