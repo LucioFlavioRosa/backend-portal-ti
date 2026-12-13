@@ -152,7 +152,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("DELETE", "/api/ativos/{id}/identificadores/{iid}"): EDICAO,
     # O mapa de todos os ativos é global: só o superusuário.
     ("GET", "/api/identificadores"): "mantem_identificadores",
-    # Só serve a quem edita identificadores: superusuário ou owner de algum ativo.
+    # Só serve a quem edita identificadores: o superusuário e o perfil Owner.
     ("GET", "/api/identificadores/tipos"): REGISTRA,
     ("POST", "/api/importacoes-da-varredura"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura"): "importa_varredura",
@@ -331,14 +331,14 @@ def _motivo_esperado(regra: str, papel: str | None) -> str:
 #: Quem altera o ativo: o superusuário e o Owner do ativo com o perfil Owner.
 PODEM = {"superusuario", "owner_do_ativo"}
 #: Quem pede sem o perfil Owner; os outros casos pedem com ele.
-SEM_PERFIL_DE_OWNER = {"comum", "owner_do_registro_sem_perfil"}
+SEM_PERFIL_DE_OWNER = {"comum", "owner_sem_perfil"}
 CASOS = [
     *sorted(PODEM),
     "owner_de_outro_ativo",
     # Os responsáveis são só informação, mesmo com o perfil Owner.
     "tecnico_com_conta",
     "negocio_com_conta",
-    "owner_do_registro_sem_perfil",
+    "owner_sem_perfil",
     "comum",
     "owner_sem_conta",
     "homonimo",
@@ -368,6 +368,25 @@ ROTAS_DO_ATIVO = {
     "descarte": ("POST", "varredura/descarte"),
     # CA-274: a versão nova da documentação por link.
     "documentacao": ("POST", "documentacao"),
+}
+#: O que quem pode recebe em cada rota com o corpo de `_corpo`: o caso de uso roda até o fim,
+#: ou para no que o corpo não acha (id inventado), nunca na permissão.
+ESPERADO_DE_QUEM_PODE: dict[str, int] = {
+    "reclassificacoes": 201,
+    "identificadores": 201,
+    "documentacao": 201,
+    # O ativo registrado já saiu da fila: concluir a classificação é conflito.
+    "classificacao": 409,
+    # Ids inventados pelo corpo: a tecnologia, a exceção e o identificador não existem.
+    "excecoes": 404,
+    "revogar_excecao": 404,
+    "remover_identificador": 404,
+    # A divergência `x` não está aberta.
+    "resolucao": 409,
+    "correcao": 409,
+    # Sem sugestão da varredura para confirmar ou descartar.
+    "confirmacao": 422,
+    "descarte": 422,
 }
 CLASSIFICACAO = {
     "respostas_do_registro": {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
@@ -427,7 +446,7 @@ def _cenario(cliente, sessao, caso: str):
     quem.nome = f"Fulano {uuid4().hex[:6]}"
     sessao.flush()
     p_dono = apoio.pessoa(sessao, usuario=dono)
-    if caso == "owner_do_registro_sem_perfil":
+    if caso == "owner_sem_perfil":
         # O campo Owner aponta para quem pede, que não tem o perfil Owner.
         p_dono = apoio.pessoa(sessao, usuario=quem)
     if caso == "owner_sem_conta":
@@ -474,7 +493,7 @@ def test_rota_do_ativo_so_para_superusuario_e_owner(cliente, sessao, rota, caso)
         headers=csrf,
     )
     if caso in PODEM:
-        assert resposta.status_code != 403, resposta.text
+        assert resposta.status_code == ESPERADO_DE_QUEM_PODE.get(rota, 200), resposta.text
     else:
         assert resposta.status_code == 403, resposta.text
         assert "Só o Owner deste ativo" in resposta.json()["detalhe"]
@@ -516,7 +535,11 @@ def test_ca280_registrar_e_escolher_so_superusuario_e_perfil_owner(cliente, sess
     csrf = apoio.entra(cliente, pede)
     # Registra quem tem a bandeira `registra_ativo`, sem olhar os ativos de que é Owner.
     registra = caso not in SEM_PERFIL_DE_OWNER
-    registro = cliente.post("/api/ativos", json=apoio.corpo_do_registro(), headers=csrf)
+    corpo = apoio.corpo_do_registro()
+    if caso != "superusuario":
+        # Quem tem o perfil Owner registra em nome próprio: o Owner vem da conta.
+        corpo.pop("owner_id")
+    registro = cliente.post("/api/ativos", json=corpo, headers=csrf)
     sugestoes = cliente.get("/api/organizacao/sugestoes-de-pessoa", headers=csrf)
     tipos = cliente.get("/api/identificadores/tipos", headers=csrf)
     owners = cliente.get("/api/pessoas/owners", headers=csrf)

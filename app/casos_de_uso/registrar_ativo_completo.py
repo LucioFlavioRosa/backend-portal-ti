@@ -13,6 +13,7 @@ from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import (
+    com_o_owner_de_quem_registra,
     concluir_registro,
     exigir_pode_registrar,
     registrar,
@@ -81,6 +82,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
         RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
     """
     exigir_pode_registrar(autor)
+    dados = com_o_owner_de_quem_registra(sessao, dados, autor)
     ativo_id = uuid4()
     pontas = conferir_blocos_da_ficha(ativo_id, dados)
     exigir_o_que_o_registro_pergunta(sessao, dados)

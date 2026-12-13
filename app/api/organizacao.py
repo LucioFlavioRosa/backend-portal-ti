@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencias import QuemEOwner, exigir_bandeira
+from app.api.dependencias import QuemRegistra, exigir_bandeira
 from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import listar_owners as listar_owners_caso
@@ -59,7 +59,7 @@ def buscar_pessoas(
 
 
 @rotas.get("/pessoas/owners")
-def listar_owners(sessao: SessaoDoPedido, _usuario: QuemEOwner) -> list[OwnerDisponivel]:
+def listar_owners(sessao: SessaoDoPedido, _usuario: QuemRegistra) -> list[OwnerDisponivel]:
     """Lista quem pode ser o Owner de um ativo (owners, perfil Owner, escolher o dono)."""
     return listar_owners_caso.listar_owners(sessao)
 
@@ -67,7 +67,7 @@ def listar_owners(sessao: SessaoDoPedido, _usuario: QuemEOwner) -> list[OwnerDis
 @rotas.get("/organizacao/sugestoes-de-pessoa")
 def sugerir_pessoas(
     sessao: SessaoDoPedido,
-    _usuario: QuemEOwner,
+    _usuario: QuemRegistra,
     q: Busca = None,
 ) -> list[SugestaoDePessoa]:
     """Para quem escolhe responsáveis: lista contas com acesso, que o comum não vê."""

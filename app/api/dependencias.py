@@ -229,4 +229,4 @@ def exigir_perfil_que_registra(usuario: UsuarioLogado) -> UsuarioAtual:
     return usuario
 
 
-QuemEOwner = Annotated[UsuarioAtual, Depends(exigir_perfil_que_registra)]
+QuemRegistra = Annotated[UsuarioAtual, Depends(exigir_perfil_que_registra)]

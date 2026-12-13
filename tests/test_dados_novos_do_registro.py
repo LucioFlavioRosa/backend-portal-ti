@@ -463,10 +463,10 @@ def test_ca260_desmarcar_nao_se_aplica_quebra_o_selo(cliente, sessao):  # noqa: 
 # -- CA-261 e CA-280: quem escolhe outro Owner perde a edição ----------------------------
 
 
-def test_ca261_ca280_quem_registra_e_escolhe_outro_owner_nao_edita_depois(cliente, sessao):  # noqa: F811
+def test_ca261_ca280_o_tecnico_escolhido_nao_tira_a_edicao_de_quem_registra(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao)
     outro = apoio.pessoa(sessao)
-    r = _registrar(cliente, dono, responsavel_tecnico_id=str(outro.id))
+    r = _registrar(cliente, dono, owner_id=None, responsavel_tecnico_id=str(outro.id))
     assert r.status_code == 201, r.text
     ficha = r.json()
     assert ficha["paisagem"]["responsavel_tecnico_id"] == str(outro.id)
@@ -476,10 +476,10 @@ def test_ca261_ca280_quem_registra_e_escolhe_outro_owner_nao_edita_depois(client
         json={"versao": ficha["versao"], "familia": "Outra família"},
         headers=dono,
     )
-    assert r.status_code == 403, r.text
+    assert r.status_code == 200, r.text
 
 
-def test_ca261_ca280_sem_tecnico_e_owner_escolhido_e_quem_registra(cliente, sessao):  # noqa: F811
+def test_ca261_ca280_o_owner_que_registra_nao_vira_tecnico_e_edita(cliente, sessao):  # noqa: F811
     dono, pessoa = _dono(cliente, sessao)
     r = _registrar(cliente, dono, owner_id=str(pessoa.id))
     assert r.status_code == 201, r.text

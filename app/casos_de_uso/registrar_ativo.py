@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
+from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
@@ -29,6 +30,7 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.achar_ou_cadastrar_pessoa import pessoa_da_conta
 from app.casos_de_uso.edicao_de_ativo import anotar_desativacao, conferir_funcoes
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
@@ -72,6 +74,7 @@ from app.dominio.perguntas import (
     herdam_se_vazias,
     obrigatorias,
 )
+from app.dominio.politica import e_superusuario
 from app.dominio.profundidade import profundidade_da_triagem
 from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
@@ -454,7 +457,7 @@ def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
     )
 
 
-SO_QUEM_E_OWNER_REGISTRA = (
+SO_QUEM_REGISTRA = (
     "Registra ativo novo quem tem o perfil Owner, ou um superusuário. "
     "Peça o perfil Owner a um superusuário."
 )
@@ -466,7 +469,12 @@ def pode_registrar(u: UsuarioAtual) -> bool:
     Registra quem tem a bandeira `registra_ativo`: os perfis Owner e Superusuário. O comum
     só lê, mesmo sendo responsável de algum ativo.
     """
-    return u.papel is not None and u.ativo and u.pode("registra_ativo")
+    return (
+        u.papel is not None
+        and u.ativo
+        and not u.acesso_vencido()
+        and u.pode("registra_ativo")
+    )
 
 
 def exigir_pode_registrar(u: UsuarioAtual) -> None:
@@ -476,7 +484,36 @@ def exigir_pode_registrar(u: UsuarioAtual) -> None:
         NaoAutorizado: a pessoa não tem o perfil Owner nem é superusuário.
     """
     if not pode_registrar(u):
-        raise NaoAutorizado(SO_QUEM_E_OWNER_REGISTRA)
+        raise NaoAutorizado(SO_QUEM_REGISTRA)
+
+
+SO_EM_PROPRIO_NOME = (
+    "Quem tem o perfil Owner registra o ativo em seu próprio nome. "
+    "Para outro Owner, peça a troca a um superusuário."
+)
+
+
+def com_o_owner_de_quem_registra(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> RegistroDeAtivo:
+    """Põe quem registra como Owner do ativo novo (registrar em nome próprio, dono, Owner).
+
+    O superusuário escolhe o Owner na lista, e o corpo fica como veio. Quem tem o perfil
+    Owner vira o Owner: sem `owner_id`, ou com o da própria pessoa, o corpo leva a pessoa
+    ligada à conta (achada pelo e-mail ou cadastrada).
+
+    Returns:
+        O corpo com o `owner_id` de quem registra, ou o mesmo corpo para o superusuário.
+    Raises:
+        RegraViolada: quem tem o perfil Owner escolheu outro Owner.
+        Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
+    """
+    if e_superusuario(autor):
+        return dados
+    pessoa = pessoa_da_conta(sessao, sessao.get(Usuario, autor.id), autor.id)
+    if dados.owner_id not in (None, pessoa.id):
+        raise RegraViolada(SO_EM_PROPRIO_NOME)
+    return dados.model_copy(update={"owner_id": pessoa.id})
 
 
 def concluir_registro(sessao: Session, ativo: Ativo, autor: UsuarioAtual) -> Ficha:

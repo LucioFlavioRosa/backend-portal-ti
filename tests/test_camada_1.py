@@ -231,7 +231,7 @@ def test_ca279_ser_so_responsavel_tecnico_nao_da_edicao(cliente, sessao, ficha):
     assert _paisagem(cliente, csrf, atual, descricao="Do técnico").status_code == 403
 
 
-def test_owner_troca_responsaveis_e_torre_do_proprio_ativo(cliente, sessao, ficha):
+def test_ca279_owner_troca_responsaveis_e_torre_do_proprio_ativo(cliente, sessao, ficha):
     u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
