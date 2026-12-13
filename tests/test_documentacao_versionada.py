@@ -3,6 +3,8 @@
 CA-273 (registro) fica em `test_documentacao_no_registro.py`; aqui, o CA-274.
 """
 
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -12,9 +14,11 @@ from app.banco.tabelas_ativos import AtivoEvento, Evidencia
 from app.configuracao import Configuracao
 from app.dominio import documentacao, links
 from app.dominio.erros import Conflito, RegraViolada
+from app.seguranca.cache_de_autorizacao import limpar_todos
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
 from tests.test_evidencia_no_blob import AZURITE, PDF, blob_ligado, precisa_do_azurite  # noqa: F401
+from tests.test_permissoes_por_rota import PODEM, _cenario
 
 # -- domínio, sem banco (CA-274) ----------------------------------------------------------
 
@@ -351,6 +355,60 @@ def test_ca274_numero_repetido_no_banco_vira_409(cliente, sessao, ficha, monkeyp
     r = _documentar(cliente, csrf, ficha["id"], "https://wiki/v2", 0)
     assert r.status_code == 409, r.text
     assert "Recarregue a ficha" in r.json()["detalhe"]
+
+
+@precisa_do_azurite
+@pytest.mark.parametrize("caso", sorted(PODEM))
+def test_ca274_owner_e_superusuario_enviam_link_e_arquivo(
+    cliente, sessao, blob_ligado, caso  # noqa: F811
+):
+    ficha_do_caso, pede = _cenario(cliente, sessao, caso)  # noqa: F811
+    limpar_todos()
+    csrf = apoio.entra(cliente, pede)
+    assert _documentar(cliente, csrf, ficha_do_caso["id"], "https://wiki/v1", 0).status_code == 201
+    r = _enviar(cliente, csrf, ficha_do_caso["id"], 1)
+    assert r.status_code == 201, r.text
+    assert r.json()["atual"]["numero"] == 2
+
+
+@precisa_do_azurite
+def test_ca274_leitor_baixa_a_versao_anterior(cliente, sessao, ficha, blob_ligado):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    primeira = _enviar(cliente, csrf, ficha["id"], 0).json()["atual"]
+    assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v2", 1).status_code == 201
+    apoio.entra_com_papel(cliente, sessao, "comum")
+    doc = _i10(cliente, ficha["id"])["documentacao"]
+    assert doc["anteriores"][0]["evidencia_id"] == primeira["evidencia_id"]
+    baixado = cliente.get(f"/api/ativos/{ficha['id']}/evidencias/{primeira['evidencia_id']}")
+    assert baixado.status_code == 200
+    assert baixado.content == PDF
+
+
+def test_ca274_ativo_que_nao_existe_da_404(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, csrf, uuid4(), "https://wiki/v1", 0).status_code == 404
+    assert _enviar(cliente, csrf, uuid4(), 0).status_code == 404
+
+
+def test_ca274_sem_o_token_csrf_da_403(cliente, sessao, ficha):  # noqa: F811
+    apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, {}, ficha["id"], "https://wiki/v1", 0).status_code == 403
+    assert _enviar(cliente, {}, ficha["id"], 0).status_code == 403
+    assert _i10(cliente, ficha["id"])["documentacao"]["atual"] is None
+
+
+def test_ca274_corpo_acima_do_teto_da_413(cliente, sessao, ficha):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        f"/api/ativos/{ficha['id']}/documentacao/arquivo",
+        content=b"x",
+        headers={
+            **csrf,
+            "Content-Length": str(1024 * 1024 * 1024),
+            "Content-Type": "multipart/form-data",
+        },
+    )
+    assert r.status_code == 413
 
 
 def test_ca274_leitor_e_anonimo_nao_enviam_arquivo(cliente, sessao, ficha):  # noqa: F811

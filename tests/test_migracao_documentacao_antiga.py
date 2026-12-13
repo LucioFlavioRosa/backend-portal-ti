@@ -5,6 +5,8 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from tests import apoio_de_ativos as apoio
+from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
 from tests.test_conversoes_do_refinamento import _ativo, _resposta, conexao  # noqa: F401
 from tests.test_conversoes_do_refinamento import _responder as _gravar
 
@@ -80,6 +82,32 @@ def test_ca275_complemento_que_nao_e_link_nao_vira_versao(conexao):  # noqa: F81
     conexao.exec_driver_sql(_MIGRATION_0046)
     assert _versoes(conexao, a) == []
     assert _versoes(conexao, sem_nada) == []
+
+
+def test_ca275_data_empatada_poe_o_link_antes_e_os_arquivos_pelo_id(conexao):  # noqa: F811
+    a = _ativo(conexao)
+    _gravar(conexao, a, "i10", "Sim", quando="2026-11-01")
+    _complemento(conexao, a, "https://wiki.exemplo/manual")
+    arquivos = sorted(_evidencia(conexao, a, "2026-11-01") for _ in range(2))
+    conexao.exec_driver_sql(_MIGRATION_0046)
+    assert [(v.numero, v.tipo, v.evidencia_id) for v in _versoes(conexao, a)] == [
+        (1, "link", None),
+        (2, "arquivo", arquivos[0]),
+        (3, "arquivo", arquivos[1]),
+    ]
+
+
+def test_ca275_a_ficha_mostra_a_mais_recente_como_atual(cliente, sessao, ficha):  # noqa: F811
+    antiga = _evidencia(sessao, ficha["id"], "2026-10-01", nome="manual-antigo.pdf")
+    nova = _evidencia(sessao, ficha["id"], "2026-12-01", nome="manual-novo.pdf")
+    sessao.connection().exec_driver_sql(_MIGRATION_0046)
+    apoio.entra_com_papel(cliente, sessao, "comum")
+    ficha_lida = cliente.get(f"/api/ativos/{ficha['id']}").json()
+    i10 = next(p for c in ficha_lida["camadas"] for p in c["perguntas"] if p["id"] == "i10")
+    doc = i10["documentacao"]
+    assert (doc["atual"]["numero"], doc["atual"]["evidencia_id"]) == (2, nova)
+    assert doc["atual"]["nome"] == "manual-novo.pdf"
+    assert [v["evidencia_id"] for v in doc["anteriores"]] == [antiga]
 
 
 def test_ca275_rodar_de_novo_nao_duplica(conexao):  # noqa: F811

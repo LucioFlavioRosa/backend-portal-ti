@@ -3,7 +3,8 @@
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, DocumentacaoVersao
+from app.dominio.erros import RegraViolada
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -58,6 +59,24 @@ def test_ca273_link_sem_o_sim_da_422_e_nao_registra(cliente, sessao, i10):  # no
     assert r.status_code == 422
     assert '"Sim"' in r.json()["detalhe"]
     assert sessao.scalar(select(func.count()).select_from(Ativo)) == antes
+
+
+def test_ca273_recusa_depois_da_versao_desfaz_o_ativo_e_a_versao(
+    cliente, sessao, monkeypatch  # noqa: F811
+):
+    from app.casos_de_uso import registrar_ativo_completo
+
+    def recusa(*_args):
+        raise RegraViolada("Recusado depois da versão 1.")
+
+    monkeypatch.setattr(registrar_ativo_completo, "concluir_registro", recusa)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ativos = sessao.scalar(select(func.count()).select_from(Ativo))
+    versoes = sessao.scalar(select(func.count()).select_from(DocumentacaoVersao))
+    r = _registrar(cliente, csrf, {"valor": "Sim"}, documentacao_link="https://wiki/manual")
+    assert r.status_code == 422
+    assert sessao.scalar(select(func.count()).select_from(Ativo)) == ativos
+    assert sessao.scalar(select(func.count()).select_from(DocumentacaoVersao)) == versoes
 
 
 @pytest.mark.parametrize(
