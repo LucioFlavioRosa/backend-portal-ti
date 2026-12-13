@@ -166,6 +166,21 @@ def tipos_substituidos(
     return trocados
 
 
+def conferir_detalhe(meio: str | None, frequencia: str | None) -> None:
+    """Confere o detalhe da ligação de dados contra as listas (como integra, meio, frequência).
+
+    Args:
+        meio: nulo é "não informado".
+        frequencia: nulo é "não informada".
+    Raises:
+        RegraViolada: valor fora de `MEIOS` ou de `FREQUENCIAS`.
+    """
+    if meio is not None and meio not in MEIOS:
+        raise RegraViolada(MEIO_FORA_DA_LISTA)
+    if frequencia is not None and frequencia not in FREQUENCIAS:
+        raise RegraViolada(FREQUENCIA_FORA_DA_LISTA)
+
+
 def conferir_ligacao(  # noqa: PLR0913
     ativo: str,
     *,
@@ -195,10 +210,7 @@ def conferir_ligacao(  # noqa: PLR0913
         raise RegraViolada("A situação da dependência é ativa ou planejada.")
     if fluxo is not None and fluxo not in FLUXOS:
         raise RegraViolada("Escolha um tipo de fluxo da lista.")
-    if meio is not None and meio not in MEIOS:
-        raise RegraViolada(MEIO_FORA_DA_LISTA)
-    if frequencia is not None and frequencia not in FREQUENCIAS:
-        raise RegraViolada(FREQUENCIA_FORA_DA_LISTA)
+    conferir_detalhe(meio, frequencia)
     if grau is not None and (tipo != "para" or grau not in GRAUS):
         raise RegraViolada("O grau é para ou degrada, e só vale para o que para junto.")
     if bool(destino) == bool((destino_externo or "").strip()):

@@ -536,6 +536,34 @@ def concluir_registro(sessao: Session, ativo: Ativo, autor: UsuarioAtual) -> Fic
     return montar_ficha(sessao, ativo, autor)
 
 
+def _anotar_registro(
+    sessao: Session,
+    ativo: Ativo,
+    autor: UsuarioAtual,
+    calc: ClassificacaoCalculada,
+    rotulo_da_gestao: str,
+) -> None:
+    """Grava no histórico o ativo registrado (evento do registro; nascido desativado, a baixa)."""
+    c = calc.c
+    rotulo_da_natureza = (
+        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "natureza a confirmar"
+    )
+    sessao.add(
+        AtivoEvento(
+            ativo_id=ativo.id,
+            tipo="registrado",
+            texto=(
+                f"Ativo registrado por {autor.nome}: {rotulo_da_natureza} · {rotulo_da_gestao} · "
+                f"{sessao.get(Profundidade, calc.profundidade).rotulo}"
+            ),
+            dados={"natureza": c.natureza, "porque": c.porque, "confirmar": c.confirmar},
+            por=autor.id,
+        )
+    )
+    if ativo.situacao == SITUACAO_FINAL:
+        anotar_desativacao(sessao, ativo, autor)
+
+
 def registrar[T](
     sessao: Session,
     dados: RegistroDeAtivo,
@@ -670,22 +698,6 @@ def registrar[T](
             vigente=True,
         )
     )
-    rotulo_da_natureza = (
-        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "natureza a confirmar"
-    )
-    sessao.add(
-        AtivoEvento(
-            ativo_id=ativo.id,
-            tipo="registrado",
-            texto=(
-                f"Ativo registrado por {autor.nome}: {rotulo_da_natureza} · {gestao.rotulo} · "
-                f"{sessao.get(Profundidade, profundidade).rotulo}"
-            ),
-            dados={"natureza": c.natureza, "porque": c.porque, "confirmar": c.confirmar},
-            por=autor.id,
-        )
-    )
-    if ativo.situacao == SITUACAO_FINAL:
-        anotar_desativacao(sessao, ativo, autor)
+    _anotar_registro(sessao, ativo, autor, calc, gestao.rotulo)
     sessao.flush()
     return depois(sessao, ativo, autor)
