@@ -38,9 +38,11 @@ from app.banco.tabelas_acesso import (
     Usuario,
     UsuarioEscopo,
 )
+from app.casos_de_uso.achar_ou_cadastrar_pessoa import pessoa_da_conta
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
+from app.dominio.politica import BANDEIRA_DO_OWNER
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
 
@@ -197,6 +199,7 @@ def conceder(
     alterado = sessao.get(Usuario, alvo)
     if alterado is not None:
         sessao.expire(alterado)
+        _ligar_pessoa_de_quem_vira_owner(sessao, alterado, concessao.papel, solicitante)
 
     # Mesmo motivo do `expire` acima, uma camada adiante: papel e escopo ficam em
     # memória por `autorizacao_cache_segundos` (ver
@@ -205,6 +208,21 @@ def conceder(
     # revogação pela TELA valer no ato. Revogação por SQL direto no banco não
     # passa por aqui e segue limitada ao TTL.
     esquecer_em_todos(alvo)
+
+
+def _ligar_pessoa_de_quem_vira_owner(
+    sessao: Session, conta: Usuario, papel: str | None, solicitante: UsuarioAtual
+) -> None:
+    """Liga a conta a uma pessoa quando o perfil concedido a deixa ser Owner (lista de Owners).
+
+    A lista de Owners sai das pessoas ligadas às contas: sem a pessoa, quem acabou de
+    receber o perfil Owner não apareceria para ser escolhido.
+    """
+    if papel is None:
+        return
+    da_concessao = sessao.scalar(select(PapelRegistro).where(PapelRegistro.codigo == papel))
+    if da_concessao is not None and getattr(da_concessao, BANDEIRA_DO_OWNER):
+        pessoa_da_conta(sessao, conta, solicitante.id)
 
 
 def definir_situacao(
