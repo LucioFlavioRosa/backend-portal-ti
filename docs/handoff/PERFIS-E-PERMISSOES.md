@@ -25,29 +25,39 @@ datas". Fechar essa falha é o principal ganho do back.
 | Quem | Como se chega | O que faz |
 |---|---|---|
 | **Superusuário** | concedido por outro superusuário; o primeiro vem de `SUPERUSUARIO_INICIAL_EMAIL` | vê e edita tudo: qualquer ativo, perguntas restritas, vocabulários, catálogo, radar, organização, acessos e perfis, importação da varredura; troca o Owner de qualquer ativo |
-| **Owner** (0047) | concedido pelo superusuário em Administração | registra ativos novos e edita os ativos de que é o Owner |
+| **Owner** (0047) | concedido pelo superusuário em Administração | registra ativos novos, como Owner deles, e edita e aprova o selo dos ativos de que é o Owner |
 | **Comum** | concedido; quem é do grupo do Entra (e não é externo) entra como Comum | só lê |
 
 - **Owner do ativo (P106).** É o usuário com o perfil Owner (bandeira
   `edita_ficha_propria`; o superusuário também a tem) cuja pessoa está no campo Owner do
   ativo (`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Um Owner por ativo. A
   ligação é pela conta, nunca pelo nome: Owner sem conta não dá permissão, e um homônimo
-  não é Owner. Quem perde o perfil perde a edição; o ativo mantém o `owner_id` e fica com
-  o superusuário até ele trocar. Não há tabela de owners: o perfil mais o campo bastam.
-- **Responsáveis técnico e de negócio** são informação e não dão edição. Trocá-los fica no
-  histórico do ativo (quem, quando, antes e depois), pela trilha da 0011.
-- **Quem registra** (o superusuário e o perfil Owner, bandeira `registra_ativo`) escolhe o
-  Owner na lista de Owners (`GET /api/pessoas/owners`) e não vira Owner nem responsável
-  técnico. Depois do registro, só o superusuário troca o Owner.
+  não é Owner. A conta precisa estar em vigor (ativa, papel ativo, acesso não vencido:
+  `banco/contas_de_owner.pode_ser_owner`). Quem perde o perfil perde a edição; o ativo
+  mantém o `owner_id` e fica com o superusuário até ele trocar. Não há tabela de owners: o
+  perfil mais o campo bastam.
+- **Vale na hora (13/12/2026).** A conta que recebe o perfil, ou que entra e é ligada à
+  pessoa do mesmo e-mail, edita na hora os ativos em que essa pessoa já está em `owner_id`,
+  sem "Tornar Owner destes ativos". Ao receber o perfil e ao entrar, a conta que pode ser
+  Owner ganha uma pessoa (a do mesmo e-mail, sem diferença de caixa, ou uma nova), para
+  entrar na lista de Owners; dar o perfil com o e-mail numa pessoa de outra conta é 409, e o
+  login segue sem pessoa.
+- **Responsáveis técnico e de negócio** são informação: não dão edição nem aprovam o selo.
+  Trocá-los fica no histórico do ativo (quem, quando, antes e depois), pela trilha da 0011.
+- **Quem registra** (bandeira `registra_ativo`). Quem tem o perfil Owner registra em nome
+  próprio (13/12/2026): vira o Owner do ativo novo, e mandar outro `owner_id` é 422. O
+  superusuário escolhe o Owner na lista de Owners (`GET /api/pessoas/owners`), e pode
+  escolher a si. O técnico e o negócio não se preenchem sozinhos. Depois do registro, só o
+  superusuário troca o Owner.
 - **Transição.** Nada muda sozinho nos ativos que já existem. Em Administração, a lista
-  "Quem pode virar Owner" (`GET /api/acessos/sugestoes-de-owner`) mostra quem tem conta, é
-  técnico, negócio ou Owner do registro de algum ativo e ainda não tem o perfil; o
-  superusuário dá o perfil (`PUT /api/acessos/{id}`) e o torna Owner dos ativos que marcar
-  (`PUT /api/acessos/{id}/ativos-do-owner`). Dar um perfil com a bandeira do Owner liga a
-  conta a uma pessoa (pelo e-mail, ou cadastrando), para ela aparecer na lista de Owners.
+  "Quem pode virar Owner" (`GET /api/acessos/sugestoes-de-owner`) mostra quem tem conta em
+  vigor, é técnico, negócio ou já está no campo Owner de algum ativo e ainda não tem o
+  perfil. O superusuário dá o perfil (`PUT /api/acessos/{id}`), e os ativos em que a pessoa
+  já está no campo Owner passam a ser dela na hora; para os ativos em que ela é técnico ou
+  negócio, ele a torna Owner dos que marcar (`PUT /api/acessos/{id}/ativos-do-owner`).
 - **Perguntas restritas:** só o superusuário (as 9 de `destino = 'restrita'`).
-- **Selo:** aprova o responsável com conta que é o aprovador daquele ativo (o técnico
-  dentro da TI, o de negócio fora dela) ou o superusuário. Aprovar não dá edição (P107).
+- **Selo:** aprova o Owner do ativo com o perfil, dentro ou fora da TI, ou o superusuário,
+  como contingência (P106, P107).
 - **Na dúvida, nega:** toda rota de escrita confere no servidor; sem perfil, conta
   desativada ou ativo sem Owner com o perfil, só o superusuário altera.
 
@@ -66,7 +76,7 @@ superusuário. O comum só lê.
 | divergência: resolução e correção; varredura: confirmação e descarte | `GET /identificadores` (o mapa de todos os ativos) |
 | `POST`/`DELETE .../excecoes` (a exceção é registro do ativo) | |
 | `GET`/`POST`/`DELETE .../identificadores` | |
-| `POST .../selo`: o aprovador do ativo ou superusuário | |
+| `POST .../selo`: o Owner do ativo ou superusuário | |
 
 O **registro** (`POST /ativos` e as pré-checagens `/registro/*`), as sugestões de pessoa, a
 lista de Owners e os tipos de identificador ficam com o superusuário e o perfil Owner
@@ -87,16 +97,18 @@ foi copiada para `papel_atribuicao_anterior` (papel, escopo de torres, quem e qu
 concedeu) e a pessoa passou a Comum: **ninguém vira superusuário sozinho**, nem quem era
 Plataforma. A restrição antiga das perguntas fica em `pergunta_restricao_anterior`.
 `python -m app.comandos.relatorio_de_perfis` lista, só lendo o banco, cada pessoa com o
-papel antigo, o perfil novo e de quantos ativos é owner, e conta os ativos sem
-responsável com conta. Para voltar atrás: `scripts/reverter_0039.sql` (`docs/DEPLOY.md`).
+papel antigo, o perfil novo e de quantos ativos a pessoa da conta está no campo Owner, e
+conta os ativos em uso sem Owner que os edite (ninguém no campo, ou uma pessoa sem conta
+que possa ser Owner). Para voltar atrás: `scripts/reverter_0039.sql` (`docs/DEPLOY.md`).
 
 ## 5. Matriz de rotas
 
 Rota por rota, a permissão está na coluna "Quem" de `API.md`, conferida por
 `tests/test_permissoes_por_rota.py`: cada perfil chama todas as rotas, e cada rota de
 um ativo é chamada pelo superusuário, pelo Owner do ativo, pelo Owner de outro ativo,
-pelos responsáveis técnico e de negócio com conta, pelo Owner do registro sem o perfil,
-pelo comum, pelo Owner sem conta e pelo homônimo.
+pelos responsáveis técnico e de negócio com conta, pela pessoa no campo Owner sem o
+perfil, pelo comum, pelo Owner sem conta e pelo homônimo. Quem pode recebe o status que o
+caso de uso dá ao corpo do teste; os outros, 403.
 
 ## 6. O primeiro superusuário e a recuperação
 

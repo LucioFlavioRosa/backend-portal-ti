@@ -94,7 +94,7 @@ vira extensão: entra como parte da Solução desenvolvida.
 **Modelo de gestão**:
 Quem cuida do ativo, em quatro opções: Gerida pela TI; Gerida por negócio e
 tecnologia; Gerida pelo negócio com fornecedor; Ferramenta isolada do negócio.
-Muda o texto das perguntas, quem responde cada camada e quem aprova o selo.
+Muda o texto das perguntas e quem responde cada camada.
 _Evite_: governança, dono
 
 **Registro**:
@@ -202,8 +202,8 @@ reclassificação, divergência nova, prazo vencido, exceção vencida,
 tecnologia que perdeu o suporte.
 
 **Aprovador**:
-Quem pode dar o selo a uma ficha. É o responsável técnico; nos ativos geridos
-fora da TI (com fornecedor ou ferramenta isolada), é o responsável de negócio.
+Quem pode dar o selo a uma ficha: o Owner do ativo, dentro ou fora da TI. O superusuário
+aprova como contingência (P106).
 
 ## O catálogo
 
@@ -275,7 +275,8 @@ se aplicar, e a ficha marca isso.
 
 **Owner do ativo**:
 O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do ativo
-(`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Edita aquele ativo. Quem
+(`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Edita aquele ativo e aprova o
+selo. Quem tem o perfil Owner e registra vira o Owner do ativo novo; o superusuário que
 registra escolhe o Owner na lista de Owners; depois, só o superusuário troca. Owner sem
 conta, ou cuja conta perdeu o perfil, não edita: o ativo fica com o superusuário. A ligação
 é pela conta, nunca pelo nome (P106).
@@ -283,12 +284,12 @@ _Evite_: dono (para a pessoa), owner do N2, Owner do registro (é o mesmo campo)
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
-ponto focal da TI para cadastro, acessos e segurança. É informação: não dá edição. Aprova
-o selo dentro da TI (P107).
+ponto focal da TI para cadastro, acessos e segurança. É informação: não dá edição nem
+aprova o selo.
 
 **Responsável de negócio**:
 Quem responde pelo ativo do lado da área que usa: define criticidade, funções e
-tolerância à parada. É informação: não dá edição. Aprova o selo fora da TI (P107).
+tolerância à parada. É informação: não dá edição nem aprova o selo.
 
 **Família do produto**:
 O nome que agrupa as instâncias e versões do mesmo produto ("SAP S/4 HANA"), dito por quem

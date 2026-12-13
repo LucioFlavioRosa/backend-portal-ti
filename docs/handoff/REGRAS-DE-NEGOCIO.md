@@ -26,8 +26,10 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 7. **Quem altera um ativo é o Owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
    §2, P106). O Owner do ativo é o usuário com o perfil Owner, concedido pelo
    superusuário, que está no campo Owner do ativo (`owner_id`, pela conta ligada à
-   pessoa). Os responsáveis técnico e de negócio são informação e não dão edição; o comum
-   só lê. O Owner escolhe para o próprio ativo entradas que já existem; criar ou editar o
+   pessoa), com a conta em vigor (ativa, papel ativo, acesso não vencido). Vale na hora
+   (13/12/2026): a conta que recebe o perfil, ou que entra e é ligada pelo e-mail, edita os
+   ativos em que a pessoa dela já está em `owner_id`. Os responsáveis técnico e de negócio
+   são informação e não dão edição nem aprovam o selo; o comum só lê. O Owner escolhe para o próprio ativo entradas que já existem; criar ou editar o
    que é global (vocabulários, catálogo, radar, organização) e trocar o Owner é do
    superusuário.
 
@@ -64,7 +66,7 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
 | Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
-| Owner | sempre: uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas ativas com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner entre os usuários com perfil Owner."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
+| Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
 | Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
 | Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
@@ -72,10 +74,13 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
 
 Escolher e marcar "não se aplica" ao mesmo tempo → 422. Registra só quem tem o perfil
-Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem registra não
-vira Owner nem responsável técnico: o técnico só é gravado se vier no corpo, e o Owner é o
-escolhido. Quem não é superusuário e escolhe outro Owner não edita o ativo depois do
-registro (P106; a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
+Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem tem o perfil
+Owner registra em nome próprio (P106, 13/12/2026): o Owner do ativo novo é a pessoa da conta
+dele, cadastrada ou ligada pelo e-mail se ainda não houver; `owner_id` omitido ou igual ao
+dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu próprio nome.
+Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
+(pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
+vierem no corpo (a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
 declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
 não mudam a classificação nem o Catálogo.
 
@@ -229,9 +234,8 @@ contam (os sete da §5.1 que se aplicam) e quantas perguntas obrigatórias o
 ativo terá, em vez de um texto fixo.
 
 **Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
-`isolada`), o responsável técnico é o ponto focal da TI, e o **aprovador do
-selo é o responsável de negócio** [`aprovador`]. Nos geridos pela TI ou de
-forma compartilhada, o aprovador é o responsável técnico.
+`isolada`), o responsável técnico é o ponto focal da TI. O **aprovador do selo é o
+Owner do ativo** em qualquer gestão [`aprovador`] (§12.1, P106).
 
 ---
 
@@ -899,9 +903,12 @@ ativo; vencida, **quebra o selo**.
 
 ### 12.1 Aprovar
 
-Pode aprovar o **aprovador** do ativo (§3), se tiver conta ligada, ou o
-superusuário. Aprovar o selo continua com o responsável, que não edita a ficha por isso
-(P107). A aprovação é **recusada** quando:
+Pode aprovar o **Owner do ativo** com o perfil Owner, dentro ou fora da TI, ou o
+superusuário, como contingência (P106, P107). Os responsáveis técnico e de negócio não
+aprovam. Quem não pode recebe 403 "Só o Owner deste ativo, ou um superusuário, aprova o
+selo. Peça a um deles a conferência da ficha.". O papel gravado do aprovador é "Owner", ou
+"plataforma" quando aprova um superusuário que não é o Owner. A aprovação é **recusada**
+quando:
 
 | Bloqueio | Mensagem |
 |---|---|
