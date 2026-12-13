@@ -697,6 +697,16 @@ def test_link_de_suporte_com_credenciais_e_recusado(cliente, sessao, link):
     assert resposta.json()["detalhe"] == LINK_COM_CREDENCIAIS
 
 
+@pytest.mark.parametrize("link", ["https:///pedir", "http://[::1"])
+def test_link_de_suporte_sem_endereco_ou_ilegivel_e_recusado(cliente, sessao, link):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    resposta = _paisagem(cliente, csrf, ficha, acesso_suporte_url=link)
+
+    assert resposta.status_code == 422
+
+
 def test_link_de_suporte_sem_credenciais_continua_aceito(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)

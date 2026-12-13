@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.armazenamento import blob
 from app.banco.tabelas_ativos import AtivoEvento, Evidencia
 from app.configuracao import Configuracao
-from app.dominio import documentacao
+from app.dominio import documentacao, links
 from app.dominio.erros import Conflito, RegraViolada
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
@@ -36,11 +36,31 @@ def test_ca274_link_http_ou_https_e_aceito(url):
         "https://exemplo/com espaço",
         "javascript:alert(1)",
         "https://" + "a" * 2048,
+        "https:///x",
+        "http://[::1",
     ],
 )
 def test_ca274_link_fora_de_http_ou_https_e_recusado(url):
     with pytest.raises(RegraViolada, match="link da documentação"):
         documentacao.conferir_link(url)
+
+
+def test_ca274_link_ilegivel_conta_como_suspeito_de_credencial():
+    assert links.link_com_credenciais("http://[::1")
+
+
+@pytest.mark.parametrize(
+    ("gravado", "mostrado"),
+    [
+        ("https://u:p@host/x", "https://host/x"),
+        ("HTTP://so-usuario@host:8080/x?y=1", "HTTP://host:8080/x?y=1"),
+        ("https://a@b:c@host/x", "https://host/x"),
+        ("https://host/x@y", "https://host/x@y"),
+        ("https://host/x", "https://host/x"),
+    ],
+)
+def test_ca274_o_link_sai_sem_usuario_nem_senha(gravado, mostrado):
+    assert links.sem_credenciais(gravado) == mostrado
 
 
 def test_ca274_link_com_usuario_e_senha_e_recusado():
