@@ -140,9 +140,29 @@ def test_profundidades():
         c: TEMPO_REVISADO.get(c, v["tempo"]) for c, v in VOCABULARIOS["PROF_INFO"].items()
     }
     assert por_codigo("profundidade", "descricao") == {
-        c: f"Recertificação: {m} meses (responsável técnico)"
+        # A 0050 (rodada de correções) troca o responsável técnico pelo Owner.
+        c: f"Recertificação: {m} meses (Owner)"
         for c, m in VOCABULARIOS["RECERT_MESES"].items()
     }
+
+
+def test_a_0050_mapeia_o_texto_antigo_da_recertificacao_e_roda_de_novo_sem_mudar():
+    migration = (
+        Path(__file__).resolve().parents[1]
+        / "app/banco/migrations/0050_recertificacao_pelo_owner.sql"
+    ).read_text("utf-8")
+    with _engine.connect() as conexao, conexao.begin() as transacao:
+        conexao.execute(
+            text(
+                "update profundidade set descricao = "
+                "'Recertificação: ' || meses_do_selo || ' meses (responsável técnico)'"
+            )
+        )
+        conexao.exec_driver_sql(migration)
+        conexao.exec_driver_sql(migration)
+        textos = conexao.execute(text("select descricao, meses_do_selo from profundidade")).all()
+        transacao.rollback()
+    assert textos and all(d == f"Recertificação: {m} meses (Owner)" for d, m in textos)
 
 
 def test_tipos_de_tecnologia_e_radar():
