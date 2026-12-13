@@ -64,7 +64,7 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
 | Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
-| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior (CA-284) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
 | Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
@@ -1087,7 +1087,7 @@ gente:
   arquivado sem aplicar…");
 - "Divergência resolvida com justificativa".
 
-A tela da ficha mostra os dois, do mais novo para o mais antigo.
+A tela da ficha mostra os dois, do mais novo para o mais antigo. Na mudança de um campo que guarda id (torre, N2, BP, líder da torre, Owner e responsáveis), o histórico traz também o nome de antes e o de depois, e a tela mostra "<Campo>: <antes> → <depois>" (CA-288).
 
 ## 15. Varreduras na plataforma
 
