@@ -360,7 +360,11 @@ def test_ca257_o_que_a_tela_oferecia_passa_ao_par_e_o_resto_vai_para_a_observaca
     ).all()
     assert [tuple(x) for x in linhas] == [
         ("API / webservice", "Diário", None),
-        ("Middleware ou barramento (CPI, PI, APIM, ESB)", "A cada hora", "fila X"),
+        (
+            "Middleware ou barramento (CPI, PI, APIM, ESB)",
+            "A cada hora",
+            "Como integra (antes): Fila / mensageria · fila X",
+        ),
         (None, None, "Frequência: Quinzenal · Como integra: Pombo-correio · obs"),
     ]
 

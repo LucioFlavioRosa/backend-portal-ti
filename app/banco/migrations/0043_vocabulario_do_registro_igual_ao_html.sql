@@ -103,6 +103,10 @@ update pergunta
 -- 5. Como integra e frequência (Q16): as listas do HTML, validadas no back
 -- (`dominio.dependencias.MEIOS` e `FREQUENCIAS`). Os valores que a tela oferecia têm par;
 -- um valor fora da lista antiga vai para a observação, para não se perder.
+-- Duas opções antigas viram uma só: a original fica na observação, para não se perder.
+update dependencia
+   set observacao = concat_ws(' · ', 'Como integra (antes): ' || meio, nullif(observacao, ''))
+ where meio in ('Fila / mensageria', 'Plataforma de integração (BTP, MuleSoft, OIC)');
 update dependencia d set meio = m.novo
   from (values
     ('API (REST/SOAP)', 'API / webservice'),
