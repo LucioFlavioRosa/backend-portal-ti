@@ -261,14 +261,10 @@ def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
 
 
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
-    """Monta o ativo para a permissão (alvo, contas do Owner e dos responsáveis, edição)."""
-    tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
-    negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    """Monta o ativo para a permissão (alvo, conta do Owner, edição, selo)."""
     owner = _pessoa(sessao, a.owner_id)
     return AlvoDaEdicao(
         torre_id=a.torre_id,
-        usuario_tecnico=tecnico.usuario_id if tecnico else None,
-        usuario_de_negocio=negocio.usuario_id if negocio else None,
         descontinuado=a.situacao == SITUACAO_FINAL,
         usuario_owner=owner.usuario_id if owner else None,
     )
@@ -674,8 +670,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         a,
         usuario,
         alvo=alvo,
-        tecnico=tecnico,
-        negocio=negocio,
+        owner=_pessoa(sessao, a.owner_id),
         na_fila=esta_na_fila(a),
         abertas_agora=divergencias,
         tecnologias=do_catalogo.tecnologias,

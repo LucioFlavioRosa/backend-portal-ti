@@ -10,7 +10,7 @@ from app.dominio.politica import (
     AlvoDaEdicao,
     e_owner_do_ativo,
     e_superusuario,
-    exigir_edicao_da_ficha,
+    exigir_aprovar_selo,
     pode_aprovar_selo,
     pode_editar_ficha,
 )
@@ -44,18 +44,7 @@ def test_ca279_owner_com_perfil_altera_o_ativo_de_que_e_owner():
     assert pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
 
 
-@pytest.mark.parametrize("campo", ["usuario_tecnico", "usuario_de_negocio"])
-@pytest.mark.parametrize("papel", [COMUM, OWNER])
-def test_ca279_responsavel_tecnico_ou_de_negocio_sem_ser_owner_so_le(campo, papel):
-    """Os responsáveis são só informação: nem com o perfil Owner dão edição."""
-    u = pessoa(papel)
-    alvo = AlvoDaEdicao(**{campo: u.id})
-    assert not pode_editar_ficha(u, alvo)
-    with pytest.raises(NaoAutorizado, match="Só o Owner deste ativo"):
-        exigir_edicao_da_ficha(u, alvo)
-
-
-def test_ca279_owner_do_registro_sem_o_perfil_owner_so_le():
+def test_ca279_owner_sem_perfil_so_le():
     u = pessoa(COMUM)
     assert not e_owner_do_ativo(u, AlvoDaEdicao(usuario_owner=u.id))
     assert not pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
@@ -87,12 +76,15 @@ def test_sem_perfil_ou_conta_desativada_nao_e_owner(papel, ativa):
     assert not pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
 
 
-def test_o_selo_e_do_aprovador_daquele_ativo():
-    tecnico, negocio = pessoa(), pessoa()
-    alvo = AlvoDaEdicao(usuario_tecnico=tecnico.id, usuario_de_negocio=negocio.id)
-    # Dentro da TI aprova o técnico; fora dela, o de negócio (§12).
-    assert pode_aprovar_selo(tecnico, alvo, "ti") and not pode_aprovar_selo(negocio, alvo, "ti")
-    assert pode_aprovar_selo(negocio, alvo, "fornecedor")
-    assert not pode_aprovar_selo(tecnico, alvo, "fornecedor")
-    assert pode_aprovar_selo(pessoa(SUPERUSUARIO), alvo, "ti")
-    assert not pode_aprovar_selo(pessoa(), AlvoDaEdicao(), "ti")
+@pytest.mark.parametrize("papel", [COMUM, OWNER])
+def test_ca279_so_o_owner_do_ativo_e_o_superusuario_aprovam_o_selo(papel):
+    """Dentro ou fora da TI: o responsável técnico ou de negócio não aprova (só informação)."""
+    dono = pessoa(OWNER)
+    alvo = AlvoDaEdicao(usuario_owner=dono.id)
+    assert pode_aprovar_selo(dono, alvo)
+    assert pode_aprovar_selo(pessoa(SUPERUSUARIO), alvo)
+    assert not pode_aprovar_selo(pessoa(papel), alvo)
+    sem_perfil = UsuarioAtual(id=dono.id, nome="Pessoa", email="p@exemplo.invalid", papel=COMUM)
+    assert not pode_aprovar_selo(sem_perfil, alvo)
+    with pytest.raises(NaoAutorizado, match="Só o Owner deste ativo, ou um superusuário, aprova"):
+        exigir_aprovar_selo(pessoa(papel), alvo)

@@ -13,7 +13,6 @@ from uuid import UUID
 
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.selo import RESPONSAVEL_DE_NEGOCIO, papel_do_aprovador
 
 #: P79 (provisório): o ativo descontinuado continua editável por quem o editava; só a
 #: situação é travada (`editar_paisagem.ATIVO_DESCONTINUADO_NAO_VOLTA`).
@@ -22,19 +21,19 @@ DESCONTINUADO_SEGUE_EDITAVEL = True
 SO_O_OWNER = (
     "Só o Owner deste ativo, ou um superusuário, altera esta ficha. Peça a um deles."
 )
+SO_O_OWNER_APROVA = (
+    "Só o Owner deste ativo, ou um superusuário, aprova o selo. "
+    "Peça a um deles a conferência da ficha."
+)
 #: A bandeira do perfil que deixa o Owner do ativo editá-lo: os perfis Owner e Superusuário.
-BANDEIRA_DO_OWNER = "edita_ficha_propria"
+BANDEIRA_QUE_DA_O_PERFIL_OWNER = "edita_ficha_propria"
 
 
 @dataclass(frozen=True)
 class AlvoDaEdicao:
-    """O ativo do ponto de vista da permissão: a conta do Owner e as dos responsáveis."""
+    """O ativo do ponto de vista da permissão: a conta do Owner, a torre e a situação."""
 
     torre_id: str | None = None
-    #: A conta ligada à pessoa responsável técnica; só o selo a lê.
-    usuario_tecnico: UUID | None = None
-    #: A conta ligada à pessoa responsável de negócio; só o selo a lê.
-    usuario_de_negocio: UUID | None = None
     #: O ativo foi descontinuado (situação final).
     descontinuado: bool = False
     #: A conta ligada à pessoa do campo Owner (`owner_id`); nula sem Owner ou sem conta.
@@ -47,8 +46,17 @@ def e_superusuario(u: UsuarioAtual) -> bool:
 
 
 def tem_perfil_de_owner(u: UsuarioAtual) -> bool:
-    """Diz se a conta pode ser Owner de ativo (perfil Owner ou Superusuário, dono, ativa)."""
-    return u.papel is not None and u.ativo and u.pode(BANDEIRA_DO_OWNER)
+    """Diz se a conta pode ser Owner de ativo (perfil Owner ou Superusuário, dono, em vigor).
+
+    Mesma régua de `banco.contas_de_owner.pode_ser_owner`: conta ativa, acesso não vencido
+    e perfil com a bandeira.
+    """
+    return (
+        u.papel is not None
+        and u.ativo
+        and not u.acesso_vencido()
+        and u.pode(BANDEIRA_QUE_DA_O_PERFIL_OWNER)
+    )
 
 
 def e_owner_do_ativo(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
@@ -83,29 +91,20 @@ def exigir_edicao_da_ficha(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
         raise NaoAutorizado(SO_O_OWNER)
 
 
-def pode_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> bool:
-    """Diz se a pessoa aprova o selo (certificar, conferir a ficha, aprovação).
+def pode_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
+    """Diz se a pessoa aprova o selo (certificar, conferir a ficha, aprovação, aprovador).
 
-    Aprova o superusuário ou o responsável com conta que é o aprovador daquele ativo: o de
-    negócio fora da TI, o técnico dentro dela. Aprovar não dá edição da ficha (P107).
+    Aprova o superusuário ou o Owner do ativo com o perfil Owner, dentro ou fora da TI. Os
+    responsáveis técnico e de negócio não aprovam.
     """
-    if e_superusuario(u):
-        return True
-    if u.papel is None or not u.ativo:
-        return False
-    fora_da_ti = papel_do_aprovador(gestao) == RESPONSAVEL_DE_NEGOCIO
-    aprovador = alvo.usuario_de_negocio if fora_da_ti else alvo.usuario_tecnico
-    return aprovador is not None and u.id == aprovador
+    return e_superusuario(u) or e_owner_do_ativo(u, alvo)
 
 
-def exigir_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao, gestao: str | None) -> None:
+def exigir_aprovar_selo(u: UsuarioAtual, alvo: AlvoDaEdicao) -> None:
     """Barra quem não aprova o selo deste ativo.
 
     Raises:
-        NaoAutorizado: a pessoa não é o aprovador nem superusuário.
+        NaoAutorizado: a pessoa não é o Owner do ativo nem superusuário.
     """
-    if not pode_aprovar_selo(u, alvo, gestao):
-        raise NaoAutorizado(
-            f"Só o {papel_do_aprovador(gestao)} deste ativo aprova o selo. "
-            "Peça a ele a conferência da ficha."
-        )
+    if not pode_aprovar_selo(u, alvo):
+        raise NaoAutorizado(SO_O_OWNER_APROVA)

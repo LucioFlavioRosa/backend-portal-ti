@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
+from app.banco.tabelas_acesso import Papel
 from app.banco.tabelas_ativos import (
     Ativo,
     ExcecaoDeTecnologia,
@@ -18,7 +19,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_organizacao import Pessoa
 from app.configuracao import obter_configuracao
-from app.dominio.selo import FatoDatado, Quebra, avaliar, bloqueio, papel_do_aprovador
+from app.dominio.selo import FatoDatado, Quebra, avaliar, bloqueio
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -108,19 +109,6 @@ def test_bloqueios(ajuste, frase):
     assert bloqueio(**base) is None
 
 
-@pytest.mark.parametrize(
-    "gestao,papel",
-    [
-        ("ti", "responsável técnico"),
-        ("compartilhada", "responsável técnico"),
-        ("fornecedor", "responsável de negócio"),
-        ("isolada", "responsável de negócio"),
-    ],
-)
-def test_aprovador_segue_a_gestao(gestao, papel):
-    assert papel_do_aprovador(gestao) == papel
-
-
 # -- pela API ----------------------------------------------------------------------
 
 _engine = create_engine(URL, pool_pre_ping=True)
@@ -208,7 +196,7 @@ def test_ficha_nasce_sem_selo(cliente, csrf, area):
     assert selo["pode_aprovar"] is True
     # Ficha nova tem pendências: o selo espera (refinamento de campos, §6.4).
     assert selo["bloqueio"].endswith("obrigatórias pendentes")
-    assert selo["aprovador"]["papel"] == "responsável técnico"
+    assert selo["aprovador"]["papel"] == "Owner"
 
 
 def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
@@ -220,7 +208,7 @@ def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
     assert selo["aprovado_por"]
     assert selo["vence_em"]
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    # Quem registra não vira responsável técnico (P106): o superusuário aprova como contingência.
+    # O ativo novo não tem Owner com conta: o superusuário aprova como contingência.
     assert z.papel_do_aprovador == "plataforma"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Selo aprovado por" in t for t in textos)
@@ -734,59 +722,110 @@ def _responsavel(sessao, usuario):
     return p
 
 
-def test_quem_nao_e_aprovador_nao_aprova(cliente, csrf, area, sessao):
+def _com_owner(cliente, csrf, area, sessao, *, gestao="ti"):
+    """Um ativo cujo Owner é uma conta com o perfil Owner; devolve o ativo e a conta."""
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
+    a = _sem_divergencia(cliente, csrf, area)
+    x = sessao.get(Ativo, a["id"])
+    x.modelo_gestao = gestao
+    x.owner_id = _responsavel(sessao, u).id
+    sessao.flush()
+    return a, u
+
+
+def _papel_gravado(sessao, a):
+    return sessao.scalars(
+        select(SeloAprovacao.papel_do_aprovador).where(SeloAprovacao.ativo_id == a["id"])
+    ).one()
+
+
+def test_comum_nao_aprova(cliente, csrf, area, sessao):
     a = _sem_divergencia(cliente, csrf, area)
     h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
     assert _aprovar(cliente, h, a).status_code == 403
 
 
-def test_levantamento_nao_aprova(cliente, csrf, area, sessao):
-    a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "comum")
-    assert _aprovar(cliente, h, a).status_code == 403
-
-
-def test_responsavel_tecnico_aprova_nos_geridos_pela_ti(cliente, csrf, area, sessao):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
-    p = _responsavel(sessao, u)
-    a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.responsavel_tecnico_id = p.id
-    sessao.flush()
-    h = apoio.entra(cliente, u)
-    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is True
-    assert _aprovar(cliente, h, a).status_code == 200
-    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    assert z.papel_do_aprovador == "responsável técnico"
-
-
-def test_fora_da_ti_quem_aprova_e_o_de_negocio(cliente, csrf, area, sessao):
+@pytest.mark.parametrize("gestao", ["ti", "isolada"])
+def test_ca279_responsavel_tecnico_ou_de_negocio_nao_aprova(cliente, csrf, area, sessao, gestao):
+    """Os responsáveis são informação: nem o técnico (na TI) nem o de negócio (fora) aprovam."""
     tec = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     neg = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "isolada"
+    x.modelo_gestao = gestao
     x.responsavel_tecnico_id = _responsavel(sessao, tec).id
     x.responsavel_negocio_id = _responsavel(sessao, neg).id
     sessao.flush()
-    assert _aprovar(cliente, apoio.entra(cliente, tec), a).status_code == 403
-    assert _aprovar(cliente, apoio.entra(cliente, neg), a).status_code == 200
+    for conta in (tec, neg):
+        h = apoio.entra(cliente, conta)
+        assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
+        r = _aprovar(cliente, h, a)
+        assert r.status_code == 403, r.text
+        assert r.json()["detalhe"] == (
+            "Só o Owner deste ativo, ou um superusuário, aprova o selo. "
+            "Peça a um deles a conferência da ficha."
+        )
 
 
-def test_aprovador_sem_conta_aparece_na_ficha(cliente, csrf, area, sessao):
+@pytest.mark.parametrize("gestao", ["ti", "isolada"])
+def test_ca279_o_owner_do_ativo_aprova_dentro_e_fora_da_ti(cliente, csrf, area, sessao, gestao):
+    a, u = _com_owner(cliente, csrf, area, sessao, gestao=gestao)
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is True
+    r = _aprovar(cliente, h, a)
+    assert r.status_code == 200, r.text
+    assert _papel_gravado(sessao, a) == "Owner"
+    assert r.json()["selo"]["aprovado_por"] == u.nome
+
+
+def test_ca279_owner_de_outro_ativo_nao_aprova(cliente, csrf, area, sessao):
+    _outro, u = _com_owner(cliente, csrf, area, sessao)
+    a = _sem_divergencia(cliente, csrf, area)
+    h = apoio.entra(cliente, u)
+    assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_ca279_quem_perdeu_o_perfil_nao_aprova(cliente, csrf, area, sessao):
+    a, u = _com_owner(cliente, csrf, area, sessao)
+    u.papel_id = sessao.scalars(select(Papel.id).where(Papel.codigo == "comum")).one()
+    sessao.flush()
+    limpar_todos()
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
+    assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_superusuario_que_nao_e_o_owner_aprova_como_contingencia(cliente, csrf, area, sessao):
+    a, _u = _com_owner(cliente, csrf, area, sessao)
+    h = apoio.entra_com_papel(cliente, sessao)
+    assert _aprovar(cliente, h, a).status_code == 200
+    assert _papel_gravado(sessao, a) == "plataforma"
+
+
+def test_o_aprovador_da_ficha_e_o_owner(cliente, csrf, area, sessao):
+    a, _u = _com_owner(cliente, csrf, area, sessao, gestao="isolada")
+    dono = sessao.get(Pessoa, sessao.get(Ativo, a["id"]).owner_id)
+    assert _ficha(cliente, a)["selo"]["aprovador"] == {
+        "nome": dono.nome,
+        "papel": "Owner",
+        "sem_acesso": False,
+    }
+
+
+def test_owner_sem_conta_aparece_na_ficha_sem_acesso(cliente, csrf, area, sessao):
     p = Pessoa(nome=f"Pessoa {apoio.sufixo()}", versao=1)
     sessao.add(p)
     sessao.flush()
     a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.responsavel_tecnico_id = p.id
+    sessao.get(Ativo, a["id"]).owner_id = p.id
     sessao.flush()
     aprovador = _ficha(cliente, a)["selo"]["aprovador"]
-    assert aprovador["nome"] == p.nome
-    assert aprovador["sem_acesso"] is True
+    assert (aprovador["nome"], aprovador["papel"], aprovador["sem_acesso"]) == (
+        p.nome,
+        "Owner",
+        True,
+    )
 
 
 def test_resolver_pede_bandeira_e_edicao(cliente, csrf, area, sessao):
@@ -825,28 +864,6 @@ def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
                 is False
             )
         assert sessao.scalar(select(func.has_table_privilege("painel_app", tabela, "INSERT")))
-
-
-def test_owner_que_nao_e_o_aprovador_nao_aprova(cliente, csrf, area, sessao):
-    """Na TI aprova o técnico: o Owner do ativo edita a ficha, mas não aprova o selo (P107)."""
-    u = apoio.usuario_com_papel(sessao, "owner")
-    a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.owner_id = _responsavel(sessao, u).id
-    sessao.flush()
-    h = apoio.entra(cliente, u)
-    assert _ficha(cliente, a)["permissoes"]["editar_ficha"] is True
-    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
-    assert _aprovar(cliente, h, a).status_code == 403
-
-
-def test_superusuario_que_nao_e_o_aprovador_aprova_como_contingencia(cliente, csrf, area, sessao):
-    a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao)
-    assert _aprovar(cliente, h, a).status_code == 200
-    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    assert z.papel_do_aprovador == "plataforma"
 
 
 def test_ficha_diz_quem_pode_justificar(cliente, csrf, area, sessao):

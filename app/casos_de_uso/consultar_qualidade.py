@@ -29,12 +29,12 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import AlvoDaEdicao, pode_aprovar_selo
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.selo import (
+    APROVADOR,
     MESES_DO_SELO,
     FatoDatado,
     Quebra,
     avaliar,
     bloqueio,
-    papel_do_aprovador,
 )
 from app.esquemas.catalogo import TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
@@ -225,8 +225,7 @@ def selo_do_ativo(
     usuario: UsuarioAtual,
     *,
     alvo: AlvoDaEdicao,
-    tecnico: Pessoa | None,
-    negocio: Pessoa | None,
+    owner: Pessoa | None,
     na_fila: bool,
     abertas_agora: Sequence[DivergenciaSaida],
     tecnologias: Sequence[TecnologiaDaFicha],
@@ -234,8 +233,6 @@ def selo_do_ativo(
     pendentes: int = 0,
     relogio: Relogio = _SISTEMA,
 ) -> SeloSaida:
-    papel = papel_do_aprovador(a.modelo_gestao)
-    responsavel = negocio if papel == "responsável de negócio" else tecnico
     aprovacao = sessao.scalars(
         select(SeloAprovacao)
         .where(SeloAprovacao.ativo_id == a.id)
@@ -270,9 +267,9 @@ def selo_do_ativo(
         aprovado_por=sessao.get(Usuario, aprovacao.aprovado_por).nome if aprovacao else None,
         aprovado_em=aprovacao.aprovado_em if aprovacao else None,
         aprovador=AprovadorSaida(
-            nome=responsavel.nome if responsavel else None,
-            papel=papel,
-            sem_acesso=bool(responsavel and not responsavel.usuario_id),
+            nome=owner.nome if owner else None,
+            papel=APROVADOR,
+            sem_acesso=bool(owner and not owner.usuario_id),
         ),
         meses_de_validade=MESES_DO_SELO,
         bloqueio=bloqueio(
@@ -281,5 +278,5 @@ def selo_do_ativo(
             divergencias_abertas=len(abertas_agora),
             pendentes=pendentes,
         ),
-        pode_aprovar=pode_aprovar_selo(usuario, alvo, a.modelo_gestao),
+        pode_aprovar=pode_aprovar_selo(usuario, alvo),
     )
