@@ -42,9 +42,13 @@ def link_com_credenciais(link: str) -> bool:
     return partes.username is not None or partes.password is not None
 
 
-def sem_credenciais(link: str) -> str:
+def sem_credenciais(link: str | None) -> str | None:
     """Tira usuário e senha embutidos do link antes de mostrá-lo (credencial, senha, userinfo).
 
     Vale também para o link que não se consegue ler: o corte é pelo texto, não pela leitura.
+    Texto que não começa por http(s):// passa igual.
+
+    Args:
+        link: o texto gravado; nulo ou vazio volta como veio.
     """
-    return _CREDENCIAIS.sub(r"\1", link)
+    return _CREDENCIAIS.sub(r"\1", link) if link else link

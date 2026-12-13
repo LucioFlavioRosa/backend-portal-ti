@@ -246,11 +246,13 @@ def _conferir_link(link: str, gravado: str | None) -> None:
     """Confere o link do catálogo de serviços (URL, suporte, acesso): https, tamanho, sem senha.
 
     Args:
-        gravado: o link de hoje; reenviado igual, a credencial não trava os outros campos.
+        gravado: o link de hoje; reenviado igual, não é conferido e não trava os outros campos.
     """
+    if link == gravado:
+        return
     if not e_link_http(link):
         raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
-    if link != gravado and link_com_credenciais(link):
+    if link_com_credenciais(link):
         raise RegraViolada(LINK_COM_CREDENCIAIS)
 
 

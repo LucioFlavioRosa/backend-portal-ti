@@ -707,6 +707,24 @@ def test_link_de_suporte_sem_endereco_ou_ilegivel_e_recusado(cliente, sessao, li
     assert resposta.status_code == 422
 
 
+@pytest.mark.parametrize("link", ["https:///pedir", "http://[::1"])
+def test_link_de_suporte_ja_gravado_reenviado_igual_nao_trava_os_outros_campos(
+    cliente, sessao, link
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    sessao.execute(
+        text("update ativo set acesso_suporte_url = :l where id = :a"),
+        {"l": link, "a": ficha["id"]},
+    )
+
+    resposta = _paisagem(
+        cliente, csrf, ficha, acesso_suporte_url=link, descricao="Descrição nova do ativo"
+    )
+
+    assert resposta.status_code == 200, resposta.text
+
+
 def test_link_de_suporte_sem_credenciais_continua_aceito(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)

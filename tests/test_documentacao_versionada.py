@@ -10,13 +10,15 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.armazenamento import blob
-from app.banco.tabelas_ativos import AtivoEvento, Evidencia
+from app.banco.tabelas_ativos import AtivoEvento, Evidencia, Resposta
 from app.configuracao import Configuracao
 from app.dominio import documentacao, links
 from app.dominio.erros import Conflito, RegraViolada
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
+from tests.test_derivacao_e_heranca_na_ficha import INTERMEDIARIA, _modulo_de
+from tests.test_derivacao_e_heranca_na_ficha import _registrar as _registrar_pai
 from tests.test_evidencia_no_blob import AZURITE, PDF, blob_ligado, precisa_do_azurite  # noqa: F401
 from tests.test_permissoes_por_rota import PODEM, _cenario
 
@@ -155,6 +157,36 @@ def test_ca275_link_antigo_com_credencial_sai_sem_ela(cliente, sessao, ficha):  
         {"a": ficha["id"]},
     )
     assert gravado == "https://u:p@host/x"
+
+
+def _link_antigo(sessao, ativo_id):  # noqa: F811
+    sessao.add(
+        Resposta(
+            ativo_id=ativo_id,
+            pergunta_id="i10",
+            valor="Sim",
+            complemento="https://u:p@host/x",
+            origem="carga",
+            versao=1,
+        )
+    )
+    sessao.flush()
+
+
+def test_ca275_complemento_antigo_com_credencial_sai_sem_ela(cliente, sessao, ficha):  # noqa: F811
+    _link_antigo(sessao, ficha["id"])
+    apoio.entra_com_papel(cliente, sessao, "comum")
+    assert _i10(cliente, ficha["id"])["complemento"] == "https://host/x"
+    assert sessao.get(Resposta, (ficha["id"], "i10")).complemento == "https://u:p@host/x"
+
+
+def test_ca275_complemento_herdado_com_credencial_sai_sem_ela(cliente, sessao):  # noqa: F811
+    pai, csrf = _registrar_pai(cliente, sessao, triagem=INTERMEDIARIA)
+    _link_antigo(sessao, pai["id"])
+    modulo = _modulo_de(cliente, csrf, sessao, pai)
+    i10 = _i10(cliente, modulo["id"])
+    assert i10["herdada_de_id"] == pai["id"]
+    assert i10["complemento"] == "https://host/x"
 
 
 def test_ca274_versao_atual_desatualizada_da_409(cliente, sessao, ficha):  # noqa: F811
