@@ -202,7 +202,7 @@ class RegistroDeAtivo(BaseModel):
     familia: str | None = _opcional("A família do produto (ex.: SAP S/4 HANA).")
     natureza_declarada: str | None = _opcional("O tipo que quem registra declara, do dicionário.")
     lider_da_torre_id: UUID | None = _opcional("O líder da torre, entre os cadastrados nela.")
-    owner_id: UUID | None = _opcional("O owner do ativo, entre as pessoas cadastradas.")
+    owner_id: UUID | None = _opcional("O owner (do registro), entre as pessoas cadastradas.")
     owner_informado: PessoaNova | None = _opcional("O owner por nome e e-mail.")
     responsavel_tecnico_id: UUID | None = _opcional(
         "O responsável técnico; ausente, é quem registra. Outra pessoa tira de quem registra "

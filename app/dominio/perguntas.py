@@ -16,11 +16,11 @@ PERGUNTAS_DO_REGISTRO: dict[str, bool] = {
     "o3": False,
     "i8": False,
 }
+#: A resposta da o2 que dispensa dizer a empresa terceira.
+SUPORTE_INTERNO = "Equipe interna da Aegea"
 #: As perguntas cujo complemento acompanha toda resposta, menos as listadas: na o2, a empresa
 #: terceira vale para todo suporte que não é só da equipe interna. As outras guardam o
 #: complemento só com "Sim".
-#: A resposta da o2 que dispensa dizer a empresa terceira.
-SUPORTE_INTERNO = "Equipe interna da Aegea"
 COMPLEMENTO_SALVO_EXCETO: dict[str, frozenset[str]] = {
     "o2": frozenset({SUPORTE_INTERNO}),
 }

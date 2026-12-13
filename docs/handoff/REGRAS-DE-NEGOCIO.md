@@ -893,7 +893,9 @@ O bloqueio de campo em falta usa as mesmas pendências da completude (§5.3): os
 modal de registro entram nele (Rodada AL). Um ativo que já existe sem família, líder,
 owner, BP, canal de acesso ou empresa terceira não é aprovado até ter esses dados. O
 selo já aprovado não se quebra por isso: a quebra vem só de edição (§12.2). Mudar um dado do
-modal que já tinha valor (família, líder, owner, BP, canal de acesso) quebra o selo.
+modal que já tinha valor (família, líder, owner, BP, canal de acesso) quebra o selo. A marca
+"não se aplica" do BP e do responsável de negócio conta como valor: desmarcá-la, ou trocá-la por
+uma escolha (que a desmarca), quebra o selo; marcar o que estava vazio, não.
 
 A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
 apaga as quebras anteriores: só as posteriores a ela contam.
