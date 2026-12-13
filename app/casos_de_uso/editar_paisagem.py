@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -41,6 +39,7 @@ from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.limites_de_entrada import CMDB_MAXIMO, DESCRICAO_MAXIMA, exigir_ate
+from app.dominio.links import e_link_http, link_com_credenciais
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
@@ -89,9 +88,6 @@ RESPONSAVEL_INFORMADO = {
 }
 #: Texto livre do registro (protótipo HTML): vazio grava nulo.
 TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
-#: O link de "Como pedir acesso ou suporte": a mesma regra que o banco confere (0022).
-LINK = re.compile(r"https?://\S+", re.IGNORECASE)
-TAMANHO_DO_LINK = 2048
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
@@ -246,22 +242,13 @@ def _responsaveis_informados(
     return dados.model_copy(update=achados), a_cadastrar
 
 
-def link_com_credenciais(link: str) -> bool:
-    """Diz se o link traz usuário ou senha embutidos (`https://user:pass@host`, credencial)."""
-    try:
-        partes = urlsplit(link)
-    except ValueError:
-        return False
-    return partes.username is not None or partes.password is not None
-
-
 def _conferir_link(link: str, gravado: str | None) -> None:
     """Confere o link do catálogo de serviços (URL, suporte, acesso): https, tamanho, sem senha.
 
     Args:
         gravado: o link de hoje; reenviado igual, a credencial não trava os outros campos.
     """
-    if not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK:
+    if not e_link_http(link):
         raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
     if link != gravado and link_com_credenciais(link):
         raise RegraViolada(LINK_COM_CREDENCIAIS)
