@@ -401,7 +401,7 @@
         ],
         [
           "Fila de classificação",
-          "Ativos com alguma resposta “Não sei” na classificação. A Peers confirma e conclui."
+          "Ativos com alguma resposta “Não sei” na classificação, à espera de quem edita o ativo confirmar e concluir."
         ],
         [
           "Selo de qualidade",
@@ -412,8 +412,8 @@
           "Duas fontes dizem coisas diferentes sobre o mesmo dado (ex.: criticidade alta e tolerância de 1 semana). Precisa ser corrigida ou justificada."
         ],
         [
-          "Proposta Peers",
-          "Valor sugerido pela Peers a partir dos dados disponíveis. Fica marcado até alguém confirmar."
+          "Proposta",
+          "Valor sugerido pelo portal a partir dos dados disponíveis. Fica marcado até alguém confirmar."
         ],
         [
           "De onde veio a informação",

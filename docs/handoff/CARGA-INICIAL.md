@@ -20,11 +20,11 @@ dependências já conhecidas. A carga é um **comando**, não uma rota:
 
 ## 1. A regra mais importante: a carga não declara nada
 
-A carga é a **proposta da Peers**, não a palavra do responsável:
+A carga é a **proposta da consultoria**, não a palavra do responsável:
 
 - triagem da carga: origem `confirmada` onde havia evidência na ficha e
   `padrao` onde não havia, **nunca** `declarada`;
-- gestão da carga: `gestao_confirmada = false` (é "Proposta Peers") nos ativos
+- gestão da carga: `gestao_confirmada = false` (é "Proposta") nos ativos
   em que o JSON diz isso;
 - resposta da ficha vinda do Q2: `origem = carga`;
 - natureza da carga: `classificacao_origem = carga`.
@@ -49,7 +49,7 @@ já com os nomes do back, um objeto por ativo. O mapeamento:
 | `camada_arquitetura`, `hospedagens`, `hospedagem_confirmada` | `ativo`, `ativo_hospedagem` |
 | `funcoes`, `funcoes_confirmadas` | `ativo_funcao`, `ativo.funcoes_confirmadas` |
 | `natureza`, `natureza_confirmada`, `pai`, `subtipo_extensao`, `parte_de` | `ativo` (o `pai` e o `parte_de` por `codigo`, numa segunda passada) |
-| `motivo_da_fila`, `sugestao` | `ativo_evento` tipo `carga_na_fila`, para a Peers ver por que está na fila |
+| `motivo_da_fila`, `sugestao` | `ativo_evento` tipo `carga_na_fila`, para quem classifica ver por que está na fila |
 | `modelo_gestao`, `gestao_confirmada`, `gestao_origem`, `gestao_motivo` | `ativo` + `ativo_evento` com o motivo da proposta |
 | `profundidade`, `triagem` | `ativo.profundidade` + `triagem` (vigente) com as origens do JSON |
 | `respostas_q2` | `ativo.respostas_q2` (só leitura) |
@@ -66,7 +66,7 @@ já com os nomes do back, um objeto por ativo. O mapeamento:
 `carga-catalogo.json` traz o catálogo:
 
 - `tipo`, `fab`, `prod`, `ver`, `padrao`, `est`, `fonte`, `radar` e
-  `radarSrc`, com `radar_fonte = "Proposta Peers"` quando for o caso;
+  `radarSrc`, com `radar_fonte = "Proposta"` quando for o caso;
 - versões que vêm como "· release a confirmar" entram com essa versão literal,
   e a duplicidade é conferida pela chave normalizada.
 

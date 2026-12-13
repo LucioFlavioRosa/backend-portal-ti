@@ -52,7 +52,7 @@ def bloqueio(
     if situacao == SITUACAO_FINAL:
         return "Bloqueado: sistema descontinuado"
     if na_fila:
-        return "Bloqueado: classificação na fila da Peers"
+        return "Bloqueado: ativo na fila de classificação"
     if divergencias_abertas:
         return "Bloqueado: divergências abertas"
     # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.

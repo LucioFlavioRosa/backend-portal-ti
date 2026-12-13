@@ -241,7 +241,7 @@ def _por_torre(lista: Sequence[AtivoNaBase]) -> str:
 def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
     return OndeRodaResumo(
         declarado=sum(1 for a in lista if a.hospedagem_confirmada),
-        proposta_peers=sum(
+        proposta=sum(
             1
             for a in lista
             if not a.hospedagem_confirmada
@@ -719,8 +719,8 @@ def onde_roda(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -
         ],
         resumo=resumo,
         texto=(
-            f"{resumo.declarado} declarados pelo responsável, {resumo.proposta_peers} com "
-            f"proposta Peers e {resumo.a_confirmar} a confirmar."
+            f"{resumo.declarado} declarados pelo responsável, {resumo.proposta} com "
+            f"proposta e {resumo.a_confirmar} a confirmar."
         ),
     )
 
@@ -912,11 +912,11 @@ def padroes(
         frase=frase,
         sub=(
             f"A posição de cada versão é decisão da Arquitetura; hoje {propostas} são proposta "
-            f"Peers e {len(sem_posicao)} estão sem posição."
+            f"e {len(sem_posicao)} estão sem posição."
         ),
         aneis=aneis,
         sem_posicao=sem_posicao,
-        n_proposta_peers=propostas,
+        n_proposta=propostas,
         n_sem_posicao=len(sem_posicao),
         padroes_em_uso=PadroesEmUso(
             fora=_ids(fora), proibido=_ids(proibido), criticos=_ids(criticos)

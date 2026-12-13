@@ -865,7 +865,7 @@ A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
 `adotar`, `manter`, `evitar`, `proibido`. É definido por `define_radar`, com
 `radar_fonte` (texto: "Arquitetura, comitê de 10/11"). O cadastro recebe uma
 **proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
-com fonte "Proposta Peers", que alguém confirma.
+com fonte "Proposta", que alguém confirma. A 0049 renomeou o valor antigo.
 
 | Situação de suporte | Proposta |
 |---|---|
@@ -880,7 +880,7 @@ decisão da Arquitetura não muda.
 
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
 da decisão) sem exceção. **Proposta não bloqueia nem diz que bloqueia**: na ficha, o aviso de
-uma proposta é "<tecnologia> — Proposta da Peers: proibir. A Arquitetura ainda não decidiu;
+uma proposta é "<tecnologia> — Proposta: proibir. A Arquitetura ainda não decidiu;
 nada é bloqueado."; só a decisão da Arquitetura mostra o que de fato acontece ("ativo
 registrado depois da decisão não pode usá-la sem exceção").
 
@@ -913,7 +913,7 @@ quando:
 | Bloqueio | Mensagem |
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
-| na fila | "Bloqueado: classificação na fila da Peers" |
+| na fila | "Bloqueado: ativo na fila de classificação" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 

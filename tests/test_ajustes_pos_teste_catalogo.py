@@ -39,7 +39,7 @@ PASSOU = (HOJE - timedelta(days=30)).isoformat()
 
 def test_c2_cadastro_so_em_estendido_ja_nasce_evitar(cliente, csrf):
     t = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSOU, fim_suporte_estendido=LONGE)
-    esperado = ("estendido", "evitar", "Proposta Peers")
+    esperado = ("estendido", "evitar", "Proposta")
     assert (t["situacao"], t["radar"], t["radar_fonte"]) == esperado
 
 
@@ -47,8 +47,9 @@ def test_c2_a_0027_corrige_a_proposta_antiga_e_nao_toca_na_decisao(cliente, csrf
     proposta = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSOU, fim_suporte_estendido=LONGE)
     decidida = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSOU, fim_suporte_estendido=LONGE)
     suportada = _cadastrar(cliente, csrf)
-    # Como ficaram as propostas gravadas antes desta regra.
-    sessao.get(Tecnologia, proposta["id"]).radar = "manter"
+    # Como ficaram as propostas gravadas antes desta regra, com a fonte de antes da 0049.
+    p = sessao.get(Tecnologia, proposta["id"])
+    p.radar, p.radar_fonte = "manter", "Proposta Peers"
     d = sessao.get(Tecnologia, decidida["id"])
     d.radar, d.radar_fonte = "manter", "Arquitetura"
     s = sessao.get(Tecnologia, suportada["id"])

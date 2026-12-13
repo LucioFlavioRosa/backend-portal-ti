@@ -653,7 +653,7 @@ def test_agrupar_por_area_nao_existe_mais(cliente, csrf):  # o csrf abre a sessÃ
 def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):
     a = _da_carga(modelo_gestao="fornecedor")
     d = cliente.get("/api/tech-for-tech/onde-roda").json()
-    assert d["resumo"]["proposta_peers"] == 1
+    assert d["resumo"]["proposta"] == 1
     cel = next(c for c in d["celulas"] if a["id"] in c["ids"])
     assert cel["host"] == "saas"
     r = cliente.put(
@@ -664,7 +664,7 @@ def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):
     assert r.status_code == 200, r.text
     d = cliente.get("/api/tech-for-tech/onde-roda").json()
     assert d["resumo"]["declarado"] == 1
-    assert d["resumo"]["proposta_peers"] == 0
+    assert d["resumo"]["proposta"] == 0
 
 
 def _tecnologia(cliente, csrf, padrao="2020-01-01"):
@@ -744,7 +744,7 @@ def test_padroes_mostra_o_radar_e_o_uso(cliente, csrf, area):
     assert item["n_ativos"] == 1
     assert item["decidido"] is False
     assert a["id"] in d["padroes_em_uso"]["proibido"]
-    assert d["n_proposta_peers"] >= 1
+    assert d["n_proposta"] >= 1
 
 
 def test_avaliacao_tem_as_seis_atividades_e_as_contas_batem(cliente, csrf, area):

@@ -26,7 +26,7 @@ select ('00000000-0000-4000-c000-' || lpad(i::text, 12, '0'))::uuid,
        case when i % 3 = 0 then current_date + (i * 40 - 200) end,
        'sintética',
        (array['adotar', 'manter', 'evitar', 'proibido'])[i % 4 + 1],
-       'Proposta Peers'
+       'Proposta'
 from generate_series(1, 40) i;
 
 insert into ativo (id, codigo, nome, nome_normalizado, descricao, situacao, torre_id, n2_id,
