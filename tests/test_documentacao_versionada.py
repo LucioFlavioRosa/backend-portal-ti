@@ -218,6 +218,26 @@ def test_ca274_arquivo_fora_do_tipo_ou_do_tamanho_e_recusado(
     assert _i10(cliente, ficha["id"])["documentacao"]["atual"] is None
 
 
+@precisa_do_azurite
+def test_ca274_arquivo_acima_de_1_mib_passa_como_evidencia(cliente, sessao, ficha, blob_ligado):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _enviar(cliente, csrf, ficha["id"], 0, dados=PDF + b"x" * (3 * 1024 * 1024))
+    assert r.status_code == 201, r.text
+
+
+def test_ca274_o_envio_da_documentacao_tem_o_tratamento_de_arquivo():
+    """O teto do corpo, a sessão antes do corpo e a fila de arquivos da evidência."""
+    from app.api.sessao_antes_do_corpo import ENVIOS
+    from app.seguranca.limite_de_concorrencia import _ARQUIVOS
+    from app.seguranca.protecao_http import _fora_do_limite_de_corpo
+
+    url = "/api/ativos/x/documentacao/arquivo"
+    assert ENVIOS.match(url) and _ARQUIVOS.match(url) and _fora_do_limite_de_corpo(url)
+    link = "/api/ativos/x/documentacao"
+    assert not ENVIOS.match(link) and not _ARQUIVOS.match(link)
+    assert not _fora_do_limite_de_corpo(link)
+
+
 def test_ca274_leitor_e_anonimo_nao_enviam_arquivo(cliente, sessao, ficha):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _enviar(cliente, csrf, ficha["id"], 0).status_code == 403

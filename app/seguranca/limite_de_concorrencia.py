@@ -31,7 +31,7 @@ DOWNLOADS_SIMULTANEOS = 8
 
 _SONDA = re.compile(r"^/api/saude$")
 _ARQUIVOS = re.compile(
-    r"^/api/(ativos/[^/]+/evidencias(/[^/]+)?|importacoes-da-varredura(/[^/]+/aplicacao)?"
+    r"^/api/(ativos/[^/]+/(evidencias(/[^/]+)?|documentacao/arquivo)|importacoes-da-varredura(/[^/]+/aplicacao)?"
     r"|inventario-ia/importacoes(/[^/]+/confirmacao)?)$"
 )
 _CORPO_DO_503 = json.dumps(
