@@ -127,12 +127,34 @@ def nome_em_uso(sessao: Session, nome: str) -> str | None:
     Returns:
         A frase da recusa, que diferencia o ativo descontinuado; nulo se o nome está livre.
     """
-    situacao = sessao.scalar(
-        select(Ativo.situacao).where(Ativo.nome_normalizado == nome_normalizado(nome))
-    )
-    if situacao is None:
+    existente = _ativo_com_o_nome(sessao, nome)
+    if existente is None:
         return None
-    return JA_EXISTE_DESCONTINUADO if situacao == SITUACAO_FINAL else JA_EXISTE
+    return JA_EXISTE_DESCONTINUADO if existente.situacao == SITUACAO_FINAL else JA_EXISTE
+
+
+def _ativo_com_o_nome(sessao: Session, nome: str):  # noqa: ANN202
+    """Acha o ativo que já usa o nome, sem diferença de grafia (id, nome e situação)."""
+    return sessao.execute(
+        select(Ativo.id, Ativo.nome, Ativo.situacao).where(
+            Ativo.nome_normalizado == nome_normalizado(nome)
+        )
+    ).first()
+
+
+def recusar_nome_em_uso(sessao: Session, nome: str) -> None:
+    """Recusa o nome que já é de outro ativo, dizendo qual (duplicado, nome repetido, 409).
+
+    Raises:
+        Conflito: com `ativo_existente {id, nome}` junto da frase, para a tela ligar à ficha.
+    """
+    existente = _ativo_com_o_nome(sessao, nome)
+    if existente is None:
+        return
+    frase = JA_EXISTE_DESCONTINUADO if existente.situacao == SITUACAO_FINAL else JA_EXISTE
+    raise Conflito(
+        frase, dados={"ativo_existente": {"id": str(existente.id), "nome": existente.nome}}
+    )
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
@@ -582,8 +604,7 @@ def registrar[T](
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
-    if frase := nome_em_uso(sessao, nome):
-        raise Conflito(frase)
+    recusar_nome_em_uso(sessao, nome)
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 

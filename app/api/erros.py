@@ -83,6 +83,43 @@ def resposta_de_entrada_invalida(detalhe: str, campo: str | None) -> JSONRespons
     )
 
 
+FRASE_DO_EMAIL = "Confira o e-mail: use o formato nome@empresa.com."
+_PREFIXO_DO_VALIDADOR = "Value error, "
+
+
+def frase_da_validacao(erro: dict) -> str:
+    """Diz qual campo a validação recusou e o que fazer (422, entrada inválida, mensagem).
+
+    Sem termo técnico: o campo sai pelo nome (`torre_id` vira "torre") e a frase do
+    validador do esquema, escrita para gente, vale como está.
+
+    Args:
+        erro: o primeiro item de `RequestValidationError.errors()`.
+    Returns:
+        A frase em português para o `detalhe`.
+    """
+    nomes = [p for p in erro.get("loc", ()) if isinstance(p, str)]
+    nomes = [p for p in nomes if p not in ("body", "query", "path")]
+    if not nomes:
+        return "Confira os dados enviados."
+    campo = nomes[-1]
+    if campo == "email" or campo.endswith("_email"):
+        return FRASE_DO_EMAIL
+    rotulo = f"“{campo.removesuffix('_id').replace('_', ' ')}”"
+    tipo = erro.get("type", "")
+    limite = erro.get("ctx") or {}
+    mensagem = str(erro.get("msg", ""))
+    if tipo == "missing":
+        return f"Preencha o campo {rotulo}."
+    if tipo == "string_too_short":
+        return f"Confira o campo {rotulo}: use pelo menos {limite['min_length']} caracteres."
+    if tipo == "string_too_long":
+        return f"Confira o campo {rotulo}: use no máximo {limite['max_length']} caracteres."
+    if tipo == "value_error" and mensagem.startswith(_PREFIXO_DO_VALIDADOR):
+        return mensagem.removeprefix(_PREFIXO_DO_VALIDADOR)
+    return f"Confira o campo {rotulo}."
+
+
 def _texto_http(erro: StarletteHTTPException) -> str:
     """Frase de quem levantou, ou uma padrão: o `Not Found` do framework não é para gente."""
     if erro.status_code == 404:
@@ -175,7 +212,11 @@ def registrar_tratadores(app: FastAPI) -> None:
         )
         return JSONResponse(
             status_code=status,
-            content={"detalhe": publica, "referencia": referencia},
+            content={
+                **(erro.dados if isinstance(erro, Conflito) else {}),
+                "detalhe": publica,
+                "referencia": referencia,
+            },
         )
 
     app.add_exception_handler(ErroDeDominio, tratar)
@@ -226,7 +267,7 @@ def registrar_tratadores(app: FastAPI) -> None:
             # O `loc` do JSON malformado é a posição do erro no texto, não um campo.
             return resposta_de_entrada_invalida(JSON_INVALIDO, None)
         caminho = [str(p) for p in primeiro.get("loc", ()) if p not in ("body", "query", "path")]
-        return resposta_de_entrada_invalida("Confira os dados enviados.", ".".join(caminho) or None)
+        return resposta_de_entrada_invalida(frase_da_validacao(primeiro), ".".join(caminho) or None)
 
     app.add_exception_handler(RequestValidationError, tratar_validacao)
 
