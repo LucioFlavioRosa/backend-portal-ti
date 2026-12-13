@@ -151,7 +151,7 @@ def motivo_da_fila(a: Ativo) -> str | None:
 def dados_do_registro_na_completude(
     a: Ativo, *, torre_tem_lider: bool, suporte: str | None, empresa_terceira: str | None
 ) -> dict:
-    """Os dados do modal de registro que a completude confere (família, owner, BP, canal).
+    """Monta os dados do modal de registro que a completude confere (família, owner, BP, canal).
 
     Args:
         torre_tem_lider: a torre do ativo tem algum líder cadastrado.
@@ -166,7 +166,7 @@ def dados_do_registro_na_completude(
         "torre": a.torre_id,
         "lider_da_torre": str(a.lider_da_torre_id) if a.lider_da_torre_id else None,
         "torre_tem_lider": torre_tem_lider,
-        "owner_do_ativo": str(a.owner_id) if a.owner_id else None,
+        "owner_do_registro": str(a.owner_id) if a.owner_id else None,
         "bp": a.bp_n2_id,
         "bp_nao_se_aplica": a.bp_nao_se_aplica,
         "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,

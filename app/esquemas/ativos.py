@@ -196,7 +196,7 @@ class RegistroDeAtivo(BaseModel):
     sem_dados: bool = Field(
         default=False, description="Não troca dados com outros sistemas; exclui `ligacoes`."
     )
-    # Rodada AL: o que o modal pergunta além da classificação. O registro novo exige família,
+    # O que o modal pergunta além da classificação. O registro novo exige família,
     # fornecedor, torre, líder (se a torre tem), N2 (se a torre tem), owner, BP ou "não se
     # aplica", responsável de negócio ou "não se aplica", canal de acesso e onde roda.
     familia: str | None = _opcional("A família do produto (ex.: SAP S/4 HANA).")
@@ -260,7 +260,7 @@ class PaisagemEdicao(BaseModel):
     #: Em vez do id: nome (e e-mail, se veio de uma conta). O servidor acha ou cadastra.
     responsavel_tecnico_informado: PessoaNova | None = None
     responsavel_negocio_informado: PessoaNova | None = None
-    # Rodada AL: o que o modal de registro pergunta além da classificação.
+    # O que o modal de registro pergunta além da classificação.
     familia: str | None = None
     natureza_declarada: str | None = None
     lider_da_torre_id: UUID | None = None

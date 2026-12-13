@@ -49,7 +49,10 @@ class N2(_Editavel, Tabela):
 
 
 class LiderDaTorre(_Editavel, Tabela):
-    """Um líder da torre: a torre pode ter mais de um, e o ativo escolhe o dele."""
+    """Guarda um líder da torre (gestor, responsável, liderança): a torre pode ter mais de um.
+
+    O ativo escolhe o dele em `ativo.lider_da_torre_id`.
+    """
 
     __tablename__ = "lider_da_torre"
 

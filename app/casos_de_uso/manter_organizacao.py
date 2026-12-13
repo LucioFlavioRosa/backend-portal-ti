@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -244,7 +244,15 @@ def mover_n2(sessao: Session, id: str, movimento: Movimento) -> OrganizacaoSaida
 
 
 def remover_n2(sessao: Session, id: str) -> None:
-    _remover_a_caixa_de_um_ativo(sessao, N2, id, Ativo.n2_id, "Este N2", "N2 não encontrado.")
+    # O BP de negócio também é um N2 (o do grupo dos Business Partners).
+    _remover_se_nenhum_ativo_usa(
+        sessao,
+        N2,
+        id,
+        or_(Ativo.n2_id == id, Ativo.bp_n2_id == id),
+        "Este N2",
+        "N2 não encontrado.",
+    )
 
 
 # -- líderes da torre -----------------------------------------------------------
@@ -271,7 +279,7 @@ def cadastrar_lider_da_torre(
 def editar_lider_da_torre(
     sessao: Session, id: UUID, dados: LiderDaTorreEdicao
 ) -> LiderDaTorreSaida:
-    """Renomeia o líder da torre, com versão otimista.
+    """Renomeia o líder da torre, com versão otimista (editar, corrigir, trocar o nome).
 
     Raises:
         Conflito: versão desatualizada ou nome repetido na torre.
@@ -303,20 +311,29 @@ def remover_lider_da_torre(sessao: Session, id: UUID) -> None:
     Raises:
         Conflito: algum ativo, inclusive desativado, tem este líder.
     """
-    _remover_a_caixa_de_um_ativo(
-        sessao, LiderDaTorre, id, Ativo.lider_da_torre_id, "Este líder", "Líder não encontrado."
+    _remover_se_nenhum_ativo_usa(
+        sessao,
+        LiderDaTorre,
+        id,
+        Ativo.lider_da_torre_id == id,
+        "Este líder",
+        "Líder não encontrado.",
     )
 
 
-def _remover_a_caixa_de_um_ativo(  # noqa: PLR0913
+def _remover_se_nenhum_ativo_usa(  # noqa: PLR0913
     sessao: Session,
     tabela,  # noqa: ANN001
     id: str | UUID,
-    coluna_no_ativo,  # noqa: ANN001
+    usado_pelo_ativo,  # noqa: ANN001
     quem: str,
     nao_achado: str,
 ) -> None:
-    """Remove o N2 ou o líder que nenhum ativo usa, travando a linha (apagar, retirar)."""
+    """Remove o N2 ou o líder que nenhum ativo usa, travando a linha (apagar, retirar).
+
+    Args:
+        usado_pelo_ativo: a condição sobre `Ativo` que conta os sistemas que o usam.
+    """
     registro = sessao.get(tabela, id, with_for_update=True)
     if registro is None:
         raise NaoEncontrado(nao_achado)
@@ -324,7 +341,7 @@ def _remover_a_caixa_de_um_ativo(  # noqa: PLR0913
         sessao,
         registro,
         quem,
-        sistemas=_contar(sessao, select(func.count()).where(coluna_no_ativo == id)),
+        sistemas=_contar(sessao, select(func.count()).where(usado_pelo_ativo)),
     )
 
 

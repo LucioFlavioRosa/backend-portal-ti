@@ -140,7 +140,7 @@ ONDE_RODA_DOS_TESTES = ["ot"]
 def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
     """O corpo de um registro válido. `_area_id` sobra de quando o registro levava quem usa.
 
-    Traz o que o registro novo exige (Rodada AL): torre com líder e N2 e o owner, de
+    Traz o que o registro novo exige: torre com líder e N2 e o owner, de
     `estrutura_do_registro` (com a torre do ajuste, quando ele a diz); o fornecedor nas
     respostas que não o trazem; onde roda quando não é herdado; e "não se aplica" no BP e no
     responsável de negócio que o ajuste não escolhe. `_sessao` serve ao teste sem cliente.
@@ -243,7 +243,7 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
     a.criticidade_origem = "Plataforma"
     a.tolerancia = a.tolerancia or _TOLERANCIA_DA_CRITICIDADE[a.criticidade]
     a.tolerancia_origem = a.tolerancia_origem or "Plataforma"
-    # Os dados do modal de registro (Rodada AL), que a completude e o selo conferem.
+    # Os dados do modal de registro, que a completude e o selo conferem.
     a.familia = a.familia or "Família de teste"
     if not (a.respostas_do_registro or {}).get("fornecedor"):
         a.respostas_do_registro = {**(a.respostas_do_registro or {}), "fornecedor": "Fornecedor"}

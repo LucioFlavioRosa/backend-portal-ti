@@ -111,6 +111,8 @@ MOTIVO_DA_QUEBRA = {
     "owner_id": "Owner alterado",
     "bp_n2_id": "BP de negócio alterado",
     "acesso_canal": "Como pedir acesso alterado",
+    "bp_nao_se_aplica": "BP de negócio alterado",
+    "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
 }
 
 
@@ -207,7 +209,12 @@ def editar_paisagem[T](
     carimbar(a)
     sessao.flush()
     # Preencher o que estava vazio não derruba o selo; mudar um valor que existia, sim (§12.2).
-    motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)]
+    # A escolha e a marca "não se aplica" do mesmo campo dão um motivo só.
+    motivos = list(
+        dict.fromkeys(
+            m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)
+        )
+    )
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
         quebrar_selo_dos_dependentes(sessao, a, autor.id)

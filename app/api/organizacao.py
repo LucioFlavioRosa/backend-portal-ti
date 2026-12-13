@@ -118,6 +118,7 @@ def remover_n2(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Respons
 def cadastrar_lider_da_torre(
     sessao: SessaoDoPedido, usuario: QuemMantem, dados: LiderDaTorreNovo
 ) -> LiderDaTorreSaida:
+    """Cadastra um líder na torre (novo líder, gestor); nome repetido na torre é 409."""
     return manter_organizacao.cadastrar_lider_da_torre(sessao, dados, usuario)
 
 
@@ -125,6 +126,7 @@ def cadastrar_lider_da_torre(
 def editar_lider_da_torre(
     sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, dados: LiderDaTorreEdicao
 ) -> LiderDaTorreSaida:
+    """Renomeia o líder da torre (editar, corrigir); versão desatualizada é 409."""
     return manter_organizacao.editar_lider_da_torre(sessao, id, dados)
 
 
@@ -132,11 +134,13 @@ def editar_lider_da_torre(
 def mover_lider_da_torre(
     sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, movimento: Movimento
 ) -> OrganizacaoSaida:
+    """Troca o líder de lugar com o vizinho na torre (ordenar, mover, reordenar)."""
     return manter_organizacao.mover_lider_da_torre(sessao, id, movimento)
 
 
 @rotas.delete("/organizacao/lideres/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def remover_lider_da_torre(sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID) -> Response:
+    """Retira o líder da torre (apagar, excluir); líder de algum ativo é 409."""
     manter_organizacao.remover_lider_da_torre(sessao, id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

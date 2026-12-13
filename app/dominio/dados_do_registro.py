@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
-from app.dominio.perguntas import OPCOES_DO_REGISTRO
+from app.dominio.perguntas import OPCOES_DO_REGISTRO, SUPORTE_INTERNO
 
 FAMILIA_MINIMA = 2
 FAMILIA_MAXIMA = 200
@@ -13,8 +13,6 @@ OUTRO_CANAL_MAXIMO = 200
 TECNOLOGIAS_MAXIMO = 2000
 #: Como pedir acesso ou suporte: pelo ServiceNow (com o código na CMDB) ou por outro canal.
 CANAIS_DE_ACESSO = frozenset({"servicenow", "outros"})
-#: A resposta da o2 que dispensa dizer a empresa terceira.
-SUPORTE_INTERNO = "Equipe interna da Aegea"
 
 FALTA_FAMILIA = "Informe a família do produto."
 FALTA_FORNECEDOR = "Informe o fornecedor."
@@ -74,7 +72,10 @@ def conferir_nao_se_aplica(escolhido: object, nao_se_aplica: bool, frase: str) -
 
 @dataclass(frozen=True)
 class RegistroParaConferir:
-    """O que o registro novo precisa trazer, já com o que só o banco sabe (torre, N2, líder)."""
+    """Reúne o que o registro novo precisa trazer (exigência, conferência, obrigatório).
+
+    Já vem com o que só o banco sabe: se a torre tem líder e N2.
+    """
 
     familia: str | None
     fornecedor: str | None
@@ -98,6 +99,15 @@ class RegistroParaConferir:
     empresa_terceira: str | None
 
 
+def suporte_por_terceiro(suporte: str | None) -> bool:
+    """Diz se a o2 escolhida pede a empresa terceira (terceirizado, AMS, fornecedor, misto).
+
+    Só as opções do registro contam: um valor antigo do catálogo, ou fora da lista, não cobra
+    a empresa (a recusa da lista vem depois, com a frase dela).
+    """
+    return suporte in OPCOES_DO_REGISTRO["o2"] and suporte != SUPORTE_INTERNO
+
+
 def falta_no_registro(r: RegistroParaConferir) -> str | None:
     """Diz o primeiro dado obrigatório que falta no registro novo (exigência, obrigatório, falta).
 
@@ -106,8 +116,7 @@ def falta_no_registro(r: RegistroParaConferir) -> str | None:
     Returns:
         A frase para quem registra, ou nulo quando nada falta.
     """
-    # Valor fora da lista do registro não cobra a empresa: a recusa da lista vem depois.
-    terceiro = r.suporte in OPCOES_DO_REGISTRO["o2"] and r.suporte != SUPORTE_INTERNO
+    terceiro = suporte_por_terceiro(r.suporte)
     respondido = (
         (bool((r.familia or "").strip()), FALTA_FAMILIA),
         (bool((r.fornecedor or "").strip()), FALTA_FORNECEDOR),

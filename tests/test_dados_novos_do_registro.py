@@ -311,6 +311,31 @@ def test_ca259_torre_com_varios_lideres_exige_a_escolha_e_recusa_o_de_outra(clie
     assert r.json()["detalhe"] == "Escolha um líder da torre deste ativo."
 
 
+def test_ca259_torre_com_um_lider_tambem_exige_o_id(cliente, sessao):  # noqa: F811
+    # O front preenche o líder único (AL-F1); o back não escolhe por quem registra.
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    n2 = apoio.n2(sessao, t.id).id
+    unico = _lider(cliente, csrf, t.id, "Único")
+    sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
+    assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
+
+    r = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2, lider_da_torre_id=unico["id"])
+    assert r.status_code == 201, r.text
+    assert r.json()["paisagem"]["lider_da_torre_nome"] == "Único"
+
+
+def test_n2_usado_so_como_bp_nao_se_remove(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    bp = _bp(cliente, csrf)
+    apoio.registrar(cliente, csrf, bp_n2_id=bp)
+
+    r = cliente.delete(f"/api/organizacao/n2/{bp}", headers=csrf)
+
+    assert r.status_code == 409, r.text
+    assert r.json()["detalhe"].startswith("Este N2 tem 1 sistema.")
+
+
 def test_ca259_torre_sem_lider_nao_pede_lider(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
@@ -338,7 +363,7 @@ _COMPLETA = PaisagemDoAtivo(
     torre="t",
     lider_da_torre="l",
     torre_tem_lider=True,
-    owner_do_ativo="o",
+    owner_do_registro="o",
     bp="bp",
     acesso_canal="servicenow",
     suporte="Fornecedor do produto",
@@ -357,7 +382,7 @@ def test_ca260_os_dados_do_modal_contam_e_a_falta_aparece():
         ("fornecedor", {"fornecedor": ""}),
         ("torre", {"torre": None}),
         ("lider_da_torre", {"lider_da_torre": None}),
-        ("owner", {"owner_do_ativo": None}),
+        ("owner", {"owner_do_registro": None}),
         ("bp", {"bp": None}),
         ("acesso_canal", {"acesso_canal": None}),
         ("empresa_terceira", {"empresa_terceira": None}),
@@ -415,6 +440,24 @@ def test_ca260_selo_aprovado_nao_se_quebra_pelo_campo_novo_vazio(cliente, sessao
     sessao.get(Ativo, a["id"]).familia = None
     sessao.flush()
     assert cliente.get(f"/api/ativos/{a['id']}").json()["selo"]["estado"] == "aprovado"
+
+
+def test_ca260_desmarcar_nao_se_aplica_quebra_o_selo(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    a = apoio.registrar(cliente, csrf, bp_nao_se_aplica=True)
+    apoio.deixar_aprovavel(cliente, a["id"], sessao)
+    assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
+    versao = cliente.get(f"/api/ativos/{a['id']}").json()["versao"]
+
+    r = cliente.patch(
+        f"/api/ativos/{a['id']}/paisagem",
+        json={"versao": versao, "bp_nao_se_aplica": False},
+        headers=csrf,
+    )
+
+    assert r.status_code == 200, r.text
+    selo = r.json()["selo"]
+    assert selo["estado"] != "aprovado"
 
 
 # -- CA-261: quem escolhe outro técnico perde a edição -----------------------------------

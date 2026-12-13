@@ -86,7 +86,7 @@ class Ativo(Tabela):
     profundidade: Mapped[str | None] = mapped_column(Text, ForeignKey("profundidade.codigo"))
     classificacao_origem: Mapped[str | None] = mapped_column(Text)
     respostas_q2: Mapped[dict] = mapped_column(JSONB, default=dict)
-    #: Rodada AL: o que o modal de registro pergunta (0044).
+    #: O que o modal de registro pergunta além da classificação.
     familia: Mapped[str | None] = mapped_column(Text)
     natureza_declarada: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
     lider_da_torre_id: Mapped[uuid.UUID | None] = _chave("lider_da_torre.id")

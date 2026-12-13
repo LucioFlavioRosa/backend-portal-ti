@@ -59,14 +59,14 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
 | Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
-| Líder da torre | quando a torre tem líder cadastrado; o líder de outra torre → 422 | "Escolha o líder da torre." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
-| Owner do ativo | sempre: uma pessoa, pela lista ou por nome e e-mail | "Escolha o owner do ativo." |
+| Owner | sempre: uma pessoa, pela lista ou por nome e e-mail | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
 | Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
 | Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
-| Canal de acesso | `servicenow` ou `outros` (com o canal em texto) | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
-| Onde roda | quando não é herdado do sistema principal ou da plataforma | "Diga onde ele roda." |
+| Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
+| Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
 
 Escolher e marcar "não se aplica" ao mesmo tempo → 422. O responsável técnico pode vir
 no registro; sem ele, é quem registra. Quem escolhe outra pessoa perde a edição da ficha,
@@ -234,7 +234,9 @@ forma compartilhada, o aprovador é o responsável técnico.
 
 **A profundidade é só um dado gravado** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). Ela não decide o que se pergunta (§5.2),
 a completude (§5.3), a pendência, o prazo do selo (§12.2) nem nenhuma regra de criticidade:
-todo ativo responde o mesmo, o que o modal de registro pergunta. O cálculo abaixo continua
+todo ativo responde o mesmo, o que o modal de registro pergunta. O modal deixa de mostrar a
+"Profundidade prevista" (Rodada AL, Q11); `POST /api/registro/profundidade` continua no
+contrato até a rodada 2. O cálculo abaixo continua
 gravando a profundidade, e a elevação pela criticidade continua gravando o evento, até a
 rodada 2 tirar a profundidade das telas, dos filtros e do contrato.
 
@@ -452,6 +454,10 @@ Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio e 
 pendências com o texto "A confirmar: <pergunta>". Na triagem, "não sei" segue
 contando como "não" (§4). Pergunta restrita ou retirada não entra na conta. As
 obrigatórias são as do registro (§5.2), e a opcional não conta (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
+
+A empresa terceira só se aplica quando a o2 é uma das opções do registro que não é "Equipe
+interna da Aegea". As duas opções do catálogo que ficaram fora do modal ("Área de negócio +
+TI" e "A própria área de negócio") não têm terceiro, e a empresa fica "não se aplica".
 
 ---
 

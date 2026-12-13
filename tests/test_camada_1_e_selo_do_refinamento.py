@@ -37,7 +37,7 @@ COMPLETA = PaisagemDoAtivo(
     familia="Família",
     fornecedor="Fornecedor",
     torre="torre",
-    owner_do_ativo="o",
+    owner_do_registro="o",
     bp_nao_se_aplica=True,
     acesso_canal="outros",
 )

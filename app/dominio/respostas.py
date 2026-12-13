@@ -60,7 +60,7 @@ SIM = "Sim"
 
 
 def complemento_da_resposta(p: Pergunta, valor: str | None, complemento: str | None) -> str | None:
-    """O complemento ("Qual?", empresa terceira) que fica gravado com a resposta, ou nulo.
+    """Devolve o complemento ("Qual?", empresa terceira) que fica gravado com a resposta, ou nulo.
 
     Acompanha o "Sim" de quem tem complemento; nas perguntas de `COMPLEMENTO_SALVO_EXCETO`,
     toda resposta que não está na lista de exceções.

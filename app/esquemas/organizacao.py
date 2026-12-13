@@ -52,11 +52,15 @@ class N2Edicao(N2Novo):
 
 
 class LiderDaTorreNovo(BaseModel):
+    """Cadastra um líder da torre (novo líder, gestor, liderança); entra no fim da fila."""
+
     torre_id: str
     nome: Nome
 
 
 class LiderDaTorreEdicao(BaseModel):
+    """Renomeia um líder da torre, com a versão lida (editar, corrigir o nome)."""
+
     nome: Nome
     versao: int
 
@@ -101,6 +105,8 @@ class N2Saida(_DoBanco):
 
 
 class LiderDaTorreSaida(_DoBanco):
+    """Devolve um líder da torre na ordem do organograma (líder, gestor, liderança)."""
+
     id: UUID
     torre_id: str
     nome: str
