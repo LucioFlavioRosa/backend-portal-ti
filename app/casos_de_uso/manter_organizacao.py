@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ from app.esquemas.organizacao import (
     LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
+    LiderUnicoDaTorre,
     Movimento,
     N2Edicao,
     N2Novo,
@@ -61,9 +62,7 @@ def consultar(sessao: Session) -> OrganizacaoSaida:
     n2_por_torre: dict[str, list[N2Saida]] = {}
     for n2 in sessao.scalars(select(N2).order_by(*ORDEM_DO_N2)):
         n2_por_torre.setdefault(n2.torre_id, []).append(N2Saida.model_validate(n2))
-    lideres: dict[str, list[LiderDaTorreSaida]] = {}
-    for x in sessao.scalars(select(LiderDaTorre).order_by(*ORDEM_DO_LIDER)):
-        lideres.setdefault(x.torre_id, []).append(LiderDaTorreSaida.model_validate(x))
+    lideres = lideres_por_torre(sessao)
     lider = sessao.get(LiderDaTi, True)
 
     return OrganizacaoSaida(
@@ -73,6 +72,23 @@ def consultar(sessao: Session) -> OrganizacaoSaida:
             for t in sessao.scalars(select(Torre).order_by(*ORDEM_DA_TORRE))
         ],
     )
+
+
+def lideres_por_torre(sessao: Session) -> dict[str, list[LiderDaTorreSaida]]:
+    """Lista os líderes de cada torre na ordem do organograma (líder, gestor, liderança)."""
+    lideres: dict[str, list[LiderDaTorreSaida]] = {}
+    for x in sessao.scalars(select(LiderDaTorre).order_by(*ORDEM_DO_LIDER)):
+        lideres.setdefault(x.torre_id, []).append(LiderDaTorreSaida.model_validate(x))
+    return lideres
+
+
+def nome_do_lider(torre: Torre, lideres: list[LiderDaTorreSaida]) -> str | None:
+    """Diz o nome do líder da torre (líder, liderança, subtítulo do organograma).
+
+    Returns:
+        Os nomes de `lider_da_torre`, unidos por " · "; sem nenhum, o texto antigo (P98).
+    """
+    return " · ".join(x.nome for x in lideres) or torre.lider
 
 
 def carimbo_da_estrutura(sessao: Session) -> tuple:
@@ -123,7 +139,6 @@ def cadastrar_torre(sessao: Session, dados: TorreNova, autor: UsuarioAtual) -> T
     registro = Torre(
         id=codigo_do_nome(dados.nome),
         nome=dados.nome,
-        lider=dados.lider,
         ativo=True,
         ordem=_proxima_ordem(sessao, select(func.max(Torre.ordem))),
         business_partners=False,
@@ -140,7 +155,6 @@ def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
 
     def mudanca() -> None:
         registro.nome = dados.nome
-        registro.lider = dados.lider
         registro.ativo = dados.ativo
         _carimbar(registro)
 
@@ -321,6 +335,73 @@ def remover_lider_da_torre(sessao: Session, id: UUID) -> None:
     )
 
 
+_PESSOA_DO_LIDER = "Escolha o líder entre as pessoas cadastradas."
+_BPS_SEM_LIDER = "O grupo dos Business Partners não tem líder: cada BP tem o seu owner."
+
+
+def definir_lider_unico_da_torre(
+    sessao: Session, torre_id: str, dados: LiderUnicoDaTorre, autor: UsuarioAtual
+) -> TorreSaida:
+    """Define o líder único da torre entre as pessoas, ou o tira (trocar, escolher o líder).
+
+    O líder novo substitui os da torre: a linha que já tem o nome da pessoa, ou a primeira,
+    passa a ter o nome dela, e os ativos dos outros líderes vão para ela, com a troca na
+    trilha do ativo. Tirar o líder que algum ativo usa é 409. A versão é a da torre.
+
+    Raises:
+        Conflito: versão da torre desatualizada, ou tirar o líder de algum ativo.
+        RegraViolada: pessoa fora do cadastro, ou o grupo dos Business Partners.
+    """
+    torre = _para_editar(sessao, Torre, torre_id, dados.versao)
+    if torre.business_partners:
+        raise RegraViolada(_BPS_SEM_LIDER)
+    pessoa = sessao.get(Pessoa, dados.pessoa_id) if dados.pessoa_id else None
+    if dados.pessoa_id and pessoa is None:
+        raise RegraViolada(_PESSOA_DO_LIDER)
+    atuais = list(
+        sessao.scalars(
+            select(LiderDaTorre)
+            .where(LiderDaTorre.torre_id == torre_id)
+            .order_by(*ORDEM_DO_LIDER)
+            .with_for_update()
+        )
+    )
+    fica = None
+    if pessoa is not None:
+        fica = next((x for x in atuais if x.nome.lower() == pessoa.nome.lower()), None)
+        fica = fica or (atuais[0] if atuais else None)
+    saem = [x for x in atuais if x is not fica]
+    if fica is None and pessoa is not None:
+        fica = inserir(
+            sessao,
+            LiderDaTorre(
+                torre_id=torre_id, nome=pessoa.nome, ordem=1, versao=1, criado_por=autor.id
+            ),
+            ao_colidir=_ALGUEM_ALTEROU,
+        )
+    elif fica is not None and fica.nome != pessoa.nome:
+        fica.nome = pessoa.nome
+        _carimbar(fica)
+    if saem and fica is not None:
+        sessao.execute(
+            update(Ativo)
+            .where(Ativo.lider_da_torre_id.in_([x.id for x in saem]))
+            .values(lider_da_torre_id=fica.id)
+        )
+    for x in saem:
+        _remover(
+            sessao,
+            x,
+            "Este líder",
+            sistemas=_contar(sessao, select(func.count()).where(Ativo.lider_da_torre_id == x.id)),
+        )
+    _carimbar(torre)
+    sessao.flush()
+    lideres = [LiderDaTorreSaida.model_validate(fica)] if fica is not None else []
+    n2 = sessao.scalars(select(N2).where(N2.torre_id == torre_id).order_by(*ORDEM_DO_N2))
+    return _torre_saida(torre, [N2Saida.model_validate(x) for x in n2], lideres)
+
+
 def _remover_se_nenhum_ativo_usa(  # noqa: PLR0913
     sessao: Session,
     tabela,  # noqa: ANN001
@@ -496,7 +577,7 @@ def _torre_saida(
     return TorreSaida(
         id=torre.id,
         nome=torre.nome,
-        lider=torre.lider,
+        lider=nome_do_lider(torre, lideres),
         ativo=torre.ativo,
         ordem=torre.ordem,
         business_partners=torre.business_partners,

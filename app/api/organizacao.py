@@ -21,6 +21,7 @@ from app.esquemas.organizacao import (
     LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
+    LiderUnicoDaTorre,
     Movimento,
     N2Edicao,
     N2Novo,
@@ -85,6 +86,17 @@ def editar_torre(
 ) -> TorreSaida:
     return manter_organizacao.editar_torre(sessao, id, dados)
 
+
+@rotas.put("/organizacao/torres/{id}/lider")
+def definir_lider_unico_da_torre(
+    sessao: SessaoDoPedido, usuario: QuemMantem, id: str, dados: LiderUnicoDaTorre
+) -> TorreSaida:
+    """Define o líder único da torre entre as pessoas, ou o tira com `pessoa_id` nulo.
+
+    Versão da torre desatualizada, ou tirar o líder de algum ativo, é 409; pessoa fora do
+    cadastro ou o grupo dos BPs é 422.
+    """
+    return manter_organizacao.definir_lider_unico_da_torre(sessao, id, dados, usuario)
 
 @rotas.post("/organizacao/n2", status_code=status.HTTP_201_CREATED)
 def cadastrar_n2(sessao: SessaoDoPedido, usuario: QuemMantem, dados: N2Novo) -> N2Saida:

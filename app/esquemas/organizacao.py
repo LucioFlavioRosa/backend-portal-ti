@@ -32,8 +32,9 @@ Email = Annotated[str | None, Field(default=None), AfterValidator(_email_valido)
 
 
 class TorreNova(BaseModel):
+    """Cadastra uma torre pelo nome; o líder se define em `PUT /torres/{id}/lider`."""
+
     nome: Nome
-    lider: TextoOpcional
 
 
 class TorreEdicao(TorreNova):
@@ -69,6 +70,15 @@ class BusinessPartnerNovo(BaseModel):
     #: A área de negócio que o BP atende.
     nome: Nome
     owner: TextoOpcional
+
+
+class LiderUnicoDaTorre(BaseModel):
+    """Define o líder único da torre entre as pessoas (trocar, escolher, tirar o líder)."""
+
+    #: A pessoa do cadastro; nulo tira o líder da torre.
+    pessoa_id: UUID | None
+    #: A versão da torre lida.
+    versao: int
 
 
 class LiderEdicao(BaseModel):
@@ -117,14 +127,14 @@ class LiderDaTorreSaida(_DoBanco):
 class TorreSaida(_DoBanco):
     id: str
     nome: str
-    #: O texto antigo do líder, mantido até a P98; os líderes estão em `lideres`.
+    #: O nome do líder da torre (o de `lideres`); sem nenhum, o texto antigo (P98).
     lider: str | None
     ativo: bool
     ordem: int
     business_partners: bool
     versao: int
     n2: list[N2Saida] = []
-    #: Os líderes da torre, na ordem da tela; o ativo escolhe um deles.
+    #: O líder da torre (0 ou 1 depois de `PUT /torres/{id}/lider`); o ativo o escolhe.
     lideres: list[LiderDaTorreSaida] = []
 
 
