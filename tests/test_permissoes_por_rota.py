@@ -111,6 +111,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/ativos/{id}/historico"): "le_inventario",
     ("POST", "/api/ativos/{id}/evidencias"): EDICAO,
     ("GET", "/api/ativos/{id}/evidencias/{evidencia_id}"): "le_inventario",
+    ("POST", "/api/ativos/{id}/documentacao"): EDICAO,
     ("GET", "/api/fila-de-classificacao"): "le_inventario",
     ("POST", "/api/ativos/{id}/classificacao"): EDICAO,
     ("POST", "/api/ativos/{id}/reclassificacoes"): EDICAO,
@@ -349,6 +350,8 @@ ROTAS_DO_ATIVO = {
     "uso": ("PUT", "uso"),
     "confirmacao": ("POST", "varredura/confirmacao"),
     "descarte": ("POST", "varredura/descarte"),
+    # CA-274: a versão nova da documentação por link.
+    "documentacao": ("POST", "documentacao"),
 }
 CLASSIFICACAO = {
     "respostas_do_registro": {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
@@ -389,6 +392,7 @@ def _corpo(rota: str, versao: int, quem: str) -> dict | None:
         "uso": {"sem_uso_90d": False, "versao": 0},
         "confirmacao": {"versao": versao, "todos": True},
         "descarte": {"versao": versao, "itens": item},
+        "documentacao": {"url": "https://wiki.exemplo/manual", "versao_atual": 0},
     }.get(rota)
 
 

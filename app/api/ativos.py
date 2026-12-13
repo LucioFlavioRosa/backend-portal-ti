@@ -35,10 +35,13 @@ from app.casos_de_uso import (
     responder_ficha,
 )
 from app.casos_de_uso import editar_paisagem as edicao
+from app.casos_de_uso import registrar_versao_da_documentacao as documentacao
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import TODAS_AS_SITUACOES, TODAS_AS_TORRES, AtivoNaBase, Recorte
 from app.esquemas.ativos import (
     DesativacaoEntrada,
+    DocumentacaoDoAtivo,
+    DocumentacaoLinkEntrada,
     EvidenciaSaida,
     Ficha,
     FuncoesEdicao,
@@ -221,6 +224,14 @@ def anexar(
     except blob.ArmazenamentoDesligado as erro:
         raise _sem_armazenamento(erro) from erro
     return EvidenciaSaida.model_validate(evidencia)
+
+
+@rotas.post("/ativos/{id}/documentacao", status_code=status.HTTP_201_CREATED)
+def documentar_por_link(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: DocumentacaoLinkEntrada
+) -> DocumentacaoDoAtivo:
+    """Cria a versão seguinte da documentação do ativo com um link (atualizar documentação)."""
+    return documentacao.registrar_link(sessao, id, dados.url, dados.versao_atual, usuario)
 
 
 @rotas.get("/ativos/{id}/evidencias/{evidencia_id}")

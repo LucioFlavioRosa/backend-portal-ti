@@ -392,6 +392,37 @@ class EvidenciaSaida(BaseModel):
     enviada_em: datetime
 
 
+class VersaoDaDocumentacao(BaseModel):
+    """Uma versão da documentação do ativo na ficha (link, arquivo, manual, versão anterior)."""
+
+    numero: int = Field(description="1, 2, 3... por ativo; a de número mais alto é a atual.")
+    tipo: Literal["link", "arquivo"]
+    url: str | None = Field(default=None, description="Só no `link`.")
+    evidencia_id: UUID | None = Field(
+        default=None,
+        description="Só no `arquivo`: baixa por `GET /api/ativos/{id}/evidencias/{evidencia_id}`.",
+    )
+    nome: str | None = Field(default=None, description="Só no `arquivo`: o nome do arquivo.")
+    enviada_por: str | None = Field(description="O nome de quem enviou; nulo se não se sabe.")
+    enviada_em: datetime
+
+
+class DocumentacaoDoAtivo(BaseModel):
+    """A documentação do ativo (i10): a versão atual e as anteriores, da mais nova à mais velha."""
+
+    atual: VersaoDaDocumentacao | None = Field(description="Nula enquanto não há versão.")
+    anteriores: list[VersaoDaDocumentacao]
+
+
+class DocumentacaoLinkEntrada(BaseModel):
+    """Uma versão nova da documentação por link (atualizar documentação, URL, wiki)."""
+
+    url: str = Field(description="http(s), até 2048 caracteres, sem usuário nem senha.")
+    versao_atual: int = Field(
+        ge=0, description="O número da versão atual que a tela mostra; 0 sem nenhuma."
+    )
+
+
 class RespostaEdicao(BaseModel):
     """`versao` é a da resposta; 0 quando ela ainda não existe."""
 
@@ -425,6 +456,8 @@ class PerguntaDaFicha(BaseModel):
     complemento: str | None = None
     rotulo_do_complemento: str | None = None
     aceita_evidencia: bool = False
+    #: Só na i10: as versões da documentação, mostradas com qualquer resposta.
+    documentacao: DocumentacaoDoAtivo | None = None
     #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
     restrita: bool = False
     #: A resposta mostrada é a do sistema principal ou da plataforma. Só para leitura, salvo

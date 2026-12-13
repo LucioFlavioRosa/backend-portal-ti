@@ -4,9 +4,14 @@ CA-273 (registro) fica em `test_documentacao_no_registro.py`; aqui, o CA-274.
 """
 
 import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
+from app.banco.tabelas_ativos import AtivoEvento
 from app.dominio import documentacao
 from app.dominio.erros import Conflito, RegraViolada
+from tests import apoio_de_ativos as apoio
+from tests.test_camada_1 import _cache_limpo, cliente, ficha, sessao  # noqa: F401
 
 # -- domínio, sem banco (CA-274) ----------------------------------------------------------
 
@@ -61,3 +66,90 @@ def test_ca273_link_no_registro_com_sim_volta_conferido():
     assert documentacao.conferir_link_do_registro(" https://wiki/x ", "Sim") == "https://wiki/x"
     assert documentacao.conferir_link_do_registro(None, "Sim") is None
     assert documentacao.conferir_link_do_registro("", "Não") is None
+
+
+# -- pela API, com banco (CA-274) -----------------------------------------------------------
+
+
+def _documentar(cliente, csrf, ativo_id, url, versao_atual):  # noqa: F811
+    return cliente.post(
+        f"/api/ativos/{ativo_id}/documentacao",
+        json={"url": url, "versao_atual": versao_atual},
+        headers=csrf,
+    )
+
+
+def _i10(cliente, ativo_id):  # noqa: F811
+    ficha = cliente.get(f"/api/ativos/{ativo_id}").json()  # noqa: F811
+    return next(p for c in ficha["camadas"] for p in c["perguntas"] if p["id"] == "i10")
+
+
+def test_ca274_link_novo_cria_a_versao_seguinte_e_a_ficha_mostra(cliente, sessao, ficha):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _i10(cliente, ficha["id"])["documentacao"] == {"atual": None, "anteriores": []}
+
+    r1 = _documentar(cliente, csrf, ficha["id"], "https://wiki.exemplo/v1", 0)
+    assert r1.status_code == 201, r1.text
+    assert r1.json()["atual"]["numero"] == 1
+    r2 = _documentar(cliente, csrf, ficha["id"], "https://wiki.exemplo/v2", 1)
+    assert r2.status_code == 201, r2.text
+
+    doc = _i10(cliente, ficha["id"])["documentacao"]
+    assert doc["atual"]["numero"] == 2
+    assert doc["atual"]["tipo"] == "link"
+    assert doc["atual"]["url"] == "https://wiki.exemplo/v2"
+    assert doc["atual"]["evidencia_id"] is None
+    assert doc["atual"]["enviada_por"] == "Pessoa de Teste"
+    assert doc["atual"]["enviada_em"]
+    assert [v["url"] for v in doc["anteriores"]] == ["https://wiki.exemplo/v1"]
+    eventos = sessao.scalars(
+        select(AtivoEvento.texto).where(
+            AtivoEvento.ativo_id == ficha["id"], AtivoEvento.tipo == "documentacao"
+        )
+    ).all()
+    assert len(eventos) == 2
+
+
+def test_ca274_versao_atual_desatualizada_da_409(cliente, sessao, ficha):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    assert _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0).status_code == 201
+    r = _documentar(cliente, csrf, ficha["id"], "https://wiki/outra", 0)
+    assert r.status_code == 409
+    assert "Recarregue a ficha" in r.json()["detalhe"]
+    assert _i10(cliente, ficha["id"])["documentacao"]["atual"]["url"] == "https://wiki/v1"
+
+
+def test_ca274_link_invalido_da_422(cliente, sessao, ficha):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = _documentar(cliente, csrf, ficha["id"], "ftp://wiki/v1", 0)
+    assert r.status_code == 422
+    assert "link da documentação" in r.json()["detalhe"]
+
+
+def test_ca274_leitor_e_anonimo_nao_documentam(cliente, sessao, ficha):  # noqa: F811
+    """O owner e o superusuário ficam na matriz de `test_permissoes_por_rota.py`."""
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    r = _documentar(cliente, csrf, ficha["id"], "https://wiki/v1", 0)
+    assert r.status_code == 403
+    cliente.cookies.clear()
+    assert _documentar(cliente, {}, ficha["id"], "https://wiki/v1", 0).status_code == 401
+    apoio.entra_com_papel(cliente, sessao)
+    assert _i10(cliente, ficha["id"])["documentacao"]["atual"] is None
+
+
+def test_ca274_o_banco_recusa_numero_repetido_e_versao_incoerente(sessao, ficha):  # noqa: F811
+    """A unique do número fecha a corrida que a trava deixasse passar."""
+    sql = text(
+        "insert into documentacao_versao (ativo_id, numero, tipo, url) values (:a, :n, :t, :u)"
+    )
+    sessao.execute(sql, {"a": ficha["id"], "n": 1, "t": "link", "u": "https://wiki/x"})
+    recusadas = [
+        (1, "link", "https://wiki/y"),
+        (2, "link", "wiki sem protocolo"),
+        (3, "arquivo", None),
+        (4, "arquivo", "https://wiki/z"),
+        (0, "link", "https://wiki/w"),
+    ]
+    for numero, tipo, url in recusadas:
+        with pytest.raises(IntegrityError), sessao.begin_nested():
+            sessao.execute(sql, {"a": ficha["id"], "n": numero, "t": tipo, "u": url})

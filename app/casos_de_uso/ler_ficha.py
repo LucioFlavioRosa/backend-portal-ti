@@ -18,6 +18,7 @@ from app.banco.tabelas_ativos import (
     AtivoHospedagem,
     CamadaDaFicha,
     Dependencia,
+    DocumentacaoVersao,
     Evidencia,
     Resposta,
     Triagem,
@@ -46,6 +47,7 @@ from app.dominio.completude import (
 )
 from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
 from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
+from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO
 from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
@@ -74,6 +76,7 @@ from app.esquemas.ativos import (
     CamadaDaFichaSaida,
     CampoDaCamada1,
     ClassificacaoSaida,
+    DocumentacaoDoAtivo,
     EvidenciaSaida,
     Ficha,
     ItemDoHistorico,
@@ -82,6 +85,7 @@ from app.esquemas.ativos import (
     PerguntaDaFicha,
     PermissoesDaFicha,
     TriagemSaida,
+    VersaoDaDocumentacao,
 )
 
 TETO_DO_HISTORICO = 200
@@ -130,6 +134,34 @@ def buscar_ativo(sessao: Session, id: UUID, *, trava: bool = False) -> Ativo:
     if ativo is None:
         raise NaoEncontrado("Registro não encontrado.")
     return ativo
+
+
+def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtivo:
+    """Lê as versões da documentação do ativo (i10, manual, link, arquivo, versões anteriores).
+
+    Returns:
+        A versão de número mais alto como atual, e as outras da mais nova à mais velha.
+    """
+    linhas = sessao.execute(
+        select(DocumentacaoVersao, Evidencia.nome, Usuario.nome)
+        .outerjoin(Evidencia, Evidencia.id == DocumentacaoVersao.evidencia_id)
+        .outerjoin(Usuario, Usuario.id == DocumentacaoVersao.enviada_por)
+        .where(DocumentacaoVersao.ativo_id == ativo_id)
+        .order_by(DocumentacaoVersao.numero.desc())
+    ).all()
+    versoes = [
+        VersaoDaDocumentacao(
+            numero=v.numero,
+            tipo=v.tipo,
+            url=v.url,
+            evidencia_id=v.evidencia_id,
+            nome=nome_do_arquivo,
+            enviada_por=quem,
+            enviada_em=v.enviada_em,
+        )
+        for v, nome_do_arquivo, quem in linhas
+    ]
+    return DocumentacaoDoAtivo(atual=versoes[0] if versoes else None, anteriores=versoes[1:])
 
 
 def esta_na_fila(a: Ativo) -> bool:
@@ -375,6 +407,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
+    documentacao = {PERGUNTA_DA_DOCUMENTACAO: documentacao_do_ativo(sessao, a.id)}
     # A sugestão da varredura não conta como resposta (§15.2): fica fora das marcas, das
     # respondidas e das divergências até uma pessoa confirmar.
     confirmadas = {pid: r for pid, r in respostas.items() if r.origem != ORIGEM_DA_VARREDURA}
@@ -501,6 +534,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
+            documentacao=documentacao.get(p.id),
             complemento=gravada.complemento if tem_valor else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
@@ -531,6 +565,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             # A versão é a do filho: é nela que a resposta própria grava.
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
+            # A documentação é do próprio ativo: a herança é só da resposta.
+            documentacao=documentacao.get(p.id),
             complemento=do_pai_p.complemento if tem else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,

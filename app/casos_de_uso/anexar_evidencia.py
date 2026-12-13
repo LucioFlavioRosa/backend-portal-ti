@@ -44,8 +44,26 @@ class ArquivoRecebido:
 
 
 def anexar(
-    sessao: Session, id: UUID, pergunta_id: str, arquivo: ArquivoRecebido, autor: UsuarioAtual
+    sessao: Session,
+    id: UUID,
+    pergunta_id: str,
+    arquivo: ArquivoRecebido,
+    autor: UsuarioAtual,
+    *,
+    anotar: bool = True,
 ) -> Evidencia:
+    """Guarda o arquivo no Blob e registra a evidência da pergunta (anexo, upload, prova).
+
+    Confirma a transação antes do envio ao Blob, para devolver a conexão ao pool; a linha da
+    evidência entra numa transação nova, que quem chama confirma.
+
+    Args:
+        anotar: grava o evento "Evidência anexada" no histórico; quem anota o próprio evento
+            (a documentação versionada) passa False.
+    Raises:
+        NaoAutorizado: a pessoa não edita este ativo, ou a pergunta é restrita.
+        RegraViolada: tipo, tamanho, nome ou conteúdo do arquivo fora da regra.
+    """
     a = buscar_ativo(sessao, id)
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     pergunta_que_vale(sessao, pergunta_id, contexto_lido(sessao, a), autor)
@@ -84,15 +102,16 @@ def anexar(
         enviada_por=autor.id,
     )
     sessao.add(evidencia)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=ativo_id,
-            tipo="evidencia",
-            texto=f"Evidência anexada por {autor.nome}: {nome}",
-            dados={"pergunta_id": pergunta_id, "evidencia_id": str(evidencia_id)},
-            por=autor.id,
+    if anotar:
+        sessao.add(
+            AtivoEvento(
+                ativo_id=ativo_id,
+                tipo="evidencia",
+                texto=f"Evidência anexada por {autor.nome}: {nome}",
+                dados={"pergunta_id": pergunta_id, "evidencia_id": str(evidencia_id)},
+                por=autor.id,
+            )
         )
-    )
     sessao.flush()
     return evidencia
 

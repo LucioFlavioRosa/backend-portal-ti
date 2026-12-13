@@ -235,6 +235,23 @@ class Evidencia(Tabela):
     )
 
 
+class DocumentacaoVersao(Tabela):
+    """Uma versão da documentação do ativo (i10): um link ou um arquivo (migration 0045)."""
+
+    __tablename__ = "documentacao_versao"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    numero: Mapped[int] = mapped_column(Integer)
+    tipo: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    evidencia_id: Mapped[uuid.UUID | None] = _chave("evidencia.id", unique=True)
+    enviada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    enviada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Dependencia(Tabela):
     __tablename__ = "dependencia"
 
