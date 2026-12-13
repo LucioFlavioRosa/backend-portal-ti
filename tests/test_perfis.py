@@ -498,17 +498,36 @@ def test_o_relatorio_propoe_comum_e_avisa_o_superusuario_configurado(sessao):
     assert "vira superusuário ao entrar" in linhas[configurado.email].observacao
 
 
-def test_o_relatorio_conta_ativos_sem_responsavel_com_conta(cliente, csrf, sessao):
+def test_o_relatorio_conta_ativos_sem_owner_com_o_perfil(cliente, csrf, sessao):
+    """Conta pelo campo Owner (`owner_id`) e pelo perfil da conta; o técnico não conta."""
     antes = resumo_dos_responsaveis(sessao)
     a = apoio.registrar(cliente, csrf)
-    # Quem registra não vira responsável: sem técnico nem negócio, o ativo entra na conta.
-    assert resumo_dos_responsaveis(sessao).sem_owner == antes.sem_owner + 1
-    apoio.responsavel(sessao, a["id"])
-    # Um ativo com responsável com conta não entra na conta.
-    assert resumo_dos_responsaveis(sessao).sem_owner == antes.sem_owner
+    # Registrado com um Owner da lista: não entra na conta.
+    depois = resumo_dos_responsaveis(sessao)
+    assert (depois.ativos, depois.sem_owner) == (antes.ativos + 1, antes.sem_owner)
+
     x = sessao.get(Ativo, a["id"])
-    x.responsavel_tecnico_id = apoio.pessoa(sessao).id
+    x.owner_id = None
     sessao.flush()
     depois = resumo_dos_responsaveis(sessao)
-    assert depois.so_sem_conta == antes.so_sem_conta + 1
-    assert depois.ativos == antes.ativos + 1
+    assert depois.sem_owner_no_campo == antes.sem_owner_no_campo + 1
+    assert depois.sem_owner == antes.sem_owner + 1
+
+    comum = apoio.usuario_com_papel(sessao, "comum")
+    x.owner_id = apoio.pessoa(sessao, usuario=comum).id
+    x.responsavel_tecnico_id = apoio.pessoa_owner(sessao).id
+    sessao.flush()
+    depois = resumo_dos_responsaveis(sessao)
+    assert depois.owner_sem_perfil == antes.owner_sem_perfil + 1
+    assert depois.sem_owner == antes.sem_owner + 1
+
+
+def test_o_relatorio_diz_de_quantos_ativos_a_conta_e_owner_pelo_campo(cliente, csrf, sessao):
+    dono = apoio.pessoa_owner(sessao)
+    tecnico = apoio.pessoa_owner(sessao)
+    a = apoio.registrar(cliente, csrf, owner_id=str(dono.id))
+    sessao.get(Ativo, a["id"]).responsavel_tecnico_id = tecnico.id
+    sessao.flush()
+    linhas = {x.email: x for x in relatorio(sessao)}
+    assert linhas[sessao.get(Usuario, dono.usuario_id).email].owner_de == 1
+    assert linhas[sessao.get(Usuario, tecnico.usuario_id).email].owner_de == 0

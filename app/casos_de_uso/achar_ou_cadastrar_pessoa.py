@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import igual_sem_acento
+from app.banco.contas_de_owner import a_conta_pode_ser_owner
 from app.banco.gravar import inserir
 from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_organizacao import Pessoa
@@ -80,7 +81,7 @@ def pessoa_da_conta(sessao: Session, conta: Usuario, autor_id: UUID) -> Pessoa:
         return ligada
     pelo_email = sessao.scalar(select(Pessoa).where(Pessoa.email == conta.email).with_for_update())
     if pelo_email is not None:
-        if pelo_email.usuario_id is not None:
+        if pelo_email.usuario_id not in (None, conta.id):
             raise Conflito(CONTA_DE_OUTRA_PESSOA)
         pelo_email.usuario_id = conta.id
         sessao.flush()
@@ -89,3 +90,20 @@ def pessoa_da_conta(sessao: Session, conta: Usuario, autor_id: UUID) -> Pessoa:
         nome=conta.nome, email=conta.email, usuario_id=conta.id, versao=1, criado_por=autor_id
     )
     return inserir(sessao, nova, ao_colidir=CONTA_DE_OUTRA_PESSOA)
+
+
+def ligar_pessoa_de_quem_pode_ser_owner(sessao: Session, conta: Usuario, autor_id: UUID) -> None:
+    """Liga a conta que pode ser Owner a uma pessoa (lista de Owners, vínculo, perfil, login).
+
+    A lista de Owners e o `owner_id` são de pessoas: sem a pessoa, a conta com o perfil não
+    seria escolhida nem editaria. Ligada pelo e-mail, a conta passa a editar na hora os
+    ativos em que essa pessoa já é o Owner. A conta que não
+    pode ser Owner (`contas_de_owner.pode_ser_owner`) fica como está.
+
+    Args:
+        autor_id: quem deu o perfil, ou a própria conta no login.
+    Raises:
+        Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
+    """
+    if a_conta_pode_ser_owner(sessao, conta):
+        pessoa_da_conta(sessao, conta, autor_id)

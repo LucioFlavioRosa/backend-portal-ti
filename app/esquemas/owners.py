@@ -7,22 +7,25 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-#: Por que o ativo entra na sugestão: a pessoa da conta é o responsável técnico, o de
-#: negócio ou o Owner gravado no registro.
-ComoResponde = Literal["tecnico", "negocio", "owner_do_registro"]
+#: Por que o ativo entra na sugestão: a pessoa da conta já está no campo Owner sem ter o
+#: perfil (`owner_sem_perfil`), ou é o responsável técnico ou o de negócio.
+ComoResponde = Literal["tecnico", "negocio", "owner_sem_perfil"]
 
 
 class AtivoDaSugestao(BaseModel):
-    """Um ativo pelo qual a conta responde sem ter o perfil Owner."""
+    """Um ativo da sugestão de Owner (ativo sugerido, responde por, motivo, transição)."""
 
     id: UUID
     nome: str
-    #: Um só por ativo, na ordem `owner_do_registro`, `tecnico`, `negocio`.
+    #: Um só por ativo, na ordem `owner_sem_perfil`, `tecnico`, `negocio`.
     como: ComoResponde
 
 
 class SugestaoDeOwner(BaseModel):
-    """Uma conta que responde por ativos e ainda não tem o perfil Owner nem Superusuário."""
+    """Uma conta que pode virar Owner (sugestão, candidato, transição, responsável sem perfil).
+
+    Responde por ativos e ainda não tem o perfil Owner nem Superusuário.
+    """
 
     usuario_id: UUID
     nome: str
@@ -33,6 +36,9 @@ class SugestaoDeOwner(BaseModel):
 
 
 class AtivosDoOwnerEntrada(BaseModel):
-    """Os ativos de que a conta passa a ser o Owner (`owner_id` = a pessoa dela)."""
+    """Os ativos a atribuir ao Owner (tornar Owner, atribuição, owner_id, transferir dono).
+
+    De 1 a 500 ids; repetidos contam uma vez. Cada ativo recebe `owner_id` = a pessoa da conta.
+    """
 
     ativo_ids: list[UUID] = Field(min_length=1, max_length=500)

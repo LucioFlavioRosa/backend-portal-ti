@@ -1,12 +1,13 @@
-"""O relatório da troca dos papéis antigos pelos perfis superusuário, comum e owner."""
+"""O relatório da troca dos papéis antigos pelos perfis superusuário, Owner e comum."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.orm import Session, aliased
 
+from app.banco.contas_de_owner import pode_ser_owner
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_organizacao import Pessoa
@@ -26,24 +27,25 @@ class LinhaDoRelatorio:
     papel_antigo: str | None
     #: `superusuario`, `comum` ou nulo (sem acesso, como o convidado externo).
     perfil_proposto: str | None
-    #: Ativos em que a conta responde como técnico ou de negócio.
+    #: Ativos em que a pessoa ligada à conta está no campo Owner (`owner_id`).
     owner_de: int
     observacao: str = ""
 
 
 @dataclass(frozen=True)
 class ResumoDosResponsaveis:
-    """Os ativos sem responsável com conta ligada, para planejar o preenchimento."""
+    """Os ativos em uso sem um Owner que os edite, para planejar a atribuição."""
 
     ativos: int
-    #: Sem responsável técnico nem de negócio.
-    sem_responsavel: int
-    #: Com responsável, mas nenhum deles com conta ligada.
-    so_sem_conta: int
+    #: Sem ninguém no campo Owner.
+    sem_owner_no_campo: int
+    #: Com uma pessoa no campo Owner, mas sem conta que possa ser Owner (perfil, em vigor).
+    owner_sem_perfil: int
 
     @property
     def sem_owner(self) -> int:
-        return self.sem_responsavel + self.so_sem_conta
+        """Os ativos que só o superusuário edita: sem Owner, ou com Owner sem o perfil."""
+        return self.sem_owner_no_campo + self.owner_sem_perfil
 
 
 def _papeis_antigos(sessao: Session) -> dict:
@@ -61,13 +63,8 @@ def _owner_de(sessao: Session) -> dict:
     pessoa = aliased(Pessoa)
     linhas = sessao.execute(
         select(pessoa.usuario_id, func.count(func.distinct(Ativo.id)))
-        .join(
-            Ativo,
-            or_(
-                Ativo.responsavel_tecnico_id == pessoa.id,
-                Ativo.responsavel_negocio_id == pessoa.id,
-            ),
-        )
+        .join(Ativo, Ativo.owner_id == pessoa.id)
+
         .where(pessoa.usuario_id.is_not(None))
         .group_by(pessoa.usuario_id)
     )
@@ -127,29 +124,22 @@ def relatorio(
 
 
 def resumo_dos_responsaveis(sessao: Session) -> ResumoDosResponsaveis:
-    """Conta os ativos sem responsável com conta ligada (sem owner, preencher responsável).
+    """Conta os ativos sem Owner que os edite (sem owner, atribuir Owner, transição).
 
-    Considera só os ativos em uso (fora os descontinuados).
+    Considera só os ativos em uso (fora os descontinuados). O Owner conta pelo campo
+    `owner_id` e pela conta da pessoa (`contas_de_owner.pode_ser_owner`); o técnico e o
+    negócio não contam.
     """
-    tecnico = aliased(Pessoa)
-    negocio = aliased(Pessoa)
     em_uso = Ativo.situacao != "desativado"
-    com_conta = or_(tecnico.usuario_id.is_not(None), negocio.usuario_id.is_not(None))
-    sem_ninguem = and_(
-        Ativo.responsavel_tecnico_id.is_(None), Ativo.responsavel_negocio_id.is_(None)
-    )
-    base = (
-        select(Ativo.id)
-        .outerjoin(tecnico, tecnico.id == Ativo.responsavel_tecnico_id)
-        .outerjoin(negocio, negocio.id == Ativo.responsavel_negocio_id)
-        .where(em_uso)
+    com_perfil = exists().where(
+        Pessoa.id == Ativo.owner_id, Usuario.id == Pessoa.usuario_id, pode_ser_owner()
     )
 
     def contar(*condicoes) -> int:  # noqa: ANN002
-        return sessao.scalar(select(func.count()).select_from(base.where(*condicoes).subquery()))
+        return sessao.scalar(select(func.count(Ativo.id)).where(em_uso, *condicoes))
 
     return ResumoDosResponsaveis(
         ativos=contar(),
-        sem_responsavel=contar(sem_ninguem),
-        so_sem_conta=contar(~sem_ninguem, ~com_conta),
+        sem_owner_no_campo=contar(Ativo.owner_id.is_(None)),
+        owner_sem_perfil=contar(Ativo.owner_id.is_not(None), ~com_perfil),
     )

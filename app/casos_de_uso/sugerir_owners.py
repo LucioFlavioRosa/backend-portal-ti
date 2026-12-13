@@ -4,38 +4,35 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import exists, literal, select, union_all
+from sqlalchemy import ColumnElement, and_, literal, select, union_all
 from sqlalchemy.orm import Session
 
+from app.banco.contas_de_owner import com_perfil_de_owner, conta_em_vigor
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso.administrar_acessos import exigir_administrador
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import BANDEIRA_DO_OWNER
 from app.esquemas.owners import AtivoDaSugestao, SugestaoDeOwner
 
 #: Como a conta responde pelo ativo, na ordem em que um vence o outro no mesmo ativo.
 COMO_RESPONDE = (
-    ("owner_do_registro", Ativo.owner_id),
+    ("owner_sem_perfil", Ativo.owner_id),
     ("tecnico", Ativo.responsavel_tecnico_id),
     ("negocio", Ativo.responsavel_negocio_id),
 )
 
 
-def _sem_perfil_de_owner():  # noqa: ANN202
-    """A conta ativa cujo perfil, se houver, não dá a bandeira do Owner."""
-    com_perfil = exists().where(
-        Papel.id == Usuario.papel_id, Papel.ativo, getattr(Papel, BANDEIRA_DO_OWNER)
-    )
-    return Usuario.ativo & ~com_perfil
+def _sem_perfil_de_owner() -> ColumnElement[bool]:
+    """A conta em vigor (ativa, acesso não vencido) cujo perfil não dá a bandeira do Owner."""
+    return and_(conta_em_vigor(), ~com_perfil_de_owner())
 
 
 def sugerir_owners(sessao: Session, solicitante: UsuarioAtual) -> list[SugestaoDeOwner]:
     """Lista quem pode virar Owner (sugestão, transição, responsáveis com conta, sem perfil).
 
-    As contas ativas ligadas a uma pessoa que é responsável técnica, de negócio ou Owner do
-    registro de algum ativo, e que ainda não têm o perfil Owner nem Superusuário. Cada
+    As contas em vigor ligadas a uma pessoa que é responsável técnica, de negócio ou já está
+    no campo Owner de algum ativo, e que ainda não têm o perfil Owner nem Superusuário. Cada
     ativo aparece uma vez por conta, com o motivo que vence em `COMO_RESPONDE`.
 
     Returns:

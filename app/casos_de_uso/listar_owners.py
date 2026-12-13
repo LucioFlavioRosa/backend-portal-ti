@@ -7,13 +7,16 @@ from uuid import UUID
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_acesso import Papel, Usuario
+from app.banco.contas_de_owner import pode_ser_owner
+from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.erros import RegraViolada
-from app.dominio.politica import BANDEIRA_DO_OWNER
 from app.esquemas.organizacao import OwnerDisponivel
 
-OWNER_FORA_DA_LISTA = "Escolha o Owner entre os usuários com perfil Owner."
+OWNER_FORA_DA_LISTA = (
+    "Escolha o Owner na lista de usuários com perfil Owner. "
+    "Quem não está nela pede o perfil Owner a um superusuário."
+)
 OWNER_POR_NOME = (
     "O Owner não se informa por nome e e-mail: escolha-o na lista de usuários com perfil "
     "Owner. Quem ainda não está nela pede o perfil a um superusuário."
@@ -21,26 +24,25 @@ OWNER_POR_NOME = (
 
 
 def _pessoas_dos_owners() -> Select:
-    """As pessoas ligadas a contas ativas cujo perfil ativo tem a bandeira do Owner."""
+    """A pessoa, o nome e o e-mail da conta que pode ser Owner (`pode_ser_owner`)."""
     return (
-        select(Pessoa)
+        select(Pessoa.id, Pessoa.nome, Usuario.email)
         .join(Usuario, Usuario.id == Pessoa.usuario_id)
-        .join(Papel, Papel.id == Usuario.papel_id)
-        .where(Usuario.ativo, Papel.ativo, getattr(Papel, BANDEIRA_DO_OWNER))
+        .where(pode_ser_owner())
     )
 
 
 def listar_owners(sessao: Session) -> list[OwnerDisponivel]:
     """Lista quem pode ser Owner de ativo (owners, perfil Owner, superusuários, escolher dono).
 
-    Os usuários ativos com o perfil Owner ou Superusuário, pela pessoa ligada à conta. A
-    conta sem pessoa ligada não aparece.
+    Os usuários ativos, com acesso em vigor e o perfil Owner ou Superusuário, pela pessoa
+    ligada à conta; o e-mail é o da conta. A pessoa se liga ao entrar e ao receber o perfil.
 
     Returns:
         As pessoas, em ordem de nome.
     """
-    pessoas = sessao.scalars(_pessoas_dos_owners().order_by(Pessoa.nome, Pessoa.id)).all()
-    return [OwnerDisponivel(pessoa_id=p.id, nome=p.nome, email=p.email) for p in pessoas]
+    linhas = sessao.execute(_pessoas_dos_owners().order_by(Pessoa.nome, Pessoa.id)).all()
+    return [OwnerDisponivel(pessoa_id=i, nome=n, email=e) for i, n, e in linhas]
 
 
 def exigir_owner_escolhido(
