@@ -704,5 +704,8 @@ class ItemDoHistorico(BaseModel):
     campo: str | None = None
     valor_anterior: str | None = None
     valor_novo: str | None = None
+    #: O nome da torre, do N2, do líder ou da pessoa quando o campo é um id; nulo nos demais.
+    valor_anterior_nome: str | None = None
+    valor_novo_nome: str | None = None
     por: str | None = None
     ocorrido_em: datetime
