@@ -243,8 +243,8 @@ A cobertura do inventário pelas práticas do IT Score for I&O: que fração dos
 ativos tem cada evidência.
 
 **Base**:
-Os ativos que contam nos números: situação Em produção, Em implantação ou Em
-substituição. Todo número de todas as telas sai da mesma base.
+Os ativos que contam nos números: situação Em uso, Em implantação ou Em
+transição / descontinuação. Todo número de todas as telas sai da mesma base.
 
 ## Quem responde
 

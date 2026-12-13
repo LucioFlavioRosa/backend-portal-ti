@@ -189,7 +189,8 @@ def test_ligacao_invalida(ajuste, frase):
 def test_salvar_aparece_nas_duas_pontas(cliente, csrf, area):
     a = _ativo(cliente, csrf, area)
     b = _ativo(cliente, csrf, area)
-    r = _salvar(cliente, csrf, a, ligacoes=[_dados(a["id"], b["id"], fluxo="logs", meio="API")])
+    ligacao = _dados(a["id"], b["id"], fluxo="logs", meio="API / webservice")
+    r = _salvar(cliente, csrf, a, ligacoes=[ligacao])
     assert r.status_code == 200, r.text
     assert r.json()["dependencias"]["envia"][0]["destino_nome"] == b["nome"]
     assert r.json()["dependencias"]["envia"][0]["editavel"] is True
@@ -207,7 +208,8 @@ def test_ligacao_salva_conta_como_resposta_e_tira_a_pendencia(cliente, csrf, are
     a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "nao"])
     b = _ativo(cliente, csrf, area)
     assert "d1" in {p["chave"] for p in a["pendencias"]}
-    r = _salvar(cliente, csrf, a, ligacoes=[_dados(a["id"], b["id"], fluxo="logs", meio="API")])
+    ligacao = _dados(a["id"], b["id"], fluxo="logs", meio="API / webservice")
+    r = _salvar(cliente, csrf, a, ligacoes=[ligacao])
     assert "d1" not in {p["chave"] for p in r.json()["pendencias"]}
     assert r.json()["completude"] > a["completude"]
 
@@ -229,8 +231,9 @@ def test_salvar_a_mesma_ligacao_atualiza_o_detalhe_sem_duplicar(cliente, csrf, a
     a = _ativo(cliente, csrf, area)
     b = _ativo(cliente, csrf, area)
     a2 = _salvar(cliente, csrf, a, ligacoes=[_dados(a["id"], b["id"])]).json()
-    r = _salvar(cliente, csrf, a2, ligacoes=[_dados(a["id"], b["id"], meio="SFTP")])
-    assert r.json()["dependencias"]["envia"][0]["meio"] == "SFTP"
+    arquivo = "Arquivo automático (SFTP, pasta, CSV)"
+    r = _salvar(cliente, csrf, a2, ligacoes=[_dados(a["id"], b["id"], meio=arquivo)])
+    assert r.json()["dependencias"]["envia"][0]["meio"] == arquivo
     total = sessao.scalar(
         select(func.count()).select_from(Dependencia).where(Dependencia.origem_id == a["id"])
     )

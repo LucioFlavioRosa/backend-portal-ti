@@ -137,6 +137,7 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
     assert {
         "naturezas", "gestoes", "camadas", "hospedagens", "situacoes", "criticidades",
         "tolerancias", "profundidades", "tipos_de_tecnologia", "radar", "glossario",
+        "meios_de_integracao", "frequencias",
     } == set(corpo)
     assert len(corpo["naturezas"]) == 8
     assert corpo["criticidades"][0]["descricao"]
@@ -144,7 +145,7 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
         "basica": 12, "intermediaria": 12, "profunda": 6,
     }
     assert corpo["tolerancias"][1] == {
-        "codigo": "Até 1 h", "rotulo": "Até 1 h", "descricao": None, "horas": 1,
+        "codigo": "Até 1 hora", "rotulo": "Até 1 hora", "descricao": None, "horas": 1,
     }
     assert corpo["glossario"][0].keys() == {"grupo", "termo", "definicao"}
 

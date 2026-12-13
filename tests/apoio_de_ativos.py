@@ -125,10 +125,10 @@ def registrar(cliente, csrf, area_id=None, **ajustes) -> dict:
 
 #: Tolerância coerente com cada criticidade, para não abrir a divergência `crit-tol`.
 _TOLERANCIA_DA_CRITICIDADE = {
-    "Crítica": "Até 4 h úteis",
-    "Alta": "Até 4 h úteis",
-    "Média": "1 dia útil",
-    "Baixa": "2 dias úteis",
+    "Crítica": "Até 4 horas",
+    "Alta": "Até 4 horas",
+    "Média": "Até 1 dia",
+    "Baixa": "Até 3 dias",
 }
 
 

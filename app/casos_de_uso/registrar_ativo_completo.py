@@ -17,7 +17,12 @@ from app.casos_de_uso.registrar_ativo import (
 )
 from app.casos_de_uso.responder_ficha import gravar_resposta
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
+from app.dominio.registro_completo import (
+    Pontas,
+    conferir_corpo,
+    conferir_opcao_do_registro,
+    pontas_da_ligacao,
+)
 from app.esquemas.ativos import (
     DependenciasEdicao,
     Ficha,
@@ -75,6 +80,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
                 valor=r.valor, nao_sei=r.nao_sei, complemento=r.complemento, versao=0
             )
             gravar_resposta(sessao, a, r.pergunta_id, resposta, autor)
+            conferir_opcao_do_registro(r.pergunta_id, valor)
         if dados.ligacoes or dados.sem_dados:
             ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
             dependencias = DependenciasEdicao(

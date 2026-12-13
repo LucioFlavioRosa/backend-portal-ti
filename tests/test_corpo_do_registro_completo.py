@@ -31,13 +31,18 @@ def test_ca201_os_blocos_novos_sao_lidos():
         corpo_do_registro(
             n2_id="torre-x-n2",
             criticidade="Alta",
-            tolerancia="1 dia útil",
+            tolerancia="Até 1 dia",
             cmdb_codigo="CI0001",
             acesso_suporte_url="https://servicos.exemplo.invalid/pedir",
             responsavel_negocio_informado={"nome": "Pessoa X", "email": "x@exemplo.invalid"},
             respostas_da_ficha=[{"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}],
             ligacoes=[
-                {"sentido": "envia", "destino_id": outro, "meio": "API", "observacao": "pedidos"},
+                {
+                    "sentido": "envia",
+                    "destino_id": outro,
+                    "meio": "API / webservice",
+                    "observacao": "pedidos",
+                },
                 {"sentido": "recebe", "destino_externo": "ERP da matriz"},
             ],
         )

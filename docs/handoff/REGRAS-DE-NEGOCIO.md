@@ -45,7 +45,7 @@ frase da sua edição na ficha.
 | **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
 | nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
-| **situação** | o inventário só recebe ativo em produção (daily de 19/11/2026): o registro não pergunta, e todo ativo entra `em-uso`. O campo é opcional na entrada (padrão `em-uso`); outro valor → 422 "Só se registram ativos em produção.". `implementacao` e `substituicao` seguem valendo para quem já as tem, sem migração de dados |
+| **situação** | o registro pergunta o status, com os 4 do protótipo HTML (Rodada AL, Q1): `em-uso` "Em uso", `implementacao` "Em implantação", `substituicao` "Em transição / descontinuação" e `desativado` "Desativado". O campo é opcional na entrada (padrão `em-uso`); `confirmar` ou outro valor → 422 "Escolha o status entre as opções da lista.". Registrar como Desativado grava o mesmo evento `desativado` da desativação (§11), sem motivo nem substituto |
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
@@ -646,6 +646,11 @@ com base em criticidade, corrigir a criticidade.
 As horas saem da tolerância [`hrs`]. Há divergência quando as faixas
 diferem, **exceto** Média com tolerância acima de 24 h.
 
+As tolerâncias são as do protótipo HTML (0043, Rodada AL): Até 15 minutos (0 h), Até 1 hora,
+Até 4 horas, Até 1 dia (24 h), Até 3 dias (72 h), Até 1 semana e Mais de 1 semana (720 h). As
+correções propostas usam Até 4 horas, Até 1 dia e Até 3 dias. A 0043 passou cada valor antigo
+ao seu par e regravou a assinatura das divergências já resolvidas, para nenhuma reabrir.
+
 ### 8.3 Gestão × quem sustenta (`gest-o2`)
 
 Só vale com a gestão confirmada.
@@ -1122,9 +1127,9 @@ usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem c
 - **Medição antiga:** com mais de 180 dias, a ficha mostra "medição antiga". Só isso.
 - **Divergência `uso-situacao`**, só com medição de até 120 dias:
   - em produção e sem uso há 90 dias: "A medição de 04/11/2026 indica que ele está sem uso há
-    mais de 90 dias, mas a situação é Em produção." Corrige para "Em substituição"; descontinuar
+    mais de 90 dias, mas a situação é Em uso." Corrige para "Em transição / descontinuação"; descontinuar
     é pela desativação (P61). Ou mantém com justificativa.
-  - descontinuado com acessos: "Ele está como Descontinuado, mas teve N acessos nos últimos 30
+  - descontinuado com acessos: "Ele está como Desativado, mas teve N acessos nos últimos 30
     dias." Só se mantém com justificativa: o descontinuado não volta (P23, P62).
 - **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
 - Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como

@@ -26,7 +26,7 @@ PERGUNTAS_DA_TRIAGEM = (
 SISTEMAS_PARA_MUITAS_TROCAS = 5
 
 _CRITICIDADE_DA_FAIXA = ("Alta", "Média", "Baixa")
-_TOLERANCIA_DA_FAIXA = ("Até 4 h úteis", "1 dia útil", "2 dias úteis")
+_TOLERANCIA_DA_FAIXA = ("Até 4 horas", "Até 1 dia", "Até 3 dias")
 _O_QUE_A_FAIXA_DIZ = (
     "parada séria em até 4 h",
     "contorno por até 1 dia útil",

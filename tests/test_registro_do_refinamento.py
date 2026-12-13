@@ -128,8 +128,8 @@ def _post(cliente, csrf, sessao, **ajustes):  # noqa: F811
     return cliente.post("/api/ativos", json=corpo, headers=csrf)
 
 
-def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
-    # Daily de 19/11/2026: sem a pergunta da situação; todo ativo entra em produção.
+def test_o_registro_recebe_o_status_do_html_e_em_uso_sem_ele(cliente, sessao):  # noqa: F811
+    # Rodada AL (Q1): o registro pergunta o status, com os 4 do HTML; sem ele, entra em uso.
     csrf = _entrar(cliente, sessao)
     corpo = apoio.corpo_do_registro(apoio.area(sessao).id)
     del corpo["situacao"]
@@ -138,10 +138,10 @@ def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
     assert sem.json()["paisagem"]["situacao"] == "em-uso"
     com = _post(cliente, csrf, sessao, situacao="em-uso")
     assert com.status_code == 201, com.text
-    for outra in ("implementacao", "substituicao", "desativado", "confirmar", "inventada", None):
+    for outra in ("confirmar", "inventada", None):
         r = _post(cliente, csrf, sessao, situacao=outra)
         assert r.status_code == 422, outra
-        assert r.json()["detalhe"] == "Só se registram ativos em produção."
+        assert r.json()["detalhe"] == "Escolha o status entre as opções da lista."
 
 
 def test_produto_digital_com_uma_resposta(cliente, sessao):  # noqa: F811

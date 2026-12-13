@@ -96,3 +96,36 @@ def quebrar_selo_dos_dependentes(sessao: Session, a: Ativo, autor_id: UUID | Non
     dentro_dele = or_(Ativo.pai_id == a.id, Ativo.parte_de_id == a.id)
     for filho in sessao.scalars(select(Ativo.id).where(dentro_dele)):
         quebrar_selo(sessao, filho, [motivo], autor_id, veio_de_fora=True)
+
+
+def anotar_desativacao(
+    sessao: Session,
+    a: Ativo,
+    autor: UsuarioAtual,
+    *,
+    motivo: str | None = None,
+    substituto: Ativo | None = None,
+) -> None:
+    """Grava no histórico o evento de desativação (descontinuado, desativado, retirado de uso).
+
+    O mesmo evento vale para quem desativa na ficha e para quem registra o ativo já desativado.
+
+    Args:
+        motivo: o motivo já sem espaços nas pontas; nulo quando não foi dado.
+        substituto: o ativo que ficou no lugar, quando há.
+    """
+    sessao.add(
+        AtivoEvento(
+            ativo_id=a.id,
+            tipo="desativado",
+            texto=" ".join(
+                [
+                    f"Ativo descontinuado por {autor.nome}.",
+                    *([f"Motivo: {motivo}."] if motivo else []),
+                    *([f"Substituído por {substituto.nome}."] if substituto else []),
+                ]
+            ),
+            dados={"motivo": motivo, "substituido_por": str(substituto.id) if substituto else None},
+            por=autor.id,
+        )
+    )

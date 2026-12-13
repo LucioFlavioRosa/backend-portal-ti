@@ -298,7 +298,7 @@ def test_base_bate_com_a_ficha_com_tudo_preenchido(cliente, csrf, area, sessao):
     ).json()
     f = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": f["versao"], "criticidade": "Alta", "tolerancia": "1 semana"},
+        json={"versao": f["versao"], "criticidade": "Alta", "tolerancia": "Até 1 semana"},
         headers=csrf,
     ).json()
     f = cliente.put(

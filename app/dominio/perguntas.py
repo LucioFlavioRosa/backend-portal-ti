@@ -16,6 +16,17 @@ PERGUNTAS_DO_REGISTRO: dict[str, bool] = {
     "o3": False,
     "i8": False,
 }
+#: As opções que o modal de registro oferece, quando são menos que as do catálogo: as outras
+#: continuam válidas na ficha e nas respostas já gravadas (Rodada AL, Q5).
+OPCOES_DO_REGISTRO: dict[str, tuple[str, ...]] = {
+    "o2": (
+        "AMS (sustentação terceirizada)",
+        "Equipe interna da Aegea",
+        "Fornecedor do produto",
+        "Misto: interna + terceiros",
+        "Fábrica de software contratada",
+    ),
+}
 
 
 @dataclass(frozen=True)

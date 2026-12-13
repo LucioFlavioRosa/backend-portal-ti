@@ -29,7 +29,7 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
+from app.casos_de_uso.edicao_de_ativo import anotar_desativacao, conferir_funcoes
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
     catalogo_de_perguntas,
@@ -561,7 +561,7 @@ def registrar[T](
     """
     exigir_pode_registrar(sessao, autor)
     if dados.situacao not in SITUACOES_DO_REGISTRO:
-        raise RegraViolada("Só se registram ativos em produção.")
+        raise RegraViolada("Escolha o status entre as opções da lista.")
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
@@ -685,5 +685,7 @@ def registrar[T](
             por=autor.id,
         )
     )
+    if ativo.situacao == SITUACAO_FINAL:
+        anotar_desativacao(sessao, ativo, autor)
     sessao.flush()
     return depois(sessao, ativo, autor)

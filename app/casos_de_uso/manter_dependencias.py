@@ -51,6 +51,8 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
             fluxo=x.fluxo,
             situacao=x.situacao,
             sentido_externo=x.sentido_externo,
+            meio=x.meio,
+            frequencia=x.frequencia,
         )
         chave = _chave(x)
         if chave in chaves:

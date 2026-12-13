@@ -76,8 +76,8 @@ responde 503, porque ninguém deveria chegar a ele.
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário |
-| GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes. Sem as retiradas e sem as restritas que o papel de quem pede não vê (refinamento de campos, PR 2) |
+| GET | `/api/dicionarios` | `le` | todos os dicionários numa chamada: naturezas, gestões, camadas, hospedagens, situações, criticidades (com descrição), tolerâncias, profundidades (com meses do selo), tipos de tecnologia, radar, glossário, e as listas `meios_de_integracao` e `frequencias` das ligações de dados (Rodada AL) |
+| GET | `/api/perguntas` | `le` | o catálogo de perguntas cru, com camadas, níveis e variantes. Sem as retiradas e sem as restritas que o papel de quem pede não vê (refinamento de campos, PR 2). Cada pergunta traz `rotulo_do_complemento` e `opcoes_do_registro`: as opções que o modal de registro oferece, quando são menos que `opcoes` (a o2 tem 5 das 7; Rodada AL), ou nulo |
 | GET | `/api/funcoes` | `le` | as funções de negócio, para escolher na Camada 1: `[{id, nome, bloco, grupo}]`, na ordem do mapa. O mapa com os ativos é `GET /api/capabilities` |
 | GET | `/api/organizacao` | `le` | `{lider: {nome, cargo, versao} ou null, torres: [{id, nome, lider, ativo, ordem, business_partners, versao, n2: [{id, torre_id, nome, owner, ordem, versao}]}]}`. Torres e N2 na ordem do organograma; o grupo dos BPs por último |
 | POST | `/api/organizacao/{torres,n2,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 no grupo dos BPs é um BP |
@@ -153,8 +153,11 @@ Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{i
 
 Refinamento de campos, PR 5 (REGRAS §5.1, §5.3 e §12): `PATCH /api/ativos/{id}/paisagem` aceita `acesso_suporte_url` (link http(s) do catálogo de serviços; outro formato é 422), e a ficha devolve `paisagem.acesso_suporte_url`. A situação de um campo da `camada_1` pode ser `opcional`. `PUT /funcoes` e `PUT /hospedagem` confirmam ao salvar (o `*_confirmada` mandado é ignorado). A pendência de pergunta em "Não sei" tem o texto "A confirmar: <pergunta>", e `selo.bloqueio` cita as pendências.
 
-Refinamento de campos, PR 4 (REGRAS §1 e §3), com a daily de 19/11/2026: `situacao` é opcional e só
-aceita `em-uso` (o padrão); outro valor é 422 "Só se registram ativos em produção.". `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
+Refinamento de campos, PR 4 (REGRAS §1 e §3), com a Rodada AL (Q1): `situacao` é opcional
+(padrão `em-uso`) e aceita `em-uso`, `implementacao`, `substituicao` e `desativado`; outro valor é
+422 "Escolha o status entre as opções da lista.". Em `respostas_da_ficha`, a o2 com uma opção do
+catálogo que o registro não oferece é 422 "Escolha quem dá suporte entre as opções do registro.";
+`meio` e `frequencia` das ligações fora das listas de `GET /api/dicionarios` são 422. `produto` tem uma chave só, `produto`, obrigatória para `desenvolvida`.
 Quem usa (áreas) saiu da API: o registro, a conclusão e o pedido de reclassificação ignoram `areas`, e o `PATCH` da paisagem recusa o campo (422 `Campo desconhecido: areas.`). A ficha, a base (`GET /api/ativos`) e a busca não devolvem mais `area`/`areas`. O componente grava gestão `ti` seja qual for a mandada.
 `ferramenta_id` (automação, dados e low-code) liga a plataforma ao ativo e traz o onde roda dela;
 com ela, `hospedagens` é 422. `sistemas_que_usam` só vale para componente: cada sistema passa a

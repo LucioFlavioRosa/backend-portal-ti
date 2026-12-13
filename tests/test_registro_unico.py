@@ -75,7 +75,7 @@ def test_ca201_registro_completo_grava_tudo_e_a_ficha_devolve(cliente, sessao): 
             torre_id=t.id,
             n2_id=n2.id,
             criticidade="Média",
-            tolerancia="1 dia útil",
+            tolerancia="Até 1 dia",
             cmdb_codigo="CI0001",
             acesso_suporte_url="https://servicos.exemplo.invalid/pedir",
             responsavel_negocio_id=str(negocio.id),
@@ -84,7 +84,7 @@ def test_ca201_registro_completo_grava_tudo_e_a_ficha_devolve(cliente, sessao): 
                 {"pergunta_id": "o2", "valor": "Equipe interna da Aegea"},
             ],
             ligacoes=[
-                {"sentido": "envia", "destino_id": outro["id"], "meio": "API"},
+                {"sentido": "envia", "destino_id": outro["id"], "meio": "API / webservice"},
                 {"sentido": "recebe", "destino_externo": "ERP da matriz", "observacao": "pedidos"},
             ],
         ),
@@ -94,7 +94,7 @@ def test_ca201_registro_completo_grava_tudo_e_a_ficha_devolve(cliente, sessao): 
     assert r.status_code == 201, r.text
     f = r.json()
     p = f["paisagem"]
-    assert (p["n2_id"], p["criticidade"], p["tolerancia"]) == (n2.id, "Média", "1 dia útil")
+    assert (p["n2_id"], p["criticidade"], p["tolerancia"]) == (n2.id, "Média", "Até 1 dia")
     assert (p["cmdb_codigo"], p["responsavel_negocio_id"]) == ("CI0001", str(negocio.id))
     assert p["acesso_suporte_url"] == "https://servicos.exemplo.invalid/pedir"
     perguntas = _perguntas(f)
@@ -102,7 +102,7 @@ def test_ca201_registro_completo_grava_tudo_e_a_ficha_devolve(cliente, sessao): 
     assert perguntas["o2"]["resposta"] == "Equipe interna da Aegea"
     d = f["dependencias"]
     assert [(x["origem_id"], x["destino_id"], x["meio"]) for x in d["envia"]] == [
-        (f["id"], outro["id"], "API")
+        (f["id"], outro["id"], "API / webservice")
     ]
     assert [
         (x["destino_externo"], x["sentido_externo"], x["observacao"]) for x in d["externos"]
@@ -338,7 +338,7 @@ def test_ca206_origens_autor_e_criticidade_informada(cliente, sessao):  # noqa: 
         csrf,
         triagem=triagem,
         criticidade="Média",
-        tolerancia="1 dia útil",
+        tolerancia="Até 1 dia",
         respostas_da_ficha=[{"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}],
     )
 
@@ -407,7 +407,7 @@ def test_ca209_nasce_nunca_aprovado_sem_quebra_de_selo_e_com_registrado(cliente,
         torre_id=t.id,
         n2_id=apoio.n2(sessao, t.id).id,
         criticidade="Alta",
-        tolerancia="Até 4 h úteis",
+        tolerancia="Até 4 horas",
         respostas_da_ficha=[{"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}],
         ligacoes=[{"sentido": "envia", "destino_id": outro["id"]}],
     )
@@ -553,7 +553,7 @@ def test_ca209_criticidade_alta_na_basica_eleva_com_o_evento_do_historico(client
         csrf,
         triagem=["nao", "nao", "nao", "nao"],
         criticidade="Alta",
-        tolerancia="Até 4 h úteis",
+        tolerancia="Até 4 horas",
     )
 
     assert f["classificacao"]["profundidade"] == "intermediaria"

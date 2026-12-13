@@ -80,6 +80,10 @@ class DicionariosSaida(BaseModel):
     tipos_de_tecnologia: list[ItemDeDicionario]
     radar: list[RadarSaida]
     glossario: list[TermoDoGlossarioSaida]
+    #: Como a ligação de dados integra, na ordem do modal.
+    meios_de_integracao: list[str]
+    #: Com que frequência os dados passam, na ordem do modal.
+    frequencias: list[str]
 
 
 class DispensaSaida(_DoBanco):
@@ -111,3 +115,7 @@ class PerguntaSaida(_DoBanco):
     ordem: int
     dispensas: list[DispensaSaida]
     variantes: list[VarianteSaida]
+    #: O nome do texto livre que acompanha a resposta, quando a pergunta tem um.
+    rotulo_do_complemento: str | None = None
+    #: As opções que o registro oferece, quando são menos que `opcoes`; nulo, valem todas.
+    opcoes_do_registro: list[str] | None = None

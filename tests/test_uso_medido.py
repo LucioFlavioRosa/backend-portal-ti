@@ -100,7 +100,7 @@ def test_em_producao_sem_uso_recente_abre_divergencia(cliente, csrf, area):
     [d] = _divergencia(r.json())
     assert d["descricao"] == (
         f"A medição de {medido:%d/%m/%Y} indica que ele está sem uso há mais de 90 dias, "
-        "mas a situação é Em produção."
+        "mas a situação é Em uso."
     )
     assert [o["id"] for o in d["opcoes_de_correcao"]] == ["substituicao"]
 

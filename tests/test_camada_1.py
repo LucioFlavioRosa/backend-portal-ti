@@ -271,7 +271,7 @@ def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao, ficha):
         csrf,
         ficha,
         criticidade="Alta",
-        tolerancia="Até 1 h",
+        tolerancia="Até 1 hora",
         cmdb_codigo="CI-1",
         torre_id=t.id,
         n2_id=n.id,
@@ -612,7 +612,7 @@ def test_lista_de_funcoes_para_escolher(cliente, sessao):
     r = cliente.get("/api/funcoes")
     assert r.status_code == 200, r.text
     funcoes = r.json()
-    assert len(funcoes) == 103
+    assert len(funcoes) == 115
     assert set(funcoes[0]) == {"id", "nome", "bloco", "grupo"}
     # Na ordem do mapa: o primeiro bloco do mapa vem antes.
     assert funcoes[0]["bloco"] == "Estratégia e Planejamento"

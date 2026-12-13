@@ -237,7 +237,7 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
         a.torre_id, a.n2_id = torre.id, apoio.n2(s, torre.id).id
         a.responsavel_tecnico_id = apoio.pessoa(s).id
         a.responsavel_negocio_id = apoio.pessoa(s).id
-        a.criticidade, a.tolerancia = "Média", "1 dia útil"
+        a.criticidade, a.tolerancia = "Média", "Até 1 dia"
         s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
         a.hospedagem_confirmada = True
         s.add(AtivoFuncao(ativo_id=ativo_id, funcao_id="P001"))

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from app.dominio.dependencias import SEM_DADOS_COM_INTEGRACAO, SENTIDOS
 from app.dominio.erros import RegraViolada
-from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO
+from app.dominio.perguntas import FERRAMENTA_DA_AUTOMACAO, OPCOES_DO_REGISTRO
 
 #: RU-P8 (provisório): a plataforma em que ele roda vem em `ferramenta_id`, não como a `a3`.
 PERGUNTAS_FORA_DO_REGISTRO = frozenset({FERRAMENTA_DA_AUTOMACAO.id})
@@ -20,6 +20,8 @@ PLATAFORMA_COMO_RESPOSTA = (
 LIGACOES_DO_REGISTRO_MAXIMO = 50
 LIGACAO_SEM_SENTIDO = "Diga se ele recebe dados do outro sistema ou envia dados para ele."
 PERGUNTA_REPETIDA = "A mesma pergunta foi respondida duas vezes. Deixe uma resposta por pergunta."
+#: A frase de cada pergunta de `OPCOES_DO_REGISTRO` quando a resposta é outra opção do catálogo.
+FORA_DAS_OPCOES_DO_REGISTRO = {"o2": "Escolha quem dá suporte entre as opções do registro."}
 
 
 def conferir_corpo(*, perguntas: Sequence[str], total_de_ligacoes: int, sem_dados: bool) -> None:
@@ -43,6 +45,22 @@ def conferir_corpo(*, perguntas: Sequence[str], total_de_ligacoes: int, sem_dado
         )
     if sem_dados and total_de_ligacoes:
         raise RegraViolada(SEM_DADOS_COM_INTEGRACAO)
+
+
+def conferir_opcao_do_registro(pergunta: str, valor: str | None) -> None:
+    """Recusa a opção do catálogo que o modal de registro não oferece (lista do registro, o2).
+
+    Quem chama confere antes a opção contra o catálogo, que tem a frase de valor inexistente.
+
+    Args:
+        pergunta: o `pergunta_id` da resposta.
+        valor: a opção escolhida; nulo é "Não sei".
+    Raises:
+        RegraViolada: a opção existe no catálogo, mas não está em `OPCOES_DO_REGISTRO`.
+    """
+    opcoes = OPCOES_DO_REGISTRO.get(pergunta)
+    if opcoes is not None and valor is not None and valor not in opcoes:
+        raise RegraViolada(FORA_DAS_OPCOES_DO_REGISTRO[pergunta])
 
 
 @dataclass(frozen=True)

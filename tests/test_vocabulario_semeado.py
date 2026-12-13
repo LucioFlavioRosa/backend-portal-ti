@@ -16,6 +16,36 @@ VOCABULARIOS = json.loads((REFERENCIAS / "vocabularios.json").read_text("utf-8")
 CRIT_DESC_REVISADA = {"Média": "Contorno possível por até 1 dia útil"}
 TEMPO_REVISADO = {"basica": "só Camada 1"}
 HOSPEDAGEM_SEM_SUBTITULO = {"saas", "confirmar"}
+#: O que a 0043 (vocabulário do modal igual ao protótipo HTML, Rodada AL) troca.
+STATUS_REVISADO = {
+    "em-uso": "Em uso",
+    "substituicao": "Em transição / descontinuação",
+    "desativado": "Desativado",
+}
+#: Funções que a 0043 renomeia, e o bloco que ela acrescenta, com 12 funções.
+FUNCOES_REVISADAS = {
+    "P034": "Retenção e fidelização",
+    "P045": "Simulação hidráulica e validação de projetos",
+    "P057": "Planejamento da Operação (Água)",
+    "P061": "Planejamento da Operação (Esgoto)",
+}
+FUNCOES_TECNICAS = [
+    "Ingestão & Armazenamento", "Integridade e Qualidade de Dados", "Relatórios & Dashboards",
+    "Gestão de Insights", "Gestão de APIs & Middleware", "Omnichannel (Canais)",
+    "Microsserviços", "Dispositivos IoT/Edge", "Automação Front/Backoffice",
+    "Tecnologias Emergentes (IA)", "Gestão de Infraestrutura & Hardwares", "Observabilidade",
+]
+#: Campos de perguntas que a 0043 troca.
+PERGUNTAS_REVISADAS = {
+    ("o2", "rotulo_do_complemento"): "Qual empresa terceira?",
+    ("i10", "texto"): "Existe documentação (manual do usuário e documentação técnica)?",
+    ("i8", "texto"): "Existe um jeito manual de continuar o trabalho se ele parar?",
+    ("i8", "opcoes"): ["Não existe", "Sim, nunca testada", "Sim, testada"],
+}
+TOLERANCIAS_DO_HTML = {
+    "Até 15 minutos": 0, "Até 1 hora": 1, "Até 4 horas": 4, "Até 1 dia": 24,
+    "Até 3 dias": 72, "Até 1 semana": 168, "Mais de 1 semana": 720,
+}
 PERGUNTAS = json.loads((REFERENCIAS / "perguntas.json").read_text("utf-8"))["perguntas"]
 MAPA = json.loads((REFERENCIAS / "mapa-de-capabilities.json").read_text("utf-8"))
 
@@ -81,7 +111,7 @@ def test_hospedagens():
 
 
 def test_situacoes():
-    assert por_codigo("situacao_ativo") == VOCABULARIOS["STATUS_LABEL"]
+    assert por_codigo("situacao_ativo") == VOCABULARIOS["STATUS_LABEL"] | STATUS_REVISADO
     assert por_codigo("situacao_ativo", "conta_na_base") == {
         "implementacao": True, "em-uso": True, "substituicao": True,
         "desativado": False, "confirmar": False,
@@ -98,11 +128,8 @@ def test_criticidades():
 
 
 def test_tolerancias_com_as_horas_do_prototipo():
-    assert ordem_dos_codigos("tolerancia_parada") == VOCABULARIOS["TOL_OPTS"]
-    assert por_codigo("tolerancia_parada", "horas") == {
-        "Imediato": 0, "Até 1 h": 1, "Até 4 h úteis": 4, "1 dia útil": 24,
-        "2 dias úteis": 48, "1 semana": 168, "1 mês": 720,
-    }
+    assert ordem_dos_codigos("tolerancia_parada") == list(TOLERANCIAS_DO_HTML)
+    assert por_codigo("tolerancia_parada", "horas") == TOLERANCIAS_DO_HTML
 
 
 def test_profundidades():
@@ -172,18 +199,20 @@ def test_camadas_da_ficha_batem_com_a_referencia():
 # -- capabilities (H5) --------------------------------------------------------
 
 
-def test_mapa_tem_8_blocos_24_grupos_e_103_funcoes():
-    assert linhas("select count(*) from bloco_de_capability")[0][0] == 8
-    assert linhas("select count(*) from funcao")[0][0] == 103
+def test_mapa_tem_9_blocos_25_grupos_e_115_funcoes():
+    assert linhas("select count(*) from bloco_de_capability")[0][0] == 9
+    assert linhas("select count(*) from funcao")[0][0] == 115
     grupos = linhas("select count(*) from (select distinct bloco_id, grupo from funcao) g")
-    assert grupos[0][0] == 24
+    assert grupos[0][0] == 25
 
 
 def test_mapa_bate_com_a_referencia():
     assert [
         (linha.id, linha.nome, linha.area)
         for linha in linhas("select * from bloco_de_capability order by ordem")
-    ] == [(b["id"], b["nome"], b["area"]) for b in MAPA]
+    ] == [(b["id"], b["nome"], b["area"]) for b in MAPA] + [
+        ("tecnicas", "Funções técnicas", "tec")
+    ]
     assert [
         (linha.id, linha.bloco_id, linha.grupo, linha.nome)
         for linha in linhas(
@@ -191,11 +220,11 @@ def test_mapa_bate_com_a_referencia():
             "order by b.ordem, f.ordem"
         )
     ] == [
-        (f["id"], b["id"], g["nome"] or None, f["nome"])
+        (f["id"], b["id"], g["nome"] or None, FUNCOES_REVISADAS.get(f["id"], f["nome"]))
         for b in MAPA
         for g in b["groups"]
         for f in g["funcs"]
-    ]
+    ] + [(f"T{i:03}", "tecnicas", None, nome) for i, nome in enumerate(FUNCOES_TECNICAS, 1)]
 
 
 # -- perguntas (J9) -----------------------------------------------------------
@@ -219,7 +248,8 @@ def test_cada_pergunta_bate_com_a_referencia(pergunta):
         "tipo_dependencia", "opcoes", "dica", "exemplo", "so_para_naturezas", "ordem",
         "destino", "restrita_a", "aceita_evidencia", "rotulo_do_complemento",
     ):
-        assert getattr(linha, campo) == pergunta[campo], campo
+        esperado = PERGUNTAS_REVISADAS.get((pergunta["id"], campo), pergunta[campo])
+        assert getattr(linha, campo) == esperado, campo
 
 
 def test_dispensas_batem_com_a_referencia_e_os_dois_casos_de_automacao():

@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoEvento,
     AtivoFuncao,
     AtivoHospedagem,
 )
@@ -26,6 +25,7 @@ from app.banco.tabelas_vocabulario import (
 )
 from app.casos_de_uso import achar_ou_cadastrar_pessoa, edicao_de_ativo
 from app.casos_de_uso.edicao_de_ativo import (
+    anotar_desativacao,
     carimbar,
     conferir_versao,
     para_editar,
@@ -390,20 +390,6 @@ def desativar(
     quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA["situacao"]], autor.id)
     quebrar_selo_dos_dependentes(sessao, a, autor.id)
     carimbar(a)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="desativado",
-            texto=" ".join(
-                [
-                    f"Ativo descontinuado por {autor.nome}.",
-                    *([f"Motivo: {motivo}."] if motivo else []),
-                    *([f"Substituído por {substituto.nome}."] if substituto else []),
-                ]
-            ),
-            dados={"motivo": motivo, "substituido_por": str(substituto.id) if substituto else None},
-            por=autor.id,
-        )
-    )
+    anotar_desativacao(sessao, a, autor, motivo=motivo, substituto=substituto)
     sessao.flush()
     return montar_ficha(sessao, a, autor)

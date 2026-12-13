@@ -158,6 +158,7 @@ def test_identificador_compartilhado_e_rejeitado(cliente, csrf, area, sessao):
 
 
 def test_identificador_de_um_ativo_so_resolve(cliente, csrf, area, sessao):
+    # CA-255: a varredura continua sugerindo a s4 pelo caminho de sempre.
     a = _ativo(cliente, csrf, area)
     sessao.add(
         AtivoIdentificador(

@@ -71,9 +71,8 @@ PERGUNTAS_DE_PRODUTO = ("produto",)
 #: As três de antes. Seguem nos registros e nos pedidos gravados; as três "sim" valem "sim".
 PERGUNTAS_DE_PRODUTO_ANTIGAS = ("po", "backlog", "metrica")
 
-#: Daily de 19/11/2026: o inventário só recebe ativo em produção. Implantação e substituição seguem
-#: valendo para quem já as tem (sem migração de dados), mas não entram mais pelo registro.
-SITUACOES_DO_REGISTRO = frozenset({"em-uso"})
+#: O status que o modal de registro pergunta. "A confirmar" fica fora: é falta de resposta.
+SITUACOES_DO_REGISTRO = frozenset({"em-uso", "implementacao", "substituicao", "desativado"})
 
 #: Rodam numa plataforma informada no registro: a escolha liga ao ativo dela.
 NATUREZAS_COM_FERRAMENTA = frozenset({"automacao", "dados"})

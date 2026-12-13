@@ -555,7 +555,7 @@ def test_alterar_o_principal_derruba_o_modulo(cliente, csrf, area):
 def _com_divergencia(cliente, csrf, area):
     """Criticidade Alta com tolerância de uma semana."""
     a = _sem_divergencia(cliente, csrf, area)
-    return _paisagem(cliente, csrf, a, criticidade="Alta", tolerancia="1 semana")
+    return _paisagem(cliente, csrf, a, criticidade="Alta", tolerancia="Até 1 semana")
 
 
 def test_f5_divergencia_aberta_bloqueia_com_409(cliente, csrf, area):
@@ -626,16 +626,16 @@ def test_resolver_o_que_nao_esta_aberto_e_409(cliente, csrf, area):
 def test_divergencia_reabre_quando_os_dados_mudam(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
-    f2 = _paisagem(cliente, csrf, f, tolerancia="1 mês")
+    f2 = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")
     assert [d["id"] for d in f2["divergencias"]] == ["crit-tol"]
-    assert f2["divergencias"][0]["assinatura"] == "Alta|1 mês"
+    assert f2["divergencias"][0]["assinatura"] == "Alta|Mais de 1 semana"
 
 
 def test_divergencia_nova_derruba_selo_aprovado(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
     _aprovar(cliente, csrf, f)
-    selo = _paisagem(cliente, csrf, f, tolerancia="1 mês")["selo"]
+    selo = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")["selo"]
     assert any("Divergência entre fontes em aberto" in m for m in selo["motivos"])
 
 
@@ -648,7 +648,7 @@ def test_corrigir_campo_some_com_a_divergencia_e_entra_no_historico(cliente, csr
     )
     assert r.status_code == 200, r.text
     assert r.json()["divergencias"] == []
-    assert r.json()["paisagem"]["tolerancia"] == "Até 4 h úteis"
+    assert r.json()["paisagem"]["tolerancia"] == "Até 4 horas"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{f['id']}/historico").json()]
     assert any("Divergência corrigida" in t for t in textos)
 
@@ -657,7 +657,7 @@ def test_corrigir_depois_de_aprovar_derruba_o_selo(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
     _aprovar(cliente, csrf, f)
-    f2 = _paisagem(cliente, csrf, f, tolerancia="1 mês")
+    f2 = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")
     r = cliente.post(
         f"/api/ativos/{f['id']}/divergencias/crit-tol/correcao",
         json={"opcao": "tolerancia"},

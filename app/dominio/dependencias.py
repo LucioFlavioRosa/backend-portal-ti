@@ -39,6 +39,20 @@ GRAUS = frozenset({"para", "degrada"})
 FLUXOS = frozenset({"negocio", "identidade", "logs", "arquivos"})
 SITUACOES = frozenset({"ativa", "planejada"})
 SENTIDOS = frozenset({"recebe", "envia"})
+#: Como a ligação de dados integra, na ordem do modal de registro (protótipo HTML).
+MEIOS = (
+    "API / webservice",
+    "Arquivo automático (SFTP, pasta, CSV)",
+    "Banco a banco (PROC, DB link, JDBC, view)",
+    "Middleware ou barramento (CPI, PI, APIM, ESB)",
+    "Conector nativo do produto",
+    "Agente instalado",
+    "Manual",
+)
+#: Com que frequência os dados passam, na ordem do modal de registro (protótipo HTML).
+FREQUENCIAS = ("Tempo real", "A cada hora", "Diário", "Semanal", "Mensal", "Sob demanda")
+MEIO_FORA_DA_LISTA = "Escolha como ele integra entre as opções da lista."
+FREQUENCIA_FORA_DA_LISTA = "Escolha a frequência entre as opções da lista."
 
 
 @dataclass(frozen=True)
@@ -163,13 +177,28 @@ def conferir_ligacao(  # noqa: PLR0913
     fluxo: str | None,
     situacao: str,
     sentido_externo: str | None,
+    meio: str | None = None,
+    frequencia: str | None = None,
 ) -> None:
+    """Confere uma ligação antes de gravar (tipo, pontas, sentido, meio, frequência).
+
+    Args:
+        ativo: o id do ativo da ficha; a ligação precisa envolvê-lo.
+        meio: como integra; nulo é "não informado", e fora de `MEIOS` é recusado.
+        frequencia: nulo é "não informada", e fora de `FREQUENCIAS` é recusada.
+    Raises:
+        RegraViolada: qualquer valor fora da lista ou pontas que não fecham.
+    """
     if tipo not in TIPOS:
         raise RegraViolada("Escolha um tipo de dependência da lista.")
     if situacao not in SITUACOES:
         raise RegraViolada("A situação da dependência é ativa ou planejada.")
     if fluxo is not None and fluxo not in FLUXOS:
         raise RegraViolada("Escolha um tipo de fluxo da lista.")
+    if meio is not None and meio not in MEIOS:
+        raise RegraViolada(MEIO_FORA_DA_LISTA)
+    if frequencia is not None and frequencia not in FREQUENCIAS:
+        raise RegraViolada(FREQUENCIA_FORA_DA_LISTA)
     if grau is not None and (tipo != "para" or grau not in GRAUS):
         raise RegraViolada("O grau é para ou degrada, e só vale para o que para junto.")
     if bool(destino) == bool((destino_externo or "").strip()):
