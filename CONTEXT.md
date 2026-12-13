@@ -274,23 +274,21 @@ O Business Partner que atende a área do ativo: um N2 do grupo dos Business Part
 se aplicar, e a ficha marca isso.
 
 **Owner do ativo**:
-O responsável técnico ou de negócio do ativo que tem conta ligada no portal. Edita
-aquele ativo e registra ativos novos. Não é perfil concedido: vem dos responsáveis.
-Responsável sem conta não é owner, e a ligação é pela conta, nunca pelo nome.
-_Evite_: dono (para a pessoa), owner do N2
-
-**Owner (do registro)**:
-A pessoa que o modal de registro pede no campo "Owner" (`ativo.owner_id`), como no protótipo
-HTML. É um dado do ativo e não dá permissão: quem edita continua sendo o Owner do ativo, pelos
-responsáveis. O nome repete o de cima até a P100 decidir.
+O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do ativo
+(`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Edita aquele ativo. Quem
+registra escolhe o Owner na lista de Owners; depois, só o superusuário troca. Owner sem
+conta, ou cuja conta perdeu o perfil, não edita: o ativo fica com o superusuário. A ligação
+é pela conta, nunca pelo nome (P106).
+_Evite_: dono (para a pessoa), owner do N2, Owner do registro (é o mesmo campo)
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
-ponto focal da TI para cadastro, acessos e segurança.
+ponto focal da TI para cadastro, acessos e segurança. É informação: não dá edição. Aprova
+o selo dentro da TI (P107).
 
 **Responsável de negócio**:
 Quem responde pelo ativo do lado da área que usa: define criticidade, funções e
-tolerância à parada.
+tolerância à parada. É informação: não dá edição. Aprova o selo fora da TI (P107).
 
 **Família do produto**:
 O nome que agrupa as instâncias e versões do mesmo produto ("SAP S/4 HANA"), dito por quem
@@ -314,8 +312,9 @@ Quem responde por ativos. Pode nunca entrar no portal; quando entra, fica ligada
 _Evite_: colaborador
 
 **Perfil**:
-O conjunto de bandeiras concedido a um usuário: **superusuário** (vê e edita tudo,
-inclusive acessos e perfis) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
+O conjunto de bandeiras concedido a um usuário pelo superusuário: **superusuário** (vê e
+edita tudo, inclusive acessos e perfis), **Owner** (registra ativos e edita aqueles de que
+é o Owner) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
 (leitura, responsável, gestor de torre, levantamento, arquitetura, catálogo,
 plataforma) estão inativos.
 _Evite_: papel (na fala), role
@@ -326,7 +325,7 @@ _Evite_: role, flag
 
 **Escopo**:
 As torres em que um usuário podia escrever. Guardado, sem uso: quem escreve num ativo é
-o owner dele ou o superusuário.
+o Owner dele ou o superusuário.
 _Evite_: alcance
 
 **Substituir** (nas dependências):

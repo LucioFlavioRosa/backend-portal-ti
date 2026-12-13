@@ -35,8 +35,9 @@ Entrada recusada antes da rota, em qualquer rota (teste adversarial de 03/12/202
 
 A coluna "Quem" usa os perfis de `PERFIS-E-PERMISSOES.md`: `le` = qualquer perfil
 (`le_inventario`, o comum já tem); uma bandeira = só o superusuário (é ele quem tem as
-outras); **edição** = superusuário ou owner **daquele** ativo (responsável técnico ou de
-negócio com conta ligada); **owner** = superusuário ou owner de **algum** ativo. A
+outras); **edição** = superusuário ou o Owner **daquele** ativo (a conta com o perfil Owner
+cuja pessoa está em `owner_id`; os responsáveis não dão edição, P106); **owner** =
+superusuário ou perfil Owner (bandeira `registra_ativo`). A
 escrita sempre confere no servidor; se a permissão não puder ser calculada, nega.
 
 ## Plataforma (reaproveitado)
@@ -48,7 +49,9 @@ escrita sempre confere no servidor; se a permissão não puder ser calculada, ne
 | GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
 | POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF e invalida no servidor todo cookie da pessoa emitido até agora (`usuario.sessoes_validas_desde`, 0037) |
 | GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
-| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional. No `PUT /api/acessos/{id}`, mais de 50 `torres` é 422 "Escolha até 50 torres." (P78) |
+| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional. No `PUT /api/acessos/{id}`, mais de 50 `torres` é 422 "Escolha até 50 torres." (P78). **OWN-1:** `GET /api/acessos/papeis` traz o perfil `owner` ("Owner", 0047) e o `PUT` o aceita em `papel`; dar um perfil com `edita_ficha_propria` (Owner ou Superusuário) liga a conta a uma pessoa (a do mesmo e-mail, ou uma nova), para ela entrar na lista de Owners; e-mail numa pessoa ligada a outra conta é 409 |
+| GET | `/api/acessos/sugestoes-de-owner` | `administra_acessos` | **OWN-1 (P106):** "Quem pode virar Owner". `[{usuario_id, nome, email, perfil, ativos: [{id, nome, como}]}]`: contas ativas cuja pessoa é responsável técnica, de negócio ou Owner do registro de algum ativo e que não têm perfil com `edita_ficha_propria` (nem Owner nem Superusuário). `perfil` é o código do perfil de hoje (nulo sem perfil). `como` é `owner_do_registro`, `tecnico` ou `negocio`; um ativo aparece uma vez por conta, com o primeiro nessa ordem. Contas por nome; ativos por nome. Outro perfil: 403 "Seu perfil não administra acessos." |
+| PUT | `/api/acessos/{id}/ativos-do-owner` | `administra_acessos` | **OWN-1:** `{ativo_ids: [uuid]}` (1 a 500; repetidos contam uma vez) → 204. Grava em cada ativo `owner_id` = a pessoa ligada à conta (a do mesmo e-mail, ou uma nova), sobe a `versao` e grava o evento `owner_atribuido` ("<pessoa> passou a ser o Owner do ativo, por <quem>."); o ativo que já é dela fica como está, sem evento. Trocar um Owner que existia quebra o selo ("Owner alterado"). Conta inexistente: 404 "Usuário não encontrado."; ativo inexistente: 404 "Registro não encontrado." e nada grava; conta desativada ou sem perfil Owner/Superusuário: 422 "Esta conta ainda não tem o perfil Owner. Dê o perfil Owner antes de torná-la Owner de ativos." |
 | GET | `/api/acessos/diretorio?q=` | `administra_acessos` | membros do grupo do Entra ID que ainda não entram no portal: `[{oid, nome, email, pessoa_id, usuario_id, tem_acesso}]`. 503 com a frase se o grupo não estiver configurado (`ENTRA_GRUPO_ID`) ou a Graph não responder |
 | POST | `/api/acessos/do-diretorio` | `administra_acessos` | `{oid}`: cria o usuário de quem é do grupo e ainda não entrou, sem papel, e devolve `{usuario_id}` (201) para seguir com `PUT /api/acessos/{id}`. O primeiro login o acha pelo `oid`. 404 se o `oid` não for do grupo; 409 se o e-mail já for de outra conta |
 | GET | `/api/diretorio/membros?q=` | `administra_dicionarios` | os mesmos membros, todos, para o cadastro de pessoas |
@@ -91,6 +94,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. O grupo dos BPs não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
+| GET | `/api/pessoas/owners` | owner | **OWN-1 (P106):** a lista de Owners do registro e da troca do Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas com perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome. Conta sem pessoa ligada não aparece. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
 | GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia |
 
 ## Registro (o assistente de 6 passos)
@@ -161,8 +165,8 @@ Ajustes pós-teste, PR B (REGRAS §2, §3, §6.1.1 e §13.2):
 
 Rodada AL, AL-2 (REGRAS §1.1, §5.1, §5.3 e §12.1): `PATCH /api/ativos/{id}/paisagem` aceita e
 a ficha devolve em `paisagem` os dados do modal: `familia`, `natureza_declarada`,
-`lider_da_torre_id` (e `lider_da_torre_nome`), `owner_id` (e `owner_nome`; `owner_informado` por
-nome e e-mail, como o responsável), `bp_n2_id` (e `bp_nome`), `bp_nao_se_aplica`,
+`lider_da_torre_id` (e `lider_da_torre_nome`), `owner_id` (e `owner_nome`; **OWN-1:** só da lista
+de Owners e só o superusuário troca, abaixo), `bp_n2_id` (e `bp_nome`), `bp_nao_se_aplica`,
 `responsavel_negocio_nao_se_aplica`, `acesso_canal` (`servicenow` ou `outros`; outro valor é
 422), `acesso_outro_canal` e `tecnologias_texto`. Mandar a pessoa (ou o BP) limpa a marca "não se
 aplica", e mandar a marca limpa a pessoa; as duas no mesmo pedido são 422. Líder de outra torre ou
@@ -218,6 +222,17 @@ O servidor:
 
 Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 
+**OWN-1 (13/12/2026, P106):** registra quem tem `registra_ativo` (superusuário e perfil Owner);
+o comum recebe 403 "Registra ativo novo quem tem o perfil Owner, ou um superusuário. Peça o
+perfil Owner a um superusuário.". `owner_id` é obrigatório (ausente: 422 "Escolha o owner do
+ativo.") e precisa ser uma pessoa de `GET /api/pessoas/owners` (senão 422 "Escolha o Owner entre
+os usuários com perfil Owner."). `owner_informado` deixa de valer: mandado, é 422 "O Owner não se
+informa por nome e e-mail: escolha-o na lista de usuários com perfil Owner. Quem ainda não está
+nela pede o perfil a um superusuário.". Quem registra não vira responsável técnico nem Owner: o
+técnico só é gravado se vier no corpo. A paisagem, as respostas e as ligações do corpo são
+gravadas por quem registra mesmo quando o Owner escolhido é outro; a ficha devolvida traz
+`permissoes.editar_ficha` de quem registrou (falso se não é superusuário nem o Owner).
+
 ## Ativos e ficha
 
 | Método | Rota | Quem | O que faz |
@@ -235,9 +250,18 @@ Recusa com 409 o nome duplicado e com 422 a tecnologia sem `instancia_propria`.
 | POST | `/api/ativos/{id}/documentacao` | edição | **DOC-1 (13/12/2026, P103):** `{url, versao_atual}` cria a versão seguinte da documentação (i10) como `link`. `versao_atual` é o `numero` da versão atual que a tela mostra (0 sem nenhuma); desatualizado, ou outra versão gravada com o mesmo número ao mesmo tempo, é 409 "A documentação mudou enquanto você editava. Recarregue a ficha e tente de novo." Link fora de http(s), acima de 2048 caracteres ou com usuário e senha é 422. Devolve 201 com `{atual, anteriores}` (o mesmo `documentacao` da ficha) e grava o evento `documentacao` no histórico |
 | POST | `/api/ativos/{id}/documentacao/arquivo` | edição | **DOC-1:** `multipart` com `arquivo` e `versao_atual`. Guarda o arquivo no Blob como evidência da i10 (tipos, tamanho e conferência dos bytes da evidência: 422; corpo acima do teto do upload: 413) e cria a versão seguinte como `arquivo`. Depois do envio, o ativo é travado e a permissão (403), a i10 e o número (409) são conferidos de novo, antes de gravar a evidência; qualquer recusa depois do envio apaga o arquivo do Blob. Devolve 201 com `{atual, anteriores}`. Grava só o evento `documentacao`, sem o "Evidência anexada". O download é o da evidência |
 
-**edição** é superusuário ou owner daquele ativo (`politica.pode_editar_ficha`). Responsável
-sem conta (nome em texto) não dá permissão a ninguém, e a ligação é pela conta, nunca pelo
-nome: um homônimo não é owner.
+**edição** é superusuário ou o Owner daquele ativo (`politica.pode_editar_ficha`): a conta
+com o perfil Owner ligada à pessoa de `owner_id`. Owner sem conta não dá permissão a
+ninguém, os responsáveis técnico e de negócio não dão edição, e a ligação é pela conta,
+nunca pelo nome: um homônimo não é Owner. A recusa é 403 "Só o Owner deste ativo, ou um
+superusuário, altera esta ficha. Peça a um deles.".
+
+**OWN-1 no `PATCH .../paisagem`:** mandar um `owner_id` diferente do gravado exige o
+superusuário (outro: 403 "Só um superusuário troca o Owner do ativo. Peça a um
+superusuário."); o mesmo `owner_id` reenviado não é troca. O Owner novo precisa estar na lista
+de Owners (fora dela, ou nulo: 422 "Escolha o Owner entre os usuários com perfil Owner.").
+`owner_informado` é 422 com a frase do registro. Técnico e negócio continuam editáveis por quem
+edita a ficha.
 
 ## Classificação, fila e reclassificação
 
@@ -419,7 +443,14 @@ antigo deixava. Quem é owner de um ativo continua podendo nas rotas daquele ati
 `GET /api/identificadores/tipos` passa de `mantem_identificadores` (Arquitetura e
 Plataforma) a owner: o owner precisa dos tipos para cadastrar identificadores no próprio
 ativo; o comum continua sem acesso. Na ficha, `permissoes.*` vem todo `false` para quem não edita, e `/api/eu` traz
-`bandeiras.registra_ativo` calculado (owner de algum ativo ou superusuário).
+`bandeiras.registra_ativo`.
+
+**OWN-1 (P106) troca esta tabela:** "owner" passa a ser o perfil Owner, e não mais o
+responsável com conta. `bandeiras.registra_ativo` do `/api/eu` é a bandeira do perfil (Owner
+e Superusuário), sem olhar ativos; o comum que é responsável de algum ativo deixa de
+registrar, de ver as sugestões de pessoa e os tipos de identificador, e de editar o ativo
+(403 "Só o Owner deste ativo..."). `permissoes.editar_ficha` e `definir_responsaveis` seguem a
+regra da edição acima.
 
 ## Inventário de Agentes de IA
 

@@ -23,10 +23,13 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
    quebra do selo e explicação do funil saem como campos estruturados mais um
    texto simples. Quem estiliza (negrito, fonte da evidência) é o front. O
    protótipo monta HTML nessas frases; o back não.
-7. **Quem altera um ativo é o owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
-   §2). Owner é o responsável técnico ou de negócio com conta ligada; o comum só lê. O
-   owner escolhe para o próprio ativo entradas que já existem; criar ou editar o que é
-   global (vocabulários, catálogo, radar, organização) é do superusuário.
+7. **Quem altera um ativo é o Owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
+   §2, P106). O Owner do ativo é o usuário com o perfil Owner, concedido pelo
+   superusuário, que está no campo Owner do ativo (`owner_id`, pela conta ligada à
+   pessoa). Os responsáveis técnico e de negócio são informação e não dão edição; o comum
+   só lê. O Owner escolhe para o próprio ativo entradas que já existem; criar ou editar o
+   que é global (vocabulários, catálogo, radar, organização) e trocar o Owner é do
+   superusuário.
 
 O registro em fluxo único (`registro-unico/`) troca a **forma** de registrar, não as regras
 desta página: onde o pacote dele discordar daqui, vale o que está aqui e no código, e a
@@ -61,16 +64,18 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
 | Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
-| Owner | sempre: uma pessoa, pela lista ou por nome e e-mail | "Escolha o owner do ativo." |
+| Owner | sempre: uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas ativas com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner entre os usuários com perfil Owner."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
 | Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
 | Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
 | Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
 | Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
 
-Escolher e marcar "não se aplica" ao mesmo tempo → 422. O responsável técnico pode vir
-no registro; sem ele, é quem registra. Quem escolhe outra pessoa perde a edição da ficha,
-como em qualquer troca de responsável (P94). O link de acesso continua opcional. O tipo
+Escolher e marcar "não se aplica" ao mesmo tempo → 422. Registra só quem tem o perfil
+Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem registra não
+vira Owner nem responsável técnico: o técnico só é gravado se vier no corpo, e o Owner é o
+escolhido. Quem não é superusuário e escolhe outro Owner não edita o ativo depois do
+registro (P106; a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
 declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
 não mudam a classificação nem o Catálogo.
 
@@ -389,7 +394,7 @@ A dispensa devolve o **motivo**, em texto.
   (os tipos e o tamanho da evidência; o arquivo é uma evidência da i10). Cada envio é uma
   **versão** nova, numerada 1, 2, 3... por ativo; a de número mais alto é a atual, e
   atualizar pode trocar de link para arquivo e vice-versa. A versão não se altera nem se
-  apaga. Quem envia é quem edita a ficha (superusuário ou owner); quem lê o inventário vê e
+  apaga. Quem envia é quem edita a ficha (superusuário ou Owner do ativo); quem lê o inventário vê e
   baixa todas as versões. A nova versão leva o número da atual que a pessoa viu
   (`versao_atual`); se outra entrou antes, é 409. O registro aceita o link junto
   (`documentacao_link`, só com "Sim", versão 1); o arquivo sobe logo depois do registro. Na
@@ -758,7 +763,7 @@ refinamento de campos (16/11/2026), B4.
 
 Concluir a classificação de um ativo da fila:
 
-- é de quem edita o ativo (owner ou superusuário);
+- é de quem edita o ativo (Owner do ativo ou superusuário);
 - usa o mesmo assistente do registro, em modo "confirmar";
 - grava a natureza, a gestão e a triagem com origem `declarada`;
 - reaplica os derivados;
@@ -771,7 +776,7 @@ Concluir a classificação de um ativo da fila:
 
 ## 10. Reclassificação [`openReg('reclass')`]
 
-**Quem reclassifica:** quem edita o ativo (owner ou superusuário).
+**Quem reclassifica:** quem edita o ativo (Owner do ativo ou superusuário).
 A reclassificação refaz o registro com as respostas novas, calcula natureza,
 gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
@@ -895,7 +900,8 @@ ativo; vencida, **quebra o selo**.
 ### 12.1 Aprovar
 
 Pode aprovar o **aprovador** do ativo (§3), se tiver conta ligada, ou o
-superusuário. A aprovação é **recusada** quando:
+superusuário. Aprovar o selo continua com o responsável, que não edita a ficha por isso
+(P107). A aprovação é **recusada** quando:
 
 | Bloqueio | Mensagem |
 |---|---|
@@ -1097,7 +1103,7 @@ selo nem Avaliação, e não muda a `versao` do ativo.
 | `illumio_rotulo_app` | Illumio · rótulo de aplicação | 1 a 255 caracteres | `AEAGEA-PRD-DBW-BI` |
 | `outro` | Outro | 1 a 300 caracteres, com observação | — |
 
-- **Quem:** os de um ativo, quem edita aquele ativo (owner ou superusuário); o mapa de
+- **Quem:** os de um ativo, quem edita aquele ativo (Owner do ativo ou superusuário); o mapa de
   todos, só o superusuário. Quem não edita não vê nem sabe que existe: a ficha não traz a
   chave `identificadores`.
 - **Formato:** o valor, sem espaços nas pontas, tem de bater com o `formato` do tipo; senão,

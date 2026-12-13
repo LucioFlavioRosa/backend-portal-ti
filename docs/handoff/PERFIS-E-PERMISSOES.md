@@ -12,7 +12,7 @@ datas". Fechar essa falha é o principal ganho do back.
   de grupo. Usuário sem papel não entra (`acesso_log.resultado =
   'negado_sem_papel'`). Convidado externo tem prazo obrigatório.
 - **Bandeiras, não nomes:** `dominio/politica.py` lê as bandeiras do perfil e, para
-  o ativo, se a pessoa é owner dele.
+  o ativo, se a pessoa é o Owner dele.
 - **Cache de 5 minutos** da autorização, com as duas exceções de lá: prazo vale
   na hora, e revogação pela tela vale no ato.
 - **CSRF** por dupla submissão (`X-CSRF-Token`, obtido em `/api/eu`).
@@ -20,38 +20,46 @@ datas". Fechar essa falha é o principal ganho do back.
   **leitura** do inventário é aberta a todo perfil, porque o Impacto e o Mapa precisam
   do grafo inteiro.
 
-## 2. Perfis: superusuário, comum e owner (0039)
+## 2. Perfis: superusuário, Owner e comum (0039, 0047)
 
 | Quem | Como se chega | O que faz |
 |---|---|---|
-| **Superusuário** | concedido por outro superusuário; o primeiro vem de `SUPERUSUARIO_INICIAL_EMAIL` | vê e edita tudo: qualquer ativo, perguntas restritas, vocabulários, catálogo, radar, organização, acessos e perfis, importação da varredura |
+| **Superusuário** | concedido por outro superusuário; o primeiro vem de `SUPERUSUARIO_INICIAL_EMAIL` | vê e edita tudo: qualquer ativo, perguntas restritas, vocabulários, catálogo, radar, organização, acessos e perfis, importação da varredura; troca o Owner de qualquer ativo |
+| **Owner** (0047) | concedido pelo superusuário em Administração | registra ativos novos e edita os ativos de que é o Owner |
 | **Comum** | concedido; quem é do grupo do Entra (e não é externo) entra como Comum | só lê |
-| **Owner** (não é perfil) | ser responsável técnico ou de negócio de um ativo **e** ter conta ligada (`pessoa.usuario_id`) | edita aquele ativo e registra ativos novos |
 
-- **Owner é automático.** Não há tabela de owners nem perfil concedido: vem dos dois
-  campos de responsável do ativo (no máximo dois owners por ativo). A ligação é pela
-  conta, nunca pelo nome: responsável sem conta (nome em texto) não dá permissão, e um
-  homônimo não é owner. Ser responsável nunca dá administração nem perfis.
-- **Trocar os responsáveis** fica no histórico do ativo (quem, quando, antes e depois),
-  pela trilha da 0011.
-- **Quem registra** um ativo vira o responsável técnico (a pessoa do mesmo e-mail, ou uma
-  nova ligada à conta), e portanto owner. Registra o superusuário ou quem já é owner de
-  algum ativo.
+- **Owner do ativo (P106).** É o usuário com o perfil Owner (bandeira
+  `edita_ficha_propria`; o superusuário também a tem) cuja pessoa está no campo Owner do
+  ativo (`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Um Owner por ativo. A
+  ligação é pela conta, nunca pelo nome: Owner sem conta não dá permissão, e um homônimo
+  não é Owner. Quem perde o perfil perde a edição; o ativo mantém o `owner_id` e fica com
+  o superusuário até ele trocar. Não há tabela de owners: o perfil mais o campo bastam.
+- **Responsáveis técnico e de negócio** são informação e não dão edição. Trocá-los fica no
+  histórico do ativo (quem, quando, antes e depois), pela trilha da 0011.
+- **Quem registra** (o superusuário e o perfil Owner, bandeira `registra_ativo`) escolhe o
+  Owner na lista de Owners (`GET /api/pessoas/owners`) e não vira Owner nem responsável
+  técnico. Depois do registro, só o superusuário troca o Owner.
+- **Transição.** Nada muda sozinho nos ativos que já existem. Em Administração, a lista
+  "Quem pode virar Owner" (`GET /api/acessos/sugestoes-de-owner`) mostra quem tem conta, é
+  técnico, negócio ou Owner do registro de algum ativo e ainda não tem o perfil; o
+  superusuário dá o perfil (`PUT /api/acessos/{id}`) e o torna Owner dos ativos que marcar
+  (`PUT /api/acessos/{id}/ativos-do-owner`). Dar um perfil com a bandeira do Owner liga a
+  conta a uma pessoa (pelo e-mail, ou cadastrando), para ela aparecer na lista de Owners.
 - **Perguntas restritas:** só o superusuário (as 9 de `destino = 'restrita'`).
-- **Selo:** aprova o owner que é o aprovador daquele ativo (o técnico dentro da TI, o de
-  negócio fora dela) ou o superusuário.
+- **Selo:** aprova o responsável com conta que é o aprovador daquele ativo (o técnico
+  dentro da TI, o de negócio fora dela) ou o superusuário. Aprovar não dá edição (P107).
 - **Na dúvida, nega:** toda rota de escrita confere no servidor; sem perfil, conta
-  desativada ou ativo sem responsável com conta, só o superusuário altera.
+  desativada ou ativo sem Owner com o perfil, só o superusuário altera.
 
 ### 2.1 Escolher para o ativo × criar ou editar o que é global
 
-O owner **escolhe**, para o próprio ativo, entradas que já existem (funções de negócio do
+O Owner **escolhe**, para o próprio ativo, entradas que já existem (funções de negócio do
 catálogo, tecnologias, torre, N2, pessoas). **Criar ou editar** a entrada global é só do
 superusuário. O comum só lê.
 
-| Escolher para o ativo (superusuário ou owner daquele ativo) | Criar ou editar global (só superusuário) |
+| Escolher para o ativo (superusuário ou o Owner daquele ativo) | Criar ou editar global (só superusuário) |
 |---|---|
-| `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, pessoas, pessoas do diretório |
+| `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados (o Owner, só o superusuário troca) | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, pessoas, pessoas do diretório |
 | `PUT /ativos/{id}/funcoes`, `/hospedagem`, `/tecnologias` (ligar), `/dependencias`, `/uso` | `POST`/`PATCH`/`DELETE /tecnologias`, pré-checagem; `PUT /tecnologias/{tid}/radar` |
 | `PUT /ativos/{id}/respostas/{q}` (restrita: só superusuário), `POST .../evidencias` | `/acessos*`, `/acessos/papeis`, `/acessos/do-diretorio` |
 | `POST .../classificacao`, `POST .../reclassificacoes`, `POST .../desativacao` | `/importacoes-da-varredura*` |
@@ -60,14 +68,16 @@ superusuário. O comum só lê.
 | `GET`/`POST`/`DELETE .../identificadores` | |
 | `POST .../selo`: o aprovador do ativo ou superusuário | |
 
-O **registro** (`POST /ativos` e as pré-checagens `/registro/*`), as sugestões de pessoa e
-os tipos de identificador ficam com o superusuário e quem é owner de algum ativo. As leituras, com todos.
+O **registro** (`POST /ativos` e as pré-checagens `/registro/*`), as sugestões de pessoa, a
+lista de Owners e os tipos de identificador ficam com o superusuário e o perfil Owner
+(bandeira `registra_ativo`). As leituras, com todos.
 
 ## 3. As bandeiras de `papel`
 
-O superusuário tem todas; o comum, só `le_inventario`. O código ainda lê as bandeiras (a
-`administra_acessos` é a que diz "superusuário"); as de edição por ficha e por torre
-ficam na tabela sem uso, porque a edição do ativo vem do owner.
+O superusuário tem todas; o Owner, `le_inventario`, `registra_ativo` e
+`edita_ficha_propria`; o comum, só `le_inventario`. O código lê as bandeiras (a
+`administra_acessos` é a que diz "superusuário"; a `edita_ficha_propria` é a que deixa o
+Owner do ativo editá-lo); as de edição por torre e de qualquer ficha ficam na tabela sem uso.
 
 ## 4. Papéis antigos (0005 a 0036)
 
@@ -84,8 +94,9 @@ responsável com conta. Para voltar atrás: `scripts/reverter_0039.sql` (`docs/D
 
 Rota por rota, a permissão está na coluna "Quem" de `API.md`, conferida por
 `tests/test_permissoes_por_rota.py`: cada perfil chama todas as rotas, e cada rota de
-um ativo é chamada pelo superusuário, pelo owner técnico, pelo owner de negócio, pelo
-owner de outro ativo, pelo comum, pelo responsável sem conta e pelo homônimo.
+um ativo é chamada pelo superusuário, pelo Owner do ativo, pelo Owner de outro ativo,
+pelos responsáveis técnico e de negócio com conta, pelo Owner do registro sem o perfil,
+pelo comum, pelo Owner sem conta e pelo homônimo.
 
 ## 6. O primeiro superusuário e a recuperação
 
