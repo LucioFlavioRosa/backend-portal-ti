@@ -63,8 +63,7 @@ update funcao set nome = 'Planejamento da Operação (Esgoto)' where id = 'P061'
 -- funções voltam a pedir confirmação.
 update ativo set funcoes_confirmadas = false
  where funcoes_confirmadas
-   and id in (select ativo_id from ativo_funcao where funcao_id = 'P057')
-   and id not in (select ativo_id from ativo_funcao where funcao_id = 'P061');
+   and id in (select ativo_id from ativo_funcao where funcao_id = 'P057');
 insert into ativo_funcao (ativo_id, funcao_id)
   select ativo_id, 'P061' from ativo_funcao where funcao_id = 'P057'
 on conflict do nothing;

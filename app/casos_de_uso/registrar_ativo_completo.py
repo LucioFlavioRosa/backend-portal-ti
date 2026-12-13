@@ -80,6 +80,8 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
                 valor=r.valor, nao_sei=r.nao_sei, complemento=r.complemento, versao=0
             )
             gravar_resposta(sessao, a, r.pergunta_id, resposta, autor)
+            # Depois de gravar: o valor que não existe no catálogo fica com a frase de
+            # PUT /respostas (CA-204); o savepoint desfaz a gravação recusada aqui.
             conferir_opcao_do_registro(r.pergunta_id, valor)
         if dados.ligacoes or dados.sem_dados:
             ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]

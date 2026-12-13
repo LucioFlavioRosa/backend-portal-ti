@@ -108,7 +108,7 @@ def anotar_desativacao(
 ) -> None:
     """Grava no histórico o evento de desativação (descontinuado, desativado, retirado de uso).
 
-    O mesmo evento vale para quem desativa na ficha e para quem registra o ativo já desativado.
+    Sem motivo nem substituto, o texto diz só quem desativou.
 
     Args:
         motivo: o motivo já sem espaços nas pontas; nulo quando não foi dado.

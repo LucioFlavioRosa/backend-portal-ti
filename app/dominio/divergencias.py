@@ -323,11 +323,12 @@ def _uso_e_situacao(f: FatosDaFicha) -> Divergencia | None:
             f"mas a situação é {rotulo}."
         )
         # Descontinuar é pela desativação, com motivo e substituto: não é opção daqui.
+        em_transicao = _rotulo_de(f, "substituicao", "Em transição / descontinuação")
         opcoes = (
             OpcaoDeCorrecao(
                 "substituicao",
                 "campo",
-                f"Mudar a situação para “{_rotulo_de(f, 'substituicao', 'Em substituição')}”",
+                f"Mudar a situação para “{em_transicao}”",
                 {"situacao": "substituicao"},
             ),
         )

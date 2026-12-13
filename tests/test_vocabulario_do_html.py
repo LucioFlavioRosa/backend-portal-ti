@@ -196,8 +196,16 @@ def test_ca254_o_mapa_tem_115_funcoes_em_9_blocos(sessao):  # noqa: F811
     ]
 
 
-def test_ca254_quem_tinha_planejamento_fica_com_agua_e_esgoto_a_confirmar(conexao):  # noqa: F811
+@pytest.mark.parametrize("ja_tinha", [(), ("P061",)])
+def test_ca254_quem_tinha_planejamento_fica_com_agua_e_esgoto_a_confirmar(
+    conexao,  # noqa: F811
+    ja_tinha,
+):
     a = _ativo(conexao)
+    for f in ja_tinha:
+        conexao.execute(
+            text("insert into ativo_funcao (ativo_id, funcao_id) values (:a, :f)"), {"a": a, "f": f}
+        )
     conexao.execute(text("update ativo set funcoes_confirmadas = true where id = :a"), {"a": a})
     conexao.execute(
         text("insert into ativo_funcao (ativo_id, funcao_id) values (:a, 'P057')"), {"a": a}
@@ -355,3 +363,27 @@ def test_ca257_o_que_a_tela_oferecia_passa_ao_par_e_o_resto_vai_para_a_observaca
         ("Middleware ou barramento (CPI, PI, APIM, ESB)", "A cada hora", "fila X"),
         (None, None, "Frequência: Quinzenal · Como integra: Pombo-correio · obs"),
     ]
+
+
+def test_ca257_o_put_das_dependencias_tambem_recusa(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    a = apoio.registrar(cliente, csrf)
+    r = cliente.put(
+        f"/api/ativos/{a['id']}/dependencias",
+        json={
+            "versao": a["versao"],
+            "substituir": "dados",
+            "ligacoes": [
+                {
+                    "tipo": "dados",
+                    "origem_id": a["id"],
+                    "destino_externo": "ERP da matriz",
+                    "sentido_externo": "envia",
+                    "meio": "Pombo-correio",
+                }
+            ],
+        },
+        headers=csrf,
+    )
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == "Escolha como ele integra entre as opções da lista."

@@ -60,7 +60,9 @@ def conferir_opcao_do_registro(pergunta: str, valor: str | None) -> None:
     """
     opcoes = OPCOES_DO_REGISTRO.get(pergunta)
     if opcoes is not None and valor is not None and valor not in opcoes:
-        raise RegraViolada(FORA_DAS_OPCOES_DO_REGISTRO[pergunta])
+        raise RegraViolada(
+            FORA_DAS_OPCOES_DO_REGISTRO.get(pergunta, "Escolha uma das opções do registro.")
+        )
 
 
 @dataclass(frozen=True)
