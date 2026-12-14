@@ -22,31 +22,31 @@ def test_fichas_a_completar_por_torre_e_n2_sem_nome_de_pessoa(cliente, sessao):
     assert "responsavel" not in itens[0]
 
 
-def test_minhas_fichas_mostra_so_as_da_pessoa(cliente, sessao):
-    eu = apoio.usuario_com_papel(sessao, "comum")
+def test_minhas_fichas_mostra_so_as_de_que_a_pessoa_e_owner(cliente, sessao):
+    """O Owner é quem edita o ativo (P115): ser responsável técnico não põe a ficha na lista."""
+    eu = apoio.usuario_com_papel(sessao, "owner")
     minha = apoio.pessoa(sessao, usuario=eu)
     outra = apoio.pessoa(sessao)
     admin = apoio.entra_com_papel(cliente, sessao)
     area = apoio.area(sessao).id
+    dona = apoio.registrar(cliente, admin, area)
     tecnico = apoio.registrar(cliente, admin, area)
-    negocio = apoio.registrar(cliente, admin, area)
     de_outro = apoio.registrar(cliente, admin, area)
+    sessao.get(Ativo, dona["id"]).owner_id = minha.id
     sessao.get(Ativo, tecnico["id"]).responsavel_tecnico_id = minha.id
-    sessao.get(Ativo, negocio["id"]).responsavel_negocio_id = minha.id
-    sessao.get(Ativo, de_outro["id"]).responsavel_tecnico_id = outra.id
+    sessao.get(Ativo, de_outro["id"]).owner_id = outra.id
     sessao.flush()
     apoio.entra(cliente, eu)
     r = cliente.get("/api/inicio/minhas-fichas")
     assert r.status_code == 200, r.text
     fichas = {f["id"]: f for f in r.json()["fichas"]}
-    assert set(fichas) == {tecnico["id"], negocio["id"]}
-    assert fichas[tecnico["id"]]["papel"] == "Responsável técnico"
-    assert fichas[negocio["id"]]["papel"] == "Responsável de negócio"
-    assert 0 <= fichas[tecnico["id"]]["completude"] <= 100
+    assert set(fichas) == {dona["id"]}
+    assert fichas[dona["id"]]["papel"] == "Owner"
+    assert 0 <= fichas[dona["id"]]["completude"] <= 100
 
 
-def test_minhas_fichas_sem_pessoa_ligada_vem_vazia(cliente, sessao):
-    apoio.entra_com_papel(cliente, sessao, "comum")
+def test_minhas_fichas_sem_ativo_proprio_vem_vazia(cliente, sessao):
+    apoio.entra_com_papel(cliente, sessao, "owner")
     r = cliente.get("/api/inicio/minhas-fichas")
     assert r.status_code == 200
     assert r.json() == {"fichas": []}

@@ -503,6 +503,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 radar=pior_radar(a.natureza, hosp, para_regra),
                 responsavel_tecnico_id=a.responsavel_tecnico_id,
                 responsavel_negocio_id=a.responsavel_negocio_id,
+                owner_id=a.owner_id,
                 hospedagem_da_varredura=consultar_varredura.hospedagem_da_varredura(a),
                 sem_uso_90d=bool(usos.get(a.id) and usos[a.id].sem_uso_90d),
                 a_confirmar=(

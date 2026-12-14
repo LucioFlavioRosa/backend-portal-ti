@@ -191,7 +191,7 @@ ligações (`PUT /dependencias`, registro e leitura) ganham `dados`, separado de
 (até 1000 caracteres). A o2 guarda o complemento (a empresa terceira) em toda resposta que não é
 "Equipe interna da Aegea".
 
-Refinamento de campos, PR 7: `GET /api/inicio` devolve `fichas_a_completar[].grupo` ("Torre · N2") no lugar do nome do responsável. `GET /api/inicio/minhas-fichas` (`le_inventario`) → `{fichas: [{id, nome, papel, completude, pendencias}]}`, só as fichas da pessoa ligada ao usuário, fora do cache das telas.
+Refinamento de campos, PR 7: `GET /api/inicio` devolve `fichas_a_completar[].grupo` ("Torre · N2") no lugar do nome do responsável. `GET /api/inicio/minhas-fichas` → `{fichas: [{id, nome, papel, completude, pendencias}]}`, só as fichas de que a pessoa ligada ao usuário é Owner (`papel` = "Owner", P115), fora do cache das telas.
 
 Refinamento de campos, PR 6 (cartão de leitura): a ficha traz `plataforma` (`{id, nome, natureza}` da plataforma ligada pela ferramenta, ou nulo) e `partes` (módulos, extensões e partes de solução em uso que rodam dentro dele). A opção "Responsabilidade do fornecedor (SaaS)" só vem nas perguntas de quem roda no SaaS; fora dele, responder com ela é 422.
 
@@ -422,7 +422,7 @@ situações. As telas podem atrasar poucos segundos em relação a uma escrita
 
 | Método | Rota | O que devolve |
 |---|---|---|
-| GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique), mais indicadores, sinais e fichas a completar |
+| GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique), mais indicadores, sinais e fichas a completar. **P115 (14/12/2026):** o painel de pendências é do superusuário (a base inteira, com o cache das telas) e do perfil Owner (tudo contado só sobre os ativos de que ele é Owner, sem os sinais da base inteira `funcoes_sem_sistema` e `fila_classificacao`, fora do cache); o comum leva 403 "As pendências são do Owner e do superusuário. Peça o perfil Owner a um superusuário.". `/api/inicio/minhas-fichas` segue a mesma regra de acesso |
 | GET | `/api/capabilities` | blocos → funções, com `ativos[]` e a contagem; `?impacto=<id>` acrescenta `estado` |
 | GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado` |
 | GET | `/api/tech-for-tech/onde-roda` | por hospedagem, confirmado × proposto |
