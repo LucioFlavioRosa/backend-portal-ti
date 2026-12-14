@@ -93,7 +93,10 @@ class Usuario(Tabela):
     )
     #: Falso e sem linha em `usuario_escopo` não alcança nenhuma torre.
     acesso_irrestrito: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Acesso externo dado à mão, pela tela, com prazo.
     externo: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Convidado B2B pelo token do Entra; só o login o escreve (`aplicar_perfil_do_grupo`).
+    convidado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     acesso_expira_em: Mapped[date | None] = mapped_column(Date, nullable=True)
     papel_concedido_por: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("usuario.id"), nullable=True
