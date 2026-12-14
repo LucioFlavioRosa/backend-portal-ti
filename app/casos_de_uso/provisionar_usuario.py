@@ -16,7 +16,7 @@ lê, no primeiro login. Vale também para quem foi
 pré-cadastrado sem papel; nunca troca um papel já concedido nem reativa conta
 desativada. A data da concessão fica em `papel_concedido_em`, e o login, em `acesso_log`.
 
-Com `PERFIS_PELO_ENTRA` ligado (etapa GRP), o perfil vem dos grupos do Entra a cada login
+Com `PERFIS_PELO_ENTRA` ligado, o perfil vem dos grupos do Entra a cada login
 (`aplicar_perfil_do_grupo`), e as duas regras acima não agem.
 """
 
@@ -41,7 +41,7 @@ from app.casos_de_uso import aplicar_perfil_do_grupo
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
 from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
-from app.dominio.perfil_pelo_grupo import PerfilDoGrupo
+from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 
 #: De quanto em quanto tempo `ultimo_acesso_em` é atualizado.
 #:
@@ -69,7 +69,7 @@ def provisionar(
     membro_do_grupo: bool = False,
     externo: bool = False,
     superusuario_inicial_email: str | None = None,
-    perfil_do_grupo: PerfilDoGrupo | None = None,
+    pelo_grupo: LoginPeloGrupo | None = None,
 ) -> UsuarioAtual:
     """Encontra o usuário pelo `oid` do diretório, ou o cria.
 
@@ -80,8 +80,10 @@ def provisionar(
     desenvolvimento — sem ele, subir o ambiente local daria uma tela vazia. No
     SSO real ele fica nulo e a concessão é um ato explícito de alguém.
 
-    `perfil_do_grupo` vem com `PERFIS_PELO_ENTRA` ligado: o grupo decide o perfil a cada
-    login, e `membro_do_grupo` e `superusuario_inicial_email` não agem.
+    `pelo_grupo` vem com `PERFIS_PELO_ENTRA` ligado: o grupo decide o perfil a cada login, e
+    `membro_do_grupo` e `superusuario_inicial_email` não agem. Na conta que já existe, o
+    perfil do grupo vem antes de qualquer escrita na linha: a função do banco espera o
+    cadeado dos administradores, e esperar com a linha presa cria deadlock.
     """
     registro = sessao.scalar(
         select(Usuario).where(Usuario.entra_object_id == entra_object_id)
@@ -113,7 +115,11 @@ def provisionar(
             registro.papel_concedido_em = agora
         sessao.add(registro)
         sessao.flush()
+        if pelo_grupo is not None:
+            aplicar_perfil_do_grupo.aplicar(sessao, registro, pelo_grupo)
     else:
+        if pelo_grupo is not None:
+            aplicar_perfil_do_grupo.aplicar(sessao, registro, pelo_grupo)
         # Só escreve o que mudou — do contrário toda leitura vira UPDATE.
         if registro.email != email:
             _trocar_email(sessao, registro, email)
@@ -132,11 +138,8 @@ def provisionar(
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
 
-    if perfil_do_grupo is not None:
-        # Modo ligado (etapa GRP): o grupo decide a cada login, e o superusuário inicial
-        # deixa de valer, porque ele vem do grupo (A4).
-        aplicar_perfil_do_grupo.aplicar(sessao, registro, perfil_do_grupo)
-    else:
+    if pelo_grupo is None:
+        # Com o modo ligado, o superusuário inicial deixa de valer: ele vem do grupo.
         _conceder_pelo_modo_antigo(
             sessao, registro, membro_do_grupo, externo, superusuario_inicial_email
         )

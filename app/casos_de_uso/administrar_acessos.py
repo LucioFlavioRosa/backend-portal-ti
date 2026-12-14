@@ -42,7 +42,12 @@ from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
-from app.dominio.perfil_pelo_grupo import exigir_concessao_pelo_portal
+from app.dominio.perfil_pelo_grupo import (
+    GruposDosPerfis,
+    OrigemDoPerfil,
+    exigir_concessao_manual,
+    origem_do_perfil,
+)
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
 
@@ -69,11 +74,6 @@ class Concessao:
     versao_vista: datetime | None = field(kw_only=True)
 
 
-#: De onde vem o perfil de cada linha da tela de Acessos (etapa GRP).
-ORIGEM_GRUPO = "grupo"
-ORIGEM_PORTAL = "portal"
-
-
 @dataclass(frozen=True, slots=True)
 class LinhaDeAcesso:
     """Uma pessoa, na tela de administração."""
@@ -89,10 +89,12 @@ class LinhaDeAcesso:
     torres: tuple[str, ...]
     concedido_por: str | None
     concedido_em: str | None
-    #: `grupo` quando o perfil vem do grupo do Entra; `portal` quando é concedido pela tela.
-    origem_do_perfil: str = ORIGEM_PORTAL
+    #: `grupo` quando o perfil veio do grupo do Entra; `portal` quando foi dado pela tela.
+    origem_do_perfil: OrigemDoPerfil = OrigemDoPerfil.PORTAL
     #: O grupo do Entra de onde o perfil veio, pelo nome do perfil (Superusuário, Owner, Comum).
     grupo_do_perfil: str | None = None
+    #: Convidado B2B pelo token do Entra.
+    convidado: bool = False
 
 
 def exigir_administrador(usuario: UsuarioAtual) -> None:
@@ -101,13 +103,13 @@ def exigir_administrador(usuario: UsuarioAtual) -> None:
 
 
 def listar(
-    sessao: Session, *, solicitante: UsuarioAtual, perfis_pelo_entra: bool = False
+    sessao: Session, *, solicitante: UsuarioAtual, modo: GruposDosPerfis | None = None
 ) -> list[LinhaDeAcesso]:
     """Lista todas as pessoas, o que cada uma alcança e de onde vem o perfil (grupo ou portal).
 
     Args:
-        perfis_pelo_entra: o modo da etapa GRP. Ligado, o perfil vem do grupo, menos o do
-            externo do fluxo manual, que vem do portal.
+        modo: o perfil pelo grupo, ou nulo com o modo desligado. Ligado, o perfil sem autor
+            de concessão veio do grupo; o dado à mão (legado ou externo) vem do portal.
     """
     exigir_administrador(solicitante)
 
@@ -127,6 +129,12 @@ def listar(
         )
 
     pessoas = sessao.scalars(select(Usuario).order_by(Usuario.nome)).all()
+    origens = {
+        pessoa.id: origem_do_perfil(
+            modo_ligado=modo is not None, concedido_por=pessoa.papel_concedido_por
+        )
+        for pessoa in pessoas
+    }
     return [
         LinhaDeAcesso(
             id=pessoa.id,
@@ -144,14 +152,13 @@ def listar(
                 if pessoa.papel_concedido_em
                 else None
             ),
-            origem_do_perfil=(
-                ORIGEM_GRUPO if perfis_pelo_entra and not pessoa.externo else ORIGEM_PORTAL
-            ),
+            origem_do_perfil=origens[pessoa.id],
             grupo_do_perfil=(
                 nomes_dos_papeis.get(pessoa.papel_id)
-                if perfis_pelo_entra and not pessoa.externo
+                if origens[pessoa.id] is OrigemDoPerfil.GRUPO
                 else None
             ),
+            convidado=pessoa.convidado,
         )
         for pessoa in pessoas
     ]
@@ -180,15 +187,16 @@ def conceder(
     alvo: UUID,
     concessao: Concessao,
     solicitante: UsuarioAtual,
-    dominios_de_parceiros: frozenset[str] | None = None,
+    modo: GruposDosPerfis | None = None,
 ) -> None:
     """Aplica a concessão pela função do banco.
 
     Args:
-        dominios_de_parceiros: só com o perfil pelo grupo ligado (etapa GRP); aí a tela só
-            concede acesso externo, com prazo, a quem não é de domínio parceiro.
+        modo: o perfil pelo grupo, ou nulo com o modo desligado. Ligado, a tela só concede
+            acesso externo, com prazo, ao convidado de domínio que não é parceiro.
     Raises:
-        Conflito: com o modo ligado, o perfil pedido tem de vir do grupo do Entra (409).
+        Conflito: com o modo ligado, o perfil da conta vem do grupo do Entra (409).
+        RegraViolada: com o modo ligado, a tela pediu Superusuário ou tirou a marca de externo.
     """
     exigir_administrador(solicitante)
 
@@ -199,16 +207,8 @@ def conceder(
         raise RegraViolada(
             "Ninguém altera o próprio acesso. Peça a outra pessoa que administre o portal."
         )
-    if dominios_de_parceiros is not None:
-        conta = sessao.get(Usuario, alvo)
-        if conta is not None:
-            exigir_concessao_pelo_portal(
-                email_do_alvo=str(conta.email),
-                alvo_externo=conta.externo,
-                papel_pedido=concessao.papel,
-                externo_pedido=concessao.externo,
-                dominios_de_parceiros=dominios_de_parceiros,
-            )
+    if modo is not None:
+        _exigir_concessao_manual(sessao, alvo, concessao, modo)
     exigir_torres_de_acesso(concessao.torres)
     _conferir_provisorios(sessao, alvo, concessao)
 
@@ -252,6 +252,31 @@ def conceder(
     # revogação pela TELA valer no ato. Revogação por SQL direto no banco não
     # passa por aqui e segue limitada ao TTL.
     esquecer_em_todos(alvo)
+
+
+def _exigir_concessao_manual(
+    sessao: Session, alvo: UUID, concessao: Concessao, modo: GruposDosPerfis
+) -> None:
+    """Confere o fluxo manual com o perfil pelo grupo ligado (convidado, parceiro, Superusuário)."""
+    conta = sessao.get(Usuario, alvo)
+    if conta is None:
+        return  # a função do banco responde "Usuário não encontrado."
+    administra = bool(
+        concessao.papel
+        and sessao.scalar(
+            select(PapelRegistro.administra_acessos).where(
+                PapelRegistro.codigo == concessao.papel
+            )
+        )
+    )
+    exigir_concessao_manual(
+        conta_convidada=conta.convidado,
+        email=str(conta.email),
+        papel_pedido=concessao.papel,
+        externo_pedido=concessao.externo,
+        papel_administra=administra,
+        modo=modo,
+    )
 
 
 def definir_situacao(

@@ -136,6 +136,36 @@ def test_modo_desligado_nao_exige_os_grupos():
     conferir(producao(perfis_pelo_entra=False))
 
 
+@pytest.mark.parametrize("faltando", ["entra_tenant_id", "entra_client_id"])
+def test_perfil_pelo_grupo_sem_a_graph_configurada_impede_a_subida(faltando):
+    """Sem quem leia os grupos, ninguém perderia o perfil ao sair do grupo."""
+    with pytest.raises(ConfiguracaoInsegura, match="PERFIS_PELO_ENTRA"):
+        conferir(producao(perfis_pelo_entra=True, **{**GRUPOS_DOS_PERFIS, faltando: None}))
+
+
+@pytest.mark.parametrize(
+    "repetido",
+    [
+        {"entra_grupo_comum_id": "G-SUPER"},
+        {"entra_grupo_owner_id": "g-comum"},
+        {"entra_grupo_comum_id": None, "entra_grupo_id": "g-owner"},
+    ],
+)
+def test_perfil_pelo_grupo_com_dois_perfis_no_mesmo_grupo_impede_a_subida(repetido):
+    """Comum igual a Superusuário faria todo o grupo do portal virar superusuário."""
+    with pytest.raises(ConfiguracaoInsegura, match="mesmo grupo"):
+        conferir(producao(perfis_pelo_entra=True, **{**GRUPOS_DOS_PERFIS, **repetido}))
+
+
+def test_com_o_modo_ligado_o_cache_de_autorizacao_vale_no_maximo_5_minutos():
+    ligado = Configuracao(_env_file=None, perfis_pelo_entra=True, autorizacao_cache_segundos=900)
+    desligado = Configuracao(_env_file=None, autorizacao_cache_segundos=900)
+    curto = Configuracao(_env_file=None, perfis_pelo_entra=True, autorizacao_cache_segundos=0)
+    assert ligado.autorizacao_cache_segundos == 300
+    assert desligado.autorizacao_cache_segundos == 900
+    assert curto.autorizacao_cache_segundos == 0
+
+
 def test_localhost_na_allowlist_de_producao_impede_a_subida():
     """Com `allow_credentials=True`, uma origem a mais é uma porta a mais.
 

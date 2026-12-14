@@ -9,7 +9,7 @@ import secrets
 from decimal import Decimal
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: O requisito de pico. A premissa de uso está no spec, §12.
@@ -20,6 +20,9 @@ REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3
 #: implantado, um erro de digitação) é tratado como produção: a conferência de subida
 #: roda e o cookie sai `Secure`. Errar o nome fecha, em vez de abrir.
 AMBIENTES_LOCAIS = frozenset({"desenvolvimento", "local", "teste"})
+
+#: Com o perfil pelo grupo, quem sai do grupo perde o perfil em até este tempo (segundos).
+CACHE_MAXIMO_COM_O_PERFIL_PELO_GRUPO = 300.0
 
 #: O antigo padrão do código, publicado no Git. Recusado fora do ambiente local.
 SEGREDO_PUBLICADO = "desenvolvimento-nao-use-em-producao"
@@ -62,16 +65,16 @@ class Configuracao(BaseSettings):
     #: administrador do banco grava. Também recupera o acesso se todos se perderem.
     superusuario_inicial_email: str | None = None
 
-    #: Etapa GRP (`PERFIS-E-PERMISSOES.md` §8): o perfil vem dos grupos do Entra, a cada
-    #: login e a cada releitura (`AUTORIZACAO_CACHE_SEGUNDOS`), e a tela de Acessos só mostra.
-    #: Desligado, tudo como antes. Ligado, `SUPERUSUARIO_INICIAL_EMAIL` deixa de valer (A4).
+    #: `PERFIS-E-PERMISSOES.md` §8: o perfil vem dos grupos do Entra, a cada login e a cada
+    #: releitura (`AUTORIZACAO_CACHE_SEGUNDOS`, no máximo 5 minutos), e a tela de Acessos só
+    #: mostra. Desligado, tudo como antes. Ligado, `SUPERUSUARIO_INICIAL_EMAIL` deixa de valer.
     perfis_pelo_entra: bool = False
     #: Os grupos de cada perfil: identificadores, não segredos. Sem o do Comum, vale o
     #: `ENTRA_GRUPO_ID`.
     entra_grupo_superusuario_id: str | None = None
     entra_grupo_owner_id: str | None = None
     entra_grupo_comum_id: str | None = None
-    #: Domínios de e-mail cujo externo segue o grupo. Vazio (D1): todo externo é manual.
+    #: Domínios de e-mail cujo externo segue o grupo. Vazio: todo externo é manual.
     dominios_de_parceiros: list[str] = []
 
     #: Para onde o navegador volta depois do login.
@@ -162,6 +165,15 @@ class Configuracao(BaseSettings):
     @classmethod
     def _ambiente_normalizado(cls, valor: str) -> str:
         return valor.strip().lower()
+
+    @model_validator(mode="after")
+    def _cache_curto_com_o_perfil_pelo_grupo(self) -> Configuracao:
+        """Com o perfil pelo grupo, o cache de autorização vale no máximo 5 minutos (releitura)."""
+        if self.perfis_pelo_entra:
+            self.autorizacao_cache_segundos = min(
+                self.autorizacao_cache_segundos, CACHE_MAXIMO_COM_O_PERFIL_PELO_GRUPO
+            )
+        return self
 
     @property
     def local(self) -> bool:

@@ -150,25 +150,32 @@ def _diretorio_de_mentira(c: Configuracao) -> Achado | None:
 
 
 def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
-    """Barra a subida com o perfil pelo grupo ligado e um grupo faltando (etapa GRP, grupos)."""
+    """Barra a subida do perfil pelo grupo sem os três grupos, sem a Graph ou com grupo repetido.
+
+    Sem a Graph, ninguém perderia o perfil ao sair do grupo. Dois perfis no mesmo grupo
+    dariam a todos do grupo o maior deles (Comum igual a Superusuário).
+    """
     if not c.perfis_pelo_entra:
         return None
-    faltam = [
-        nome
-        for nome, grupo in (
-            ("ENTRA_GRUPO_SUPERUSUARIO_ID", c.entra_grupo_superusuario_id),
-            ("ENTRA_GRUPO_OWNER_ID", c.entra_grupo_owner_id),
-            ("ENTRA_GRUPO_COMUM_ID (ou ENTRA_GRUPO_ID)", c.grupo_do_comum),
-        )
-        if not grupo
-    ]
-    if not faltam:
+    grupos = (
+        ("ENTRA_GRUPO_SUPERUSUARIO_ID", c.entra_grupo_superusuario_id),
+        ("ENTRA_GRUPO_OWNER_ID", c.entra_grupo_owner_id),
+        ("ENTRA_GRUPO_COMUM_ID (ou ENTRA_GRUPO_ID)", c.grupo_do_comum),
+        ("ENTRA_TENANT_ID", c.entra_tenant_id),
+        ("ENTRA_CLIENT_ID", c.entra_client_id),
+    )
+    faltam = [nome for nome, valor in grupos if not (valor or "").strip()]
+    ids = [(valor or "").strip().lower() for _, valor in grupos[:3]]
+    if faltam:
+        motivo = "falta " + ", ".join(faltam) + ": os grupos não se aplicam nem se releem"
+    elif len(set(ids)) < len(ids):
+        motivo = "dois perfis estão no mesmo grupo: todos do grupo teriam o maior perfil"
+    else:
         return None
     return Achado(
         "PERFIS_PELO_ENTRA",
-        "o perfil vem dos grupos do Entra, e falta " + ", ".join(faltam)
-        + ": ninguém receberia esse perfil, e quem o tem o perderia no próximo login",
-        "informar os três grupos do Entra, ou PERFIS_PELO_ENTRA=false",
+        "o perfil vem dos grupos do Entra, e " + motivo,
+        "três grupos diferentes, o tenant e o client id, ou PERFIS_PELO_ENTRA=false",
     )
 
 

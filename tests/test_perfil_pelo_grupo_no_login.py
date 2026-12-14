@@ -1,4 +1,4 @@
-"""O perfil pelo grupo do Entra no login e na releitura de 5 minutos (etapa GRP).
+"""O perfil pelo grupo do Entra no login e na releitura de 5 minutos.
 
 O callback roda de verdade, com a identidade simulada, como em `test_ajustes_pos_teste_acessos.py`;
 a Graph é falsa, como em `test_diretorio_entra.py`.
@@ -19,6 +19,7 @@ from app.casos_de_uso import aplicar_perfil_do_grupo
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import Perfil
+from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 from app.dominio.perfil_pelo_grupo import PerfilDoGrupo
 from app.seguranca import diretorio_entra
 from app.seguranca.cache_de_autorizacao import limpar_todos
@@ -230,19 +231,40 @@ def test_ca291_quem_entra_num_grupo_maior_ganha_o_perfil_na_releitura(
     assert cliente.get("/api/eu").json()["papel"]["codigo"] == "owner"
 
 
-def test_ca291_quem_perdeu_o_perfil_so_volta_pelo_login(graph, cliente, sessao, marca, monkeypatch):
-    """A releitura só troca ou tira: dar perfil é do login, que sabe pelo token quem é convidado."""
+def test_ca291_quem_volta_ao_grupo_ganha_o_perfil_na_releitura(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    """A releitura usa a mesma regra do login, com a marca de convidado que o login gravou."""
     identidade = _identidade(marca, grupos=("g-comum",))
     _chamar_callback(cliente, monkeypatch, identidade)
     limpar_todos()
     assert cliente.get("/api/eu").status_code == 403  # a Graph diz: sem grupo
     graph.grupos = {"g-comum"}
-    graph.chamadas.clear()
+    limpar_todos()
+    assert cliente.get("/api/eu").json()["papel"]["codigo"] == "comum"
+
+
+def test_o_login_grava_a_marca_de_convidado_do_token(graph, cliente, sessao, marca, monkeypatch):
+    identidade = _identidade(marca, grupos=("g-owner",), externo=True, dominio="parceiro.com.br")
+    _chamar_callback(cliente, monkeypatch, identidade)
+    sessao.expire_all()
+    conta = sessao.scalars(select(Usuario).where(Usuario.email == identidade.email)).one()
+    assert (conta.convidado, conta.externo, conta.acesso_expira_em) == (True, False, None)
+
+
+def test_ca293_parceiro_que_deixa_a_lista_perde_o_perfil_do_grupo_na_releitura(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    identidade = _identidade(marca, grupos=("g-owner",), externo=True, dominio="parceiro.com.br")
+    graph.grupos = {"g-owner"}
+    _chamar_callback(cliente, monkeypatch, identidade)
+    assert cliente.get("/api/eu").json()["papel"]["codigo"] == "owner"
+    app.dependency_overrides[obter_configuracao] = lambda: configuracao_real().model_copy(
+        update={**MODO, "dominios_de_parceiros": []}
+    )
     limpar_todos()
     assert cliente.get("/api/eu").status_code == 403
-    assert graph.chamadas == []
-    _chamar_callback(cliente, monkeypatch, identidade)
-    assert _papel(sessao, identidade.email) == "comum"
+    assert _papel(sessao, identidade.email) is None
 
 
 def test_ca293_a_releitura_nao_mexe_no_externo_do_fluxo_manual(
@@ -253,7 +275,8 @@ def test_ca293_a_releitura_nao_mexe_no_externo_do_fluxo_manual(
     sessao.execute(
         text(
             "update usuario set papel_id = (select id from papel where codigo = 'comum'), "
-            "externo = true, acesso_expira_em = current_date + 30 where email = :e"
+            "papel_concedido_por = id, externo = true, acesso_expira_em = current_date + 30 "
+            "where email = :e"
         ),
         {"e": identidade.email},
     )
@@ -274,7 +297,7 @@ def test_ca296_releitura_com_a_graph_fora_mantem_o_perfil_e_registra(
     with caplog.at_level(logging.WARNING):
         resposta = cliente.get("/api/eu")
     assert resposta.status_code == 200 and resposta.json()["papel"]["codigo"] == "comum"
-    assert "Releitura dos grupos do Entra falhou" in caplog.text
+    assert "vale o último perfil" in caplog.text
 
 
 def test_ca294_modo_desligado_nao_chama_a_graph(cliente, sessao, marca, monkeypatch):
@@ -316,7 +339,7 @@ def test_a4_com_o_modo_ligado_o_superusuario_inicial_nao_vale():
                 email=email,
                 nome="Inicial",
                 superusuario_inicial_email=email,
-                perfil_do_grupo=PerfilDoGrupo(decide=True, perfil=None),
+                pelo_grupo=LoginPeloGrupo(PerfilDoGrupo(segue_o_grupo=True), convidado=False),
             )
             assert usuario.papel is None
         finally:
@@ -342,11 +365,11 @@ def test_ca295_o_grupo_nao_rebaixa_o_ultimo_superusuario_e_registra(caplog):
             s.add(registro)
             s.flush()
             aplicar_perfil_do_grupo.aplicar(
-                s, registro, PerfilDoGrupo(decide=True, perfil=Perfil.SUPERUSUARIO)
+                s, registro, LoginPeloGrupo(PerfilDoGrupo(True, Perfil.SUPERUSUARIO), False)
             )
             with caplog.at_level(logging.WARNING):
                 mudou = aplicar_perfil_do_grupo.aplicar(
-                    s, registro, PerfilDoGrupo(decide=True, perfil=None)
+                    s, registro, LoginPeloGrupo(PerfilDoGrupo(True), False)
                 )
             assert mudou is False
             assert s.get(Papel, registro.papel_id).codigo == "superusuario"

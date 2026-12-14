@@ -125,11 +125,11 @@ def _da_sessao(
     usuario = cache.obter(atual.usuario_id)
 
     if usuario is None:
-        grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
-        if grupos is not None and aplicar_perfil_do_grupo.reler(
-            sessao, atual.usuario_id, grupos, leitor
-        ):
-            # Confirmada já: a troca vale e fica na trilha mesmo que este pedido seja
+        modo = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
+        if modo is not None:
+            aplicar_perfil_do_grupo.reler(sessao, atual.usuario_id, modo, leitor)
+            # Antes de `carregar` escrever na linha, e confirmada já: solta o cadeado dos
+            # administradores e a linha no ato, e a troca vale mesmo que este pedido seja
             # recusado logo adiante por falta de perfil (o rollback a desfaria).
             sessao.commit()
         # O marcador vem antes da leitura: se alguém revogar agora, `guardar` recusa.

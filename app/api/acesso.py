@@ -59,6 +59,7 @@ from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, UsuarioAtual
+from app.dominio.perfil_pelo_grupo import OrigemDoPerfil
 from app.esquemas.owners import AtivosDoOwnerEntrada, SugestaoDeOwner
 from app.observabilidade import obter_logger
 from app.seguranca import sessao_assinada
@@ -300,7 +301,7 @@ def callback(
             )
             raise _RecusaDoLogin(LOGIN_NAO_CONCLUIDO) from erro
 
-        grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
+        modo = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
         try:
             usuario = provisionar(
                 sessao,
@@ -314,9 +315,9 @@ def callback(
                 ),
                 externo=identidade.externo,
                 superusuario_inicial_email=configuracao.superusuario_inicial_email,
-                perfil_do_grupo=(
-                    aplicar_perfil_do_grupo.decidir_no_login(identidade, grupos, leitor)
-                    if grupos is not None
+                pelo_grupo=(
+                    aplicar_perfil_do_grupo.decidir_no_login(identidade, modo, leitor)
+                    if modo is not None
                     else None
                 ),
             )
@@ -447,7 +448,7 @@ class EuSaida(BaseModel):
     csrf: str
     #: A pessoa ligada a este usuário. A tabela `pessoa` entra na etapa 1.
     pessoa_id: str | None = None
-    #: Etapa GRP: o perfil vem dos grupos do Entra, e a tela de Acessos só o mostra.
+    #: O perfil vem dos grupos do Entra, e a tela de Acessos só o mostra.
     perfis_pelo_entra: bool = False
 
 
@@ -588,11 +589,13 @@ class AcessoSaida(BaseModel):
     torres: list[str]
     concedido_por: str | None
     concedido_em: str | None
-    #: Etapa GRP: `grupo` quando o perfil vem do grupo do Entra (a tela só mostra), `portal`
-    #: quando é concedido pela tela (modo desligado, ou externo de domínio que não é parceiro).
-    origem_do_perfil: Literal["grupo", "portal"] = "portal"
+    #: `grupo` quando o perfil veio do grupo do Entra (a tela só mostra); `portal` quando foi
+    #: dado pela tela, ou com o modo desligado.
+    origem_do_perfil: OrigemDoPerfil = OrigemDoPerfil.PORTAL
     #: O grupo do Entra de onde o perfil veio, pelo nome do perfil. Nulo sem perfil do grupo.
     grupo_do_perfil: str | None = None
+    #: Convidado B2B pelo token do Entra (só o login escreve).
+    convidado: bool = False
 
 
 class ConcessaoEntrada(BaseModel):
@@ -635,9 +638,12 @@ def listar_acessos(
             concedido_em=linha.concedido_em,
             origem_do_perfil=linha.origem_do_perfil,
             grupo_do_perfil=linha.grupo_do_perfil,
+            convidado=linha.convidado,
         )
         for linha in administrar_acessos.listar(
-            sessao, solicitante=usuario, perfis_pelo_entra=configuracao.perfis_pelo_entra
+            sessao,
+            solicitante=usuario,
+            modo=aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao),
         )
     ]
 
@@ -682,9 +688,8 @@ def conceder(
     ele já tinha acesso irrestrito" — e o erro só apareceria depois.
 
     Com `PERFIS_PELO_ENTRA` ligado, o perfil vem do grupo: mudar é 409, menos o acesso
-    externo, com prazo, de quem não é de domínio parceiro.
+    externo, com prazo, do convidado de domínio que não é parceiro.
     """
-    grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
     administrar_acessos.conceder(
         sessao,
         alvo=id,
@@ -697,7 +702,7 @@ def conceder(
             versao_vista=entrada.versao_vista,
         ),
         solicitante=usuario,
-        dominios_de_parceiros=grupos.dominios_de_parceiros if grupos else None,
+        modo=aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
