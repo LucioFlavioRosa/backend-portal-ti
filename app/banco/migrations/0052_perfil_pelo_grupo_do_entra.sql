@@ -126,8 +126,8 @@ begin
   -- Quem não segue o grupo nunca recebe perfil dele: o pedido vira "sem perfil".
   select max(p.id), coalesce(bool_or(p.administra_acessos), false) into id_novo, novo_administra
     from papel p
-   where p.codigo = aplicar_perfil_do_grupo.codigo and segue_o_grupo and p.ativo
-     and p.codigo in ('superusuario', 'owner', 'comum');
+   where (p.codigo, p.ativo, segue_o_grupo, p.codigo in ('superusuario', 'owner', 'comum'))
+       = (aplicar_perfil_do_grupo.codigo, true, true, true);
   -- Com código nulo, os dois são nulos e passa.
   if segue_o_grupo and (id_novo is null) <> (codigo is null) then
     raise exception 'Perfil fora dos grupos do Entra ou inativo: %', codigo;
@@ -140,7 +140,7 @@ begin
            as do_grupo
     into conta
     from usuario u left join papel p on p.id = u.papel_id
-   where u.id = alvo and u.ativo
+   where (u.id, u.ativo) = (alvo, true)
      for update of u;
   if not found then
     return false;
