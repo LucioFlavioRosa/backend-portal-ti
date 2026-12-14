@@ -53,7 +53,8 @@ def _novo(sessao, **colunas):
     valores = {"convidado": False, "ativo": True, "expira": None} | colunas
     return sessao.execute(
         text(
-            "insert into usuario (entra_object_id, email, nome, convidado, ativo, acesso_expira_em) "
+            "insert into usuario "
+            "(entra_object_id, email, nome, convidado, ativo, acesso_expira_em) "
             "values (:o, :e, 'Do grupo', :convidado, :ativo, :expira) returning id"
         ),
         {"o": f"g-{s}", "e": f"g.{s}@exemplo.invalid", **valores},
@@ -134,7 +135,8 @@ def test_o_mesmo_perfil_nao_escreve_de_novo(sessao_restrita):
 @pytest.mark.parametrize("codigo", ["leitura", "inexistente", ""])
 def test_so_aceita_os_tres_perfis_do_grupo(sessao_restrita, codigo):
     alvo = _novo(sessao_restrita)
-    with pytest.raises(InternalError, match="Perfil fora dos grupos"), sessao_restrita.begin_nested():
+    fora = pytest.raises(InternalError, match="Perfil fora dos grupos")
+    with fora, sessao_restrita.begin_nested():
         _aplicar(sessao_restrita, alvo, codigo)
 
 

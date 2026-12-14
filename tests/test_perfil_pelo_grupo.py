@@ -78,10 +78,8 @@ def test_grupo_nao_configurado_nao_casa_com_nada():
     assert _perfil(("",), modo=sem_owner) == PerfilDoGrupo(segue_o_grupo=True, perfil=None)
 
 
-def test_ids_dos_grupos_configurados_sem_repetir_e_os_repetidos():
-    assert not GRUPOS.tem_grupo_repetido()
+def test_ids_dos_grupos_configurados_sem_repetir():
     repetido = GruposDosPerfis(superusuario="ABC", owner="g-owner", comum="abc")
-    assert repetido.tem_grupo_repetido()
     assert repetido.ids() == ("abc", "g-owner")
 
 

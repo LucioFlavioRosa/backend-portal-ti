@@ -52,7 +52,7 @@ def grupos_dos_perfis(configuracao: Configuracao) -> GruposDosPerfis | None:
 def _grupos_na_graph(
     leitor: LeitorDeGrupos | None, oid: str, modo: GruposDosPerfis, quando: str
 ) -> tuple[str, ...] | None:
-    """Lê os grupos da conta na Graph; se ela não responde, registra e devolve nada (falha, indisponível).
+    """Lê os grupos da conta na Graph; se ela não responde, registra e devolve nada (indisponível).
 
     Args:
         quando: o momento, para o log ("no login", "na releitura").

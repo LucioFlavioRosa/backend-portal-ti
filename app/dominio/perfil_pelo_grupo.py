@@ -69,11 +69,6 @@ class GruposDosPerfis:
         """Os ids dos grupos configurados, sem repetir (os que se leem na Graph)."""
         return tuple(dict.fromkeys(g for _, g in self.em_ordem() if g))
 
-    def tem_grupo_repetido(self) -> bool:
-        """Diz se dois perfis apontam o mesmo grupo (configuração perigosa, Comum = Superusuário)."""
-        configurados = [g for _, g in self.em_ordem() if g]
-        return len(configurados) != len(set(configurados))
-
 
 @dataclass(frozen=True, slots=True)
 class PerfilDoGrupo:

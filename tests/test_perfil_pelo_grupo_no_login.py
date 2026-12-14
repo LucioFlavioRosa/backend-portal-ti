@@ -16,10 +16,10 @@ from sqlalchemy.orm import Session
 from app.api.dependencias import obter_leitor_de_grupos
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.casos_de_uso import aplicar_perfil_do_grupo
+from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import Perfil
-from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 from app.dominio.perfil_pelo_grupo import PerfilDoGrupo
 from app.seguranca import diretorio_entra
 from app.seguranca.cache_de_autorizacao import limpar_todos

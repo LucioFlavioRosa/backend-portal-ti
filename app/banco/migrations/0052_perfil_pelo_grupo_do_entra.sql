@@ -87,10 +87,27 @@ $$;
 alter function reter_ultimo_superusuario(uuid, text, text) owner to painel_concessao;
 revoke all on function reter_ultimo_superusuario(uuid, text, text) from public;
 
+-- Superusuário em vigor: conta ativa, perfil ativo que administra acessos, prazo não vencido.
+create or replace function administra_em_vigor(conta uuid)
+returns boolean
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from usuario u join papel p on p.id = u.papel_id
+     where u.id = conta and u.ativo and p.ativo and p.administra_acessos
+       and coalesce(u.acesso_expira_em >= current_date, true)
+  );
+$$;
+
+alter function administra_em_vigor(uuid) owner to painel_concessao;
+revoke all on function administra_em_vigor(uuid) from public;
+
 create or replace function aplicar_perfil_do_grupo(
   alvo             uuid,
   codigo           text,
-  -- Falso para o externo de domínio que não é parceiro: o grupo só pode tirar o que deu.
+  -- Falso para o convidado de domínio que não é parceiro: o grupo só pode tirar o que deu.
   segue_o_grupo    boolean,
   -- A marca de convidado do token, no login; nula na releitura (fica a gravada).
   convidado_do_token boolean
@@ -106,20 +123,21 @@ declare
   conta           record;
   mudou           boolean := false;
 begin
-  if codigo not in ('superusuario', 'owner', 'comum') then
-    raise exception 'Perfil fora dos grupos do Entra: %', codigo;
-  end if;
+  -- Quem não segue o grupo nunca recebe perfil dele: o pedido vira "sem perfil".
   select p.id, p.administra_acessos into id_novo, novo_administra
-    from papel p where p.codigo = aplicar_perfil_do_grupo.codigo and p.ativo;
-  -- Código pedido sem perfil ativo achado (com código nulo, os dois são nulos e passa).
-  if (id_novo is null) <> (codigo is null) then
-    raise exception 'Perfil desconhecido ou inativo: %', codigo;
+    from papel p
+   where p.codigo = aplicar_perfil_do_grupo.codigo and segue_o_grupo and p.ativo
+     and p.codigo in ('superusuario', 'owner', 'comum');
+  -- Com código nulo, os dois são nulos e passa.
+  if segue_o_grupo and (id_novo is null) <> (codigo is null) then
+    raise exception 'Perfil fora dos grupos do Entra ou inativo: %', codigo;
   end if;
 
   perform pg_advisory_xact_lock(chave_do_cadeado_de_administradores());
-  select u.papel_id, u.externo, u.convidado, u.papel_concedido_por, u.acesso_expira_em, p.codigo,
-         coalesce(p.ativo and p.administra_acessos, false)
-         and (u.acesso_expira_em is null or u.acesso_expira_em >= current_date) as administra
+  -- `do_grupo`: sem autor de concessão, sem prazo e sem a marca de acesso externo.
+  select u.papel_id, u.convidado, p.codigo,
+         num_nonnulls(u.papel_concedido_por, u.acesso_expira_em, nullif(u.externo, false)) = 0
+           as do_grupo
     into conta
     from usuario u left join papel p on p.id = u.papel_id
    where u.id = alvo and u.ativo
@@ -131,38 +149,32 @@ begin
   -- A mudança vem do Entra, não de uma pessoa: a trilha fica sem autor.
   perform set_config('painel.usuario_id', '', true);
 
-  if convidado_do_token is not null and convidado_do_token <> conta.convidado then
+  if convidado_do_token <> conta.convidado then
     update usuario set convidado = convidado_do_token where id = alvo;
     mudou := true;
   end if;
 
-  -- Quem não segue o grupo: o perfil dado à mão fica, e o grupo nunca dá perfil.
-  if not segue_o_grupo and (conta.papel_concedido_por is not null or codigo is not null) then
-    return mudou;
-  end if;
-  -- Quem segue o grupo perde a concessão à mão: autor, acesso externo e prazo.
-  if conta.papel_id is not distinct from id_novo
-     and (not segue_o_grupo or (num_nonnulls(conta.papel_concedido_por, conta.acesso_expira_em) = 0
-                                and not conta.externo)) then
+  -- Fica como está: o mesmo perfil que já veio do grupo, ou o dado à mão a quem não segue.
+  if conta.papel_id is not distinct from id_novo and conta.do_grupo
+     or not (segue_o_grupo or conta.do_grupo) then
     return mudou;
   end if;
 
-  if conta.administra and not coalesce(novo_administra, false) and not exists (
-       select 1 from usuario u join papel p on p.id = u.papel_id
-        where u.ativo and p.ativo and p.administra_acessos and u.id <> alvo
-          and (u.acesso_expira_em is null or u.acesso_expira_em >= current_date)
+  if administra_em_vigor(alvo) and not coalesce(novo_administra, false) and not exists (
+       select 1 from usuario u where u.id <> alvo and administra_em_vigor(u.id)
      ) then
     perform reter_ultimo_superusuario(alvo, conta.codigo, codigo);
     return mudou;
   end if;
 
+  -- Quem segue o grupo perde a concessão à mão: autor, acesso externo e prazo.
   update usuario
      set papel_id            = id_novo,
          acesso_irrestrito   = id_novo is not null,
          papel_concedido_por = null,
          papel_concedido_em  = clock_timestamp(),
-         externo             = externo and not segue_o_grupo,
-         acesso_expira_em    = case when segue_o_grupo then null else acesso_expira_em end
+         externo             = false,
+         acesso_expira_em    = null
    where id = alvo;
   return true;
 end;

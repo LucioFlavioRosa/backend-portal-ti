@@ -39,9 +39,9 @@ from app.banco.tabelas_acesso import (
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import aplicar_perfil_do_grupo
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
+from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
-from app.casos_de_uso.aplicar_perfil_do_grupo import LoginPeloGrupo
 
 #: De quanto em quanto tempo `ultimo_acesso_em` é atualizado.
 #:
