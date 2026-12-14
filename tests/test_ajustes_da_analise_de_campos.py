@@ -24,11 +24,12 @@ from tests.test_perguntas_restritas_e_retiradas import (
 # -- catálogo ------------------------------------------------------------------------------
 
 
-def test_unidades_controladas_voltam_para_a_ficha():
-    """A 0023 restringiu a t1; a 0026 a devolve (ajustes pós-teste, B1). A t2 segue restrita."""
-    assert POR_ID["t1"].destino == "ficha"
+def test_unidades_controladas_saem_com_a_0042():
+    """A 0026 devolveu a t1 à ficha; a 0042 a retira, e a t2 guarda quem a via."""
+    assert POR_ID["t1"].destino == "retirada"
     assert not POR_ID["t1"].restrita_a
-    assert POR_ID["t2"].destino == "restrita"
+    assert POR_ID["t2"].destino == "retirada"
+    assert POR_ID["t2"].restrita_a
 
 
 def test_custo_vira_faixa_e_centro_de_custo_separados():
@@ -37,7 +38,8 @@ def test_custo_vira_faixa_e_centro_de_custo_separados():
     assert faixa.tipo_resposta == "opcoes" and len(faixa.opcoes) >= 3
     assert centro.tipo_resposta == "texto"
     for p in (faixa, centro):
-        assert p.destino == "restrita" and set(p.restrita_a) == {"superusuario"}
+        # Retirada pela 0042; o que já foi respondido continua visível só ao superusuário.
+        assert p.destino == "retirada" and set(p.restrita_a) == {"superusuario"}
         assert p.nivel == "profunda"
         # A dispensa do módulo saiu na 0035: o vazio vale o do sistema principal.
         assert not any(d.codigo == "modulo" for d in p.dispensas)
@@ -49,7 +51,7 @@ def test_quem_percebe_a_falha_vira_duas_respostas_fechadas():
         p = POR_ID[pid]
         assert p.tipo_resposta == "opcoes" and p.opcoes
         assert p.so_para_naturezas == ("automacao",)
-        assert p.nivel == "intermediaria" and p.destino == "ficha"
+        assert p.nivel == "intermediaria" and p.destino == "retirada"
 
 
 def test_usuarios_e_numero():
@@ -81,6 +83,7 @@ def test_numero_recusa_o_que_nao_e_inteiro(digitado):
 # -- pela API ------------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_usuarios_grava_o_numero_limpo(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     r = _responder(cliente, csrf, a, "o5", valor="1.050")
@@ -89,6 +92,7 @@ def test_usuarios_grava_o_numero_limpo(cliente, sessao):  # noqa: F811
     assert _responder(cliente, csrf, a, "o5", valor="muitos", versao=1).status_code == 422
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_faixa_de_custo_so_quem_tem_o_papel(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     faixa = POR_ID["o9"].opcoes[0]
@@ -110,13 +114,10 @@ def test_a_resposta_antiga_do_custo_fica_no_banco(cliente, sessao):  # noqa: F81
     assert sessao.get(Resposta, (a["id"], "o6")).valor == "R$ 480 mil"
 
 
-def test_automacao_responde_quem_percebe_e_em_quanto_tempo():
+def test_automacao_nao_pede_mais_quem_percebe():
+    """a6 e a7 saíram com a 0042: o modal de registro não as pergunta."""
     ctx = ContextoDoAtivo(natureza="automacao", profundidade="intermediaria", gestao="ti")
-    ids = {p.id for p in obrigatorias(CATALOGO, ctx)}
-    assert {"a6", "a7"} <= ids
-    assert "a5" not in ids
-    outro = ContextoDoAtivo(natureza="produto_mercado", profundidade="profunda", gestao="ti")
-    assert not {p.id for p in obrigatorias(CATALOGO, outro)} & {"a6", "a7"}
+    assert not {p.id for p in obrigatorias(CATALOGO, ctx)} & {"a5", "a6", "a7"}
 
 
 # -- conversão das respostas antigas do número de usuários ----------------------------------
@@ -179,3 +180,4 @@ def test_evidencia_do_custo_antigo_sem_o_papel_e_403(cliente, sessao):  # noqa: 
     e = _evidencia(sessao, a, "o6")
     _responsavel_da_ficha(cliente, sessao, a, csrf)
     assert cliente.get(f"/api/ativos/{a['id']}/evidencias/{e.id}").status_code == 403
+

@@ -14,11 +14,13 @@ from app.banco.tabelas_ativos import (
     AtivoFuncao,
     AtivoHospedagem,
     AtivoTecnologia,
+    Resposta,
     SeloQuebra,
     Tecnologia,
 )
 from app.casos_de_uso import manter_catalogo, manter_qualidade
 from app.casos_de_uso.provisionar_usuario import carregar
+from app.dominio.dependencias import SEM_DADOS
 from app.dominio.erros import Conflito
 from app.esquemas.catalogo import (
     EdicaoDeTecnologia,
@@ -75,6 +77,7 @@ def cenario():
             "selo_quebra",
             "selo_aprovacao",
             "ativo_hospedagem",
+            "resposta",
         ):
             c.execute(text(f"delete from {tabela} where ativo_id = :a"), {"a": ids[1]})
         c.execute(text("delete from ativo where id = :a"), {"a": ids[1]})
@@ -234,10 +237,26 @@ def test_mudar_a_data_enquanto_aprovam_nao_perde_a_quebra(cenario):
         a.torre_id, a.n2_id = torre.id, apoio.n2(s, torre.id).id
         a.responsavel_tecnico_id = apoio.pessoa(s).id
         a.responsavel_negocio_id = apoio.pessoa(s).id
-        a.criticidade, a.tolerancia = "Média", "1 dia útil"
+        a.criticidade, a.tolerancia = "Média", "Até 1 dia"
+        # Os dados do modal de registro também contam (Rodada AL, Q13).
+        a.familia, a.owner_id = "Família", apoio.pessoa(s).id
+        a.respostas_do_registro = {**(a.respostas_do_registro or {}), "fornecedor": "Fornecedor"}
+        a.bp_nao_se_aplica, a.acesso_canal = True, "servicenow"
         s.add(AtivoHospedagem(ativo_id=ativo_id, hospedagem="azure"))
         a.hospedagem_confirmada = True
         s.add(AtivoFuncao(ativo_id=ativo_id, funcao_id="P001"))
+        # As obrigatórias do registro valem também na Básica (decisão de 11/12/2026).
+        for pid, valor in {
+            "d1": SEM_DADOS,
+            "o2": "Equipe interna da Aegea",
+            "i10": "Sim",
+            "s4": "SSO pelo Microsoft Entra ID",
+        }.items():
+            s.add(
+                Resposta(
+                    ativo_id=ativo_id, pergunta_id=pid, valor=valor, origem="declarada", versao=1
+                )
+            )
         s.add(
             AtivoTecnologia(
                 ativo_id=ativo_id,

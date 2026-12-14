@@ -34,6 +34,7 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.banco.tabelas_organizacao import Pessoa
+from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
 from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
 
@@ -137,7 +138,21 @@ def provisionar(
         )
 
     _ligar_a_pessoa(sessao, registro)
+    _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao, registro)
     return _montar(sessao, registro)
+
+
+def _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao: Session, registro: Usuario) -> None:
+    """No login, dá pessoa à conta que pode ser Owner e ainda não tem (lista de Owners).
+
+    O e-mail numa pessoa ligada a outra conta não barra o login: a conta fica sem pessoa,
+    fora da lista de Owners, até alguém corrigir o cadastro de pessoas.
+    """
+    try:
+        with sessao.begin_nested():
+            ligar_pessoa_de_quem_pode_ser_owner(sessao, registro, registro.id)
+    except Conflito:
+        return
 
 
 def _pela_funcao(sessao: Session, registro: Usuario, sql: str, **parametros: str) -> None:
@@ -188,7 +203,9 @@ def _trocar_email(sessao: Session, usuario: Usuario, email: str) -> None:
 
 
 def _ligar_a_pessoa(sessao: Session, usuario: Usuario) -> None:
-    """Quem responde por ativos e entrou passa a poder aprovar o que é dele.
+    """Liga a conta que entrou à pessoa do mesmo e-mail (vínculo, cadastro, Owner do ativo).
+
+    Com o perfil Owner, a conta passa a editar os ativos em que essa pessoa é o Owner.
 
     A cada login, e não só no primeiro: cadastro e login concorrentes não se enxergam, e o
     login seguinte conserta. Não troca uma ligação que já existe: se o e-mail mudou, a

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import re
-from urllib.parse import urlsplit
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -12,19 +11,20 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoEvento,
     AtivoFuncao,
     AtivoHospedagem,
 )
-from app.banco.tabelas_organizacao import N2, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Hospedagem,
+    Natureza,
     SituacaoAtivo,
     ToleranciaParada,
 )
 from app.casos_de_uso import achar_ou_cadastrar_pessoa, edicao_de_ativo
 from app.casos_de_uso.edicao_de_ativo import (
+    anotar_desativacao,
     carimbar,
     conferir_versao,
     para_editar,
@@ -33,11 +33,14 @@ from app.casos_de_uso.edicao_de_ativo import (
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
+from app.dominio.dados_do_registro import conferir_nao_se_aplica, conferir_textos
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.limites_de_entrada import CMDB_MAXIMO, DESCRICAO_MAXIMA, exigir_ate
+from app.dominio.links import e_link_http, link_com_credenciais
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
@@ -61,6 +64,9 @@ SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
+SO_O_SUPERUSUARIO_TROCA_O_OWNER = (
+    "Só um superusuário troca o Owner do ativo. Peça a um superusuário."
+)
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
     "Se ele voltou a ser usado, registre um ativo novo."
@@ -72,15 +78,20 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "n2_id",
     "responsavel_tecnico_id",
     "responsavel_negocio_id",
+    "lider_da_torre_id",
+    "owner_id",
+    "bp_n2_id",
+    "bp_nao_se_aplica",
+    "responsavel_negocio_nao_se_aplica",
 )
-#: O responsável também pode vir por nome; o caso de uso o troca pelo id.
+#: O responsável também pode vir por nome; o caso de uso o troca pelo id. O Owner, não: vem
+#: só da lista de Owners.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
 }
-#: O link de "Como pedir acesso ou suporte": a mesma regra que o banco confere (0022).
-LINK = re.compile(r"https?://\S+", re.IGNORECASE)
-TAMANHO_DO_LINK = 2048
+#: Texto livre do registro (protótipo HTML): vazio grava nulo.
+TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
@@ -95,6 +106,13 @@ MOTIVO_DA_QUEBRA = {
     "n2_id": "N2 da torre alterado",
     "responsavel_tecnico_id": "Responsável técnico alterado",
     "responsavel_negocio_id": "Responsável de negócio alterado",
+    "familia": "Família do produto alterada",
+    "lider_da_torre_id": "Líder da torre alterado",
+    "owner_id": "Owner alterado",
+    "bp_n2_id": "BP de negócio alterado",
+    "acesso_canal": "Como pedir acesso alterado",
+    "bp_nao_se_aplica": "BP de negócio alterado",
+    "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
 }
 
 
@@ -103,18 +121,77 @@ def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: st
         raise RegraViolada(frase)
 
 
-def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: UsuarioAtual) -> Ficha:
-    a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+def reaplicar_e_montar(sessao: Session, a: Ativo, autor: UsuarioAtual) -> Ficha:
+    """Conclui a edição da paisagem (reaplicar derivados, propostas, montar a ficha)."""
+    reaplicar_derivados(sessao, a)
+    return montar_ficha(sessao, a, autor)
 
+
+def _troca_o_owner(a: Ativo, dados: PaisagemEdicao) -> bool:
+    return "owner_id" in dados.model_fields_set and dados.owner_id != a.owner_id
+
+
+def exigir_quem_edita_a_paisagem(
+    sessao: Session, a: Ativo, dados: PaisagemEdicao, autor: UsuarioAtual
+) -> None:
+    """Confere quem edita a paisagem (permissão, Owner do ativo, troca do Owner, superusuário).
+
+    Raises:
+        NaoAutorizado: sem a edição da ficha, ou troca do Owner por quem não é superusuário.
+    """
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    if _troca_o_owner(a, dados) and not e_superusuario(autor):
+        raise NaoAutorizado(SO_O_SUPERUSUARIO_TROCA_O_OWNER)
+
+
+def _conferir_o_owner(sessao: Session, a: Ativo, dados: PaisagemEdicao) -> None:
+    # O Owner que não muda não se confere de novo: o ativo antigo pode ter um fora da lista.
+    troca = _troca_o_owner(a, dados)
+    exigir_owner_escolhido(
+        sessao, dados.owner_id if troca else None, dados.owner_informado, nulo_vale=not troca
+    )
+
+
+def editar_paisagem[T](
+    sessao: Session,
+    id: UUID,
+    dados: PaisagemEdicao,
+    autor: UsuarioAtual,
+    *,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = reaplicar_e_montar,
+    conferir_quem_edita: Callable[
+        [Session, Ativo, PaisagemEdicao, UsuarioAtual], None
+    ] = exigir_quem_edita_a_paisagem,
+) -> T:
+    """Confere e grava os campos da paisagem do ativo (criticidade, N2, CMDB, responsáveis, link).
+
+    Args:
+        dados: só os campos enviados contam (`model_fields_set`); `versao` é a do ativo.
+        depois: o passo final, com o ativo gravado. O padrão, `reaplicar_e_montar`, reaplica
+            os derivados e devolve a ficha.
+        conferir_quem_edita: a permissão, com a linha travada. O padrão exige a edição da
+            ficha e o superusuário para trocar o Owner; o registro passa a de quem registra.
+    Returns:
+        O que `depois` devolve: a ficha, no padrão.
+    Raises:
+        Conflito: versão desatualizada.
+        NaoAutorizado: sem permissão de editar a ficha, troca do Owner por quem não é
+            superusuário, ou pessoa nova como responsável por quem não é superusuário.
+        RegraViolada: campo desconhecido, valor fora do dicionário, Owner fora da lista ou
+            informado por nome.
+    """
+    a = buscar_ativo(sessao, id, trava=True)
+    conferir_quem_edita(sessao, a, dados, autor)
     extras = set(dados.model_extra or ())
     if extras & CAMPOS_DE_CLASSIFICACAO:
         raise RegraViolada("A classificação muda pela reclassificação.")
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     conferir_versao(a, dados.versao)
+    _conferir_o_owner(sessao, a, dados)
 
-    enviados = dados.model_fields_set - {"versao", *RESPONSAVEL_INFORMADO.values()}
+    fora = {"versao", "owner_informado", *RESPONSAVEL_INFORMADO.values()}
+    enviados = dados.model_fields_set - fora
     # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
@@ -137,6 +214,7 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         raise RegraViolada(ATIVO_DESCONTINUADO_NAO_VOLTA)
 
     _conferir_valores(sessao, a, dados, enviados)
+    _conferir_dados_do_registro(sessao, a, dados, enviados)
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
 
@@ -157,17 +235,22 @@ def editar_paisagem(sessao: Session, id: UUID, dados: PaisagemEdicao, autor: Usu
         a.tolerancia = dados.tolerancia
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
+    _aplicar_dados_do_registro(a, dados, enviados)
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
     sessao.flush()
     # Preencher o que estava vazio não derruba o selo; mudar um valor que existia, sim (§12.2).
-    motivos = [m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)]
+    # A escolha e a marca "não se aplica" do mesmo campo dão um motivo só.
+    motivos = list(
+        dict.fromkeys(
+            m for c, m in MOTIVO_DA_QUEBRA.items() if antes[c] and antes[c] != getattr(a, c)
+        )
+    )
     quebrar_selo(sessao, a.id, motivos, autor.id)
     if antes["situacao"] != a.situacao:
         quebrar_selo_dos_dependentes(sessao, a, autor.id)
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
+    return depois(sessao, a, autor)
 
 
 def _responsaveis_informados(
@@ -195,24 +278,17 @@ def _responsaveis_informados(
     return dados.model_copy(update=achados), a_cadastrar
 
 
-def link_com_credenciais(link: str) -> bool:
-    """Diz se o link traz usuário ou senha embutidos (`https://user:pass@host`, credencial)."""
-    try:
-        partes = urlsplit(link)
-    except ValueError:
-        return False
-    return partes.username is not None or partes.password is not None
-
-
 def _conferir_link(link: str, gravado: str | None) -> None:
     """Confere o link do catálogo de serviços (URL, suporte, acesso): https, tamanho, sem senha.
 
     Args:
-        gravado: o link de hoje; reenviado igual, a credencial não trava os outros campos.
+        gravado: o link de hoje; reenviado igual, não é conferido e não trava os outros campos.
     """
-    if not LINK.fullmatch(link) or len(link) > TAMANHO_DO_LINK:
+    if link == gravado:
+        return
+    if not e_link_http(link):
         raise RegraViolada("Informe o link do catálogo de serviços, começando por https://.")
-    if link != gravado and link_com_credenciais(link):
+    if link_com_credenciais(link):
         raise RegraViolada(LINK_COM_CREDENCIAIS)
 
 
@@ -245,7 +321,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
     )
 
     _exigir_no_dicionario(sessao, Torre, dados.torre_id, "Escolha uma torre cadastrada.")
-    for campo in ("responsavel_tecnico_id", "responsavel_negocio_id"):
+    for campo in ("responsavel_tecnico_id", "responsavel_negocio_id", "owner_id"):
         pessoa_id = getattr(dados, campo)
         if pessoa_id is None or campo not in enviados:
             continue
@@ -267,11 +343,72 @@ def _aplicar_responsabilidade(
     for campo in CAMPOS_DE_RESPONSABILIDADE:
         if campo in enviados:
             setattr(a, campo, getattr(dados, campo))
-    # Mudou de torre sem dizer o N2: o antigo não pertence mais a ela.
+    # Mudou de torre sem dizer o N2 ou o líder: o antigo não pertence mais a ela.
     if "torre_id" in enviados and "n2_id" not in enviados and a.n2_id is not None:
         n2 = sessao.get(N2, a.n2_id)
         if n2 is not None and n2.torre_id != a.torre_id:
             a.n2_id = None
+    if "torre_id" in enviados and "lider_da_torre_id" not in enviados and a.lider_da_torre_id:
+        lider = sessao.get(LiderDaTorre, a.lider_da_torre_id)
+        if lider is not None and lider.torre_id != a.torre_id:
+            a.lider_da_torre_id = None
+
+
+def _conferir_dados_do_registro(
+    sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados: set[str]
+) -> None:
+    """Confere os dados que o modal de registro pergunta (família, líder, BP, canal de acesso).
+
+    Raises:
+        RegraViolada: valor fora da lista ou da torre, ou escolha junto com "não se aplica".
+    """
+    conferir_textos(**{c: getattr(dados, c) for c in (*TEXTOS_DO_REGISTRO, "acesso_canal")})
+    _exigir_no_dicionario(
+        sessao, Natureza, dados.natureza_declarada, "Escolha o tipo entre as opções da lista."
+    )
+    torre = dados.torre_id if "torre_id" in enviados else a.torre_id
+    if dados.lider_da_torre_id is not None:
+        lider = sessao.get(LiderDaTorre, dados.lider_da_torre_id)
+        if lider is None or lider.torre_id != torre or not lider.ativo:
+            raise RegraViolada("Escolha um líder da torre deste ativo.")
+    if dados.bp_n2_id is not None:
+        bp = sessao.get(N2, dados.bp_n2_id)
+        grupo = sessao.get(Torre, bp.torre_id) if bp else None
+        if grupo is None or not grupo.business_partners:
+            raise RegraViolada("Escolha o BP de negócio entre os Business Partners cadastrados.")
+    for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
+        if escolha in enviados and marca in enviados:
+            conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+
+
+#: A escolha e a marca "não se aplica" que a exclui. Enviar uma limpa a outra; as duas juntas,
+#: no mesmo pedido, são recusadas.
+_ESCOLHA_OU_NAO_SE_APLICA = (
+    (
+        "bp_n2_id",
+        "bp_nao_se_aplica",
+        "Escolha o BP de negócio ou marque que não se aplica, não os dois.",
+    ),
+    (
+        "responsavel_negocio_id",
+        "responsavel_negocio_nao_se_aplica",
+        "Escolha o responsável de negócio ou marque que não se aplica, não os dois.",
+    ),
+)
+
+
+def _aplicar_dados_do_registro(a: Ativo, dados: PaisagemEdicao, enviados: set[str]) -> None:
+    for campo in TEXTOS_DO_REGISTRO:
+        if campo in enviados:
+            setattr(a, campo, (getattr(dados, campo) or "").strip() or None)
+    for campo in ("natureza_declarada", "acesso_canal"):
+        if campo in enviados:
+            setattr(a, campo, getattr(dados, campo))
+    for escolha, marca, _ in _ESCOLHA_OU_NAO_SE_APLICA:
+        if escolha in enviados and getattr(a, escolha) is not None:
+            setattr(a, marca, False)
+        if marca in enviados and getattr(a, marca):
+            setattr(a, escolha, None)
 
 
 def _trocar_filhos(sessao: Session, modelo, coluna, a: Ativo, desejados: set[str]) -> None:  # noqa: ANN001
@@ -363,20 +500,6 @@ def desativar(
     quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA["situacao"]], autor.id)
     quebrar_selo_dos_dependentes(sessao, a, autor.id)
     carimbar(a)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="desativado",
-            texto=" ".join(
-                [
-                    f"Ativo descontinuado por {autor.nome}.",
-                    *([f"Motivo: {motivo}."] if motivo else []),
-                    *([f"Substituído por {substituto.nome}."] if substituto else []),
-                ]
-            ),
-            dados={"motivo": motivo, "substituido_por": str(substituto.id) if substituto else None},
-            por=autor.id,
-        )
-    )
+    anotar_desativacao(sessao, a, autor, motivo=motivo, substituto=substituto)
     sessao.flush()
     return montar_ficha(sessao, a, autor)

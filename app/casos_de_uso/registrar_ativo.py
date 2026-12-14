@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import inserir
+from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
@@ -18,7 +20,7 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import Pessoa, Torre
+from app.banco.tabelas_organizacao import Torre
 from app.banco.tabelas_vocabulario import (
     Hospedagem,
     ModeloGestao,
@@ -28,12 +30,14 @@ from app.banco.tabelas_vocabulario import (
     TermoDeTecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
+from app.casos_de_uso.achar_ou_cadastrar_pessoa import pessoa_da_conta
+from app.casos_de_uso.edicao_de_ativo import anotar_desativacao, conferir_funcoes
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
     catalogo_de_perguntas,
     montar_ficha,
 )
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
@@ -65,15 +69,16 @@ from app.dominio.nome_do_ativo import (
 )
 from app.dominio.organizacao import codigo_do_nome
 from app.dominio.perguntas import (
-    NIVEIS_DA_PROFUNDIDADE,
     ContextoDoAtivo,
     herdadas,
     herdam_se_vazias,
     obrigatorias,
 )
-from app.dominio.politica import e_superusuario
+from app.dominio.politica import e_superusuario, tem_perfil_de_owner
 from app.dominio.profundidade import profundidade_da_triagem
+from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
+    AtivoExistente,
     AvisosDaIdentificacao,
     DuplicadoParecido,
     Ficha,
@@ -100,8 +105,6 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
-#: P80 (provisório): o comum que ainda não responde por nenhum ativo não registra o primeiro.
-COMUM_SEM_ATIVO_REGISTRA = False
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -125,12 +128,53 @@ def nome_em_uso(sessao: Session, nome: str) -> str | None:
     Returns:
         A frase da recusa, que diferencia o ativo descontinuado; nulo se o nome está livre.
     """
-    situacao = sessao.scalar(
-        select(Ativo.situacao).where(Ativo.nome_normalizado == nome_normalizado(nome))
-    )
-    if situacao is None:
+    ocupado = _nome_ocupado(sessao, nome)
+    return ocupado[0] if ocupado else None
+
+
+def _nome_ocupado(sessao: Session, nome: str) -> tuple[str, AtivoExistente] | None:
+    """Diz a frase da recusa e o ativo que já tem o nome (duplicado, nome repetido)."""
+    existente = _ativo_com_o_nome(sessao, nome)
+    if existente is None:
         return None
-    return JA_EXISTE_DESCONTINUADO if situacao == SITUACAO_FINAL else JA_EXISTE
+    frase = JA_EXISTE_DESCONTINUADO if existente.situacao == SITUACAO_FINAL else JA_EXISTE
+    return frase, AtivoExistente(id=existente.id, nome=existente.nome)
+
+
+def _ativo_com_o_nome(sessao: Session, nome: str):  # noqa: ANN202
+    """Acha o ativo que já usa o nome, sem diferença de grafia (id, nome e situação)."""
+    return sessao.execute(
+        select(Ativo.id, Ativo.nome, Ativo.situacao).where(
+            Ativo.nome_normalizado == nome_normalizado(nome)
+        )
+    ).first()
+
+
+def recusar_nome_em_uso(sessao: Session, nome: str) -> None:
+    """Recusa o nome que já é de outro ativo, dizendo qual (duplicado, nome repetido, 409).
+
+    Raises:
+        Conflito: com `ativo_existente {id, nome}` junto da frase, para a tela ligar à ficha.
+    """
+    ocupado = _nome_ocupado(sessao, nome)
+    if ocupado is not None:
+        raise _conflito_do_nome(*ocupado)
+
+
+def _inserir_o_ativo(sessao: Session, ativo: Ativo) -> None:
+    """Grava o ativo novo; a colisão do nome diz qual ativo já o tem (409, duplicado)."""
+    try:
+        inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    except Conflito as colisao:
+        # Outro pedido gravou o mesmo nome depois da conferência.
+        ocupado = _nome_ocupado(sessao, ativo.nome)
+        if ocupado is None:
+            raise
+        raise _conflito_do_nome(*ocupado) from colisao
+
+
+def _conflito_do_nome(frase: str, existente: AtivoExistente) -> Conflito:
+    return Conflito(frase, dados={"ativo_existente": existente.model_dump(mode="json")})
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
@@ -249,8 +293,9 @@ def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> Profundi
     dicionario = sessao.get(Profundidade, codigo)
     catalogo = catalogo_de_perguntas(sessao)
     ctx = _contexto_previsto(sessao, dados, codigo)
-    # Só as da ficha: restrita e retirada não são pedidas a ninguém.
-    gerais = [p for p in catalogo if not p.so_para_naturezas and p.destino == "ficha"]
+    # Só as da ficha: restrita e retirada não são pedidas a ninguém. Toda profundidade
+    # pede as mesmas, então a previsão por degrau repete o número (P91).
+    quantas_na_ficha = sum(1 for p in catalogo if not p.so_para_naturezas and p.destino == "ficha")
     return ProfundidadeSaida(
         campos_da_camada_1=len(
             campos_aplicaveis_da_camada_1(
@@ -261,13 +306,11 @@ def prever_profundidade(sessao: Session, dados: ProfundidadeEntrada) -> Profundi
         profundidade=codigo,
         perguntas_previstas=PerguntasPrevistas(
             camada_1=len(CAMPOS_DA_CAMADA_1),
-            intermediaria=sum(
-                1 for p in gerais if p.nivel in NIVEIS_DA_PROFUNDIDADE["intermediaria"]
-            ),
-            profunda=sum(1 for p in gerais if p.nivel in NIVEIS_DA_PROFUNDIDADE["profunda"]),
+            intermediaria=quantas_na_ficha,
+            profunda=quantas_na_ficha,
         ),
         tempo_estimado=dicionario.tempo_estimado,
-        meses_do_selo=dicionario.meses_do_selo,
+        meses_do_selo=MESES_DO_SELO,
     )
 
 
@@ -456,93 +499,132 @@ def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
     )
 
 
-SO_QUEM_E_OWNER_REGISTRA = (
-    "Registra ativo novo quem já responde por algum ativo do portal, ou um superusuário. "
-    "Peça a um superusuário."
-)
-CONTA_DE_OUTRA_PESSOA = (
-    "O seu e-mail está no cadastro de pessoas ligado a outra conta. "
-    "Peça a um superusuário para corrigir o cadastro."
+SO_QUEM_REGISTRA = (
+    "Registra ativo novo quem tem o perfil Owner, ou um superusuário. "
+    "Peça o perfil Owner a um superusuário."
 )
 
 
-def pode_registrar(sessao: Session, u: UsuarioAtual) -> bool:
-    """Diz se a pessoa registra ativo novo (cadastrar, criar ativo, novo sistema).
+def pode_registrar(u: UsuarioAtual) -> bool:
+    """Diz se a pessoa registra ativo novo (cadastrar, criar ativo, novo sistema, Owner).
 
-    Registra o superusuário e quem já é owner de algum ativo: responsável técnico ou de
-    negócio com a conta ligada. O comum que não responde por nada só lê.
+    Registra quem pode ser Owner (`politica.tem_perfil_de_owner`, a régua de
+    `banco.contas_de_owner.pode_ser_owner`): os perfis Owner e Superusuário, com a conta em
+    vigor. O comum só lê, mesmo sendo responsável de algum ativo.
     """
-    if e_superusuario(u):
-        return True
-    if u.papel is None or not u.ativo:
-        return False
-    if COMUM_SEM_ATIVO_REGISTRA:
-        return True
-    da_conta = select(Pessoa.id).where(Pessoa.usuario_id == u.id).scalar_subquery()
-    algum = sessao.scalar(
-        select(Ativo.id)
-        .where(
-            or_(Ativo.responsavel_tecnico_id == da_conta, Ativo.responsavel_negocio_id == da_conta)
-        )
-        .limit(1)
-    )
-    return algum is not None
+    return tem_perfil_de_owner(u)
 
 
-def exigir_pode_registrar(sessao: Session, u: UsuarioAtual) -> None:
-    """Barra quem não registra ativo novo.
+def exigir_pode_registrar(u: UsuarioAtual) -> None:
+    """Barra quem não registra ativo novo (perfil Owner, superusuário, registro).
 
     Raises:
-        NaoAutorizado: a pessoa não é superusuário nem owner de nenhum ativo.
+        NaoAutorizado: a pessoa não tem o perfil Owner nem é superusuário.
     """
-    if not pode_registrar(sessao, u):
-        raise NaoAutorizado(SO_QUEM_E_OWNER_REGISTRA)
+    if not pode_registrar(u):
+        raise NaoAutorizado(SO_QUEM_REGISTRA)
 
 
-def pessoa_da_conta(sessao: Session, autor: UsuarioAtual) -> Pessoa:
-    """Acha ou cria a pessoa do cadastro ligada à conta (responsável, owner, quem registra).
+SO_EM_PROPRIO_NOME = (
+    "Quem tem o perfil Owner registra o ativo em seu próprio nome. "
+    "Para outro Owner, peça a troca a um superusuário."
+)
 
-    Liga pelo id da conta; sem ele, pelo e-mail em minúsculas (o campo é `citext`), nunca
-    pelo nome. Sem pessoa com esse e-mail, cadastra uma com o nome e o e-mail da conta.
 
+def com_o_owner_de_quem_registra(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> RegistroDeAtivo:
+    """Põe quem registra como Owner do ativo novo (registrar em nome próprio, dono, Owner).
+
+    O superusuário escolhe o Owner na lista, e o corpo fica como veio. Quem tem o perfil
+    Owner vira o Owner: sem `owner_id`, ou com o da própria pessoa, o corpo leva a pessoa
+    ligada à conta (achada pelo e-mail ou cadastrada).
+
+    Returns:
+        O corpo com o `owner_id` de quem registra, ou o mesmo corpo para o superusuário.
     Raises:
+        RegraViolada: quem tem o perfil Owner escolheu outro Owner.
         Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
     """
-    ligada = sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == autor.id))
-    if ligada is not None:
-        return ligada
-    pelo_email = sessao.scalar(
-        select(Pessoa).where(Pessoa.email == autor.email).with_for_update()
+    if e_superusuario(autor):
+        return dados
+    pessoa = pessoa_da_conta(sessao, sessao.get(Usuario, autor.id), autor.id)
+    if dados.owner_id not in (None, pessoa.id):
+        raise RegraViolada(SO_EM_PROPRIO_NOME)
+    return dados.model_copy(update={"owner_id": pessoa.id})
+
+
+def concluir_registro(sessao: Session, ativo: Ativo, autor: UsuarioAtual) -> Ficha:
+    """Conclui o ativo recém-registrado (derivados, ligações por resposta, montar a ficha)."""
+    reaplicar_derivados(sessao, ativo)
+    ligacoes_por_resposta.ligar_respostas_anteriores(sessao, ativo, autor)
+    return montar_ficha(sessao, ativo, autor)
+
+
+def _anotar_registro(
+    sessao: Session,
+    ativo: Ativo,
+    autor: UsuarioAtual,
+    calc: ClassificacaoCalculada,
+    rotulo_da_gestao: str,
+) -> None:
+    """Grava no histórico o ativo registrado (evento do registro; nascido desativado, a baixa)."""
+    c = calc.c
+    rotulo_da_natureza = (
+        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "natureza a confirmar"
     )
-    if pelo_email is not None:
-        if pelo_email.usuario_id is not None:
-            raise Conflito(CONTA_DE_OUTRA_PESSOA)
-        pelo_email.usuario_id = autor.id
-        sessao.flush()
-        return pelo_email
-    return inserir(
-        sessao,
-        Pessoa(
-            nome=autor.nome, email=autor.email, usuario_id=autor.id, versao=1, criado_por=autor.id
-        ),
-        ao_colidir=CONTA_DE_OUTRA_PESSOA,
+    sessao.add(
+        AtivoEvento(
+            ativo_id=ativo.id,
+            tipo="registrado",
+            texto=(
+                f"Ativo registrado por {autor.nome}: {rotulo_da_natureza} · {rotulo_da_gestao} · "
+                f"{sessao.get(Profundidade, calc.profundidade).rotulo}"
+            ),
+            dados={"natureza": c.natureza, "porque": c.porque, "confirmar": c.confirmar},
+            por=autor.id,
+        )
     )
+    if ativo.situacao == SITUACAO_FINAL:
+        anotar_desativacao(sessao, ativo, autor)
 
 
-def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
-    """Registra o ativo novo; quem registra vira o responsável técnico, e por isso owner.
+def registrar[T](
+    sessao: Session,
+    dados: RegistroDeAtivo,
+    autor: UsuarioAtual,
+    *,
+    ativo_id: UUID | None = None,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = concluir_registro,
+) -> T:
+    """Registra o ativo novo (cadastrar, criar ativo, Owner escolhido, Camada 1).
 
+    Grava só a Camada 1 e o Owner: os blocos da ficha do corpo (`respostas_da_ficha`,
+    `ligacoes`, paisagem) são ignorados aqui; quem os grava é `registrar_completo`. Quem
+    registra não vira Owner nem responsável técnico: o Owner é o que veio no corpo, da
+    lista de Owners.
+
+    Args:
+        ativo_id: o id do ativo novo, quando quem chama precisa dele antes do insert; nulo,
+            o banco escolhe.
+        depois: o passo final, com o ativo já gravado (`flush` feito). O padrão,
+            `concluir_registro`, reaplica os derivados e devolve a ficha.
+    Returns:
+        O que `depois` devolve: a ficha, no padrão.
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo.
+        RegraViolada: Owner fora da lista de Owners ou informado por nome, e as regras do
+            registro.
     """
-    exigir_pode_registrar(sessao, autor)
+    exigir_pode_registrar(autor)
+    # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes.
+    exigir_owner_escolhido(sessao, dados.owner_id, dados.owner_informado, nulo_vale=True)
     if dados.situacao not in SITUACOES_DO_REGISTRO:
-        raise RegraViolada("Só se registram ativos em produção.")
+        raise RegraViolada("Escolha o status entre as opções da lista.")
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
-    if frase := nome_em_uso(sessao, nome):
-        raise Conflito(frase)
+    recusar_nome_em_uso(sessao, nome)
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 
@@ -585,10 +667,10 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
     gestao = sessao.get(ModeloGestao, calc.gestao)
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
-    responsavel = pessoa_da_conta(sessao, autor)
     ativo = Ativo(
+        id=ativo_id,
         codigo=_codigo_livre(sessao, nome),
-        responsavel_tecnico_id=responsavel.id,
+        owner_id=dados.owner_id,
         nome=nome,
         nome_normalizado=normalizado,
         instancia_propria=dados.instancia_propria,
@@ -614,7 +696,7 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
         versao=1,
         criado_por=autor.id,
     )
-    inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
     onde_roda = (
         sorted(hospedagens)
@@ -645,22 +727,6 @@ def registrar(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> F
             vigente=True,
         )
     )
-    rotulo_da_natureza = (
-        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "natureza a confirmar"
-    )
-    sessao.add(
-        AtivoEvento(
-            ativo_id=ativo.id,
-            tipo="registrado",
-            texto=(
-                f"Ativo registrado por {autor.nome}: {rotulo_da_natureza} · {gestao.rotulo} · "
-                f"{sessao.get(Profundidade, profundidade).rotulo}"
-            ),
-            dados={"natureza": c.natureza, "porque": c.porque, "confirmar": c.confirmar},
-            por=autor.id,
-        )
-    )
+    _anotar_registro(sessao, ativo, autor, calc, gestao.rotulo)
     sessao.flush()
-    reaplicar_derivados(sessao, ativo)
-    ligacoes_por_resposta.ligar_respostas_anteriores(sessao, ativo, autor)
-    return montar_ficha(sessao, ativo, autor)
+    return depois(sessao, ativo, autor)

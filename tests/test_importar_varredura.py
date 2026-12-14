@@ -36,6 +36,10 @@ from tests.test_manter_dependencias import (
     csrf,
     sessao,
 )
+from tests.test_uma_base_so import _da_carga
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 CABECALHO = "ativo;alvo;valor;fonte;coletado_em;evidencia"
 
@@ -87,7 +91,7 @@ def test_cabecalho_errado_recusa_o_arquivo():
 
 def test_evidencia_com_email_recusa_so_a_linha(cliente, csrf, area, sessao):
     """Cenário 18."""
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()
     r = _rodar(
         sessao,
         f"{a['codigo']};resposta:s2;Exterior;azure;2026-11-10;dono: fulano@empresa.com.br",
@@ -101,7 +105,7 @@ def test_evidencia_com_email_recusa_so_a_linha(cliente, csrf, area, sessao):
 
 def test_o_mesmo_arquivo_duas_vezes_nao_escreve_na_segunda(cliente, csrf, area, sessao):
     """Cenário 19."""
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()
     b = _ativo(cliente, csrf, area)
     _responder(cliente, csrf, b["id"], "s2", "Brasil")
     t = _tecnologia(sessao)
@@ -155,6 +159,7 @@ def test_identificador_compartilhado_e_rejeitado(cliente, csrf, area, sessao):
 
 
 def test_identificador_de_um_ativo_so_resolve(cliente, csrf, area, sessao):
+    # CA-255: a varredura continua sugerindo a s4 pelo caminho de sempre.
     a = _ativo(cliente, csrf, area)
     sessao.add(
         AtivoIdentificador(

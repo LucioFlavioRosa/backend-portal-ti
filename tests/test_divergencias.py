@@ -26,8 +26,8 @@ def _sim_nao(i, valor):
         ({"criticidade": "Alta"}, "nao", True),
         ({"criticidade": "Crítica"}, "nao", True),
         ({"criticidade": "Alta"}, "sim", False),
-        ({"horas_da_tolerancia": 4, "tolerancia": "Até 4 h úteis"}, "nao", True),
-        ({"horas_da_tolerancia": 24, "tolerancia": "1 dia útil"}, "nao", False),
+        ({"horas_da_tolerancia": 4, "tolerancia": "Até 4 horas"}, "nao", True),
+        ({"horas_da_tolerancia": 24, "tolerancia": "Até 1 dia"}, "nao", False),
         ({"criticidade": "Baixa"}, "sim", True),
         ({"criticidade": "Baixa"}, "nao", False),
         ({"criticidade": "Média"}, "sim", False),
@@ -93,7 +93,7 @@ def test_correcao_da_pergunta_1_com_base_na_criticidade():
 
 def test_correcao_da_pergunta_1_com_base_na_tolerancia_so_muda_a_triagem():
     [d] = divergencias(
-        FatosDaFicha(triagem=_sim_nao(0, "nao"), horas_da_tolerancia=1, tolerancia="Até 1 h")
+        FatosDaFicha(triagem=_sim_nao(0, "nao"), horas_da_tolerancia=1, tolerancia="Até 1 hora")
     )
     assert [o.tipo for o in d.opcoes] == ["triagem"]
 
@@ -131,15 +131,15 @@ def test_criticidade_e_tolerancia_propoe_as_duas_correcoes():
         FatosDaFicha(
             criticidade="Alta",
             faixa_da_criticidade=0,
-            tolerancia="2 dias úteis",
-            horas_da_tolerancia=48,
+            tolerancia="Até 3 dias",
+            horas_da_tolerancia=72,
         )
     )
     assert [o.patch for o in d.opcoes] == [
         {"criticidade": "Baixa"},
-        {"tolerancia": "Até 4 h úteis"},
+        {"tolerancia": "Até 4 horas"},
     ]
-    assert d.assinatura == "Alta|2 dias úteis"
+    assert d.assinatura == "Alta|Até 3 dias"
 
 
 # -- gestão × quem sustenta -------------------------------------------------------
@@ -189,8 +189,11 @@ def test_gestao_corrige_a_resposta_ou_vira_pedido():
 
 def test_resolvida_vale_so_para_a_assinatura():
     fatos = FatosDaFicha(
-        criticidade="Alta", faixa_da_criticidade=0, tolerancia="1 semana", horas_da_tolerancia=168
+        criticidade="Alta",
+        faixa_da_criticidade=0,
+        tolerancia="Até 1 semana",
+        horas_da_tolerancia=168,
     )
     lista = divergencias(fatos)
-    assert abertas(lista, {("crit-tol", "Alta|1 semana")}) == []
-    assert abertas(lista, {("crit-tol", "Alta|1 mês")}) == lista
+    assert abertas(lista, {("crit-tol", "Alta|Até 1 semana")}) == []
+    assert abertas(lista, {("crit-tol", "Alta|Mais de 1 semana")}) == lista

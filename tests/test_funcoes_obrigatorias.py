@@ -65,7 +65,7 @@ def test_editar_outro_campo_de_ativo_antigo_sem_funcao(cliente, csrf, area, sess
     _sem_funcoes(sessao, a)
     r = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": _ficha(cliente, a)["versao"], "tolerancia": "1 dia útil"},
+        json={"versao": _ficha(cliente, a)["versao"], "tolerancia": "Até 1 dia"},
         headers=csrf,
     )
     assert r.status_code == 200, r.text

@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
@@ -33,6 +40,24 @@ class DuplicadoParecido(BaseModel):
 class AvisosDaIdentificacao(BaseModel):
     duplicado_parecido: list[DuplicadoParecido]
     parece_tecnologia: list[str]
+
+
+class AtivoExistente(BaseModel):
+    """Diz qual ativo já tem o nome pedido (duplicado, nome repetido, ficha existente)."""
+
+    id: UUID
+    nome: str
+
+
+class LimitesDoArquivo(BaseModel):
+    """Diz o tamanho máximo do arquivo enviado (limite, teto do upload, evidência, planilha)."""
+
+    tamanho_maximo_da_evidencia: int = Field(
+        description="Em bytes: o arquivo da documentação e as outras evidências."
+    )
+    tamanho_maximo_da_planilha: int = Field(
+        description="Em bytes: a evidência que é planilha (.xlsx, .xls, .csv)."
+    )
 
 
 class IdentificacaoSaida(BaseModel):
@@ -100,6 +125,46 @@ class ProfundidadeSaida(BaseModel):
 CAMPO_DESCONHECIDO_NO_REGISTRO_E_NA_RESPOSTA: Literal["ignore", "forbid"] = "ignore"
 
 
+def _sem_espaco_ou_nulo(valor: str | None) -> str | None:
+    return (valor or "").strip() or None
+
+
+#: Que dados passam por uma ligação: texto livre, aparado; vazio grava nulo.
+DadosDaLigacao = Annotated[
+    str | None, Field(max_length=1000), AfterValidator(_sem_espaco_ou_nulo)
+]
+
+
+def _opcional(descricao: str) -> Any:  # noqa: ANN401
+    """Campo opcional, nulo quando ausente, com a descrição que o OpenAPI mostra ao front."""
+    return Field(default=None, description=descricao)
+
+
+class RespostaDoRegistro(BaseModel):
+    """Uma resposta das camadas 2 a 5 dada no registro (pergunta da ficha, não sei, complemento)."""
+
+    pergunta_id: str = Field(description="O id da pergunta do catálogo (`GET /api/perguntas`).")
+    valor: str | None = _opcional("Uma das opções da pergunta, ou o texto, o mês ou o número.")
+    nao_sei: bool = Field(default=False, description="A pessoa respondeu que não sabe.")
+    complemento: str | None = _opcional("O complemento, só nas perguntas que têm um.")
+
+
+class LigacaoDoRegistro(BaseModel):
+    """Uma integração de dados do ativo que está sendo registrado (ligação, fluxo, interface)."""
+
+    sentido: str | None = _opcional("`recebe` ou `envia`, do ponto de vista do ativo registrado.")
+    destino_id: UUID | None = _opcional("O outro ativo, quando ele está no inventário.")
+    destino_externo: str | None = _opcional(
+        "O nome do outro sistema, quando ele não está no inventário."
+    )
+    meio: str | None = _opcional("Como integra (API, arquivo, banco…).")
+    frequencia: str | None = _opcional("Com que frequência os dados passam.")
+    mantido_por: str | None = _opcional("Quem mantém a integração.")
+    situacao: str = Field(default="ativa", description="`ativa` ou `planejada`.")
+    observacao: str | None = _opcional("O que mais valer anotar sobre a integração.")
+    dados: DadosDaLigacao = Field(default=None, description="Que dados passam pela integração.")
+
+
 class RegistroDeAtivo(BaseModel):
     """O que o assistente manda. A natureza não vem daqui: o servidor recalcula."""
 
@@ -126,6 +191,56 @@ class RegistroDeAtivo(BaseModel):
     funcoes: list[str] = Field(default_factory=list, max_length=200)
     #: Opcional: onde ele roda. Respondido aqui, nasce confirmado; vazio fica a proposta.
     hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    # Blocos do registro em fluxo único: ausentes, o resultado é o do registro sem eles (CA-203).
+    n2_id: str | None = _opcional("O N2 da torre escolhida.")
+    criticidade: str | None = _opcional("A criticidade, do dicionário `criticidades`.")
+    tolerancia: str | None = _opcional("A tolerância à parada, do dicionário `tolerancias`.")
+    cmdb_codigo: str | None = _opcional("O código do ativo na CMDB.")
+    acesso_suporte_url: str | None = _opcional(
+        "O link para pedir acesso ou suporte: http(s), sem usuário nem senha."
+    )
+    responsavel_negocio_id: UUID | None = _opcional(
+        "O responsável de negócio, entre as pessoas cadastradas."
+    )
+    responsavel_negocio_informado: PessoaNova | None = _opcional(
+        "O responsável de negócio por nome e e-mail; pessoa nova só o superusuário cadastra."
+    )
+    respostas_da_ficha: list[RespostaDoRegistro] = Field(
+        default_factory=list, description="As respostas das camadas 2 a 5, uma por pergunta."
+    )
+    ligacoes: list[LigacaoDoRegistro] = Field(
+        default_factory=list, description="As integrações de dados do ativo registrado."
+    )
+    sem_dados: bool = Field(
+        default=False, description="Não troca dados com outros sistemas; exclui `ligacoes`."
+    )
+    # O que o modal pergunta além da classificação. O registro novo exige família,
+    # fornecedor, torre, líder (se a torre tem), N2 (se a torre tem), owner, BP ou "não se
+    # aplica", responsável de negócio ou "não se aplica", canal de acesso e onde roda.
+    familia: str | None = _opcional("A família do produto (ex.: SAP S/4 HANA).")
+    natureza_declarada: str | None = _opcional("O tipo que quem registra declara, do dicionário.")
+    lider_da_torre_id: UUID | None = _opcional("O líder da torre, entre os cadastrados nela.")
+    owner_id: UUID | None = _opcional("O owner (do registro), entre as pessoas cadastradas.")
+    owner_informado: PessoaNova | None = _opcional("O owner por nome e e-mail.")
+    responsavel_tecnico_id: UUID | None = _opcional(
+        "O responsável técnico; ausente, é quem registra. Outra pessoa tira de quem registra "
+        "a edição da ficha."
+    )
+    responsavel_tecnico_informado: PessoaNova | None = _opcional(
+        "O responsável técnico por nome e e-mail."
+    )
+    bp_n2_id: str | None = _opcional("O BP de negócio: um N2 do grupo dos Business Partners.")
+    bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
+    responsavel_negocio_nao_se_aplica: bool = Field(
+        default=False, description="O responsável de negócio não se aplica."
+    )
+    acesso_canal: str | None = _opcional("Como pedir acesso ou suporte: `servicenow` ou `outros`.")
+    acesso_outro_canal: str | None = _opcional("O canal, quando não é o ServiceNow.")
+    tecnologias_texto: str | None = _opcional("As tecnologias de base, em texto livre.")
+    documentacao_link: str | None = _opcional(
+        'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
+        "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
+    )
 
 
 class ClassificacaoEntrada(BaseModel):
@@ -167,6 +282,18 @@ class PaisagemEdicao(BaseModel):
     #: Em vez do id: nome (e e-mail, se veio de uma conta). O servidor acha ou cadastra.
     responsavel_tecnico_informado: PessoaNova | None = None
     responsavel_negocio_informado: PessoaNova | None = None
+    # O que o modal de registro pergunta além da classificação.
+    familia: str | None = None
+    natureza_declarada: str | None = None
+    lider_da_torre_id: UUID | None = None
+    owner_id: UUID | None = None
+    owner_informado: PessoaNova | None = None
+    bp_n2_id: str | None = None
+    bp_nao_se_aplica: bool = False
+    responsavel_negocio_nao_se_aplica: bool = False
+    acesso_canal: str | None = None
+    acesso_outro_canal: str | None = None
+    tecnologias_texto: str | None = None
 
 
 class FuncoesEdicao(BaseModel):
@@ -250,6 +377,23 @@ class PaisagemSaida(BaseModel):
     funcoes_confirmadas: bool
     #: Quando foi descontinuado; nulo em ativo em uso.
     descontinuado_em: datetime | None = None
+    familia: str | None = None
+    #: O tipo que quem registrou disse; a natureza calculada é a da classificação.
+    natureza_declarada: str | None = None
+    lider_da_torre_id: UUID | None = None
+    lider_da_torre_nome: str | None = None
+    owner_id: UUID | None = None
+    owner_nome: str | None = None
+    #: O BP de negócio: um N2 do grupo dos Business Partners.
+    bp_n2_id: str | None = None
+    bp_nome: str | None = None
+    bp_nao_se_aplica: bool = False
+    responsavel_negocio_nao_se_aplica: bool = False
+    #: `servicenow` ou `outros`; nulo quando ainda não foi dito.
+    acesso_canal: str | None = None
+    acesso_outro_canal: str | None = None
+    #: Tecnologias de base em texto livre, fora do Catálogo.
+    tecnologias_texto: str | None = None
 
 
 class CampoDaCamada1(BaseModel):
@@ -268,6 +412,40 @@ class EvidenciaSaida(BaseModel):
     tamanho: int
     tipo_mime: str
     enviada_em: datetime
+
+
+class VersaoDaDocumentacao(BaseModel):
+    """Descreve uma versão da documentação na ficha (link, arquivo, manual, versão anterior)."""
+
+    numero: int = Field(description="1, 2, 3... por ativo; a de número mais alto é a atual.")
+    tipo: Literal["link", "arquivo"]
+    url: str | None = Field(default=None, description="Só no `link`.")
+    evidencia_id: UUID | None = Field(
+        default=None,
+        description="Só no `arquivo`: baixa por `GET /api/ativos/{id}/evidencias/{evidencia_id}`.",
+    )
+    nome: str | None = Field(default=None, description="Só no `arquivo`: o nome do arquivo.")
+    enviada_por: str | None = Field(description="O nome de quem enviou; nulo se não se sabe.")
+    enviada_em: datetime
+
+
+class DocumentacaoDoAtivo(BaseModel):
+    """Mostra a documentação do ativo, atual e anteriores (i10, manual, versões, histórico).
+
+    As anteriores vêm da mais nova à mais velha.
+    """
+
+    atual: VersaoDaDocumentacao | None = Field(description="Nula enquanto não há versão.")
+    anteriores: list[VersaoDaDocumentacao]
+
+
+class DocumentacaoLinkEntrada(BaseModel):
+    """Pede uma versão nova da documentação por link (atualizar documentação, URL, wiki)."""
+
+    url: str = Field(description="http(s), até 2048 caracteres, sem usuário nem senha.")
+    versao_atual: int = Field(
+        ge=0, description="O número da versão atual que a tela mostra; 0 sem nenhuma."
+    )
 
 
 class RespostaEdicao(BaseModel):
@@ -303,6 +481,8 @@ class PerguntaDaFicha(BaseModel):
     complemento: str | None = None
     rotulo_do_complemento: str | None = None
     aceita_evidencia: bool = False
+    #: Só na i10: as versões da documentação, mostradas com qualquer resposta.
+    documentacao: DocumentacaoDoAtivo | None = None
     #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
     restrita: bool = False
     #: A resposta mostrada é a do sistema principal ou da plataforma. Só para leitura, salvo
@@ -346,6 +526,8 @@ class LigacaoSaida(BaseModel):
     mantido_por: str | None
     situacao: str
     observacao: str | None
+    #: Que dados passam pela ligação.
+    dados: str | None = None
     fonte: str
     declarada_no_ativo: UUID
     declarada_nome: str
@@ -387,6 +569,7 @@ class LigacaoEntrada(BaseModel):
     mantido_por: str | None = None
     situacao: str = "ativa"
     observacao: str | None = None
+    dados: DadosDaLigacao = None
 
 
 class FuncaoAfetadaEntrada(BaseModel):
@@ -395,9 +578,20 @@ class FuncaoAfetadaEntrada(BaseModel):
 
 
 class DependenciasEdicao(BaseModel):
-    """O conjunto inteiro declarado nesta ficha: o que não vier aqui deixa de existir."""
+    """O que esta ficha declara: com `substituir` tudo, o que não vier deixa de existir.
+
+    Com `substituir` dados, só as ligações de dados e `sem_dados` são trocadas; o resto fica.
+    """
 
     versao: int
+    substituir: Literal["tudo", "dados"] = Field(
+        default="tudo",
+        description=(
+            "tudo: substitui as ligações, as funções afetadas e as marcas declaradas nesta ficha. "
+            "dados: substitui só as ligações de dados e sem_dados; recusa infraestrutura, "
+            "o que para junto, funcoes_afetadas, sem_infra e sem_impacto."
+        ),
+    )
     ligacoes: list[LigacaoEntrada] = []
     funcoes_afetadas: list[FuncaoAfetadaEntrada] = []
     sem_dados: bool = False
@@ -528,5 +722,8 @@ class ItemDoHistorico(BaseModel):
     campo: str | None = None
     valor_anterior: str | None = None
     valor_novo: str | None = None
+    #: O nome da torre, do N2, do líder ou da pessoa quando o campo é um id; nulo nos demais.
+    valor_anterior_nome: str | None = None
+    valor_novo_nome: str | None = None
     por: str | None = None
     ocorrido_em: datetime

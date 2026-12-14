@@ -2,11 +2,15 @@
 
 from datetime import date
 
+import pytest
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import Ativo, Resposta, Triagem
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 FORNECEDOR = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "fornecedor"}
 INTERMEDIARIA = ["nao", "sim", "sim", "nao"]
@@ -108,10 +112,14 @@ def test_modulo_le_do_pai_e_nao_tem_pendencia_do_herdado(cliente, sessao):  # no
     assert sessao.get(Resposta, (m["id"], "s4")) is None, "herança não copia"
     pendentes = {p["chave"] for p in m["pendencias"]}
     assert "s4" not in pendentes
-    # Ninguém respondeu o contrato: ele aparece no módulo e fica pendente.
+    # Ninguém respondeu i10: ela aparece no módulo e fica pendente.
+    i10 = _perguntas(m)["i10"]
+    assert (i10["obrigatoria"], i10["herda_se_vazia"], i10["resposta"]) == (True, True, None)
+    assert "i10" in pendentes
+    # O vencimento do contrato é opcional do registro: herda, mas não vira pendência.
     o3 = _perguntas(m)["o3"]
-    assert (o3["obrigatoria"], o3["herda_se_vazia"], o3["resposta"]) == (True, True, None)
-    assert "o3" in pendentes
+    assert (o3["obrigatoria"], o3["herda_se_vazia"]) == (False, True)
+    assert "o3" not in pendentes
     assert _perguntas(m)["d2"]["herda_se_vazia"] is True
 
 
@@ -298,13 +306,13 @@ def test_a_d2_calculada_das_ligacoes_do_pai_vale_no_modulo(cliente, sessao):  # 
 def test_a_sugestao_da_varredura_no_modulo_segura_a_heranca(cliente, sessao):  # noqa: F811
     """Revisão do Codex: ficha e base tratam a sugestão do mesmo jeito."""
     pai, csrf = _registrar(cliente, sessao, triagem=INTERMEDIARIA)
-    _responder(cliente, csrf, pai["id"], "o3", "2027-03", 0)
+    _responder(cliente, csrf, pai["id"], "i10", "Sim", 0)
     m = _modulo_de(cliente, csrf, sessao, pai)
     sessao.add(
         Resposta(
             ativo_id=m["id"],
-            pergunta_id="o3",
-            valor="2026-01",
+            pergunta_id="i10",
+            valor="Não",
             origem="varredura",
             varredura_fonte="azure",
             varredura_em=date(2026, 11, 20),
@@ -313,11 +321,11 @@ def test_a_sugestao_da_varredura_no_modulo_segura_a_heranca(cliente, sessao):  #
     )
     sessao.flush()
     ficha = cliente.get(f"/api/ativos/{m['id']}").json()
-    o3 = _perguntas(ficha)["o3"]
-    assert (o3["resposta"], o3["origem"], o3["herdada_de_id"]) == ("2026-01", "varredura", None)
-    assert "o3" in {p["chave"] for p in ficha["pendencias"]}
+    i10 = _perguntas(ficha)["i10"]
+    assert (i10["resposta"], i10["origem"], i10["herdada_de_id"]) == ("Não", "varredura", None)
+    assert "i10" in {p["chave"] for p in ficha["pendencias"]}
     linha = _linha_da_base(sessao, m["id"])
-    assert not linha.respondeu("o3")
+    assert not linha.respondeu("i10")
     assert linha.pendencias == len(ficha["pendencias"])
 
 

@@ -13,9 +13,8 @@ def test_fichas_a_completar_por_torre_e_n2_sem_nome_de_pessoa(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id)
-    f = apoio.registrar(cliente, csrf, apoio.area(sessao).id, torre_id=t.id)
+    f = apoio.registrar(cliente, csrf, apoio.area(sessao).id, torre_id=t.id, n2_id=n2.id)
     a = sessao.get(Ativo, f["id"])
-    a.n2_id = n2.id
     a.responsavel_tecnico_id = apoio.pessoa(sessao).id
     sessao.flush()
     itens = cliente.get("/api/inicio", params={"torre": t.id}).json()["fichas_a_completar"]

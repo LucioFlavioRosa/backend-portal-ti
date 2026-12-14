@@ -12,7 +12,10 @@ from app.dominio.derivados import (
     reaproveitar,
 )
 from app.dominio.perguntas import ContextoDoAtivo, resolver
-from tests.apoio_de_perguntas import CATALOGO, POR_ID
+
+# O mecanismo dos derivados é testado com o catálogo de antes da 0042.
+from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042 as CATALOGO
+from tests.apoio_de_perguntas import POR_ID_ANTES_DA_0042 as POR_ID
 
 FONTE = FonteDosDerivados(
     triagem=("nao", "nao", "nao", "nao"),

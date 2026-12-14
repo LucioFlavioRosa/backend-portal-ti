@@ -23,7 +23,8 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
     ToleranciaParada,
 )
-from app.dominio.perguntas import visivel
+from app.dominio.dependencias import FREQUENCIAS, MEIOS
+from app.dominio.perguntas import OPCOES_DO_REGISTRO, visivel
 from app.esquemas.vocabulario import (
     DicionariosSaida,
     DispensaSaida,
@@ -63,6 +64,8 @@ def dicionarios(sessao: Session) -> DicionariosSaida:
             "tipos_de_tecnologia": _ativos(sessao, TipoTecnologia),
             "radar": _ativos(sessao, Radar),
             "glossario": _ativos(sessao, TermoDoGlossario),
+            "meios_de_integracao": list(MEIOS),
+            "frequencias": list(FREQUENCIAS),
         },
         from_attributes=True,
     )
@@ -95,6 +98,10 @@ def perguntas(sessao: Session, papel: str | None) -> list[PerguntaSaida]:
             ordem=p.ordem,
             dispensas=dispensas.get(p.id, []),
             variantes=variantes.get(p.id, []),
+            rotulo_do_complemento=p.rotulo_do_complemento,
+            opcoes_do_registro=(
+                list(OPCOES_DO_REGISTRO[p.id]) if p.id in OPCOES_DO_REGISTRO else None
+            ),
         )
         for p in sessao.scalars(select(Pergunta).order_by(Pergunta.ordem))
         if visivel(p.destino, p.restrita_a, papel)

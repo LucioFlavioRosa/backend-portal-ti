@@ -86,6 +86,13 @@ def _ativo(cliente, csrf, area, **ajustes):
     return apoio.registrar(cliente, csrf, area.id, **ajustes)
 
 
+def _da_carga(**ajustes):
+    """Ativo como os da carga: sem onde roda declarado e, se o teste quiser, sem torre."""
+    ajustes.setdefault("respostas_do_registro", MERCADO)
+    ajustes.setdefault("triagem", TRIAGEM)
+    return apoio.registrar_como_carga(**ajustes)
+
+
 def _situacao(sessao, a, situacao):
     sessao.get(Ativo, a["id"]).situacao = situacao
     sessao.flush()
@@ -298,7 +305,7 @@ def test_base_bate_com_a_ficha_com_tudo_preenchido(cliente, csrf, area, sessao):
     ).json()
     f = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": f["versao"], "criticidade": "Alta", "tolerancia": "1 semana"},
+        json={"versao": f["versao"], "criticidade": "Alta", "tolerancia": "Até 1 semana"},
         headers=csrf,
     ).json()
     f = cliente.put(
@@ -378,6 +385,26 @@ def test_base_bate_com_a_ficha_quando_o_suporte_vence_depois_da_aprovacao(
     assert linha["selo"] == "verificar"
 
 
+def test_ca3_a_profunda_aprovada_ha_9_meses_segue_aprovada_na_ficha_e_na_base(
+    cliente, csrf, area, sessao
+):
+    """O prazo do selo é 12 meses para todos (P89): antes, a Profunda vencia em 6."""
+    a = _ativo(cliente, csrf, area)
+    # Na Profunda antes de aprovar: a aprovação grava a profundidade, e era dela que vinha o prazo.
+    sessao.get(Ativo, a["id"]).profundidade = "profunda"
+    sessao.flush()
+    apoio.deixar_aprovavel(cliente, a["id"])
+    assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
+    gravada = select(SeloAprovacao.profundidade).where(SeloAprovacao.ativo_id == a["id"])
+    assert sessao.scalars(gravada).first() == "profunda"
+    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).first()
+    z.aprovado_em -= timedelta(days=270)
+    sessao.flush()
+    _comparar(cliente, a)
+    linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == a["id"])
+    assert linha["selo"] == "aprovado"
+
+
 def test_base_bate_com_a_ficha_em_resposta_calculada_das_ligacoes(cliente, csrf, area):
     b = _ativo(cliente, csrf, area)
     a = _ativo(cliente, csrf, area, triagem=["sim", "sim", "sim", "sim"])
@@ -425,8 +452,8 @@ def _na_lista(cliente, **params):
 
 
 def test_lista_filtra_por_natureza_camada_e_hospedagem(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
-    b = _ativo(cliente, csrf, area)
+    a = _da_carga(modelo_gestao="fornecedor")
+    b = _da_carga()
     linha = next(x for x in cliente.get("/api/ativos").json() if x["id"] == a["id"])
     assert a["id"] in _na_lista(cliente, natureza=linha["natureza"])
     assert a["id"] not in _na_lista(cliente, natureza="modulo")
@@ -526,10 +553,8 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     vazio = N2(id=f"n2-{apoio.sufixo()}", torre_id=t.id, nome="N2 Vazio", versao=1)
     sessao.add_all([n, vazio])
     sessao.flush()
-    a = _ativo(cliente, csrf, area, torre_id=t.id)
-    b = _ativo(cliente, csrf, area, torre_id=t.id)
-    sessao.get(Ativo, a["id"]).n2_id = n.id
-    sessao.flush()
+    a = _ativo(cliente, csrf, area, torre_id=t.id, n2_id=n.id)
+    b = _da_carga(torre_id=t.id)
     arvore = cliente.get("/api/tech-for-business", params={"torre": t.id}).json()["arvore"]
     [torre] = arvore["torres"]
     assert torre["n_ativos"] == 2
@@ -606,15 +631,16 @@ def test_torre_inativa_e_vazia_nao_aparece(cliente, csrf, sessao):
 
 def test_titulo_da_torre_e_o_lider_e_nao_repete_o_nome(cliente, csrf, sessao):
     t = apoio.torre(sessao)
-    t.lider = "Liderança Um"
-    sessao.flush()
+    # O texto antigo não aparece mais: o líder é o de `lider_da_torre` (CA-284).
+    t.lider = "Texto antigo"
+    apoio.lider(sessao, t.id, "Liderança Um")
     arvore = cliente.get("/api/tech-for-business", params={"torre": t.id}).json()["arvore"]
     [torre] = arvore["torres"]
     assert (torre["titulo"], torre["lider"], torre["torre"]) == ("", "Liderança Um", t.nome)
 
 
 def test_negocio_mostra_quem_nao_tem_torre(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga(torre_id=None)
     arvore = cliente.get("/api/tech-for-business").json()["arvore"]
     sem = next(t for t in arvore["torres"] if t["torre"] == "Sem torre")
     assert a["id"] in [i["id"] for i in sem["sem_n2"]]
@@ -626,9 +652,9 @@ def test_agrupar_por_area_nao_existe_mais(cliente, csrf):  # o csrf abre a sess�
 
 
 def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):
-    a = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
+    a = _da_carga(modelo_gestao="fornecedor")
     d = cliente.get("/api/tech-for-tech/onde-roda").json()
-    assert d["resumo"]["proposta_peers"] == 1
+    assert d["resumo"]["proposta"] == 1
     cel = next(c for c in d["celulas"] if a["id"] in c["ids"])
     assert cel["host"] == "saas"
     r = cliente.put(
@@ -639,7 +665,7 @@ def test_onde_roda_separa_confirmado_de_proposto(cliente, csrf, area):
     assert r.status_code == 200, r.text
     d = cliente.get("/api/tech-for-tech/onde-roda").json()
     assert d["resumo"]["declarado"] == 1
-    assert d["resumo"]["proposta_peers"] == 0
+    assert d["resumo"]["proposta"] == 0
 
 
 def _tecnologia(cliente, csrf, padrao="2020-01-01"):
@@ -680,7 +706,7 @@ def _instalado(cliente, csrf, area, *tecs, criticidade=None):
 def test_risco_cruza_criticidade_e_suporte(cliente, csrf, area):
     t = _tecnologia(cliente, csrf)
     a = _instalado(cliente, csrf, area, t, criticidade="Alta")
-    b = _ativo(cliente, csrf, area, modelo_gestao="fornecedor")
+    b = _da_carga(modelo_gestao="fornecedor")
     d = cliente.get("/api/tech-for-tech/risco").json()
     cel = next(c for c in d["celulas"] if a["id"] in c["ids"])
     assert (cel["criticidade"], cel["suporte"], cel["quente"]) == ("Alta", "sem", True)
@@ -719,7 +745,7 @@ def test_padroes_mostra_o_radar_e_o_uso(cliente, csrf, area):
     assert item["n_ativos"] == 1
     assert item["decidido"] is False
     assert a["id"] in d["padroes_em_uso"]["proibido"]
-    assert d["n_proposta_peers"] >= 1
+    assert d["n_proposta"] >= 1
 
 
 def test_avaliacao_tem_as_seis_atividades_e_as_contas_batem(cliente, csrf, area):
@@ -777,14 +803,15 @@ def _indicador(cliente, rotulo):
     )
 
 
-def test_avaliacao_nao_cobra_sla_de_quem_a_ficha_dispensa(cliente, csrf, area):
+def test_avaliacao_nao_cobra_sla_que_a_ficha_nao_pergunta(cliente, csrf, area):
+    """O SLA (o8) saiu da ficha com a 0042: o indicador fica sem base (extensão da P88)."""
     profunda = ["sim", "sim", "sim", "sim"]
     pedido = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="ti")
     isolado = _ativo(cliente, csrf, area, triagem=profunda, modelo_gestao="isolada")
     i = _indicador(cliente, "SLA do fornecedor registrado (fichas profundas)")
-    assert pedido["id"] in i["ids_falta"]
-    assert isolado["id"] not in i["ids_falta"]
-    assert isolado["id"] not in i["ids_ok"]
+    for a in (pedido, isolado):
+        assert a["id"] not in i["ids_falta"]
+        assert a["id"] not in i["ids_ok"]
 
 
 # -- permissão ----------------------------------------------------------------------------

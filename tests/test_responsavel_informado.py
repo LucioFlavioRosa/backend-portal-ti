@@ -21,8 +21,8 @@ def _quantas(sessao, **filtro) -> int:
     return sessao.scalar(consulta)
 
 
-def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, sessao, ficha):
-    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def test_ca279_conta_informada_vira_pessoa_ligada_mas_o_tecnico_nao_edita(cliente, sessao, ficha):
+    conta = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(
         cliente,
@@ -36,7 +36,7 @@ def test_conta_de_acesso_vira_pessoa_ligada_e_ganha_a_edicao_da_ficha(cliente, s
     assert r.json()["paisagem"]["responsavel_tecnico_id"] == str(criada.id)
 
     csrf = apoio.entra(cliente, conta)
-    assert _paisagem(cliente, csrf, r.json(), descricao="Editada pelo dono").status_code == 200
+    assert _paisagem(cliente, csrf, r.json(), descricao="Editada pelo técnico").status_code == 403
 
 
 def test_email_de_pessoa_ja_cadastrada_usa_o_cadastro(cliente, sessao, ficha):
@@ -100,11 +100,11 @@ def test_id_e_nome_juntos_sao_recusados(cliente, sessao, ficha):
 
 def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
     """Owner de outro ativo é recusado antes de a pessoa informada ser cadastrada."""
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     outro = apoio.registrar(cliente, plataforma)
-    _paisagem(cliente, plataforma, outro, responsavel_tecnico_id=str(dono.id))
+    _paisagem(cliente, plataforma, outro, owner_id=str(dono.id))
     atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
 
     csrf = apoio.entra(cliente, u)
@@ -119,10 +119,10 @@ def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
 
 def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, ficha):
     """Escolher para o ativo é do owner; cadastrar a pessoa (organização) é do superusuário."""
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(dono.id)).json()
+    atual = _paisagem(cliente, plataforma, ficha, owner_id=str(dono.id)).json()
 
     csrf = apoio.entra(cliente, u)
     nome = f"Nova {apoio.sufixo()}"

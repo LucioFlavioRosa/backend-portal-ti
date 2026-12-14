@@ -57,5 +57,7 @@ def test_rodar_dentro_nao_vira_resposta_das_dependencias(cliente, csrf, area):
     """A ligação vem do registro, não de quem respondeu: d1 a d4 não mudam por ela."""
     sap, _, _ = _familia(cliente, csrf, area)
     ficha = cliente.get(f"/api/ativos/{sap['id']}").json()
-    d3 = next(p for c in ficha["camadas"] for p in c["perguntas"] if p["id"] == "d3")
-    assert not d3.get("resposta")
+    # A d3 saiu da ficha com a 0042; a d1, que ficou, também não vem da ligação.
+    perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
+    assert "d3" not in perguntas
+    assert not perguntas["d1"].get("resposta")

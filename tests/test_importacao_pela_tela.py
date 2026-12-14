@@ -14,6 +14,7 @@ from tests import apoio_de_ativos as apoio
 from tests.test_detalhes_da_varredura import CABECALHO as CABECALHO_DETALHES
 from tests.test_detalhes_da_varredura import _linhas_do_sistema
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
+from tests.test_uma_base_so import _da_carga
 
 CABECALHO_SUGESTOES = "ativo;alvo;valor;fonte;coletado_em;evidencia"
 URL = "/api/importacoes-da-varredura"
@@ -98,8 +99,9 @@ def test_so_quem_importa_varredura(cliente, sessao, papel):
     assert r.status_code == 403
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_simular_nao_grava_e_aplicar_grava(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()
     conteudo = _sugestoes(a)
     antes = sessao.scalar(select(func.count()).select_from(Resposta))
 

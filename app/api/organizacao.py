@@ -7,21 +7,27 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencias import QuemEOwner, exigir_bandeira
+from app.api.dependencias import QuemRegistra, exigir_bandeira
 from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import listar_owners as listar_owners_caso
 from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import (
     BusinessPartnerNovo,
+    LiderDaTorreEdicao,
+    LiderDaTorreNovo,
+    LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
+    LiderUnicoDaTorre,
     Movimento,
     N2Edicao,
     N2Novo,
     N2Saida,
     OrganizacaoSaida,
+    OwnerDisponivel,
     PessoaEdicao,
     PessoaNova,
     PessoaSaida,
@@ -53,10 +59,16 @@ def buscar_pessoas(
     return manter_organizacao.buscar_pessoas(sessao, q, usuario)
 
 
+@rotas.get("/pessoas/owners")
+def listar_owners(sessao: SessaoDoPedido, _usuario: QuemRegistra) -> list[OwnerDisponivel]:
+    """Lista quem pode ser o Owner de um ativo (owners, perfil Owner, escolher o dono)."""
+    return listar_owners_caso.listar_owners(sessao)
+
+
 @rotas.get("/organizacao/sugestoes-de-pessoa")
 def sugerir_pessoas(
     sessao: SessaoDoPedido,
-    _usuario: QuemEOwner,
+    _usuario: QuemRegistra,
     q: Busca = None,
 ) -> list[SugestaoDePessoa]:
     """Para quem escolhe responsáveis: lista contas com acesso, que o comum não vê."""
@@ -73,6 +85,18 @@ def editar_torre(
     sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, dados: TorreEdicao
 ) -> TorreSaida:
     return manter_organizacao.editar_torre(sessao, id, dados)
+
+
+@rotas.put("/organizacao/torres/{id}/lider")
+def definir_lider_unico_da_torre(
+    sessao: SessaoDoPedido, usuario: QuemMantem, id: str, dados: LiderUnicoDaTorre
+) -> TorreSaida:
+    """Define o líder único da torre entre as pessoas, ou o tira com `pessoa_id` nulo.
+
+    Versão da torre desatualizada, ou tirar o líder de algum ativo, é 409; pessoa fora do
+    cadastro ou o grupo dos BPs é 422.
+    """
+    return manter_organizacao.definir_lider_unico_da_torre(sessao, id, dados, usuario)
 
 
 @rotas.post("/organizacao/n2", status_code=status.HTTP_201_CREATED)
@@ -108,6 +132,37 @@ def mover_n2(
 @rotas.delete("/organizacao/n2/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def remover_n2(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
     manter_organizacao.remover_n2(sessao, id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@rotas.post("/organizacao/lideres", status_code=status.HTTP_201_CREATED)
+def cadastrar_lider_da_torre(
+    sessao: SessaoDoPedido, usuario: QuemMantem, dados: LiderDaTorreNovo
+) -> LiderDaTorreSaida:
+    """Cadastra um líder na torre (novo líder, gestor); nome repetido na torre é 409."""
+    return manter_organizacao.cadastrar_lider_da_torre(sessao, dados, usuario)
+
+
+@rotas.put("/organizacao/lideres/{id}")
+def editar_lider_da_torre(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, dados: LiderDaTorreEdicao
+) -> LiderDaTorreSaida:
+    """Renomeia o líder da torre (editar, corrigir); versão desatualizada é 409."""
+    return manter_organizacao.editar_lider_da_torre(sessao, id, dados)
+
+
+@rotas.post("/organizacao/lideres/{id}/mover")
+def mover_lider_da_torre(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID, movimento: Movimento
+) -> OrganizacaoSaida:
+    """Troca o líder de lugar com o vizinho na torre (ordenar, mover, reordenar)."""
+    return manter_organizacao.mover_lider_da_torre(sessao, id, movimento)
+
+
+@rotas.delete("/organizacao/lideres/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover_lider_da_torre(sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUID) -> Response:
+    """Retira o líder da torre (apagar, excluir); líder de algum ativo é 409."""
+    manter_organizacao.remover_lider_da_torre(sessao, id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

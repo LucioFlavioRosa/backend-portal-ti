@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
-from app.casos_de_uso import administrar_acessos, ler_ficha, manter_organizacao, registrar_ativo
+from app.casos_de_uso import administrar_acessos, ler_ficha, manter_organizacao
 from app.configuracao import obter_configuracao
 from app.dominio import busca_por_palavras, politica, respostas
 from app.esquemas import ativos as esquemas_de_ativos
@@ -21,6 +21,9 @@ from main import app
 from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
 from tests.test_e2e_postgres import URL
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 _engine = create_engine(URL, pool_pre_ping=True)
 
@@ -79,8 +82,8 @@ def test_p79_ativo_descontinuado_continua_editavel(cliente, sessao):
     assert _responder(cliente, csrf, ficha["id"], "o3", "2027-03").status_code == 200
 
 
-def test_p80_comum_sem_ativo_nao_registra_o_primeiro(cliente, sessao):
-    assert registrar_ativo.COMUM_SEM_ATIVO_REGISTRA is False
+def test_p80_p106_comum_nao_registra(cliente, sessao):
+    """P80 mudou com a P106: registra só quem tem a bandeira, o perfil Owner ou Superusuário."""
     csrf = apoio.entra_com_papel(cliente, sessao, "comum")
 
     assert cliente.get("/api/eu").json()["bandeiras"]["registra_ativo"] is False
@@ -187,8 +190,9 @@ def test_p85_busca_do_inventario_depende_da_ordem_e_a_de_pessoas_nao(cliente, se
     assert achou("/api/pessoas", f"delta{marca} gama{marca}")
 
 
-def test_p86_justificativa_da_reclassificacao_fica_fora_do_historico(cliente, sessao):
-    assert ler_ficha.JUSTIFICATIVA_NO_HISTORICO is False
+def test_p86_f60_a_justificativa_da_reclassificacao_vai_para_o_historico(cliente, sessao):
+    # REGRAS §10: a justificativa é opcional; escrita, vai para o histórico.
+    assert ler_ficha.JUSTIFICATIVA_NO_HISTORICO is True
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf, triagem=["nao_sei"] * 4)
     justificativa = f"Motivo {apoio.sufixo()}"
@@ -209,7 +213,7 @@ def test_p86_justificativa_da_reclassificacao_fica_fora_do_historico(cliente, se
     historico = cliente.get(f"/api/ativos/{ficha['id']}/historico").json()
     reclassificacao = [i for i in historico if i["tipo"] == "reclassificacao_feita"]
     assert reclassificacao
-    assert justificativa not in reclassificacao[0]["texto"]
+    assert reclassificacao[0]["texto"].endswith(f"Justificativa: {justificativa}")
 
 
 def test_p87_nao_sei_e_nada_para_junto_dividem_a_resposta_da_d3(cliente, sessao):

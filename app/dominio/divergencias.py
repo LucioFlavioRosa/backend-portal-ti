@@ -26,7 +26,7 @@ PERGUNTAS_DA_TRIAGEM = (
 SISTEMAS_PARA_MUITAS_TROCAS = 5
 
 _CRITICIDADE_DA_FAIXA = ("Alta", "Média", "Baixa")
-_TOLERANCIA_DA_FAIXA = ("Até 4 h úteis", "1 dia útil", "2 dias úteis")
+_TOLERANCIA_DA_FAIXA = ("Até 4 horas", "Até 1 dia", "Até 3 dias")
 _O_QUE_A_FAIXA_DIZ = (
     "parada séria em até 4 h",
     "contorno por até 1 dia útil",
@@ -323,11 +323,12 @@ def _uso_e_situacao(f: FatosDaFicha) -> Divergencia | None:
             f"mas a situação é {rotulo}."
         )
         # Descontinuar é pela desativação, com motivo e substituto: não é opção daqui.
+        em_transicao = _rotulo_de(f, "substituicao", "Em transição / descontinuação")
         opcoes = (
             OpcaoDeCorrecao(
                 "substituicao",
                 "campo",
-                f"Mudar a situação para “{_rotulo_de(f, 'substituicao', 'Em substituição')}”",
+                f"Mudar a situação para “{em_transicao}”",
                 {"situacao": "substituicao"},
             ),
         )

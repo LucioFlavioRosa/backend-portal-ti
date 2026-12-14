@@ -14,6 +14,9 @@ from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
 from tests.test_e2e_postgres import URL
 
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
+
 _engine = create_engine(URL, pool_pre_ping=True)
 SEM_DADOS_PESSOAIS = ["sim", "nao", "sim", "sim"]
 SAAS = "Responsabilidade do fornecedor (SaaS)"
@@ -94,10 +97,8 @@ def test_derivado_conta_como_respondido(cliente, csrf, area):
 
 
 def test_saas_preenche_e_trocar_a_hospedagem_apaga_os_intactos(cliente, csrf, area):
-    ficha = apoio.registrar(
-        cliente, csrf, area.id, triagem=SEM_DADOS_PESSOAIS, modelo_gestao="fornecedor"
-    )
-    # O registro com fornecedor gerido por ele já propõe SaaS.
+    ficha = apoio.registrar_como_carga(triagem=SEM_DADOS_PESSOAIS, modelo_gestao="fornecedor")
+    # Sem onde roda declarado, o fornecedor que gere o produto já propõe SaaS.
     assert _pergunta(ficha, "i11")["resposta"] == SAAS
     assert _pergunta(ficha, "i11")["derivada_de"] == "onde_roda"
 

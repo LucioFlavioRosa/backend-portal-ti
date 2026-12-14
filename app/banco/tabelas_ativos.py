@@ -8,6 +8,7 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     LargeBinary,
     SmallInteger,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -86,6 +88,17 @@ class Ativo(Tabela):
     profundidade: Mapped[str | None] = mapped_column(Text, ForeignKey("profundidade.codigo"))
     classificacao_origem: Mapped[str | None] = mapped_column(Text)
     respostas_q2: Mapped[dict] = mapped_column(JSONB, default=dict)
+    #: O que o modal de registro pergunta além da classificação.
+    familia: Mapped[str | None] = mapped_column(Text)
+    natureza_declarada: Mapped[str | None] = mapped_column(Text, ForeignKey("natureza.codigo"))
+    lider_da_torre_id: Mapped[uuid.UUID | None] = _chave("lider_da_torre.id")
+    owner_id: Mapped[uuid.UUID | None] = _chave("pessoa.id")
+    bp_n2_id: Mapped[str | None] = mapped_column(Text, ForeignKey("n2.id"))
+    bp_nao_se_aplica: Mapped[bool] = mapped_column(Boolean, default=False)
+    responsavel_negocio_nao_se_aplica: Mapped[bool] = mapped_column(Boolean, default=False)
+    acesso_canal: Mapped[str | None] = mapped_column(Text)
+    acesso_outro_canal: Mapped[str | None] = mapped_column(Text)
+    tecnologias_texto: Mapped[str | None] = mapped_column(Text)
     versao: Mapped[int] = mapped_column(Integer, default=1)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -224,6 +237,34 @@ class Evidencia(Tabela):
     )
 
 
+class DocumentacaoVersao(Tabela):
+    """Guarda uma versão da documentação do ativo (i10, link, arquivo, manual, histórico)."""
+
+    __tablename__ = "documentacao_versao"
+    #: As mesmas do DDL, com os nomes que o Postgres deu: o número único é o que o caso de
+    #: uso traduz em 409.
+    __table_args__ = (
+        UniqueConstraint("ativo_id", "numero", name="documentacao_versao_numero_unico"),
+        CheckConstraint("numero >= 1", name="documentacao_versao_numero_check"),
+        CheckConstraint(
+            "(tipo = 'link' and url is not null and evidencia_id is null) "
+            "or (tipo = 'arquivo' and evidencia_id is not null and url is null)",
+            name="documentacao_versao_coerente",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    numero: Mapped[int] = mapped_column(Integer)
+    tipo: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    evidencia_id: Mapped[uuid.UUID | None] = _chave("evidencia.id", unique=True)
+    enviada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    enviada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class Dependencia(Tabela):
     __tablename__ = "dependencia"
 
@@ -240,6 +281,8 @@ class Dependencia(Tabela):
     mantido_por: Mapped[str | None] = mapped_column(Text)
     situacao: Mapped[str] = mapped_column(Text, default="ativa")
     observacao: Mapped[str | None] = mapped_column(Text)
+    #: Que dados passam pela ligação, separado da observação (0044).
+    dados: Mapped[str | None] = mapped_column(Text)
     fonte: Mapped[str] = mapped_column(Text)
     declarada_no_ativo: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("ativo.id")

@@ -113,25 +113,27 @@ def test_as_perguntas_vem_resolvidas_para_o_ativo(cliente, sessao):
         a.id,
         modelo_gestao="isolada",
         triagem=["sim", "sim", "sim", "nao"],
+        # Construído pela TI: a o3 (vencimento do contrato) vem dispensada.
+        respostas_do_registro={"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
     )
     perguntas = {p["id"]: p for c in f["camadas"] for p in c["perguntas"]}
-    assert perguntas["i5"]["dica"].startswith("Ferramenta na estação do usuário")
+    assert "Ferramenta isolada" in perguntas["o2"]["dica"]
     assert any(c["quem_responde"].startswith("Responsável de negócio") for c in f["camadas"])
     obrigatoria = next(p for p in perguntas.values() if p["obrigatoria"])
     assert obrigatoria["resposta"] is None
     assert any(p["motivo_da_dispensa"] for p in perguntas.values())
 
 
-def test_na_basica_as_de_dependencia_aparecem_como_opcionais(cliente, sessao):
+def test_ca2_na_basica_a_ficha_pede_o_mesmo_que_o_registro(cliente, sessao):
+    """A Básica deixou de ter as de dependência opcionais (decisão de 11/12/2026)."""
     csrf = apoio.entra_com_papel(cliente, sessao)
     # Sem processo crítico: com a pergunta 1 em "sim", a ficha já seria Intermediária (§6.2).
     basica = ["nao", "sim", "nao", "nao"]
     ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=basica)
     perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
     assert ficha["classificacao"]["profundidade"] == "basica"
-    assert perguntas["d1"]["opcional"] is True
-    assert perguntas["d1"]["obrigatoria"] is False
-    assert not any(p["obrigatoria"] for p in perguntas.values())
+    assert {pid for pid, p in perguntas.items() if p["obrigatoria"]} == {"d1", "o2", "i10", "s4"}
+    assert {pid for pid, p in perguntas.items() if p["opcional"]} <= {"o3", "i8"}
 
 
 def test_ativo_inexistente_e_404_sem_eco(cliente, sessao):
@@ -205,25 +207,35 @@ def test_escopo_antigo_de_torre_nao_da_edicao(cliente, sessao, ficha):
     assert _paisagem(cliente, csrf, atual, descricao="Descrição nova").status_code == 403
 
 
-def test_responsavel_edita_a_propria_ficha_e_nao_a_alheia(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def test_ca279_o_owner_edita_a_propria_ficha_e_nao_a_alheia(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
 
     csrf = apoio.entra(cliente, u)
     assert _paisagem(cliente, csrf, ficha, descricao="Tentativa alheia").status_code == 403
 
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+    atual = _paisagem(cliente, plataforma, ficha, owner_id=str(pessoa.id)).json()
 
     csrf = apoio.entra(cliente, u)
     assert _paisagem(cliente, csrf, atual, descricao="Descrição própria").status_code == 200
 
 
-def test_owner_troca_responsaveis_e_torre_do_proprio_ativo(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def test_ca279_ser_so_responsavel_tecnico_nao_da_edicao(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+
+    csrf = apoio.entra(cliente, u)
+    assert _paisagem(cliente, csrf, atual, descricao="Do técnico").status_code == 403
+
+
+def test_ca279_owner_troca_responsaveis_e_torre_do_proprio_ativo(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
+    pessoa = apoio.pessoa(sessao, usuario=u)
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    atual = _paisagem(cliente, plataforma, ficha, owner_id=str(pessoa.id)).json()
 
     csrf = apoio.entra(cliente, u)
     outra = apoio.pessoa(sessao)
@@ -269,7 +281,7 @@ def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao, ficha):
         csrf,
         ficha,
         criticidade="Alta",
-        tolerancia="Até 1 h",
+        tolerancia="Até 1 hora",
         cmdb_codigo="CI-1",
         torre_id=t.id,
         n2_id=n.id,
@@ -437,10 +449,10 @@ def test_descontinuado_sem_o_evento_vem_sem_data(cliente, sessao, ficha):
 
 
 def test_desativar_e_do_owner_deste_ativo(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    atual = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(pessoa.id)).json()
+    atual = _paisagem(cliente, plataforma, ficha, owner_id=str(pessoa.id)).json()
     url = f"/api/ativos/{ficha['id']}/desativacao"
     alheio = apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.post(url, json={"versao": atual["versao"]}, headers=alheio).status_code == 403
@@ -529,10 +541,10 @@ def test_a_ficha_devolvida_pela_escrita_tambem_diz_o_que_se_pode(cliente, sessao
 
 
 def test_owner_tem_todas_as_permissoes_do_proprio_ativo(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id))
+    r = _paisagem(cliente, plataforma, ficha, owner_id=str(p.id))
     assert r.status_code == 200, r.text
     apoio.entra(cliente, u)
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["permissoes"] == {
@@ -578,10 +590,10 @@ def test_a_ficha_da_o_nome_dos_responsaveis(cliente, sessao, ficha):
 
 
 def test_sem_responsavel_de_negocio_o_nome_e_nulo(cliente, sessao, ficha):
-    """Quem registrou é o responsável técnico; o de negócio fica vazio."""
+    """Quem registra não vira responsável: sem eles, os dois nomes vêm nulos."""
     apoio.entra_com_papel(cliente, sessao, "comum")
     paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
-    assert paisagem["responsavel_tecnico_nome"] is not None
+    assert paisagem["responsavel_tecnico_nome"] is None
     assert paisagem["responsavel_negocio_nome"] is None
 
 
@@ -610,7 +622,7 @@ def test_lista_de_funcoes_para_escolher(cliente, sessao):
     r = cliente.get("/api/funcoes")
     assert r.status_code == 200, r.text
     funcoes = r.json()
-    assert len(funcoes) == 103
+    assert len(funcoes) == 115
     assert set(funcoes[0]) == {"id", "nome", "bloco", "grupo"}
     # Na ordem do mapa: o primeiro bloco do mapa vem antes.
     assert funcoes[0]["bloco"] == "Estratégia e Planejamento"
@@ -639,10 +651,10 @@ def _descontinuada(cliente, csrf, ficha):
 
 
 def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()
+    com_dono = _paisagem(cliente, plataforma, ficha, owner_id=str(p.id)).json()
     parada = _descontinuada(cliente, plataforma, com_dono)
     csrf = apoio.entra(cliente, u)
     r = _paisagem(cliente, csrf, parada, situacao="em-uso")
@@ -651,10 +663,10 @@ def test_quem_so_edita_nao_reativa_ativo_descontinuado(cliente, sessao, ficha):
 
 
 def test_quem_so_edita_ainda_edita_os_outros_campos_do_descontinuado(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    com_dono = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_id=str(p.id)).json()
+    com_dono = _paisagem(cliente, plataforma, ficha, owner_id=str(p.id)).json()
     parada = _descontinuada(cliente, plataforma, com_dono)
     csrf = apoio.entra(cliente, u)
     r = _paisagem(cliente, csrf, parada, cmdb_codigo="CI-7", situacao="desativado")
@@ -693,6 +705,34 @@ def test_link_de_suporte_com_credenciais_e_recusado(cliente, sessao, link):
 
     assert resposta.status_code == 422
     assert resposta.json()["detalhe"] == LINK_COM_CREDENCIAIS
+
+
+@pytest.mark.parametrize("link", ["https:///pedir", "http://[::1"])
+def test_link_de_suporte_sem_endereco_ou_ilegivel_e_recusado(cliente, sessao, link):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    resposta = _paisagem(cliente, csrf, ficha, acesso_suporte_url=link)
+
+    assert resposta.status_code == 422
+
+
+@pytest.mark.parametrize("link", ["https:///pedir", "http://[::1"])
+def test_link_de_suporte_ja_gravado_reenviado_igual_nao_trava_os_outros_campos(
+    cliente, sessao, link
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    sessao.execute(
+        text("update ativo set acesso_suporte_url = :l where id = :a"),
+        {"l": link, "a": ficha["id"]},
+    )
+
+    resposta = _paisagem(
+        cliente, csrf, ficha, acesso_suporte_url=link, descricao="Descrição nova do ativo"
+    )
+
+    assert resposta.status_code == 200, resposta.text
 
 
 def test_link_de_suporte_sem_credenciais_continua_aceito(cliente, sessao):

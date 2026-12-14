@@ -1,7 +1,10 @@
 """O catálogo de `perguntas.json` na forma do domínio, com os motivos que a migration semeia."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+
+from sqlalchemy import text
 
 from app.dominio.perguntas import Dispensa, Pergunta, Variante
 
@@ -84,3 +87,42 @@ CATALOGO = tuple(
     for p in _BRUTO
 )
 POR_ID = {p.id: p for p in CATALOGO}
+
+
+#: Destinos do catálogo antes da 0042: as perguntas que a ficha fazia e as restritas.
+FICHA_ANTES_DA_0042 = frozenset(
+    {"d2", "d3", "d5", "a2", "t1", "b2", "o1", "o4", "o5", "c1", "m2", "e1", "p1", "p2", "o8"}
+    | {"i11", "i4", "i5", "i6", "a6", "a7", "s1", "s2", "s3", "a4", "s7", "s9"}
+)
+RESTRITAS_ANTES_DA_0042 = frozenset({"d4", "t2", "o9", "o10", "c3", "e3", "i9", "s6", "s8"})
+
+
+def _destino_antes_da_0042(p: Pergunta) -> str:
+    if p.id in FICHA_ANTES_DA_0042:
+        return "ficha"
+    if p.id in RESTRITAS_ANTES_DA_0042:
+        return "restrita"
+    return p.destino
+
+
+#: O catálogo com os destinos de antes da 0042, para testar mecanismos sem banco.
+CATALOGO_ANTES_DA_0042 = tuple(replace(p, destino=_destino_antes_da_0042(p)) for p in CATALOGO)
+POR_ID_ANTES_DA_0042 = {p.id: p for p in CATALOGO_ANTES_DA_0042}
+
+
+def restaurar_catalogo_antes_da_0042(sessao) -> None:
+    """Restaura as perguntas retiradas pela 0042 na transação do teste (catálogo antigo, destino).
+
+    Para testar um mecanismo (responder, evidência, restrição, derivado, varredura) com as
+    perguntas que ele usava, sem depender de quais o produto mantém na ficha. A obrigatoriedade
+    não volta: ela segue `PERGUNTAS_DO_REGISTRO`.
+    """
+    sessao.execute(
+        text("update pergunta set destino = 'ficha' where id = any(:ids)"),
+        {"ids": sorted(FICHA_ANTES_DA_0042)},
+    )
+    sessao.execute(
+        text("update pergunta set destino = 'restrita' where id = any(:ids)"),
+        {"ids": sorted(RESTRITAS_ANTES_DA_0042)},
+    )
+    sessao.flush()

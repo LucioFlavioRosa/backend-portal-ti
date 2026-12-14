@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import not_, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoFuncao,
-    AtivoImpactoFuncao,
     Dependencia,
-    Resposta,
 )
 from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao, SituacaoAtivo
 from app.casos_de_uso.consultar_dependencias import (
@@ -23,7 +21,8 @@ from app.casos_de_uso.consultar_dependencias import (
     saida_de_quem_roda_dentro,
 )
 from app.casos_de_uso.ler_ficha import buscar_ativo
-from app.dominio.impacto import DENTRO, Afetado, Aresta, FuncaoDeclarada, simular
+from app.casos_de_uso.sugestoes_da_varredura import FONTE_DA_FICHA_POR_TIPO
+from app.dominio.impacto import DENTRO, Afetado, Aresta, simular
 from app.esquemas.ativos import (
     AfetadoSaida,
     CoberturaSaida,
@@ -31,6 +30,26 @@ from app.esquemas.ativos import (
     ImpactoSaida,
     LigacaoSaida,
 )
+
+#: Ligações declaradas nas seções de infraestrutura e de impacto da ficha: ficam no banco, mas o
+#: Impacto conta só o registro, a d1 e a varredura (P90).
+FONTES_FORA_DO_IMPACTO = (FONTE_DA_FICHA_POR_TIPO["infra"], FONTE_DA_FICHA_POR_TIPO["para"])
+
+
+def _ligacoes_do_impacto(sessao: Session) -> list[Dependencia]:
+    """Lista as ligações que entram no Impacto (simulação de parada, grafo, arestas, cobertura).
+
+    Returns:
+        As ligações com destino conhecido, sem as declaradas nas seções d2 e d3 da ficha.
+    """
+    return list(
+        sessao.scalars(
+            select(Dependencia).where(
+                Dependencia.destino_id.is_not(None),
+                not_(Dependencia.fonte.in_(FONTES_FORA_DO_IMPACTO)),
+            )
+        )
+    )
 
 
 def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
@@ -42,14 +61,9 @@ def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
             .where(SituacaoAtivo.conta_na_base, Ativo.tipo == "sistema")
         )
     )
-    # Só o confirmado: a sugestão da varredura não conta na cobertura (§15.2).
-    respondidas = sessao.execute(
-        select(Resposta.ativo_id, Resposta.pergunta_id, Resposta.valor).where(
-            Resposta.pergunta_id.in_(("d2", "d3")), Resposta.origem != "varredura"
-        )
-    ).all()
-    infra = {a for a, p, valor in respondidas if p == "d2" and valor}
-    para = {a for a, p, valor in respondidas if p == "d3" and valor}
+    # A cobertura conta só as ligações do Impacto; as respostas d2 e d3 não entram (P90).
+    infra: set[UUID] = set()
+    para: set[UUID] = set()
     for d in arestas:
         if d.a_confirmar:
             continue
@@ -57,7 +71,6 @@ def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
             infra.add(d.destino_id)
         elif d.tipo == "para":
             para.add(d.origem_id)
-    para |= set(sessao.scalars(select(AtivoImpactoFuncao.ativo_id)))
     return CoberturaSaida(
         fichas=len(base), informam_infra=len(base & infra), informam_para=len(base & para)
     )
@@ -65,7 +78,7 @@ def _cobertura(sessao: Session, arestas: list[Dependencia]) -> CoberturaSaida:
 
 def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
     ativo = buscar_ativo(sessao, id)
-    linhas = list(sessao.scalars(select(Dependencia).where(Dependencia.destino_id.is_not(None))))
+    linhas = _ligacoes_do_impacto(sessao)
     arestas = [
         Aresta(
             str(d.origem_id),
@@ -88,13 +101,9 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
         .where(Ativo.situacao != "desativado")
     ):
         funcoes.setdefault(funcao, []).append(str(a))
-    declaradas: dict[str, list[FuncaoDeclarada]] = {}
-    for a, funcao, grau in sessao.execute(
-        select(AtivoImpactoFuncao.ativo_id, AtivoImpactoFuncao.funcao_id, AtivoImpactoFuncao.grau)
-    ):
-        declaradas.setdefault(str(a), []).append(FuncaoDeclarada(funcao, grau))
-
-    r = simular(str(id), arestas, funcoes=funcoes, declaradas=declaradas)
+    # As funções afetadas declaradas na seção d3 da ficha ficam no banco, mas a simulação usa só
+    # as ligações e as funções que o ativo sustenta (P90).
+    r = simular(str(id), arestas, funcoes=funcoes, declaradas={})
 
     nomes = nomes_dos_ativos(sessao, linhas)
     afetados = {UUID(i) for i in (*r.param, *r.degradam, *r.possiveis)}

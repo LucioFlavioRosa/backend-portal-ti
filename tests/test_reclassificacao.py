@@ -301,10 +301,9 @@ def test_reclassificar_quebra_o_selo_e_libera_aprovar_de_novo(cliente, csrf, are
     f = _reclassificar(cliente, csrf, a, area).json()
     assert f["selo"]["estado"] == "verificar"
     assert "Classificação alterada" in f["selo"]["motivos"][0]
-    # A ficha nova (Profunda) traz perguntas novas; respondidas, o selo pode ser aprovado de novo.
-    assert f["selo"]["bloqueio"].endswith("obrigatórias pendentes")
-    apoio.deixar_aprovavel(cliente, a["id"])
-    assert _ficha(cliente, a)["selo"]["bloqueio"] is None
+    # A profundidade nova não muda o que se pergunta (decisão de 11/12/2026): o que já estava
+    # respondido continua valendo, e o selo pode ser aprovado de novo sem resposta nova.
+    assert f["selo"]["bloqueio"] is None
 
 
 def test_a_decisao_responde_que_nao_ha_mais_aprovacao(cliente, csrf, sessao):
@@ -556,7 +555,7 @@ def test_correcao_que_reclassifica_e_do_owner_deste_ativo(cliente, csrf, area, s
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is False
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
     assert _ficha(cliente, a)["triagem"]["respostas"][0] == "nao"
-    h = apoio.entra(cliente, apoio.owner(sessao, a["id"], negocio=True))
+    h = apoio.entra(cliente, apoio.owner(sessao, a["id"]))
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is True
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code != 403
 
@@ -677,7 +676,8 @@ def test_quebra_propagada_pela_reclassificacao_e_de_quem_reclassificou(cliente, 
     from app.banco.tabelas_ativos import SeloAprovacao, SeloQuebra
 
     destino = _ativo(cliente, csrf, area, hospedagens=["onprem"])
-    a = _ativo(cliente, csrf, area)
+    # Sem onde roda declarado: a reclassificação o herda do principal.
+    a = apoio.registrar_como_carga(respostas_do_registro=MERCADO, triagem=TRIAGEM)
     modulo = _modulo(cliente, csrf, area, a)
     do_modulo = sessao.get(Ativo, modulo["id"])
     sessao.add(

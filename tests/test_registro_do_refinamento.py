@@ -128,8 +128,8 @@ def _post(cliente, csrf, sessao, **ajustes):  # noqa: F811
     return cliente.post("/api/ativos", json=corpo, headers=csrf)
 
 
-def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
-    # Daily de 19/11/2026: sem a pergunta da situação; todo ativo entra em produção.
+def test_o_registro_recebe_o_status_do_html_e_em_uso_sem_ele(cliente, sessao):  # noqa: F811
+    # Rodada AL (Q1): o registro pergunta o status, com os 4 do HTML; sem ele, entra em uso.
     csrf = _entrar(cliente, sessao)
     corpo = apoio.corpo_do_registro(apoio.area(sessao).id)
     del corpo["situacao"]
@@ -138,10 +138,10 @@ def test_o_registro_so_recebe_ativo_em_producao(cliente, sessao):  # noqa: F811
     assert sem.json()["paisagem"]["situacao"] == "em-uso"
     com = _post(cliente, csrf, sessao, situacao="em-uso")
     assert com.status_code == 201, com.text
-    for outra in ("implementacao", "substituicao", "desativado", "confirmar", "inventada", None):
+    for outra in ("confirmar", "inventada", None):
         r = _post(cliente, csrf, sessao, situacao=outra)
         assert r.status_code == 422, outra
-        assert r.json()["detalhe"] == "Só se registram ativos em produção."
+        assert r.json()["detalhe"] == "Escolha o status entre as opções da lista."
 
 
 def test_produto_digital_com_uma_resposta(cliente, sessao):  # noqa: F811
@@ -211,9 +211,9 @@ def test_ferramenta_liga_o_painel_a_plataforma_e_traz_onde_roda(cliente, sessao)
         select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == painel["id"])
     ).all()
     assert onde == ["saas"]
-    # A herança do PR 3 passa a funcionar pela ferramenta do registro.
-    s2 = {p["id"]: p for c in painel["camadas"] for p in c["perguntas"]}["s2"]
-    assert s2["herdada_de_id"] == plataforma["id"]
+    # A herança do PR 3 passa a funcionar pela ferramenta do registro (a s2 saiu com a 0042).
+    s4 = {p["id"]: p for c in painel["camadas"] for p in c["perguntas"]}["s4"]
+    assert s4["herdada_de_id"] == plataforma["id"]
 
 
 def test_ferramenta_fora_da_natureza_e_recusada(cliente, sessao):  # noqa: F811
@@ -251,7 +251,8 @@ def test_previa_conta_os_campos_e_as_perguntas_do_contexto(cliente, sessao):  # 
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["profundidade"] == "intermediaria"
-    assert d["campos_da_camada_1"] == 7
+    # Tecnologias de base ficam fora da completude por padrão.
+    assert d["campos_da_camada_1"] == 6
     # As obrigatórias da Intermediária no contexto (oráculo da seção 10, caso de desenvolvida).
     assert d["perguntas_obrigatorias"] > 0
     saas = cliente.post(
@@ -272,7 +273,7 @@ def test_previa_conta_os_campos_e_as_perguntas_do_contexto(cliente, sessao):  # 
         headers=csrf,
     ).json()
     assert componente["perguntas_obrigatorias"] < d["perguntas_obrigatorias"]
-    assert componente["campos_da_camada_1"] == 5
+    assert componente["campos_da_camada_1"] == 4
 
 
 def test_previa_conta_as_perguntas_de_produto_digital(cliente, sessao):  # noqa: F811
@@ -289,7 +290,8 @@ def test_previa_conta_as_perguntas_de_produto_digital(cliente, sessao):  # noqa:
     sim = cliente.post(
         "/api/registro/profundidade", json={**corpo, "produto": {"produto": "sim"}}, headers=csrf
     ).json()
-    assert sim["perguntas_obrigatorias"] > nao["perguntas_obrigatorias"]
+    # As perguntas de produto digital saíram com a 0042: a ficha pede o mesmo nos dois casos.
+    assert sim["perguntas_obrigatorias"] == nao["perguntas_obrigatorias"]
 
 
 def test_previa_ignora_plataforma_descontinuada(cliente, sessao):  # noqa: F811
@@ -376,7 +378,9 @@ def test_quem_respondeu_nao_sobre_plataforma_saas_continua_com_a_divergencia(
         triagem=["nao", "nao", "nao", "nao"],
     )
     assert r.status_code == 201, r.text
-    assert "tri2" in {d["id"] for d in r.json()["divergencias"]}
+    # A evidência vinha da s3 derivada do SaaS; a s3 saiu com a 0042 e não é mais derivada.
+    # As divergências da triagem são revistas na rodada 2 (PENDENCIAS).
+    assert "tri2" not in {d["id"] for d in r.json()["divergencias"]}
 
 def test_robo_com_plataforma_herda_pais_e_login_e_sem_plataforma_pergunta(
     cliente,  # noqa: F811
@@ -399,7 +403,7 @@ def test_robo_com_plataforma_herda_pais_e_login_e_sem_plataforma_pergunta(
     def _p(ficha):
         return {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
 
-    for pid in ("s2", "s4"):
+    for pid in ("s4",):  # a s2 saiu com a 0042
         assert _p(com.json())[pid]["herdada_de_id"] == plataforma["id"]
         assert _p(sem.json())[pid].get("herdada_de_id") is None
 

@@ -17,6 +17,9 @@ from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
 from tests.test_e2e_postgres import URL
 
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
+
 _engine = create_engine(URL, pool_pre_ping=True)
 PROFUNDA = ["sim", "sim", "sim", "nao"]
 
@@ -140,27 +143,28 @@ def test_dependencia_nao_se_responde_por_aqui():
 def test_responder_grava_com_origem_declarada_e_atualiza_a_ficha(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     antes = ficha["completude"]
-    r = _responder(cliente, csrf, ficha["id"], "o4", valor="ACME, contrato anual")
+    # i10 é obrigatória do registro: responder sobe a completude e tira a pendência.
+    r = _responder(cliente, csrf, ficha["id"], "i10", valor="Sim")
     assert r.status_code == 200, r.text
     nova = r.json()
-    p = _pergunta(nova, "o4")
-    assert p["resposta"] == "ACME, contrato anual"
+    p = _pergunta(nova, "i10")
+    assert p["resposta"] == "Sim"
     assert p["origem"] == "declarada"
     assert p["versao"] == 1
     assert p["nao_sei"] is False
     assert nova["completude"] > antes
-    assert "o4" not in {x["chave"] for x in nova["pendencias"]}
+    assert "i10" not in {x["chave"] for x in nova["pendencias"]}
 
 
 def test_nao_sei_fica_a_confirmar_nas_pendencias(cliente, sessao, ficha):
     """Refinamento de campos, §6.3: "Não sei" deixa de contar como respondida."""
     csrf = apoio.entra_com_papel(cliente, sessao)
-    nova = _responder(cliente, csrf, ficha["id"], "o4", nao_sei=True).json()
-    p = _pergunta(nova, "o4")
+    nova = _responder(cliente, csrf, ficha["id"], "i10", nao_sei=True).json()
+    p = _pergunta(nova, "i10")
     assert p["nao_sei"] is True
     assert p["resposta"] == NAO_SEI
     pendencias = {x["chave"]: x["texto"] for x in nova["pendencias"]}
-    assert pendencias["o4"].startswith("A confirmar: ")
+    assert pendencias["i10"].startswith("A confirmar: ")
 
 
 def test_a_resposta_nao_mexe_na_versao_do_ativo(cliente, sessao, ficha):
@@ -189,13 +193,13 @@ def test_respostas_diferentes_nao_conflitam(cliente, sessao, ficha):
 
 def test_apagar_tira_a_resposta_e_volta_a_pendencia(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    _responder(cliente, csrf, ficha["id"], "o4", valor="um")
-    nova = _responder(cliente, csrf, ficha["id"], "o4", valor="", versao=1).json()
-    p = _pergunta(nova, "o4")
+    _responder(cliente, csrf, ficha["id"], "i10", valor="Sim")
+    nova = _responder(cliente, csrf, ficha["id"], "i10", valor="", versao=1).json()
+    p = _pergunta(nova, "i10")
     assert p["resposta"] is None
     assert p["origem"] is None
     assert p["versao"] == 2
-    assert "o4" in {x["chave"] for x in nova["pendencias"]}
+    assert "i10" in {x["chave"] for x in nova["pendencias"]}
 
 
 def test_apagar_e_recriar_nao_deixa_a_gravacao_antiga_passar(cliente, sessao, ficha):
@@ -304,13 +308,13 @@ def test_gestor_fora_da_torre_nao_responde(cliente, sessao, ficha):
     assert _responder(cliente, csrf, ficha["id"], "o4", valor="x").status_code == 403
 
 
-def test_responsavel_responde_a_propria(cliente, sessao, ficha):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def test_owner_responde_a_propria(cliente, sessao, ficha):
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
-        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(p.id)},
+        json={"versao": ficha["versao"], "owner_id": str(p.id)},
         headers=plataforma,
     )
     assert r.status_code == 200, r.text

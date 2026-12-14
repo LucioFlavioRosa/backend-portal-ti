@@ -108,6 +108,7 @@ def test_sair_do_sim_e_voltar_guarda_o_link_antigo(cliente, sessao, sai):  # noq
     assert _perguntas(r.json())["i10"]["complemento"] == "https://wiki.exemplo/manual"
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_a_faixa_nova_e_aceita(cliente, sessao):  # noqa: F811
     a, csrf = _profunda(cliente, sessao)
     assert _responder(cliente, csrf, a, "o9", valor=FAIXAS[1]).status_code == 200

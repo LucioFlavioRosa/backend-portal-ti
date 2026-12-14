@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.sessao import obter_sessao
+from app.banco.tabelas_acesso import Papel
 from app.banco.tabelas_ativos import (
     Ativo,
     ExcecaoDeTecnologia,
@@ -18,7 +19,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.banco.tabelas_organizacao import Pessoa
 from app.configuracao import obter_configuracao
-from app.dominio.selo import FatoDatado, Quebra, avaliar, bloqueio, papel_do_aprovador
+from app.dominio.selo import FatoDatado, Quebra, avaliar, bloqueio
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -94,7 +95,7 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
     "ajuste,frase",
     [
         ({"situacao": "desativado"}, "Bloqueado: sistema descontinuado"),
-        ({"na_fila": True}, "Bloqueado: classificação na fila da Peers"),
+        ({"na_fila": True}, "Bloqueado: ativo na fila de classificação"),
         ({"divergencias_abertas": 1}, "Bloqueado: divergências abertas"),
     ],
 )
@@ -106,19 +107,6 @@ def test_bloqueios(ajuste, frase):
     }
     assert frase in bloqueio(**{**base, **ajuste})
     assert bloqueio(**base) is None
-
-
-@pytest.mark.parametrize(
-    "gestao,papel",
-    [
-        ("ti", "responsável técnico"),
-        ("compartilhada", "responsável técnico"),
-        ("fornecedor", "responsável de negócio"),
-        ("isolada", "responsável de negócio"),
-    ],
-)
-def test_aprovador_segue_a_gestao(gestao, papel):
-    assert papel_do_aprovador(gestao) == papel
 
 
 # -- pela API ----------------------------------------------------------------------
@@ -208,7 +196,7 @@ def test_ficha_nasce_sem_selo(cliente, csrf, area):
     assert selo["pode_aprovar"] is True
     # Ficha nova tem pendências: o selo espera (refinamento de campos, §6.4).
     assert selo["bloqueio"].endswith("obrigatórias pendentes")
-    assert selo["aprovador"]["papel"] == "responsável técnico"
+    assert selo["aprovador"]["papel"] == "Owner"
 
 
 def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
@@ -220,8 +208,8 @@ def test_aprovar_da_o_selo_e_grava_quem(cliente, csrf, area, sessao):
     assert selo["aprovado_por"]
     assert selo["vence_em"]
     z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    # Quem registrou é o responsável técnico: aprova como o aprovador, não como contingência.
-    assert z.papel_do_aprovador == "responsável técnico"
+    # Quem aprova é o superusuário, que não é o Owner do ativo: grava a contingência.
+    assert z.papel_do_aprovador == "plataforma"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Selo aprovado por" in t for t in textos)
 
@@ -298,6 +286,7 @@ def test_outras_rotas_da_camada_1_derrubam(cliente, csrf, area, rota, corpo, mot
     assert motivo in r.json()["selo"]["motivos"][0]
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_responder_derruba_com_a_pergunta(cliente, csrf, area):
     a = _sem_divergencia(cliente, csrf, area)
     # Responder o vazio não derruba (§12.2): a resposta muda depois de aprovar.
@@ -554,7 +543,7 @@ def test_alterar_o_principal_derruba_o_modulo(cliente, csrf, area):
 def _com_divergencia(cliente, csrf, area):
     """Criticidade Alta com tolerância de uma semana."""
     a = _sem_divergencia(cliente, csrf, area)
-    return _paisagem(cliente, csrf, a, criticidade="Alta", tolerancia="1 semana")
+    return _paisagem(cliente, csrf, a, criticidade="Alta", tolerancia="Até 1 semana")
 
 
 def test_f5_divergencia_aberta_bloqueia_com_409(cliente, csrf, area):
@@ -625,16 +614,16 @@ def test_resolver_o_que_nao_esta_aberto_e_409(cliente, csrf, area):
 def test_divergencia_reabre_quando_os_dados_mudam(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
-    f2 = _paisagem(cliente, csrf, f, tolerancia="1 mês")
+    f2 = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")
     assert [d["id"] for d in f2["divergencias"]] == ["crit-tol"]
-    assert f2["divergencias"][0]["assinatura"] == "Alta|1 mês"
+    assert f2["divergencias"][0]["assinatura"] == "Alta|Mais de 1 semana"
 
 
 def test_divergencia_nova_derruba_selo_aprovado(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
     _aprovar(cliente, csrf, f)
-    selo = _paisagem(cliente, csrf, f, tolerancia="1 mês")["selo"]
+    selo = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")["selo"]
     assert any("Divergência entre fontes em aberto" in m for m in selo["motivos"])
 
 
@@ -647,7 +636,7 @@ def test_corrigir_campo_some_com_a_divergencia_e_entra_no_historico(cliente, csr
     )
     assert r.status_code == 200, r.text
     assert r.json()["divergencias"] == []
-    assert r.json()["paisagem"]["tolerancia"] == "Até 4 h úteis"
+    assert r.json()["paisagem"]["tolerancia"] == "Até 4 horas"
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{f['id']}/historico").json()]
     assert any("Divergência corrigida" in t for t in textos)
 
@@ -656,7 +645,7 @@ def test_corrigir_depois_de_aprovar_derruba_o_selo(cliente, csrf, area):
     f = _com_divergencia(cliente, csrf, area)
     _resolver(cliente, csrf, f, f["divergencias"][0])
     _aprovar(cliente, csrf, f)
-    f2 = _paisagem(cliente, csrf, f, tolerancia="1 mês")
+    f2 = _paisagem(cliente, csrf, f, tolerancia="Mais de 1 semana")
     r = cliente.post(
         f"/api/ativos/{f['id']}/divergencias/crit-tol/correcao",
         json={"opcao": "tolerancia"},
@@ -733,60 +722,135 @@ def _responsavel(sessao, usuario):
     return p
 
 
-def test_quem_nao_e_aprovador_nao_aprova(cliente, csrf, area, sessao):
+def _com_owner(cliente, csrf, area, sessao, *, gestao="ti"):
+    """Um ativo cujo Owner é uma conta com o perfil Owner; devolve o ativo e a conta."""
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
+    a = _sem_divergencia(cliente, csrf, area)
+    x = sessao.get(Ativo, a["id"])
+    x.modelo_gestao = gestao
+    x.owner_id = _responsavel(sessao, u).id
+    sessao.flush()
+    return a, u
+
+
+def _papel_gravado(sessao, a):
+    return sessao.scalars(
+        select(SeloAprovacao.papel_do_aprovador).where(SeloAprovacao.ativo_id == a["id"])
+    ).one()
+
+
+def test_comum_nao_aprova(cliente, csrf, area, sessao):
     a = _sem_divergencia(cliente, csrf, area)
     h = apoio.entra_com_papel(cliente, sessao, "comum")
     assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
     assert _aprovar(cliente, h, a).status_code == 403
 
 
-def test_levantamento_nao_aprova(cliente, csrf, area, sessao):
-    a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao, "comum")
-    assert _aprovar(cliente, h, a).status_code == 403
-
-
-def test_responsavel_tecnico_aprova_nos_geridos_pela_ti(cliente, csrf, area, sessao):
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
-    p = _responsavel(sessao, u)
-    a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.responsavel_tecnico_id = p.id
-    sessao.flush()
-    h = apoio.entra(cliente, u)
-    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is True
-    assert _aprovar(cliente, h, a).status_code == 200
-    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    assert z.papel_do_aprovador == "responsável técnico"
-
-
-def test_fora_da_ti_quem_aprova_e_o_de_negocio(cliente, csrf, area, sessao):
+@pytest.mark.parametrize("gestao", ["ti", "isolada"])
+def test_ca279_responsavel_tecnico_ou_de_negocio_nao_aprova(cliente, csrf, area, sessao, gestao):
+    """Os responsáveis são informação: nem o técnico (na TI) nem o de negócio (fora) aprovam."""
     tec = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     neg = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     a = _sem_divergencia(cliente, csrf, area)
     x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "isolada"
+    x.modelo_gestao = gestao
     x.responsavel_tecnico_id = _responsavel(sessao, tec).id
     x.responsavel_negocio_id = _responsavel(sessao, neg).id
     sessao.flush()
-    assert _aprovar(cliente, apoio.entra(cliente, tec), a).status_code == 403
-    assert _aprovar(cliente, apoio.entra(cliente, neg), a).status_code == 200
+    for conta in (tec, neg):
+        h = apoio.entra(cliente, conta)
+        assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
+        r = _aprovar(cliente, h, a)
+        assert r.status_code == 403, r.text
+        assert r.json()["detalhe"] == (
+            "Só o Owner deste ativo, ou um superusuário, aprova o selo. "
+            "Peça a um deles a conferência da ficha."
+        )
 
 
-def test_aprovador_sem_conta_aparece_na_ficha(cliente, csrf, area, sessao):
+@pytest.mark.parametrize("gestao", ["ti", "isolada"])
+def test_ca279_o_owner_do_ativo_aprova_dentro_e_fora_da_ti(cliente, csrf, area, sessao, gestao):
+    a, u = _com_owner(cliente, csrf, area, sessao, gestao=gestao)
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is True
+    r = _aprovar(cliente, h, a)
+    assert r.status_code == 200, r.text
+    assert _papel_gravado(sessao, a) == "Owner"
+    assert r.json()["selo"]["aprovado_por"] == u.nome
+
+
+def test_ca279_owner_de_outro_ativo_nao_aprova(cliente, csrf, area, sessao):
+    _outro, u = _com_owner(cliente, csrf, area, sessao)
+    a = _sem_divergencia(cliente, csrf, area)
+    h = apoio.entra(cliente, u)
+    assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_ca279_quem_perdeu_o_perfil_nao_aprova(cliente, csrf, area, sessao):
+    a, u = _com_owner(cliente, csrf, area, sessao)
+    u.papel_id = sessao.scalars(select(Papel.id).where(Papel.codigo == "comum")).one()
+    sessao.flush()
+    limpar_todos()
+    h = apoio.entra(cliente, u)
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
+    assert _aprovar(cliente, h, a).status_code == 403
+
+
+def test_superusuario_que_nao_e_o_owner_aprova_como_contingencia(cliente, csrf, area, sessao):
+    a, _u = _com_owner(cliente, csrf, area, sessao)
+    h = apoio.entra_com_papel(cliente, sessao)
+    assert _aprovar(cliente, h, a).status_code == 200
+    assert _papel_gravado(sessao, a) == "plataforma"
+
+
+def test_o_aprovador_da_ficha_e_o_owner(cliente, csrf, area, sessao):
+    a, _u = _com_owner(cliente, csrf, area, sessao, gestao="isolada")
+    dono = sessao.get(Pessoa, sessao.get(Ativo, a["id"]).owner_id)
+    assert _ficha(cliente, a)["selo"]["aprovador"] == {
+        "nome": dono.nome,
+        "papel": "Owner",
+        "sem_acesso": False,
+    }
+
+
+def test_owner_sem_conta_aparece_na_ficha_sem_acesso(cliente, csrf, area, sessao):
     p = Pessoa(nome=f"Pessoa {apoio.sufixo()}", versao=1)
     sessao.add(p)
     sessao.flush()
     a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.responsavel_tecnico_id = p.id
+    sessao.get(Ativo, a["id"]).owner_id = p.id
     sessao.flush()
     aprovador = _ficha(cliente, a)["selo"]["aprovador"]
-    assert aprovador["nome"] == p.nome
-    assert aprovador["sem_acesso"] is True
+    assert (aprovador["nome"], aprovador["papel"], aprovador["sem_acesso"]) == (
+        p.nome,
+        "Owner",
+        True,
+    )
 
+
+@pytest.mark.parametrize("estado", ["sem_perfil", "vencida", "desativada"])
+def test_owner_cuja_conta_nao_pode_ser_owner_aparece_sem_acesso(
+    cliente, csrf, area, sessao, estado
+):
+    a, u = _com_owner(cliente, csrf, area, sessao)
+    if estado == "sem_perfil":
+        u.papel_id = sessao.scalar(select(Papel.id).where(Papel.codigo == "comum"))
+    elif estado == "vencida":
+        u.acesso_expira_em = date.today() - timedelta(days=1)
+    else:
+        u.ativo = False
+    sessao.flush()
+    assert _ficha(cliente, a)["selo"]["aprovador"]["sem_acesso"] is True
+
+
+def test_superusuario_que_e_o_owner_aprova_como_owner(cliente, csrf, area, sessao):
+    a = _sem_divergencia(cliente, csrf, area)
+    su = apoio.usuario_com_papel(sessao, "superusuario")
+    sessao.get(Ativo, a["id"]).owner_id = _responsavel(sessao, su).id
+    sessao.flush()
+    h = apoio.entra(cliente, su)
+    assert _aprovar(cliente, h, a).status_code == 200
+    assert _papel_gravado(sessao, a) == "Owner"
 
 def test_resolver_pede_bandeira_e_edicao(cliente, csrf, area, sessao):
     f = _com_divergencia(cliente, csrf, area)
@@ -824,28 +888,6 @@ def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
                 is False
             )
         assert sessao.scalar(select(func.has_table_privilege("painel_app", tabela, "INSERT")))
-
-
-def test_owner_que_nao_e_o_aprovador_nao_aprova(cliente, csrf, area, sessao):
-    """Na TI aprova o técnico: o owner de negócio edita a ficha, mas não aprova o selo."""
-    u = apoio.usuario_com_papel(sessao, "comum")
-    a = _sem_divergencia(cliente, csrf, area)
-    x = sessao.get(Ativo, a["id"])
-    x.modelo_gestao = "ti"
-    x.responsavel_negocio_id = _responsavel(sessao, u).id
-    sessao.flush()
-    h = apoio.entra(cliente, u)
-    assert _ficha(cliente, a)["permissoes"]["editar_ficha"] is True
-    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
-    assert _aprovar(cliente, h, a).status_code == 403
-
-
-def test_superusuario_que_nao_e_o_aprovador_aprova_como_contingencia(cliente, csrf, area, sessao):
-    a = _sem_divergencia(cliente, csrf, area)
-    h = apoio.entra_com_papel(cliente, sessao)
-    assert _aprovar(cliente, h, a).status_code == 200
-    z = sessao.scalars(select(SeloAprovacao).where(SeloAprovacao.ativo_id == a["id"])).one()
-    assert z.papel_do_aprovador == "plataforma"
 
 
 def test_ficha_diz_quem_pode_justificar(cliente, csrf, area, sessao):
@@ -924,3 +966,17 @@ def test_mudanca_que_veio_de_fora_da_ficha_entra_no_historico(cliente, csrf, are
     )
     textos = [i["texto"] for i in cliente.get(f"/api/ativos/{a['id']}/historico").json()]
     assert any("Data de fim de suporte de" in x for x in textos)
+
+
+@pytest.mark.parametrize("profundidade", ["basica", "intermediaria", "profunda"])
+def test_ca3_o_selo_vale_12_meses_em_qualquer_profundidade(
+    cliente, csrf, area, sessao, profundidade
+):
+    """Prazo único (decisão do dono do produto, 11/12/2026): a Profunda deixou de ter 6 meses."""
+    a = _sem_divergencia(cliente, csrf, area)
+    sessao.get(Ativo, a["id"]).profundidade = profundidade
+    sessao.flush()
+
+    selo = _aprovar(cliente, csrf, a).json()["selo"]
+
+    assert (selo["estado"], selo["meses_de_validade"]) == ("aprovado", 12)

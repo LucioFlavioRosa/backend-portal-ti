@@ -2,6 +2,7 @@
 
 # ruff: noqa: F401, F811
 
+from app.dominio.dados_do_registro import FALTA_ONDE_RODA
 from tests import apoio_de_ativos as apoio
 from tests.test_uma_base_so import (
     MERCADO,
@@ -40,10 +41,13 @@ def test_o_ativo_entra_na_celula_da_matriz(cliente, csrf, area):
     assert a["id"] in celulas[(a["camada_arquitetura"], "azure")]
 
 
-def test_sem_resposta_segue_a_proposta_de_antes(cliente, csrf, area):
-    """Não sei no assistente: nada vem, e vale a proposta do registro, sem confirmar."""
+def test_sem_resposta_o_registro_pede_onde_roda_e_a_carga_segue_a_proposta(
+    cliente, csrf, area
+):
+    """O registro pela rota exige onde roda (CA-258); sem ele, como na carga, vale a proposta."""
+    assert _recusado(cliente, csrf, area, []) == FALTA_ONDE_RODA
     corpo = {"respostas_do_registro": MERCADO, "modelo_gestao": "fornecedor"}
-    a = _ativo(cliente, csrf, area, **corpo)
+    a = apoio.registrar_como_carga(triagem=TRIAGEM, **corpo)
     assert a["paisagem"]["hospedagens"] == ["saas"]
     assert a["paisagem"]["hospedagem_confirmada"] is False
     # O que veio do registro não fica como proposta na Camada 1 (refinamento de campos, §6.1).

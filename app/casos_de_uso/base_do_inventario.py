@@ -30,12 +30,11 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Funcao,
     ModeloGestao,
-    Profundidade,
     ToleranciaParada,
 )
 from app.casos_de_uso import consultar_uso, consultar_varredura
@@ -45,6 +44,7 @@ from app.casos_de_uso.ler_ficha import (
     NATUREZAS_DENTRO_DO_PAI,
     catalogo_de_perguntas,
     contexto_do_ativo,
+    dados_do_registro_na_completude,
     esta_na_fila,
     motivo_da_fila,
 )
@@ -81,7 +81,7 @@ from app.dominio.perguntas import (
     opcionais,
 )
 from app.dominio.relogio import Relogio, RelogioDoSistema
-from app.dominio.selo import FatoDatado, Quebra, avaliar
+from app.dominio.selo import MESES_DO_SELO, FatoDatado, Quebra, avaliar
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 
 _SISTEMA = RelogioDoSistema()
@@ -143,6 +143,19 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             sugeridas[ativo_id].add(pergunta)
         elif valor:
             respostas[ativo_id][pergunta] = valor
+    #: O complemento da o2: a empresa terceira que a completude confere.
+    empresas_terceiras: dict[UUID, str] = dict(
+        sessao.execute(
+            select(Resposta.ativo_id, Resposta.complemento).where(
+                Resposta.pergunta_id == "o2",
+                Resposta.origem != ORIGEM_DA_VARREDURA,
+                Resposta.complemento.is_not(None),
+            )
+        ).all()
+    )
+    torres_com_lider = set(
+        sessao.scalars(select(LiderDaTorre.torre_id).where(LiderDaTorre.ativo).distinct())
+    )
 
     excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))
     for ativo_id, tecnologia_id, ate in sessao.execute(
@@ -242,7 +255,6 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
 
     faixas = {c.codigo: c.faixa for c in sessao.scalars(select(Criticidade))}
     horas = {t.codigo: t.horas for t in sessao.scalars(select(ToleranciaParada))}
-    meses = {p.codigo: p.meses_do_selo for p in sessao.scalars(select(Profundidade))}
     gestoes = {g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))}
     por_contexto: dict = {}
 
@@ -389,7 +401,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         ]
         estado = avaliar(
             aprovacao.aprovado_em if aprovacao else None,
-            meses.get(aprovacao.profundidade, 0) if aprovacao else 0,
+            MESES_DO_SELO,
             hoje,
             quebras=[Quebra(m, q) for m, q in quebras.get(a.id, ())],
             titulos_das_divergencias=titulos,
@@ -423,6 +435,12 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             origens_das_tecnologias=tuple(origens),
             tipo=a.tipo,
             tecnologias_na_completude=com_tecnologias,
+            **dados_do_registro_na_completude(
+                a,
+                torre_tem_lider=a.torre_id in torres_com_lider,
+                suporte=respostas.get(a.id, {}).get("o2"),
+                empresa_terceira=empresas_terceiras.get(a.id),
+            ),
         )
         marcas = Marcas(
             sem_dados=resp.get("d1") == SEM_DADOS,

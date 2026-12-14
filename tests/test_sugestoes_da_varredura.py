@@ -4,6 +4,7 @@
 
 from datetime import date
 
+import pytest
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import (
@@ -28,6 +29,10 @@ from tests.test_manter_dependencias import (
     csrf,
     sessao,
 )
+from tests.test_uma_base_so import _da_carga
+
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
 
 DEZ = date(2026, 11, 10)
 ONZE = date(2026, 11, 11)
@@ -342,7 +347,7 @@ def test_descartar_resposta_esvazia_e_nao_volta(cliente, csrf, area, sessao):
 
 
 def test_selo_nao_quebra_com_sugestao_nem_confirmacao(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     apoio.deixar_aprovavel(cliente, a["id"], sessao)
     assert cliente.post(f"/api/ativos/{a['id']}/selo", headers=csrf).status_code == 200
     ativo = sessao.get(Ativo, a["id"])
@@ -371,7 +376,7 @@ def test_selo_nao_quebra_com_sugestao_nem_confirmacao(cliente, csrf, area, sessa
 
 
 def test_hospedagem_sugerida_vale_proposta_com_fonte(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     antes = _ficha(cliente, a["id"])
     assert antes["paisagem"]["hospedagens"] == ["confirmar"]
 
@@ -420,7 +425,7 @@ def test_hospedagem_confirmada_diferente_abre_divergencia(cliente, csrf, area, s
 
 
 def test_confirmar_todas_numa_operacao(cliente, csrf, area, sessao):
-    a = _ativo(cliente, csrf, area)
+    a = _da_carga()  # sem onde roda declarado, como os ativos que a varredura acha
     ativo = sessao.get(Ativo, a["id"])
     sv.sugerir_resposta(sessao, ativo, "s2", "Exterior", _sug())
     sv.sugerir_hospedagem(sessao, ativo, ["azure"], _sug())
@@ -469,13 +474,13 @@ def test_confirmar_o_que_nao_e_sugestao_e_422(cliente, csrf, area, sessao):
 
 
 def _com_responsavel(cliente, csrf, sessao, a):
-    """Um Responsável que edita a ficha (é o técnico) mas não vê as restritas."""
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    """O Owner do ativo, que edita a ficha mas não vê as restritas."""
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     ficha = _ficha(cliente, a["id"])
     r = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(pessoa.id)},
+        json={"versao": ficha["versao"], "owner_id": str(pessoa.id)},
         headers=csrf,
     )
     assert r.status_code == 200, r.text

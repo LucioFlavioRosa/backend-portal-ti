@@ -75,6 +75,27 @@ def responder(
     a = buscar_ativo(sessao, id, trava=True)
     # De novo com a linha travada: a torre ou o responsável podem ter mudado no intervalo.
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    gravar_resposta(sessao, a, pergunta_id, dados, autor)
+    return montar_ficha(sessao, a, autor)
+
+
+def gravar_resposta(
+    sessao: Session, a: Ativo, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
+) -> None:
+    """Confere e grava uma resposta da ficha (pergunta, valor, não sei, complemento), sem a ficha.
+
+    Quem chama já tomou a trava do provedor (`travar_antes_de_responder`) e a do ativo, e
+    conferiu a permissão de editar a ficha.
+
+    Args:
+        a: o ativo, com a linha travada.
+        dados: `versao` é a da resposta gravada, 0 quando ainda não há resposta.
+    Raises:
+        Conflito: a resposta mudou depois da versão informada.
+        NaoAutorizado: pergunta restrita a quem a pessoa não é.
+        NaoEncontrado: pergunta que não existe no catálogo.
+        RegraViolada: pergunta retirada, dispensada, ou valor fora das opções.
+    """
     ctx = contexto_lido(sessao, a)
     pergunta = pergunta_que_vale(sessao, pergunta_id, ctx, autor)
     resolvida = reaproveitar(resolver(pergunta, ctx), fonte_dos_derivados(sessao, a))
@@ -124,7 +145,6 @@ def responder(
         )
     sessao.flush()
     ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
-    return montar_ficha(sessao, a, autor)
 
 
 def reaplicar_derivados(sessao: Session, a: Ativo) -> None:

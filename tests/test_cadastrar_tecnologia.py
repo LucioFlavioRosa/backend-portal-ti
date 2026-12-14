@@ -120,7 +120,7 @@ def test_e8_cadastro_sai_com_situacao_e_proposta(cliente, csrf):
     t = _cadastrar(cliente, csrf)
     assert t["situacao"] == "suportado"
     assert t["radar"] == "adotar"
-    assert t["radar_fonte"] == "Proposta Peers"
+    assert t["radar_fonte"] == "Proposta"
     assert t["radar_decidido_em"] is None
     assert t["n_ativos"] == 0
     assert t["nome"].endswith("2019 (Fabricante de Teste)")
@@ -234,7 +234,7 @@ def test_editar_data_recalcula_situacao_e_proposta(cliente, csrf):
     assert r.status_code == 200, r.text
     assert r.json()["situacao"] == "sem"
     assert r.json()["radar"] == "proibido"
-    assert r.json()["radar_fonte"] == "Proposta Peers"
+    assert r.json()["radar_fonte"] == "Proposta"
     assert r.json()["selos_que_mudam"] == 0
 
 
@@ -319,7 +319,8 @@ def test_ligar_mostra_na_ficha_com_a_situacao_e_responde_a_camada_1(cliente, csr
     t = _cadastrar(cliente, csrf, fim_suporte_padrao=PASSADO)
     a = apoio.registrar(cliente, csrf, area.id)
     campos = {c["chave"]: c["situacao"] for c in a["camada_1"]}
-    assert campos["tecnologias"] == "falta"
+    # Fora da completude por padrão (o modal não pergunta tecnologias); ligar continua valendo.
+    assert campos["tecnologias"] == "na"
     assert a["suporte"]["situacao"] == "sem-dado"
     r = _ligar(cliente, csrf, a, t)
     assert r.status_code == 200, r.text
@@ -328,7 +329,8 @@ def test_ligar_mostra_na_ficha_com_a_situacao_e_responde_a_camada_1(cliente, csr
     assert f["tecnologias"][0]["situacao"] == "sem"
     assert f["tecnologias"][0]["origem"] == "pessoa"
     assert f["suporte"]["situacao"] == "sem"
-    assert {c["chave"]: c["situacao"] for c in f["camada_1"]}["tecnologias"] == "ok"
+    # Ligada, aparece na ficha; o campo continua fora da completude (padrão desligado).
+    assert {c["chave"]: c["situacao"] for c in f["camada_1"]}["tecnologias"] == "na"
     assert f["versao"] == a["versao"] + 1
 
 

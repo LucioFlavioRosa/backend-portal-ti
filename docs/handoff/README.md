@@ -48,6 +48,9 @@ referencias/
   mapa-de-capabilities.json  as 103 funções de negócio (fonte: mapa de processos Aegea)
 inventario-ia/               a especificação do Inventário de Agentes de IA, um módulo à parte,
                              com a própria ordem de leitura (inventario-ia/README.md)
+registro-unico/              a especificação do registro de ativo em fluxo único (o modal de
+                             oito passos e o POST /api/ativos completo), com a ordem de leitura
+                             em registro-unico/README.md
 ```
 
 **Hierarquia das fontes, quando discordarem:**
@@ -58,6 +61,9 @@ inventario-ia/               a especificação do Inventário de Agentes de IA, 
 
 Se dois deles discordarem, a divergência vira uma linha em `PENDENCIAS.md`.
 Ela não é resolvida no código.
+
+Os pacotes que vieram de fora (`inventario-ia/`, `registro-unico/`) seguem outra regra: onde
+divergem do portal, vale o portal, e a divergência fica na seção deles em `PENDENCIAS.md`.
 
 ## Três restrições que não se negociam
 

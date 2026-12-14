@@ -22,6 +22,7 @@ def codigo_do_nome(nome: str) -> str:
 _LIGADOS = {
     "sistemas": ("sistema", "sistemas"),
     "n2": ("N2", "N2"),
+    "lideres": ("líder", "líderes"),
     "acessos": ("acesso concedido", "acessos concedidos"),
 }
 

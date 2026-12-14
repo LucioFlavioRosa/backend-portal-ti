@@ -16,9 +16,11 @@ from app.casos_de_uso.responder_ficha import esvaziar
 from app.dominio.dependencias import (
     GRAUS,
     SEM_DADOS,
+    SEM_DADOS_COM_INTEGRACAO,
     SEM_IMPACTO,
     SEM_INFRA,
     conferir_ligacao,
+    tipos_substituidos,
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -49,6 +51,8 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
             fluxo=x.fluxo,
             situacao=x.situacao,
             sentido_externo=x.sentido_externo,
+            meio=x.meio,
+            frequencia=x.frequencia,
         )
         chave = _chave(x)
         if chave in chaves:
@@ -75,7 +79,7 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
         for x in dados.ligacoes
     )
     if dados.sem_dados and "dados" in tipos:
-        raise RegraViolada("Marque que não troca dados só quando não houver integração.")
+        raise RegraViolada(SEM_DADOS_COM_INTEGRACAO)
     if dados.sem_infra and depende:
         raise RegraViolada("Marque que não depende de infraestrutura só quando não houver nenhuma.")
     if dados.sem_impacto and (derruba or dados.funcoes_afetadas):
@@ -83,7 +87,11 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
 
 
 def _aplicar_ligacoes(
-    sessao: Session, a: Ativo, ligacoes: list[LigacaoEntrada], autor: UsuarioAtual
+    sessao: Session,
+    a: Ativo,
+    ligacoes: list[LigacaoEntrada],
+    autor: UsuarioAtual,
+    tipos: frozenset[str],
 ) -> None:
     atuais = {
         _chave(d): d
@@ -94,7 +102,11 @@ def _aplicar_ligacoes(
         )
     }
     def e_daqui(d: Dependencia) -> bool:
-        return d.declarada_no_ativo == a.id and d.fonte.startswith(PREFIXO_DA_FICHA)
+        return (
+            d.declarada_no_ativo == a.id
+            and d.fonte.startswith(PREFIXO_DA_FICHA)
+            and d.tipo in tipos
+        )
 
     desejadas = {_chave(x) for x in ligacoes}
     for chave, d in atuais.items():
@@ -126,6 +138,7 @@ def _aplicar_ligacoes(
         d.mantido_por = x.mantido_por
         d.situacao = x.situacao
         d.observacao = x.observacao
+        d.dados = x.dados
         if nova:
             # Cada ponta trava a própria ficha: a outra pode ter declarado a mesma ligação agora.
             inserir(sessao, d, ao_colidir=LIGACAO_DECLARADA_AGORA)
@@ -196,6 +209,7 @@ def _retrato(sessao: Session, a: Ativo) -> tuple:
                     d.mantido_por,
                     d.situacao,
                     d.observacao,
+                    d.dados,
                 )
             )
             for d in sessao.scalars(
@@ -217,16 +231,39 @@ def _retrato(sessao: Session, a: Ativo) -> tuple:
 
 def salvar(sessao: Session, id: UUID, dados: DependenciasEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
+    gravar_dependencias(sessao, a, dados, autor)
+    return montar_ficha(sessao, a, autor)
+
+
+def gravar_dependencias(
+    sessao: Session, a: Ativo, dados: DependenciasEdicao, autor: UsuarioAtual
+) -> None:
+    """Confere e grava as ligações declaradas na ficha (dependências, integrações, sem dados).
+
+    Com `substituir` tudo, o conjunto enviado substitui o que a ficha declarava; com `dados`, só as
+    ligações de dados e a marca "sem dados", e o resto fica como está. A ficha fica com quem chama.
+
+    Args:
+        a: o ativo, com a linha travada, a permissão de editar a ficha e a versão já conferidas.
+        dados: as ligações, as funções afetadas e as marcas "sem dados", "sem infra" e
+            "sem impacto"; a `versao` não é conferida aqui.
+    Raises:
+        RegraViolada: ligação inválida, repetida, ativo fora do inventário, marca incoerente ou
+            corpo que `substituir` não aceita.
+    """
+    trocados = tipos_substituidos(
+        dados.substituir, dados.model_fields_set, [x.tipo for x in dados.ligacoes]
+    )
     _conferir(sessao, a, dados)
     antes = _retrato(sessao, a)
-    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor)
-    _aplicar_funcoes(sessao, a, dados)
+    _aplicar_ligacoes(sessao, a, dados.ligacoes, autor, trocados)
     _marcar(sessao, a, "d1", SEM_DADOS, dados.sem_dados, autor)
-    _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
-    _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
+    if dados.substituir == "tudo":
+        _aplicar_funcoes(sessao, a, dados)
+        _marcar(sessao, a, "d2", SEM_INFRA, dados.sem_infra, autor)
+        _marcar(sessao, a, "d3", SEM_IMPACTO, dados.sem_impacto, autor)
     carimbar(a)
     sessao.flush()
     if _retrato(sessao, a) != antes:
         quebrar_selo(sessao, a.id, ["Dependências alteradas"], autor.id)
         sessao.flush()
-    return montar_ficha(sessao, a, autor)

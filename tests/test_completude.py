@@ -28,7 +28,20 @@ COMPLETA = PaisagemDoAtivo(
     tolerancia="Até 1 h",
     origens_das_tecnologias=("pessoa",),
     ferramenta_da_automacao=None,
+    # Os dados do modal de registro (Rodada AL, Q13); suporte interno: sem empresa terceira.
+    familia="Família",
+    fornecedor="Fornecedor",
+    torre="torre",
+    lider_da_torre="Líder",
+    torre_tem_lider=True,
+    owner_do_registro="Owner",
+    bp="BP",
+    acesso_canal="servicenow",
+    suporte="Equipe interna da Aegea",
 )
+#: Os campos que contam na COMPLETA: os 7 aplicáveis da Camada 1, onde roda e 7 do modal
+#: (a empresa terceira não se aplica ao suporte interno).
+CONTADOS = 15
 
 
 def campo(p: PaisagemDoAtivo, nome: str) -> str:
@@ -40,10 +53,11 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     assert s.pop("ferramenta_da_automacao") == "na"
     # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
     assert s.pop("acesso_suporte") == "opcional"
+    assert s.pop("empresa_terceira") == "na"
     # "Quem usa" saiu das regras: não se aplica a nenhum ativo.
     assert "area" not in s
     assert set(s.values()) == {"ok"}
-    assert len(s) == 11
+    assert len(s) == 18
 
 
 @pytest.mark.parametrize(
@@ -103,15 +117,18 @@ def test_completude_total():
 
 def test_a_formula_com_proposta_e_pergunta_sem_resposta():
     p = replace(COMPLETA, criticidade_origem="derivada", tolerancia=None, cmdb=None)
-    # Os sete que contam (§6.1 e as funções): 5 ok + 0,5 da criticidade proposta + 0 da
-    # tolerância; a CMDB vazia não pesa. 2 perguntas, 1 respondida.
-    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(6.5 / 9)
+    # Os que contam: 13 ok + 0,5 da criticidade proposta + 0 da tolerância; a CMDB vazia
+    # não pesa. 2 perguntas, 1 respondida.
+    esperado = (CONTADOS - 2 + 0.5 + 1) / (CONTADOS + 2)
+    assert completude(p, obrigatorias=("a", "b"), respondidas=("a",)) == pytest.approx(esperado)
 
 
 def test_sem_funcao_de_negocio_e_faltando_e_pesa_na_completude():
     p = replace(COMPLETA, tem_funcoes=False)
     assert "funcoes" in campos_em_falta(p)
-    assert completude(p, obrigatorias=(), respondidas=()) == pytest.approx(6 / 7)
+    assert completude(p, obrigatorias=(), respondidas=()) == pytest.approx(
+        (CONTADOS - 1) / CONTADOS
+    )
 
 
 def test_componente_nao_tem_funcoes_na_conta():
@@ -154,8 +171,12 @@ def test_com_a_configuracao_desligada_tecnologias_nao_se_aplica_nem_pesa():
 def test_desligada_a_tecnologia_ligada_tambem_sai_do_denominador():
     fora = replace(COMPLETA, criticidade=None, tecnologias_na_completude=False)
     dentro = replace(COMPLETA, criticidade=None)
-    assert completude(dentro, obrigatorias=[], respondidas=[]) == 6 / 7
-    assert completude(fora, obrigatorias=[], respondidas=[]) == 5 / 6
+    assert completude(dentro, obrigatorias=[], respondidas=[]) == pytest.approx(
+        (CONTADOS - 1) / CONTADOS
+    )
+    assert completude(fora, obrigatorias=[], respondidas=[]) == pytest.approx(
+        (CONTADOS - 2) / (CONTADOS - 1)
+    )
 
 
 @pytest.mark.parametrize("com_tecnologias, total", [(True, 7), (False, 6)])

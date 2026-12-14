@@ -19,10 +19,12 @@ def ligada(request, monkeypatch):
     return request.param
 
 
-def test_a_variavel_de_ambiente_desliga(monkeypatch):
-    assert Configuracao().tecnologias_na_completude is True
-    monkeypatch.setenv("TECNOLOGIAS_NA_COMPLETUDE", "false")
+def test_ca3_desligada_por_padrao_e_a_variavel_de_ambiente_liga(monkeypatch):
+    """O modal não pergunta tecnologias: elas saem da completude por padrão (11/12/2026)."""
+    monkeypatch.delenv("TECNOLOGIAS_NA_COMPLETUDE", raising=False)
     assert Configuracao().tecnologias_na_completude is False
+    monkeypatch.setenv("TECNOLOGIAS_NA_COMPLETUDE", "true")
+    assert Configuracao().tecnologias_na_completude is True
 
 
 def test_a_ficha_sem_tecnologia_so_pede_o_campo_com_a_configuracao_ligada(

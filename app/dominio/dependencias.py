@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
@@ -23,12 +23,36 @@ SEM_DADOS = "Não troca dados com outros sistemas"
 SEM_INFRA = "Não depende de serviços de infraestrutura da Aegea"
 SEM_IMPACTO = "Nada para junto"
 SEM_INTEGRACOES = "Sem integrações"
+SEM_DADOS_COM_INTEGRACAO = "Marque que não troca dados só quando não houver integração."
 
 TIPOS = frozenset({"dados", "infra", "para"})
+#: O que cada valor de `substituir` troca: `tudo`, as ligações dos três tipos (com as funções e as
+#: três marcas); `dados`, só as ligações de dados e a marca sem_dados.
+TIPOS_SUBSTITUIDOS = {"tudo": TIPOS, "dados": frozenset({"dados"})}
+#: Campos que `substituir` = `dados` não aceita: são do que a ficha não pergunta mais (P89).
+CAMPOS_FORA_DOS_DADOS = frozenset({"funcoes_afetadas", "sem_infra", "sem_impacto"})
+SO_DADOS = (
+    "Com substituir dados, mande só as ligações de dados e a marca sem_dados; para mudar "
+    "infraestrutura, o que para junto ou funções, use substituir tudo."
+)
 GRAUS = frozenset({"para", "degrada"})
 FLUXOS = frozenset({"negocio", "identidade", "logs", "arquivos"})
 SITUACOES = frozenset({"ativa", "planejada"})
 SENTIDOS = frozenset({"recebe", "envia"})
+#: Como a ligação de dados integra, na ordem do modal de registro (protótipo HTML).
+MEIOS = (
+    "API / webservice",
+    "Arquivo automático (SFTP, pasta, CSV)",
+    "Banco a banco (PROC, DB link, JDBC, view)",
+    "Middleware ou barramento (CPI, PI, APIM, ESB)",
+    "Conector nativo do produto",
+    "Agente instalado",
+    "Manual",
+)
+#: Com que frequência os dados passam, na ordem do modal de registro (protótipo HTML).
+FREQUENCIAS = ("Tempo real", "A cada hora", "Diário", "Semanal", "Mensal", "Sob demanda")
+MEIO_FORA_DA_LISTA = "Escolha como ele integra entre as opções da lista."
+FREQUENCIA_FORA_DA_LISTA = "Escolha a frequência entre as opções da lista."
 
 
 @dataclass(frozen=True)
@@ -116,6 +140,47 @@ def _resumo_de_fluxos(dados: Sequence[Ligacao], marcas: Marcas) -> str:
     )
 
 
+def tipos_substituidos(
+    substituir: str, campos: Iterable[str], tipos: Iterable[str]
+) -> frozenset[str]:
+    """Confere o que o PUT das dependências troca e devolve os tipos (parcial, só dados, gravar).
+
+    Args:
+        substituir: `tudo` ou `dados`.
+        campos: os campos presentes no corpo, mesmo vazios ou falsos.
+        tipos: o tipo de cada ligação do corpo.
+    Returns:
+        Os tipos de ligação declarados na ficha que o corpo substitui; com `tudo`, as funções
+        afetadas e as três marcas também.
+    Raises:
+        RegraViolada: valor desconhecido, ou `dados` com ligação que não é de dados ou com campo
+            de infraestrutura, de impacto ou de funções.
+    """
+    if substituir not in TIPOS_SUBSTITUIDOS:
+        raise RegraViolada("Mande substituir tudo ou dados.")
+    trocados = TIPOS_SUBSTITUIDOS[substituir]
+    if substituir != "tudo" and (
+        CAMPOS_FORA_DOS_DADOS & set(campos) or any(t not in trocados for t in tipos)
+    ):
+        raise RegraViolada(SO_DADOS)
+    return trocados
+
+
+def conferir_meio_e_frequencia(meio: str | None, frequencia: str | None) -> None:
+    """Confere o detalhe da ligação de dados contra as listas (como integra, meio, frequência).
+
+    Args:
+        meio: nulo é "não informado".
+        frequencia: nulo é "não informada".
+    Raises:
+        RegraViolada: valor fora de `MEIOS` ou de `FREQUENCIAS`.
+    """
+    if meio is not None and meio not in MEIOS:
+        raise RegraViolada(MEIO_FORA_DA_LISTA)
+    if frequencia is not None and frequencia not in FREQUENCIAS:
+        raise RegraViolada(FREQUENCIA_FORA_DA_LISTA)
+
+
 def conferir_ligacao(  # noqa: PLR0913
     ativo: str,
     *,
@@ -127,13 +192,25 @@ def conferir_ligacao(  # noqa: PLR0913
     fluxo: str | None,
     situacao: str,
     sentido_externo: str | None,
+    meio: str | None = None,
+    frequencia: str | None = None,
 ) -> None:
+    """Confere uma ligação antes de gravar (tipo, pontas, sentido, meio, frequência).
+
+    Args:
+        ativo: o id do ativo da ficha; a ligação precisa envolvê-lo.
+        meio: como integra; nulo é "não informado", e fora de `MEIOS` é recusado.
+        frequencia: nulo é "não informada", e fora de `FREQUENCIAS` é recusada.
+    Raises:
+        RegraViolada: qualquer valor fora da lista ou pontas que não fecham.
+    """
     if tipo not in TIPOS:
         raise RegraViolada("Escolha um tipo de dependência da lista.")
     if situacao not in SITUACOES:
         raise RegraViolada("A situação da dependência é ativa ou planejada.")
     if fluxo is not None and fluxo not in FLUXOS:
         raise RegraViolada("Escolha um tipo de fluxo da lista.")
+    conferir_meio_e_frequencia(meio, frequencia)
     if grau is not None and (tipo != "para" or grau not in GRAUS):
         raise RegraViolada("O grau é para ou degrada, e só vale para o que para junto.")
     if bool(destino) == bool((destino_externo or "").strip()):

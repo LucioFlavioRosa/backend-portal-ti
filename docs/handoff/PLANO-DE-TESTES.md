@@ -34,7 +34,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | A4 | o funil nunca cresce | `test_o_funil_so_estreita.py` |
 | A0 | sem erro na carga | `test_carga_do_inventario.py`: o comando termina com a conferência batendo |
 | B1 | 81 combinações → profundidade | `test_a_profundidade_pela_triagem.py` |
-| B2 | Básica = só Camada 1; Intermediária 13 gerais; Profunda 32 | `test_perguntas_aplicaveis.py` (contra o seed de `pergunta`) |
+| B2 | ~~Básica = só Camada 1; Intermediária 13 gerais; Profunda 32~~ substituído pela §3.18 (P89): toda profundidade pede o mesmo, o do registro | `test_perguntas_aplicaveis.py` (contra o seed de `pergunta`) |
 | B3 | `test_reclassificacao.py` (`test_corrigir_a_triagem_reclassifica_na_hora_e_resolve`, `test_divergencia_nao_aguarda_reclassificacao`, `test_a_opcao_de_triagem_diz_que_reclassifica`) | a correção que muda a classificação reclassifica na hora e resolve a divergência (`via = reclassificacao`) |
 | B4, C5b | "não sei" conta como "não"; 4 "não sei" → Básica | `test_a_profundidade_pela_triagem.py`, isolado num teste com o nome da decisão para mudar junto com ela |
 | C1 | sem nome, descrição e autor não registra | `test_registrar_ativo.py` (422; o autor vem da sessão e sem sessão é 401) |
@@ -45,7 +45,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | C6 | fechar no meio não cria ativo | **front**; no back, `test_registrar_ativo.py` garante que só o `POST /api/ativos` cria, numa transação |
 | D1 | Power Automate liga o robô à Power Platform e o Impacto mostra | `test_ligacoes_que_nascem_de_resposta.py` |
 | D2 | trocar para UiPath desfaz | `test_ligacoes_que_nascem_de_resposta.py` |
-| D3 | na Básica, dependência entra no Impacto e não vira pendência | `test_perguntas_aplicaveis.py` + `test_simulacao_de_parada.py` |
+| D3 | ~~na Básica, dependência entra no Impacto e não vira pendência~~ substituído pela §3.18 (P89, P90): a d2 e a d3 saíram, e o Impacto usa só o registro e a varredura | `test_perguntas_aplicaveis.py` + `test_simulacao_de_parada.py` |
 | D9, E0, F0, G0, J0, K0 | sem erro de JavaScript | **front** |
 | E1–E4 | validações do cadastro | `test_cadastrar_tecnologia.py` |
 | E5, I7 | duplicado, inclusive com espaços e caixa | `test_cadastrar_tecnologia.py` + índice único |
@@ -111,10 +111,10 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Teste | O que garante |
 |---|---|
-| `test_catalogo_refinado.py` | destinos da §3.2; 9 gerais na Intermediária e 22 na Profunda; retirada e restrita nunca obrigatórias; `pode_ver`; dispensa por quem e a ordem gestão → natureza → quem → hospedagem; i5 e i8 no crítico da Intermediária; componente e dados; Sim/Não e evidência |
+| `test_catalogo_refinado.py` | destinos da §3.2 (desde a 0042, só as seis do registro ficam na ficha); ~~9 gerais na Intermediária e 22 na Profunda~~; retirada e restrita nunca obrigatórias; `pode_ver`; dispensa por quem e a ordem gestão → natureza → quem → hospedagem; ~~i5 e i8 no crítico da Intermediária~~ (a criticidade não muda o que se pede, P89); componente e dados; Sim/Não e evidência |
 | `test_oraculo_do_refinamento.py` | os casos A a F da §10 do README. A, D e F passam; B, C e E ficam `xfail` estrito até a herança do PR 3 |
 | `test_conversoes_do_refinamento.py` | o trecho de conversões da 0020: texto → Sim/Não, i5/i12, c2 → o2, o8; idempotente; o valor anterior em `ativo_auditoria` |
-| `test_perguntas_restritas_e_retiradas.py` | retirada some e a resposta fica; responder retirada é 422; restrita só para os papéis (403 para os outros, inclusive na evidência); histórico esconde a restrita; Sim/Não com complemento; só seis perguntas aceitam evidência; crítico pede i5 e i8 |
+| `test_perguntas_restritas_e_retiradas.py` | retirada some e a resposta fica; responder retirada é 422; restrita só para os papéis (403 para os outros, inclusive na evidência); histórico esconde a restrita; Sim/Não com complemento; só seis perguntas aceitam evidência; ~~crítico pede i5 e i8~~ (desde a P89, a criticidade não muda o que se pede) |
 | `test_derivados.py` (`test_pergunta_retirada_nao_ganha_nem_perde_derivado`) | o derivado não grava nem apaga em pergunta retirada (a c2 derivada que já existe fica) |
 | `test_vocabulario_semeado.py` | a semente bate com `referencias/perguntas.json`, inclusive destino, `restrita_a`, dispensa por quem e texto por natureza |
 
@@ -148,7 +148,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 
 | Arquivo | O que prova |
 |---|---|
-| `test_oraculo_do_refinamento.py`, `test_ajustes_pos_teste_ficha.py` | B1: o caso F passa com a t1 obrigatória na Intermediária da TO; a t2 segue fora |
+| `test_oraculo_do_refinamento.py`, `test_ajustes_pos_teste_ficha.py` | B1: ~~o caso F passa com a t1 obrigatória na Intermediária da TO~~; desde a 0042 os casos A a F pedem o do registro, e a t1 saiu (P89) |
 | front `respostas.test.tsx` | B2: a herdada aparece aberta na camada, com o valor do pai, o rótulo e o link; pai sem resposta mostra "—" e "(ainda sem resposta)", fora do contador; o editor também |
 | `test_ajustes_pos_teste_ficha.py`, `test_registro_do_refinamento.py` | B4: robô com plataforma herda s2 e s4 (domínio e API); sem plataforma, são perguntadas |
 | `test_registro_do_refinamento.py`, front `registro.test.tsx` | B5: painel sem plataforma pergunta onde roda logo abaixo dela e grava a hospedagem; com plataforma, não pergunta |
@@ -309,6 +309,60 @@ fixtures tem 1 linha inválida em 5.
 | CA-27 | Todas as interações funcionam por teclado, com foco visível | IA-8, IA-9 | front |
 | CA-28 | Os logs da importação não contêm e-mails, nomes de pessoas nem conteúdo de linhas | IA-3 | back |
 | CA-29 | Os testes que já existiam no portal continuam passando | todas | CI |
+
+### 3.17 Registro de ativo em fluxo único
+
+Os critérios do back do pacote (`registro-unico/05-criterios-de-aceite.md`) são cenários desta
+página. O texto é o do pacote, sem cortes; onde o código de hoje é diferente, vale o código, e a
+adaptação fica só na coluna da direita, com a pendência. Os critérios do front (CA-231 a CA-246) ficam no repositório
+do front.
+
+| # | Critério | Etapa | Onde se prova |
+|---|---|---|---|
+| CA-201 | `POST /api/ativos` com todos os blocos novos grava o ativo, a paisagem, as respostas e as ligações; ler a ficha em seguida (`GET /api/ativos/{id}`) devolve tudo: N2, criticidade, tolerância, CMDB, link, responsável de negócio, respostas e ligações | RU-2 | back, com banco |
+| CA-202 | **Atomicidade.** Em cada caso de falha (N2 de outra torre, criticidade fora do dicionário, URL com credencial, pergunta dispensada, pergunta restrita, valor fora das opções, ligação externa sem sentido, ligação com ativo inexistente), a resposta é 4xx e o banco fica **igual**: nenhum ativo, pessoa, resposta, dependência nem evento a mais (contagem de linhas antes e depois, em todas as tabelas tocadas) | RU-2 | back, com banco (ativo inexistente é 422, não 404: RU-P4) |
+| CA-203 | **Compatibilidade.** O corpo de hoje, sem os blocos novos, produz o mesmo resultado de hoje, e os testes de registro que já existem passam **sem edição** | RU-2 | back, com banco |
+| CA-204 | **Uma regra, uma frase.** Para o mesmo erro, o registro completo devolve o **mesmo** código e a **mesma** mensagem que o caso de uso individual (`editar_paisagem`, `responder`, `salvar`). Teste parametrizado que compara os dois | RU-2 | back, com banco |
+| CA-205 | A natureza segue calculada pelo servidor: corpo com campo de natureza é recusado com a frase de hoje; a natureza gravada é a do funil | RU-2 | back, com banco (hoje o campo é ignorado, não recusado: P82 e RU-P3) |
+| CA-206 | **Origens.** Resposta que a pessoa deu é gravada com origem `declarada` e a pessoa como autora; a triagem leva as origens de `origens_da_triagem`; criticidade informada não é sobrescrita por `reaplicar_derivados`; pergunta que não veio no corpo **não** vira resposta (a não ser derivado marcado com a origem) | RU-2 | back, com banco |
+| CA-207 | **Permissões** (matriz de `PERFIS-E-PERMISSOES.md`): quem registra hoje registra completo; quem não pode registrar recebe 403; fora do escopo de torre, como hoje; responsável de negócio novo por perfil sem direito recebe 403 "escolha uma pessoa da lista". Há teste para quem pode, quem não pode e quem está fora do escopo (regra do `CLAUDE.md`) | RU-2 | back, com banco |
+| CA-208 | Pergunta restrita no corpo, para perfil sem direito: 403 e **nada** gravado | RU-2 | back, com banco |
+| CA-209 | **Selo e histórico.** O ativo nasce "Nunca aprovado"; não há evento de quebra de selo; existe o evento `registrado`. Os eventos de paisagem e de resposta que o registro completo acrescentar estão **listados e justificados** na pendência D-20 | RU-2 | back, com banco (o pacote supunha eventos por bloco; o que entra no histórico está na RU-P5, que corrige a D-20) |
+| CA-210 | **Convivência de ligações.** A resposta `s4 = SSO pelo Microsoft Entra ID` e as ligações de dados enviadas no mesmo corpo coexistem; nenhuma apaga a outra, em qualquer ordem das respostas | RU-2 | back, com banco |
+| CA-211 | **Regras puras sem banco.** Toda regra nova de `dominio/` (conjunto de perguntas repetidas, `sem_dados` com ligações, montagem de origem e destino a partir do sentido, teto de linhas) tem teste unitário sem banco | RU-1 | back |
+| CA-212 | **Camadas.** `tests/test_as_camadas_sao_respeitadas.py` verde; rota sem regra de negócio; caso de uso sem SQL fora de `banco/`; `dominio` não importa ninguém | RU-1, RU-2 | back |
+| CA-213 | **Sem mudança de banco.** Nenhum arquivo em `app/banco/migrations/` novo ou alterado; `test_schema_bate_com_migration` verde | RU-1, RU-2 | back |
+| CA-214 | **Contrato.** O OpenAPI (`/api/openapi.json`) mostra os campos novos com descrição em português e os nomes do `03-contrato-da-api.md`; `test_nomes_do_openapi` verde; o arquivo `saida-do-back\openapi.json` existe | RU-2 | back (o arquivo exportado fica na pasta do pacote, fora do repositório) |
+| CA-215 | **As pré-checagens não mudam.** `POST /api/registro/identificacao`, `/funil` e `/profundidade` têm contrato e testes iguais aos de hoje | RU-2 | back |
+| CA-216 | **Documentação e gates.** `API.md`, `REGRAS-DE-NEGOCIO.md` (a seção do registro diz "um passo só"), `PLANO-DE-ENTREGA.md`, `PLANO-DE-TESTES.md` (seção nova com estes critérios), `PENDENCIAS.md` e `docs/historico.md` atualizados; `ruff check .`, `python -m pytest` e `quality-gates --base origin/main` verdes | todas | back |
+
+### 3.18 O ativo tem só o que o modal de registro pergunta (P89)
+
+Decisão do dono do produto de 11/12/2026. Substitui B2, D3, o "Crítico na Intermediária", as
+de dependência opcionais na Básica, o prazo de 6 meses da Profunda e os números da prévia do
+registro que o CA-215 congelava (a prévia continua no contrato, com as contagens iguais e o
+prazo de 12 meses, até a rodada 2).
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-1 | Toda pergunta com destino `ficha` está em `PERGUNTAS_DO_REGISTRO` ou na lista de exceções aprovada (vazia); a lista só tem perguntas da ficha; nenhuma fica restrita | `test_ativo_so_o_registro.py`, `test_perguntas_aplicaveis.py` |
+| CA-2 | O `POST /api/ativos` com as respostas do modal não deixa pergunta pendente em nenhuma profundidade nem criticidade; sem o2, i10 ou s4, a pendência aparece; na Básica a ficha pede o mesmo | `test_ativo_so_o_registro.py`, `test_camada_1.py` |
+| CA-3 | Tecnologias de base fora da completude por padrão (`na`, sem pendência); o selo vale 12 meses em qualquer profundidade; a prévia diz 12 | `test_ativo_so_o_registro.py`, `test_tecnologias_na_completude.py`, `test_selo.py`, `test_registrar_ativo.py` |
+| CA-4 | A criticidade e a profundidade não mudam o que se pede (sem "Crítico na Intermediária"); as dispensas continuam; os casos A a F pedem o do registro | `test_ativo_so_o_registro.py`, `test_catalogo_refinado.py`, `test_oraculo_do_refinamento.py`, `test_perguntas_restritas_e_retiradas.py` |
+| CA-5 | O Impacto ignora a infraestrutura declarada na ficha (d2) e as funções afetadas da d3; conta a ferramenta do registro e a infraestrutura da varredura confirmada, que guarda a fonte | `test_ativo_so_o_registro.py`, `test_manter_dependencias.py` |
+
+Os testes de mecanismo (responder, evidência, restrição, derivado, varredura) usam a fixture
+`catalogo_antes_da_0042` (`tests/conftest.py`), que devolve à ficha, só na transação do teste,
+as perguntas que eles usavam; a obrigatoriedade não volta.
+
+### 3.19 PUT das dependências só com os dados (RF-2)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-247 | Ativo com infraestrutura, "para junto", funções afetadas e as duas marcas: `substituir` = `dados` troca as ligações de dados e `sem_dados` e não perde nada do resto (banco comparado antes e depois); campo do resto no corpo, ou ligação `infra` ou `para`, é 422 e não grava | `test_manter_dependencias.py` |
+| CA-248 | Sem `substituir`, ou com `tudo`, substitui tudo como antes; os testes de dependências e do registro único passam sem alteração | `test_manter_dependencias.py`, `test_registro_unico.py` |
+| CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; outro valor é recusado, também pela rota | `test_manter_dependencias.py` (`tipos_substituidos`) |
+| CA-250 | Com `substituir` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
 
 ## 4. Critério de pronto
 

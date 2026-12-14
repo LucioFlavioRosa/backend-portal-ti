@@ -155,7 +155,10 @@ def test_i1_dois_pedidos_simultaneos_so_um_grava():
         escopo=Escopo(irrestrito=True),
     )
     nome = f"Corrida {apoio.sufixo()}"
-    dados = RegistroDeAtivo.model_validate(apoio.corpo_do_registro(area_id, nome=nome))
+    # Sem onde roda: o ativo fica gravado depois do teste e não pode entrar nas contas de
+    # "declarado" das telas que outros testes conferem.
+    corpo = apoio.corpo_do_registro(area_id, nome=nome, hospedagens=[])
+    dados = RegistroDeAtivo.model_validate(corpo)
     resultado: list[str] = []
 
     def segundo_pedido():
@@ -471,17 +474,14 @@ def test_pai_inexistente_e_422(cliente, sessao):
 
 
 def test_comprado_e_gerido_pelo_fornecedor_nasce_como_saas_proposto(cliente, sessao):
-    a = apoio.area(sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    ficha = apoio.registrar(cliente, csrf, a.id, modelo_gestao="fornecedor")
+    # Sem onde roda declarado, como na carga: a rota exige a resposta (CA-258).
+    ficha = apoio.registrar_como_carga(modelo_gestao="fornecedor")
     assert ficha["paisagem"]["hospedagens"] == ["saas"]
     assert ficha["paisagem"]["hospedagem_confirmada"] is False
 
 
 def test_sem_isso_a_hospedagem_nasce_a_confirmar(cliente, sessao):
-    a = apoio.area(sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    assert apoio.registrar(cliente, csrf, a.id)["paisagem"]["hospedagens"] == ["confirmar"]
+    assert apoio.registrar_como_carga()["paisagem"]["hospedagens"] == ["confirmar"]
 
 
 # -- funil e profundidade --------------------------------------------------------
@@ -524,11 +524,11 @@ def test_profundidade_prevista(cliente, sessao):
         headers=csrf,
     ).json()
     assert r["profundidade"] == "profunda"
-    assert r["meses_do_selo"] == 6
+    # Prazo único e as mesmas perguntas em toda profundidade (decisão de 11/12/2026).
+    assert r["meses_do_selo"] == 12
     assert r["tempo_estimado"]
-    # As gerais da ficha depois do refinamento de campos (PR 2): sem retirada nem restrita.
-    assert r["perguntas_previstas"]["intermediaria"] == 9
-    assert r["perguntas_previstas"]["profunda"] == 22
+    assert r["perguntas_previstas"]["intermediaria"] == 6
+    assert r["perguntas_previstas"]["profunda"] == 6
     assert r["perguntas_previstas"]["camada_1"] > 0
 
 

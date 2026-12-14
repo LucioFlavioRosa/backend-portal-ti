@@ -23,10 +23,21 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
    quebra do selo e explicação do funil saem como campos estruturados mais um
    texto simples. Quem estiliza (negrito, fonte da evidência) é o front. O
    protótipo monta HTML nessas frases; o back não.
-7. **Quem altera um ativo é o owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
-   §2). Owner é o responsável técnico ou de negócio com conta ligada; o comum só lê. O
-   owner escolhe para o próprio ativo entradas que já existem; criar ou editar o que é
-   global (vocabulários, catálogo, radar, organização) é do superusuário.
+7. **Quem altera um ativo é o Owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
+   §2, P106). O Owner do ativo é o usuário com o perfil Owner, concedido pelo
+   superusuário, que está no campo Owner do ativo (`owner_id`, pela conta ligada à
+   pessoa), com a conta em vigor (ativa, papel ativo, acesso não vencido). Vale na hora
+   (13/12/2026): a conta que recebe o perfil, ou que entra e é ligada pelo e-mail, edita os
+   ativos em que a pessoa dela já está em `owner_id`. Os responsáveis técnico e de negócio
+   são informação e não dão edição nem aprovam o selo; o comum só lê. O Owner escolhe para o próprio ativo entradas que já existem; criar ou editar o
+   que é global (vocabulários, catálogo, radar, organização) e trocar o Owner é do
+   superusuário.
+
+O registro em fluxo único (`registro-unico/`) troca a **forma** de registrar, não as regras
+desta página: onde o pacote dele discordar daqui, vale o que está aqui e no código, e a
+divergência está na série `RU-P` de `PENDENCIAS.md`. O registro é **um passo só**: o ativo, a
+paisagem, as respostas e as ligações gravam juntos ou nada grava, cada bloco com a regra e a
+frase da sua edição na ficha.
 
 ---
 
@@ -39,7 +50,39 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
 | **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
 | nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
-| **situação** | o inventário só recebe ativo em produção (daily de 19/11/2026): o registro não pergunta, e todo ativo entra `em-uso`. O campo é opcional na entrada (padrão `em-uso`); outro valor → 422 "Só se registram ativos em produção.". `implementacao` e `substituicao` seguem valendo para quem já as tem, sem migração de dados |
+| **situação** | o registro pergunta o status, com os 4 do protótipo HTML (Rodada AL, Q1): `em-uso` "Em uso", `implementacao` "Em implantação", `substituicao` "Em transição / descontinuação" e `desativado` "Desativado". O campo é opcional na entrada (padrão `em-uso`); `confirmar` ou outro valor → 422 "Escolha o status entre as opções da lista.". Registrar como Desativado grava o mesmo evento `desativado` da desativação (§11), sem motivo nem substituto |
+
+### 1.1 O que o registro novo exige além da classificação (Rodada AL, AL-2)
+
+O `POST /api/ativos` recusa com 422 o registro sem algum destes dados, na ordem do
+modal, com a frase do primeiro que falta (`dominio/dados_do_registro.falta_no_registro`).
+A exigência vale só para o registro pela rota: os ativos que já existem e os da carga
+não são cobrados aqui, e a falta deles aparece na completude (§5.3).
+
+| Dado | Regra | Frase |
+|---|---|---|
+| Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
+| Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
+| Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre." |
+| N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
+| Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
+| BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
+| Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
+| Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
+| Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
+| Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
+
+Escolher e marcar "não se aplica" ao mesmo tempo → 422. Registra só quem tem o perfil
+Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem tem o perfil
+Owner registra em nome próprio (P106, 13/12/2026): o Owner do ativo novo é a pessoa da conta
+dele, cadastrada ou ligada pelo e-mail se ainda não houver; `owner_id` omitido ou igual ao
+dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu próprio nome.
+Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
+(pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
+vierem no corpo (a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
+declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
+não mudam a classificação nem o Catálogo.
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
@@ -191,13 +234,20 @@ contam (os sete da §5.1 que se aplicam) e quantas perguntas obrigatórias o
 ativo terá, em vez de um texto fixo.
 
 **Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
-`isolada`), o responsável técnico é o ponto focal da TI, e o **aprovador do
-selo é o responsável de negócio** [`aprovador`]. Nos geridos pela TI ou de
-forma compartilhada, o aprovador é o responsável técnico.
+`isolada`), o responsável técnico é o ponto focal da TI. O **aprovador do selo é o
+Owner do ativo** em qualquer gestão [`aprovador`] (§12.1, P106).
 
 ---
 
 ## 4. Profundidade (passo 5) [`depthFor`]
+
+**A profundidade é só um dado gravado** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). Ela não decide o que se pergunta (§5.2),
+a completude (§5.3), a pendência, o prazo do selo (§12.2) nem nenhuma regra de criticidade:
+todo ativo responde o mesmo, o que o modal de registro pergunta. O modal deixa de mostrar a
+"Profundidade prevista" (Rodada AL, Q11); `POST /api/registro/profundidade` continua no
+contrato até a rodada 2. O cálculo abaixo continua
+gravando a profundidade, e a elevação pela criticidade continua gravando o evento, até a
+rodada 2 tirar a profundidade das telas, dos filtros e do contrato.
 
 Quatro respostas (`sim`, `nao`, `nao_sei`). A profundidade conta os "sim":
 
@@ -240,8 +290,10 @@ sobrescrita.
 
 ### 5.1 Camada 1 — Paisagem (campos do ativo)
 
-**Contam na completude sete campos, quando aplicáveis** (os seis do README de
-refinamento de campos, PR 5, §6.1, e as funções de negócio, desde dezembro de 2026):
+**Contam na completude seis campos, quando aplicáveis** (os do README de refinamento de
+campos, PR 5, §6.1, e as funções de negócio, desde dezembro de 2026). As tecnologias de
+base são o sétimo só com `TECNOLOGIAS_NA_COMPLETUDE=true`: o padrão é `false`, porque o modal
+de registro não as pergunta (P89):
 
 | Campo | Aplica-se |
 |---|---|
@@ -251,7 +303,13 @@ refinamento de campos, PR 5, §6.1, e as funções de negócio, desde dezembro d
 | N2 da torre | sempre |
 | Criticidade | sempre; a proposta da triagem (`derivada`) vale 0,5 |
 | Tolerância à parada | sempre |
-| Tecnologias de base | fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
+| Tecnologias de base | só com `TECNOLOGIAS_NA_COMPLETUDE=true` (padrão `false`); fora de "só SaaS"; não se aplica a módulo, extensão, dados e low-code (desenvolvida com `quem` = `area`) |
+
+**Os dados do modal de registro** (Rodada AL, Q13) também contam, em todo sistema:
+família, fornecedor, torre, owner do ativo, BP de negócio, canal de acesso, o líder da
+torre (só quando a torre tem líder cadastrado) e a empresa terceira (só quando a o2 é
+uma opção do registro que não é a equipe interna). A marca "não se aplica" vale como
+respondido no BP e no responsável de negócio.
 
 **Opcionais**, fora da completude e com a situação `opcional` (sem "Faltando"):
 código na CMDB (`na` para `isolada`) e **como pedir acesso ou suporte**
@@ -260,8 +318,8 @@ formato → 422).
 
 O que **veio do registro** (o que faz, áreas, situação, funções, ferramenta da
 automação) aparece só para edição: `ok` se preenchido, `opcional` se vazio, e **não
-conta**. A exceção é **onde roda**: `confirmar` é `falta` e vira pendência; qualquer
-outra resposta é `ok`.
+conta**. A exceção é **onde roda**, que **conta sempre** (Rodada AL): `confirmar` é
+`falta` e vira pendência; qualquer outra resposta é `ok` e entra no total.
 
 **Sem as caixas "Confirmo onde ele roda" e "Confirmo as funções":** salvar as funções
 grava `funcoes_confirmadas = true` (o indicador "Funções de negócio confirmadas pelo
@@ -281,10 +339,26 @@ São 48 perguntas, com estes campos em `perguntas.json → perguntas`:
 `nao_se_aplica_a_naturezas`, `nao_se_aplica_a_gestoes`, `texto_por_gestao`,
 `dica_por_gestao`, `dica_por_natureza`, `opcoes` e `tipo_resposta`.
 
-**Uma pergunta é obrigatória para o ativo quando:**
+**A ficha pergunta só o que o modal de registro pergunta** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89), igual em
+qualquer profundidade e criticidade (`dominio/perguntas.PERGUNTAS_DO_REGISTRO`):
 
-1. o nível dela cabe na profundidade (Básica: nenhuma; Intermediária: nível
-   `intermediaria`; Profunda: as duas);
+| Pergunta | No registro e na ficha |
+|---|---|
+| d1 (com quais sistemas troca dados) | obrigatória; respondida pelas ligações de dados ou por "não troca dados" |
+| o2 (quem sustenta) | obrigatória |
+| i10 (documentação) | obrigatória |
+| s4 (como as pessoas entram) | obrigatória |
+| o3 (vencimento do contrato) | opcional |
+| i8 (contingência) | opcional |
+
+Todas as outras são `retirada` (migration 0042), e um teste falha se uma pergunta com
+destino `ficha` ficar fora dessa lista sem exceção aprovada. Esta regra substitui a do nível
+pela profundidade (refinamento de campos, PR 2), a contagem de 9 e 22 gerais, as de
+dependência opcionais na Básica e o "Crítico na Intermediária".
+
+**Uma pergunta da lista é pedida ao ativo quando:**
+
+1. ela está na lista acima;
 2. **e** a natureza casa (`so_para_naturezas` vazio, ou contém a natureza; as
    pseudonaturezas são `ext_aegea` e `ext_terceiro` para extensão por
    subtipo, e `produto` para produto digital);
@@ -305,20 +379,37 @@ A dispensa devolve o **motivo**, em texto.
   Restritas: d4, o6, s6, s8, t2, c3, e3, o9, o10 e i9, todas só do superusuário (0039;
   antes, Arquitetura e Plataforma, e a i9 só Plataforma).
   Retiradas: o7, i2, i12, i7, s5, b1, c2, e2. O histórico esconde a restrita de quem
-  não a vê.
+  não a vê. **Desde a 0042** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89), ficam na ficha só d1, o2, o3, i8, i10 e s4; as outras,
+  restritas incluídas, são `retirada`. As restritas guardam o `restrita_a`: o que já foi
+  respondido continua visível só ao superusuário.
 - **Dispensa por quem construiu e por hospedagem.** A ordem é gestão, natureza, quem
   (`respostas_do_registro.quem`) e hospedagem. o3 e o8 são dispensadas para `quem` em
   `ti`, `area` e `livre`. A hospedagem dispensa quando é a única do ativo (provisório,
   P25); nenhuma pergunta usa ainda.
-- **Crítico na Intermediária.** Com profundidade `intermediaria` e criticidade `Alta`
-  ou `Crítica`, `i5` e `i8` passam a ser obrigatórias, salvo dispensa.
+- **Crítico na Intermediária: saiu** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). A criticidade não muda o que se pergunta;
+  a i5 é retirada, e a i8 é opcional para todos.
 - **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") aceita um complemento,
-  guardado só com "Sim".
+  guardado só com "Sim". O "Sim" da i10 abre a documentação, link ou arquivo (abaixo).
 - **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
-- **Documentação se anexa, não se linka (17/11/2026, migration 0024).** A i10 perdeu o
-  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento:
-  nenhuma resposta o apaga (nem Não, Não sei ou Limpar), e a ficha o mostra, só para leitura,
-  quando a resposta é Sim.
+- **Documentação por link ou arquivo, com versões (decisão do dono do produto de 13/12/2026,
+  PENDENCIAS P103, migrations 0045 e 0046).** Substitui "Documentação se anexa, não se linka"
+  (17/11/2026, 0024). Com "Sim" na i10, a documentação é um link (http ou https, até 2048
+  caracteres, sem usuário nem senha, a mesma regra de `acesso_suporte_url`) ou um arquivo
+  (os tipos e o tamanho da evidência; o arquivo é uma evidência da i10). Cada envio é uma
+  **versão** nova, numerada 1, 2, 3... por ativo; a de número mais alto é a atual, e
+  atualizar pode trocar de link para arquivo e vice-versa. A versão não se altera nem se
+  apaga. Quem envia é quem edita a ficha (superusuário ou Owner do ativo); quem lê o inventário vê e
+  baixa todas as versões. A nova versão leva o número da atual que a pessoa viu
+  (`versao_atual`); se outra entrou antes, é 409. O registro aceita o link junto
+  (`documentacao_link`, só com "Sim", versão 1); o arquivo sobe logo depois do registro. Na
+  ficha, o "Sim" sem versão continua aceito (ativos antigos), e responder "Não" não apaga
+  versões: a ficha mostra a atual só com "Sim". O link antigo da 0024 continua no
+  complemento (nenhuma resposta o apaga), e a 0046 o transformou em versão, com os arquivos
+  já anexados à i10, em ordem de data. O complemento da i10 continua fechado em
+  `PUT /respostas` (422): o link novo entra só pelas rotas da documentação. Pelo mesmo
+  motivo, o anexo avulso (`POST .../evidencias`) recusa a i10 (422): nenhum arquivo da i10
+  fica fora das versões. O link mostrado nunca traz usuário nem senha embutidos (o link
+  antigo pode tê-los; o gravado fica, a leitura os corta), e o link novo com eles é recusado.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
@@ -333,8 +424,8 @@ A dispensa devolve o **motivo**, em texto.
 - A tabela completa das mudanças está na §3.2 do README; o catálogo em
   `referencias/perguntas.json` e na migration `0020_refinamento_das_perguntas.sql`.
 
-**Na Básica, `d1`, `d2` e `d3` aparecem como opcionais:** podem ser
-respondidas, alimentam o Impacto e **não** viram pendência.
+**Na Básica nada muda** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89): ela pede o mesmo que as outras profundidades. A regra
+antiga, em que d1, d2 e d3 eram opcionais na Básica, saiu com a d2 e a d3.
 
 **O texto e a dica dependem da gestão e da natureza** (`texto_por_gestao`,
 `dica_por_gestao`, `dica_por_natureza`). O servidor devolve a pergunta já
@@ -349,10 +440,10 @@ quando dispensada.
 - `fornecedor` e `isolada`: vira "Responsável de negócio", com o acréscimo
   ", com apoio do fornecedor" no caso de `fornecedor`.
 
-Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
+Contagem esperada (só perguntas sem natureza):
 
-- [ ] Intermediária = **9** gerais; Profunda = **22** gerais (README de refinamento de campos, §1). Em automação, perguntas gerais deixam de valer e entram as próprias de robô.
-- [ ] Básica não exige nada além da Camada 1, e as três de dependência aparecem como opcionais.
+- [ ] As gerais da ficha são as seis do registro, em qualquer profundidade (eram 9 e 22 no refinamento de campos).
+- [ ] Toda profundidade, e a ficha sem profundidade, pede d1, o2, i10 e s4, salvo dispensa; o3 e i8 são opcionais.
 - [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
 - [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
 
@@ -376,7 +467,7 @@ Contagem esperada (só perguntas sem natureza; eram 13 e 32 no v55):
 ### 5.3 Completude [`completude`]
 
 ```
-completude = ( Σ dos sete campos aplicáveis (+ onde roda "a confirmar")
+completude = ( Σ dos campos aplicáveis da §5.1 (com onde roda e os dados do modal)
                [ok = 1, proposta = 0,5, falta = 0]
              + nº de perguntas obrigatórias respondidas )
            / ( nº desses campos + nº de perguntas obrigatórias )
@@ -385,7 +476,12 @@ completude = ( Σ dos sete campos aplicáveis (+ onde roda "a confirmar")
 Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio e que não
 é **"Não sei"** (refinamento de campos, PR 5, §6.3): "Não sei" vale 0 e continua nas
 pendências com o texto "A confirmar: <pergunta>". Na triagem, "não sei" segue
-contando como "não" (§4). Pergunta restrita ou retirada não entra na conta.
+contando como "não" (§4). Pergunta restrita ou retirada não entra na conta. As
+obrigatórias são as do registro (§5.2), e a opcional não conta (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
+
+A empresa terceira só se aplica quando a o2 é uma das opções do registro que não é "Equipe
+interna da Aegea". As duas opções do catálogo que ficaram fora do modal ("Área de negócio +
+TI" e "A própria área de negócio") não têm terceiro, e a empresa fica "não se aplica".
 
 ---
 
@@ -506,6 +602,15 @@ Mais:
 - **destino fora do inventário** é aceito como texto (`externo`), sem virar
   ativo.
 
+**Gravar só os dados** (RF-2, 12/12/2026). O `PUT /dependencias` substitui o que a ficha declarou.
+Com `substituir` = `tudo` (o padrão), entram as ligações dos três tipos, as funções afetadas e as marcas
+"não troca dados", "não depende de infraestrutura" e "nada para junto". Com `substituir` = `dados`,
+substitui só as ligações `dados` declaradas no ativo e a marca "não troca dados" (d1). As ligações
+`infra` e `para`, as funções afetadas e as respostas d2 e d3 ficam como estão. Se o corpo trouxer
+ligação `infra` ou `para`, ou os campos `funcoes_afetadas`, `sem_infra` ou `sem_impacto` (mesmo
+vazios ou falsos), a resposta é 422. A regra fica em `dominio.dependencias.tipos_substituidos`. O editor da
+ficha manda `dados` (RF-F2), porque ela deixou de perguntar a d2 e a d3 (P89); o registro único usa `tudo`.
+
 ### 7.2 Ligações que nascem de outra resposta
 
 Estas ligações levam `fonte = resposta:<pergunta>` e são recalculadas quando a
@@ -534,8 +639,16 @@ A entrada é um ativo. O cálculo:
    que parou e que ainda não estão no conjunto.
 4. **Funções de negócio:** para cada função de negócio, se algum ativo dela caiu, ela
    **para** quando todos os ativos ativos dela pararam, e fica **parcial**
-   quando só parte parou. Funções declaradas no `d3` do ativo caído entram com o
-   grau declarado.
+   quando só parte parou. As funções declaradas na seção `d3` da ficha ficam no banco,
+   mas **não entram** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
+
+**Só as ligações do registro e da varredura** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89): a simulação e a cobertura
+usam as ligações de dados (d1 e Integrações do registro), as que nascem de resposta do
+registro (§7.2: ferramenta, componente, login) e as da varredura, confirmadas. As ligações
+declaradas nas seções de infraestrutura e de impacto da ficha (fonte `ficha:d2` e `ficha:d3`)
+ficam no banco e fora do Impacto, e a cobertura deixa de contar as respostas d2 e d3.
+Confirmar uma sugestão de infraestrutura da varredura **mantém** a fonte `varredura:<origem>`
+(a de dados vira `ficha:d1`). O que fica de fora e o caso das já confirmadas estão na P90.
 
 **Quem roda dentro** (ajustes pós-teste, A1): todo ativo com `pai_id` igual ao
 ativo simulado (módulo, extensão) **para junto**, nível 1, com o caminho "roda
@@ -546,10 +659,10 @@ em "Se parar, afeta"); a do filho mostra o pai em "Depende de". O filho
 descontinuado não entra, e a "parte de" uma solução (`parte_de_id`) também não
 (P47).
 
-- [ ] Toda ligação `infra` aparece na simulação.
+- [ ] Toda ligação `infra` do registro ou da varredura aparece na simulação; a declarada na seção d2 da ficha, não.
 - [ ] Módulo e extensão param junto com o pai, inclusive em cadeia.
 - [ ] A simulação roda para todos os ativos sem erro e sem laço infinito (grafo com ciclo).
-- [ ] Na Básica, `d2` = Entra ID entra no Impacto e não vira pendência.
+- [ ] Infraestrutura da varredura confirmada continua no Impacto.
 
 ---
 
@@ -575,6 +688,10 @@ Para cada pergunta da triagem, o servidor procura evidência forte na ficha:
 | 3 internet ou terceiro | `s3` contém "internet"; gestão `fornecedor` confirmada; onde roda = SaaS confirmado; `o2` indica terceiro | — |
 | 4 cinco ou mais sistemas | 5+ ativos trocando dados com ele | — |
 
+Desde a 0042, s1 e s3 não são mais perguntadas nem derivadas: num ativo novo, a evidência da
+pergunta 2 não existe, e a da 3 vem só de gestão, onde roda confirmado e o2 (P91; revisto na
+rodada 2).
+
 Há divergência quando a evidência é forte e diz o contrário da resposta. "Não
 sei" não diverge.
 
@@ -591,6 +708,11 @@ com base em criticidade, corrigir a criticidade.
 
 As horas saem da tolerância [`hrs`]. Há divergência quando as faixas
 diferem, **exceto** Média com tolerância acima de 24 h.
+
+As tolerâncias são as do protótipo HTML (0043, Rodada AL): Até 15 minutos (0 h), Até 1 hora,
+Até 4 horas, Até 1 dia (24 h), Até 3 dias (72 h), Até 1 semana e Mais de 1 semana (720 h). As
+correções propostas usam Até 4 horas, Até 1 dia e Até 3 dias. A 0043 passou cada valor antigo
+ao seu par e regravou a assinatura das divergências já resolvidas, para nenhuma reabrir.
 
 ### 8.3 Gestão × quem sustenta (`gest-o2`)
 
@@ -645,7 +767,7 @@ refinamento de campos (16/11/2026), B4.
 
 Concluir a classificação de um ativo da fila:
 
-- é de quem edita o ativo (owner ou superusuário);
+- é de quem edita o ativo (Owner do ativo ou superusuário);
 - usa o mesmo assistente do registro, em modo "confirmar";
 - grava a natureza, a gestão e a triagem com origem `declarada`;
 - reaplica os derivados;
@@ -658,7 +780,7 @@ Concluir a classificação de um ativo da fila:
 
 ## 10. Reclassificação [`openReg('reclass')`]
 
-**Quem reclassifica:** quem edita o ativo (owner ou superusuário).
+**Quem reclassifica:** quem edita o ativo (Owner do ativo ou superusuário).
 A reclassificação refaz o registro com as respostas novas, calcula natureza,
 gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
@@ -743,7 +865,7 @@ A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
 `adotar`, `manter`, `evitar`, `proibido`. É definido por `define_radar`, com
 `radar_fonte` (texto: "Arquitetura, comitê de 10/11"). O cadastro recebe uma
 **proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
-com fonte "Proposta Peers", que alguém confirma.
+com fonte "Proposta", que alguém confirma. A 0049 renomeou o valor antigo.
 
 | Situação de suporte | Proposta |
 |---|---|
@@ -758,7 +880,7 @@ decisão da Arquitetura não muda.
 
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
 da decisão) sem exceção. **Proposta não bloqueia nem diz que bloqueia**: na ficha, o aviso de
-uma proposta é "<tecnologia> — Proposta da Peers: proibir. A Arquitetura ainda não decidiu;
+uma proposta é "<tecnologia> — Proposta: proibir. A Arquitetura ainda não decidiu;
 nada é bloqueado."; só a decisão da Arquitetura mostra o que de fato acontece ("ativo
 registrado depois da decisão não pode usá-la sem exceção").
 
@@ -781,15 +903,27 @@ ativo; vencida, **quebra o selo**.
 
 ### 12.1 Aprovar
 
-Pode aprovar o **aprovador** do ativo (§3), se tiver conta ligada, ou o
-superusuário. A aprovação é **recusada** quando:
+Pode aprovar o **Owner do ativo** com o perfil Owner, dentro ou fora da TI, ou o
+superusuário, como contingência (P106, P107). Os responsáveis técnico e de negócio não
+aprovam. Quem não pode recebe 403 "Só o Owner deste ativo, ou um superusuário, aprova o
+selo. Peça a um deles a conferência da ficha.". O papel gravado do aprovador é "Owner", ou
+"plataforma" quando aprova um superusuário que não é o Owner. A aprovação é **recusada**
+quando:
 
 | Bloqueio | Mensagem |
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
-| na fila | "Bloqueado: classificação na fila da Peers" |
+| na fila | "Bloqueado: ativo na fila de classificação" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
+
+O bloqueio de campo em falta usa as mesmas pendências da completude (§5.3): os dados do
+modal de registro entram nele (Rodada AL). Um ativo que já existe sem família, líder,
+owner, BP, canal de acesso ou empresa terceira não é aprovado até ter esses dados. O
+selo já aprovado não se quebra por isso: a quebra vem só de edição (§12.2). Mudar um dado do
+modal que já tinha valor (família, líder, owner, BP, canal de acesso) quebra o selo. A marca
+"não se aplica" do BP e do responsável de negócio conta como valor: desmarcá-la, ou trocá-la por
+uma escolha (que a desmarca), quebra o selo; marcar o que estava vazio, não.
 
 A aprovação grava `aprovado_por`, `aprovado_em` e `profundidade`. Ela **não**
 apaga as quebras anteriores: só as posteriores a ela contam.
@@ -802,8 +936,8 @@ apaga as quebras anteriores: só as posteriores a ela contam.
   - quebras gravadas depois da aprovação (edição de campo da Camada 1 ou de
     resposta, reclassificação);
   - divergência aberta;
-  - prazo vencido: `aprovado_em + 12 meses` (Básica e Intermediária) ou
-    `+ 6 meses` (Profunda);
+  - prazo vencido: `aprovado_em + 12 meses`, para todo ativo (decisão do dono do produto de 11/12/2026, PENDENCIAS P89); o prazo de 6
+    meses da Profunda saiu, e `profundidade.meses_do_selo` fica só como dado;
   - exceção de tecnologia que venceu depois da aprovação;
   - tecnologia ligada que ficou **sem suporte** depois da aprovação, e sem
     exceção válida.
@@ -953,7 +1087,7 @@ gente:
   arquivado sem aplicar…");
 - "Divergência resolvida com justificativa".
 
-A tela da ficha mostra os dois, do mais novo para o mais antigo.
+A tela da ficha mostra os dois, do mais novo para o mais antigo. Na mudança de um campo que guarda id (torre, N2, BP, líder da torre, Owner e responsáveis), o histórico traz também o nome de antes e o de depois, e a tela mostra "<Campo>: <antes> → <depois>" (CA-288).
 
 ## 15. Varreduras na plataforma
 
@@ -976,7 +1110,7 @@ selo nem Avaliação, e não muda a `versao` do ativo.
 | `illumio_rotulo_app` | Illumio · rótulo de aplicação | 1 a 255 caracteres | `AEAGEA-PRD-DBW-BI` |
 | `outro` | Outro | 1 a 300 caracteres, com observação | — |
 
-- **Quem:** os de um ativo, quem edita aquele ativo (owner ou superusuário); o mapa de
+- **Quem:** os de um ativo, quem edita aquele ativo (Owner do ativo ou superusuário); o mapa de
   todos, só o superusuário. Quem não edita não vê nem sabe que existe: a ficha não traz a
   chave `identificadores`.
 - **Formato:** o valor, sem espaços nas pontas, tem de bater com o `formato` do tipo; senão,
@@ -1068,9 +1202,9 @@ usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem c
 - **Medição antiga:** com mais de 180 dias, a ficha mostra "medição antiga". Só isso.
 - **Divergência `uso-situacao`**, só com medição de até 120 dias:
   - em produção e sem uso há 90 dias: "A medição de 04/11/2026 indica que ele está sem uso há
-    mais de 90 dias, mas a situação é Em produção." Corrige para "Em substituição"; descontinuar
+    mais de 90 dias, mas a situação é Em uso." Corrige para "Em transição / descontinuação"; descontinuar
     é pela desativação (P61). Ou mantém com justificativa.
-  - descontinuado com acessos: "Ele está como Descontinuado, mas teve N acessos nos últimos 30
+  - descontinuado com acessos: "Ele está como Desativado, mas teve N acessos nos últimos 30
     dias." Só se mantém com justificativa: o descontinuado não volta (P23, P62).
 - **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
 - Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como

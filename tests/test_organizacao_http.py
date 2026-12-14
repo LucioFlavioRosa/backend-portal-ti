@@ -137,6 +137,7 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
     assert {
         "naturezas", "gestoes", "camadas", "hospedagens", "situacoes", "criticidades",
         "tolerancias", "profundidades", "tipos_de_tecnologia", "radar", "glossario",
+        "meios_de_integracao", "frequencias",
     } == set(corpo)
     assert len(corpo["naturezas"]) == 8
     assert corpo["criticidades"][0]["descricao"]
@@ -144,7 +145,7 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
         "basica": 12, "intermediaria": 12, "profunda": 6,
     }
     assert corpo["tolerancias"][1] == {
-        "codigo": "Até 1 h", "rotulo": "Até 1 h", "descricao": None, "horas": 1,
+        "codigo": "Até 1 hora", "rotulo": "Até 1 hora", "descricao": None, "horas": 1,
     }
     assert corpo["glossario"][0].keys() == {"grupo", "termo", "definicao"}
 
@@ -152,15 +153,15 @@ def test_dicionarios_vem_todos_numa_chamada(cliente, sessao):
 def test_perguntas_trazem_camada_nivel_dispensa_e_variante(cliente, sessao):
     _entra(cliente, sessao, "comum")
     perguntas = {p["id"]: p for p in cliente.get("/api/perguntas").json()}
-    # Quem só lê não recebe as retiradas nem as restritas (refinamento de campos, PR 2). A t1
-    # voltou para a ficha na 0026 (ajustes pós-teste, B1).
-    assert len(perguntas) == 33
-    assert "t1" in perguntas and "t2" not in perguntas
-    assert not perguntas.keys() & {"a1", "m1", "i3"}
-    i5 = perguntas["i5"]
-    assert i5["camada"] == 4
-    assert i5["nivel"] in {"intermediaria", "profunda"}
-    assert {v["codigo"] for v in i5["variantes"]} == {"fornecedor", "isolada"}
+    # Quem só lê não recebe as retiradas nem as restritas. Desde a 0042 a ficha tem só o que o
+    # modal de registro pergunta.
+    assert perguntas.keys() == {"d1", "o2", "o3", "i8", "i10", "s4"}
+    o2 = perguntas["o2"]
+    assert o2["camada"] == 3
+    assert o2["nivel"] in {"intermediaria", "profunda"}
+    assert {v["codigo"] for v in o2["variantes"]} == {
+        "compartilhada", "fornecedor", "isolada", "modulo",
+    }
     # O módulo saiu na 0035: ele responde o contrato, e o vazio vale o do sistema principal.
     assert {(d["por"], d["codigo"]) for d in perguntas["o3"]["dispensas"]} == {
         ("natureza", "dados"),
@@ -249,12 +250,12 @@ def test_versao_desatualizada_e_409_e_nao_grava(cliente, sessao):
     # Renomear não muda o id: o escopo das pessoas aponta para ele.
     assert atualizada.json()["id"] == torre["id"]
 
-    velha = cliente.put(url, json={**corpo, "lider": "Terceira"}, headers=csrf)
+    velha = cliente.put(url, json={**corpo, "nome": "Terceiro nome " + _sufixo()}, headers=csrf)
     assert velha.status_code == 409
     atual = next(
         t for t in cliente.get("/api/organizacao").json()["torres"] if t["id"] == torre["id"]
     )
-    assert atual["lider"] == "Outra"
+    assert atual["nome"] == corpo["nome"]
 
 
 def test_torre_inexistente_e_404_sem_eco_do_id(cliente, sessao):

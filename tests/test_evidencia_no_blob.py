@@ -17,6 +17,9 @@ from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
 from tests.test_e2e_postgres import URL
 
+# Testa o mecanismo com as perguntas que ele usava antes da 0042.
+pytestmark = pytest.mark.usefixtures("catalogo_antes_da_0042")
+
 _engine = create_engine(URL, pool_pre_ping=True)
 AZURITE = os.environ.get("BLOB_URL_TESTE", "")
 PDF = b"%PDF-1.7 conteudo de teste"
