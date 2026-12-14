@@ -2,8 +2,8 @@
 
 # ruff: noqa: F401, F811
 
-from app.armazenamento import blob
 from app.casos_de_uso import registrar_ativo
+from app.configuracao import obter_configuracao
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
 
@@ -58,7 +58,8 @@ def test_f54_o_registro_le_os_limites_do_arquivo_da_documentacao(cliente, sessao
     r = cliente.get("/api/registro/limites")
 
     assert r.status_code == 200, r.text
+    configuracao = obter_configuracao()
     assert r.json() == {
-        "tamanho_maximo_da_evidencia": blob.tamanho_maximo(),
-        "tamanho_maximo_da_planilha": blob.tamanho_maximo_da_planilha(),
+        "tamanho_maximo_da_evidencia": configuracao.blob_tamanho_maximo,
+        "tamanho_maximo_da_planilha": configuracao.blob_tamanho_maximo_da_planilha,
     }
