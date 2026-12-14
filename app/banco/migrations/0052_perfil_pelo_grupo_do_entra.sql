@@ -124,7 +124,7 @@ declare
   mudou           boolean := false;
 begin
   -- Quem não segue o grupo nunca recebe perfil dele: o pedido vira "sem perfil".
-  select p.id, p.administra_acessos into id_novo, novo_administra
+  select max(p.id), coalesce(bool_or(p.administra_acessos), false) into id_novo, novo_administra
     from papel p
    where p.codigo = aplicar_perfil_do_grupo.codigo and segue_o_grupo and p.ativo
      and p.codigo in ('superusuario', 'owner', 'comum');
@@ -135,7 +135,7 @@ begin
 
   perform pg_advisory_xact_lock(chave_do_cadeado_de_administradores());
   -- `do_grupo`: sem autor de concessão, sem prazo e sem a marca de acesso externo.
-  select u.papel_id, u.convidado, p.codigo,
+  select u.papel_id, p.codigo,
          num_nonnulls(u.papel_concedido_por, u.acesso_expira_em, nullif(u.externo, false)) = 0
            as do_grupo
     into conta
@@ -149,10 +149,10 @@ begin
   -- A mudança vem do Entra, não de uma pessoa: a trilha fica sem autor.
   perform set_config('painel.usuario_id', '', true);
 
-  if convidado_do_token <> conta.convidado then
-    update usuario set convidado = convidado_do_token where id = alvo;
-    mudou := true;
-  end if;
+  -- Nula (releitura), a comparação é nula e a linha fica.
+  update usuario set convidado = convidado_do_token
+   where id = alvo and convidado <> convidado_do_token;
+  mudou := found;
 
   -- Fica como está: o mesmo perfil que já veio do grupo, ou o dado à mão a quem não segue.
   if conta.papel_id is not distinct from id_novo and conta.do_grupo
@@ -160,7 +160,7 @@ begin
     return mudou;
   end if;
 
-  if administra_em_vigor(alvo) and not coalesce(novo_administra, false) and not exists (
+  if administra_em_vigor(alvo) and not novo_administra and not exists (
        select 1 from usuario u where u.id <> alvo and administra_em_vigor(u.id)
      ) then
     perform reter_ultimo_superusuario(alvo, conta.codigo, codigo);
