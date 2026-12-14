@@ -823,9 +823,9 @@ def _item_da_trilha(
     )
 
 
-#: P86 (provisório): a justificativa da reclassificação fica gravada no evento, mas o
-#: histórico mostra só a frase.
-JUSTIFICATIVA_NO_HISTORICO = False
+#: REGRAS §10 (P86): a justificativa escrita na reclassificação vai para o histórico, depois
+#: da frase do evento.
+JUSTIFICATIVA_NO_HISTORICO = True
 
 
 def _texto_do_evento(e: AtivoEvento) -> str:
