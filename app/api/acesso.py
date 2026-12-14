@@ -447,6 +447,8 @@ class EuSaida(BaseModel):
     csrf: str
     #: A pessoa ligada a este usuário. A tabela `pessoa` entra na etapa 1.
     pessoa_id: str | None = None
+    #: Etapa GRP: o perfil vem dos grupos do Entra, e a tela de Acessos só o mostra.
+    perfis_pelo_entra: bool = False
 
 
 @rotas.get("/eu")
@@ -491,6 +493,7 @@ def eu(
         ),
         csrf=token,
         pessoa_id=_pessoa_ligada(sessao, usuario),
+        perfis_pelo_entra=configuracao.perfis_pelo_entra,
     )
 
 
@@ -585,6 +588,11 @@ class AcessoSaida(BaseModel):
     torres: list[str]
     concedido_por: str | None
     concedido_em: str | None
+    #: Etapa GRP: `grupo` quando o perfil vem do grupo do Entra (a tela só mostra), `portal`
+    #: quando é concedido pela tela (modo desligado, ou externo de domínio que não é parceiro).
+    origem_do_perfil: Literal["grupo", "portal"] = "portal"
+    #: O grupo do Entra de onde o perfil veio, pelo nome do perfil. Nulo sem perfil do grupo.
+    grupo_do_perfil: str | None = None
 
 
 class ConcessaoEntrada(BaseModel):
@@ -608,8 +616,10 @@ class PapelDisponivel(BaseModel):
 
 
 @rotas.get("/acessos")
-def listar_acessos(sessao: Sessao, usuario: UsuarioLogado) -> list[AcessoSaida]:
-    """Quem existe e o que cada um alcança."""
+def listar_acessos(
+    sessao: Sessao, usuario: UsuarioLogado, configuracao: Config
+) -> list[AcessoSaida]:
+    """Quem existe, o que cada um alcança e de onde vem o perfil (grupo do Entra ou portal)."""
     return [
         AcessoSaida(
             id=str(linha.id),
@@ -623,8 +633,12 @@ def listar_acessos(sessao: Sessao, usuario: UsuarioLogado) -> list[AcessoSaida]:
             torres=list(linha.torres),
             concedido_por=linha.concedido_por,
             concedido_em=linha.concedido_em,
+            origem_do_perfil=linha.origem_do_perfil,
+            grupo_do_perfil=linha.grupo_do_perfil,
         )
-        for linha in administrar_acessos.listar(sessao, solicitante=usuario)
+        for linha in administrar_acessos.listar(
+            sessao, solicitante=usuario, perfis_pelo_entra=configuracao.perfis_pelo_entra
+        )
     ]
 
 
@@ -655,14 +669,22 @@ def listar_papeis(sessao: Sessao, usuario: UsuarioLogado) -> list[PapelDisponive
 
 @rotas.put("/acessos/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def conceder(
-    sessao: Sessao, usuario: UsuarioLogado, id: UUID, entrada: ConcessaoEntrada
+    sessao: Sessao,
+    usuario: UsuarioLogado,
+    configuracao: Config,
+    id: UUID,
+    entrada: ConcessaoEntrada,
 ) -> Response:
     """Substitui o acesso da pessoa pelo que foi pedido.
 
     `PUT` e não `PATCH`: a concessão é o estado completo do que alguém alcança.
     Aplicar diferença abriria a porta para "acrescentei uma frente e esqueci que
     ele já tinha acesso irrestrito" — e o erro só apareceria depois.
+
+    Com `PERFIS_PELO_ENTRA` ligado, o perfil vem do grupo: mudar é 409, menos o acesso
+    externo, com prazo, de quem não é de domínio parceiro.
     """
+    grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
     administrar_acessos.conceder(
         sessao,
         alvo=id,
@@ -675,6 +697,7 @@ def conceder(
             versao_vista=entrada.versao_vista,
         ),
         solicitante=usuario,
+        dominios_de_parceiros=grupos.dominios_de_parceiros if grupos else None,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

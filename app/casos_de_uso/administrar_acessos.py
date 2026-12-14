@@ -42,6 +42,7 @@ from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
+from app.dominio.perfil_pelo_grupo import exigir_concessao_pelo_portal
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
 
@@ -68,6 +69,11 @@ class Concessao:
     versao_vista: datetime | None = field(kw_only=True)
 
 
+#: De onde vem o perfil de cada linha da tela de Acessos (etapa GRP).
+ORIGEM_GRUPO = "grupo"
+ORIGEM_PORTAL = "portal"
+
+
 @dataclass(frozen=True, slots=True)
 class LinhaDeAcesso:
     """Uma pessoa, na tela de administração."""
@@ -83,6 +89,10 @@ class LinhaDeAcesso:
     torres: tuple[str, ...]
     concedido_por: str | None
     concedido_em: str | None
+    #: `grupo` quando o perfil vem do grupo do Entra; `portal` quando é concedido pela tela.
+    origem_do_perfil: str = ORIGEM_PORTAL
+    #: O grupo do Entra de onde o perfil veio, pelo nome do perfil (Superusuário, Owner, Comum).
+    grupo_do_perfil: str | None = None
 
 
 def exigir_administrador(usuario: UsuarioAtual) -> None:
@@ -90,11 +100,20 @@ def exigir_administrador(usuario: UsuarioAtual) -> None:
         raise NaoAutorizado("Seu perfil não administra acessos.")
 
 
-def listar(sessao: Session, *, solicitante: UsuarioAtual) -> list[LinhaDeAcesso]:
-    """Todas as pessoas e o que cada uma alcança."""
+def listar(
+    sessao: Session, *, solicitante: UsuarioAtual, perfis_pelo_entra: bool = False
+) -> list[LinhaDeAcesso]:
+    """Lista todas as pessoas, o que cada uma alcança e de onde vem o perfil (grupo ou portal).
+
+    Args:
+        perfis_pelo_entra: o modo da etapa GRP. Ligado, o perfil vem do grupo, menos o do
+            externo do fluxo manual, que vem do portal.
+    """
     exigir_administrador(solicitante)
 
-    papeis = {p.id: p.codigo for p in sessao.scalars(select(PapelRegistro))}
+    registros_de_papel = list(sessao.scalars(select(PapelRegistro)))
+    papeis = {p.id: p.codigo for p in registros_de_papel}
+    nomes_dos_papeis = {p.id: p.nome for p in registros_de_papel}
     nomes = {u.id: u.nome for u in sessao.scalars(select(Usuario))}
 
     # Uma consulta para todo o escopo, agrupada em memória. Buscar por pessoa
@@ -125,6 +144,14 @@ def listar(sessao: Session, *, solicitante: UsuarioAtual) -> list[LinhaDeAcesso]
                 if pessoa.papel_concedido_em
                 else None
             ),
+            origem_do_perfil=(
+                ORIGEM_GRUPO if perfis_pelo_entra and not pessoa.externo else ORIGEM_PORTAL
+            ),
+            grupo_do_perfil=(
+                nomes_dos_papeis.get(pessoa.papel_id)
+                if perfis_pelo_entra and not pessoa.externo
+                else None
+            ),
         )
         for pessoa in pessoas
     ]
@@ -153,8 +180,16 @@ def conceder(
     alvo: UUID,
     concessao: Concessao,
     solicitante: UsuarioAtual,
+    dominios_de_parceiros: frozenset[str] | None = None,
 ) -> None:
-    """Aplica a concessão pela função do banco."""
+    """Aplica a concessão pela função do banco.
+
+    Args:
+        dominios_de_parceiros: só com o perfil pelo grupo ligado (etapa GRP); aí a tela só
+            concede acesso externo, com prazo, a quem não é de domínio parceiro.
+    Raises:
+        Conflito: com o modo ligado, o perfil pedido tem de vir do grupo do Entra (409).
+    """
     exigir_administrador(solicitante)
 
     if alvo == solicitante.id:
@@ -164,6 +199,16 @@ def conceder(
         raise RegraViolada(
             "Ninguém altera o próprio acesso. Peça a outra pessoa que administre o portal."
         )
+    if dominios_de_parceiros is not None:
+        conta = sessao.get(Usuario, alvo)
+        if conta is not None:
+            exigir_concessao_pelo_portal(
+                email_do_alvo=str(conta.email),
+                alvo_externo=conta.externo,
+                papel_pedido=concessao.papel,
+                externo_pedido=concessao.externo,
+                dominios_de_parceiros=dominios_de_parceiros,
+            )
     exigir_torres_de_acesso(concessao.torres)
     _conferir_provisorios(sessao, alvo, concessao)
 
