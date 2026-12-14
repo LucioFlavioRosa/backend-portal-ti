@@ -94,3 +94,37 @@ def test_ca287_a_0049_mapeia_a_proposta_antiga_e_nao_toca_na_decisao(conexao):
     fonte = "select radar_fonte from tecnologia where id = :id"
     assert conexao.scalar(text(fonte), {"id": proposta}) == "Proposta"
     assert conexao.scalar(text(fonte), {"id": decidida}) == "Comitê de Arquitetura"
+
+
+def test_ca287_a_0049_troca_so_o_trecho_do_glossario_que_cita_a_consultoria(conexao):
+    antigo = "Peers"
+    conexao.execute(
+        text(
+            "update termo_do_glossario set definicao = :d where codigo = 'fila-de-classificacao'"
+        ),
+        {"d": f"Texto mantido. A {antigo} confirma e conclui. Outro trecho mantido."},
+    )
+    conexao.execute(
+        text(
+            "update termo_do_glossario set codigo = 'proposta-peers', rotulo = :r, termo = :r, "
+            "definicao = :d where codigo = 'proposta'"
+        ),
+        {"r": f"Proposta {antigo}", "d": f"Valor sugerido pela {antigo}. Texto mantido."},
+    )
+
+    conexao.exec_driver_sql(_0049)
+    conexao.exec_driver_sql(_0049)
+
+    termos = dict(
+        conexao.execute(
+            text(
+                "select codigo, termo || ' | ' || definicao from termo_do_glossario "
+                "where codigo in ('fila-de-classificacao', 'proposta')"
+            )
+        ).all()
+    )
+    assert termos == {
+        "fila-de-classificacao": "Fila de classificação | Texto mantido. Quem edita o ativo "
+        "confirma e conclui. Outro trecho mantido.",
+        "proposta": "Proposta | Valor sugerido pelo portal. Texto mantido.",
+    }

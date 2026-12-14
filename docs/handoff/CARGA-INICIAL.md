@@ -66,7 +66,9 @@ já com os nomes do back, um objeto por ativo. O mapeamento:
 `carga-catalogo.json` traz o catálogo:
 
 - `tipo`, `fab`, `prod`, `ver`, `padrao`, `est`, `fonte`, `radar` e
-  `radarSrc`, com `radar_fonte = "Proposta"` quando for o caso;
+  `radarSrc`: a proposta do protótipo grava `radar_fonte = "Proposta"` (`FONTE_DA_PROPOSTA`),
+  nunca o texto que o protótipo traz, para a recarga não trazer de volta o nome da
+  consultoria que a 0049 tirou (CA-287); a fonte de uma decisão entra como veio;
 - versões que vêm como "· release a confirmar" entram com essa versão literal,
   e a duplicidade é conferida pela chave normalizada.
 
