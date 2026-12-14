@@ -161,6 +161,18 @@ def recusar_nome_em_uso(sessao: Session, nome: str) -> None:
         raise _conflito_do_nome(*ocupado)
 
 
+def _inserir_o_ativo(sessao: Session, ativo: Ativo) -> None:
+    """Grava o ativo novo; a colisão do nome diz qual ativo já o tem (409, duplicado)."""
+    try:
+        inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    except Conflito as colisao:
+        # Outro pedido gravou o mesmo nome depois da conferência.
+        ocupado = _nome_ocupado(sessao, ativo.nome)
+        if ocupado is None:
+            raise
+        raise _conflito_do_nome(*ocupado) from colisao
+
+
 def _conflito_do_nome(frase: str, existente: AtivoExistente) -> Conflito:
     return Conflito(frase, dados={"ativo_existente": existente.model_dump(mode="json")})
 
@@ -684,14 +696,7 @@ def registrar[T](
         versao=1,
         criado_por=autor.id,
     )
-    try:
-        inserir(sessao, ativo, ao_colidir=JA_EXISTE)
-    except Conflito as colisao:
-        # Outro pedido gravou o mesmo nome depois da conferência: diz qual é o ativo.
-        ocupado = _nome_ocupado(sessao, ativo.nome)
-        if ocupado is None:
-            raise
-        raise _conflito_do_nome(*ocupado) from colisao
+    _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
     onde_roda = (
         sorted(hospedagens)
