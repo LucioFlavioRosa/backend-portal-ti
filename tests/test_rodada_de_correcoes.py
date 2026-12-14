@@ -2,6 +2,7 @@
 
 # ruff: noqa: F401, F811
 
+from app.armazenamento import blob
 from app.casos_de_uso import registrar_ativo
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
@@ -47,3 +48,17 @@ def test_a_colisao_na_gravacao_tambem_diz_qual_ativo_tem_o_nome(cliente, sessao,
 
     assert r.status_code == 409
     assert r.json()["ativo_existente"] == {"id": existente["id"], "nome": f"Corrida {s}"}
+
+# -- F54: o registro sabe o limite do arquivo antes de ter o ativo --------------------------
+
+
+def test_f54_o_registro_le_os_limites_do_arquivo_da_documentacao(cliente, sessao):
+    apoio.entra_com_papel(cliente, sessao, "owner")
+
+    r = cliente.get("/api/registro/limites")
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "tamanho_maximo_da_evidencia": blob.tamanho_maximo(),
+        "tamanho_maximo_da_planilha": blob.tamanho_maximo_da_planilha(),
+    }

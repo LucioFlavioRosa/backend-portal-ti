@@ -51,6 +51,7 @@ from app.esquemas.ativos import (
     IdentificacaoEntrada,
     IdentificacaoSaida,
     ItemDoHistorico,
+    LimitesDoArquivo,
     PaisagemEdicao,
     ProfundidadeEntrada,
     ProfundidadeSaida,
@@ -86,6 +87,15 @@ def prever_profundidade(
     sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
 ) -> ProfundidadeSaida:
     return registrar_ativo.prever_profundidade(sessao, dados)
+
+
+@rotas.get("/registro/limites")
+def limites_do_arquivo(_usuario: QuemRegistra) -> LimitesDoArquivo:
+    """Diz ao registro o tamanho máximo do arquivo da documentação (limite, teto, upload)."""
+    return LimitesDoArquivo(
+        tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
+        tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
+    )
 
 
 @rotas.post("/ativos", status_code=status.HTTP_201_CREATED)

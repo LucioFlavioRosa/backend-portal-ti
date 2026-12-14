@@ -49,6 +49,17 @@ class AtivoExistente(BaseModel):
     nome: str
 
 
+class LimitesDoArquivo(BaseModel):
+    """Diz o tamanho máximo do arquivo enviado (limite, teto do upload, evidência, planilha)."""
+
+    tamanho_maximo_da_evidencia: int = Field(
+        description="Em bytes: o arquivo da documentação e as outras evidências."
+    )
+    tamanho_maximo_da_planilha: int = Field(
+        description="Em bytes: a evidência que é planilha (.xlsx, .xls, .csv)."
+    )
+
+
 class IdentificacaoSaida(BaseModel):
     ok: bool
     bloqueio: str | None = None
