@@ -53,10 +53,13 @@ class N2Edicao(N2Novo):
 
 
 class LiderDaTorreNovo(BaseModel):
-    """Cadastra um líder da torre (novo líder, gestor, liderança); entra no fim da fila."""
+    """Cadastra o líder da torre sem líder, uma pessoa do cadastro (novo líder, gestor)."""
 
     torre_id: str
-    nome: Nome
+    #: Obrigatório: sem ele, 422. O nome do líder é o da pessoa.
+    pessoa_id: UUID | None = None
+    #: Ignorado: o líder não é mais texto livre (CA-284).
+    nome: str | None = None
 
 
 class LiderDaTorreEdicao(BaseModel):

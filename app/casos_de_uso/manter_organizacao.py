@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.banco.busca_por_palavras import contem_todas
 from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
-from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
 from app.banco.tabelas_organizacao import N2, LiderDaTi, LiderDaTorre, Pessoa, Torre
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
@@ -197,10 +197,7 @@ def remover_torre(sessao: Session, id: str) -> None:
     # A mesma trava da concessão de acesso (0019): o escopo não tem chave estrangeira,
     # e só ela impede contar zero acessos enquanto alguém concede um.
     sessao.execute(select(func.pg_advisory_xact_lock(func.chave_da_torre(id))))
-    # O líder substituído só serve ao histórico dos ativos: sem ativo na torre, sai junto.
-    sessao.execute(
-        delete(LiderDaTorre).where(LiderDaTorre.torre_id == id, ~LiderDaTorre.ativo)
-    )
+    _apagar_os_lideres_sem_historico(sessao, id)
     _remover(
         sessao,
         registro,
@@ -286,30 +283,52 @@ def remover_n2(sessao: Session, id: str) -> None:
 # -- líderes da torre -----------------------------------------------------------
 
 
+def _apagar_os_lideres_sem_historico(sessao: Session, torre_id: str) -> None:
+    """Apaga os líderes substituídos da torre que nenhum histórico de ativo cita (remover).
+
+    O substituído que a trilha de algum ativo cita fica, para o histórico dizer o nome; com
+    ele, a torre não se apaga.
+
+    Raises:
+        Conflito: algum líder substituído da torre está no histórico de um ativo.
+    """
+    citado = (
+        select(AtivoAuditoria.id)
+        .where(
+            AtivoAuditoria.campo == "lider_da_torre_id",
+            or_(
+                AtivoAuditoria.valor_anterior == cast(LiderDaTorre.id, Text),
+                AtivoAuditoria.valor_novo == cast(LiderDaTorre.id, Text),
+            ),
+        )
+        .exists()
+    )
+    substituidos = (LiderDaTorre.torre_id == torre_id) & ~LiderDaTorre.ativo
+    if _contar(sessao, select(func.count()).where(substituidos, citado)):
+        raise Conflito(_LIDER_NO_HISTORICO)
+    sessao.execute(delete(LiderDaTorre).where(substituidos))
+
+
 def cadastrar_lider_da_torre(
     sessao: Session, dados: LiderDaTorreNovo, autor: UsuarioAtual
 ) -> LiderDaTorreSaida:
-    """Cadastra o líder da torre sem líder, pelo nome (líder, liderança, gestor da torre).
+    """Cadastra o líder da torre sem líder, uma pessoa do cadastro (líder, gestor da torre).
 
     Raises:
-        RegraViolada: a torre já tem líder; trocar é `definir_lider_unico_da_torre`.
+        RegraViolada: a torre já tem líder (trocar é `definir_lider_unico_da_torre`), ou
+            falta a pessoa, ou ela não está no cadastro.
     """
     _exigir_torre(sessao, dados.torre_id)
     if _contar(
         sessao, _em_vigor(select(func.count())).where(LiderDaTorre.torre_id == dados.torre_id)
     ):
         raise RegraViolada(_TORRE_JA_TEM_LIDER)
-    registro = LiderDaTorre(
-        torre_id=dados.torre_id,
-        nome=dados.nome,
-        ordem=_proxima_ordem(
-            sessao,
-            select(func.max(LiderDaTorre.ordem)).where(LiderDaTorre.torre_id == dados.torre_id),
-        ),
-        versao=1,
-        criado_por=autor.id,
-    )
-    return LiderDaTorreSaida.model_validate(inserir(sessao, registro, ao_colidir=_LIDER_REPETIDO))
+    if dados.pessoa_id is None:
+        raise RegraViolada(_PESSOA_DO_LIDER)
+    registro = _lider_da_pessoa(sessao, dados.torre_id, dados.pessoa_id, autor)
+    sessao.flush()
+    sessao.refresh(registro)
+    return LiderDaTorreSaida.model_validate(registro)
 
 
 def editar_lider_da_torre(
@@ -320,7 +339,9 @@ def editar_lider_da_torre(
     Raises:
         Conflito: versão desatualizada ou nome repetido na torre.
     """
-    registro = _para_editar(sessao, LiderDaTorre, id, dados.versao)
+    registro = _lider_em_vigor(_para_editar(sessao, LiderDaTorre, id, dados.versao))
+    if registro.pessoa_id is not None:
+        raise RegraViolada(_NOME_VEM_DA_PESSOA)
 
     def mudanca() -> None:
         registro.nome = dados.nome
@@ -336,7 +357,8 @@ def mover_lider_da_torre(sessao: Session, id: UUID, movimento: Movimento) -> Org
     alvo = sessao.get(LiderDaTorre, id)
     if alvo is None:
         raise NaoEncontrado("Líder não encontrado.")
-    filtro = LiderDaTorre.torre_id == alvo.torre_id
+    _lider_em_vigor(alvo)
+    filtro = (LiderDaTorre.torre_id == alvo.torre_id) & LiderDaTorre.ativo
     _trocar_com_a_vizinha(sessao, LiderDaTorre, filtro, ORDEM_DO_LIDER, id, movimento)
     return consultar(sessao)
 
@@ -346,7 +368,11 @@ def remover_lider_da_torre(sessao: Session, id: UUID) -> None:
 
     Raises:
         Conflito: algum ativo, inclusive desativado, tem este líder.
+        RegraViolada: o líder já foi substituído (fica para o histórico).
     """
+    alvo = sessao.get(LiderDaTorre, id)
+    if alvo is not None:
+        _lider_em_vigor(alvo)
     _remover_se_nenhum_ativo_usa(
         sessao,
         LiderDaTorre,
@@ -359,6 +385,22 @@ def remover_lider_da_torre(sessao: Session, id: UUID) -> None:
 
 _PESSOA_DO_LIDER = "Escolha o líder entre as pessoas cadastradas."
 _TORRE_JA_TEM_LIDER = "Esta torre já tem líder. Para trocar, use a troca de líder."
+_LIDER_SUBSTITUIDO = "Este líder já foi substituído e fica só no histórico."
+_NOME_VEM_DA_PESSOA = "O nome do líder vem da pessoa: corrija o nome no cadastro de pessoas."
+_LIDER_NO_HISTORICO = (
+    "Esta torre tem líderes no histórico dos sistemas: desative a torre em vez de apagá-la."
+)
+
+
+def _lider_em_vigor(lider: LiderDaTorre) -> LiderDaTorre:
+    """Recusa o líder substituído nas rotas antigas (fora de vigor, histórico).
+
+    Raises:
+        RegraViolada: o líder já foi substituído.
+    """
+    if not lider.ativo:
+        raise RegraViolada(_LIDER_SUBSTITUIDO)
+    return lider
 _BPS_SEM_LIDER = "O grupo dos Business Partners não tem líder: cada BP tem o seu owner."
 
 

@@ -5,6 +5,7 @@
 from uuid import uuid4
 
 from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_organizacao import LiderDaTorre
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
 
@@ -282,3 +283,168 @@ def test_ca284_o_lider_substituido_nao_se_escolhe_mais(cliente, sessao):
 
     assert r.status_code == 422
     assert r.json()["detalhe"] == "Escolha um líder da torre deste ativo."
+
+# -- segunda revisão da COR-1: rotas antigas, vários líderes e o histórico ----------------
+
+
+def _lider_da_pessoa(sessao, torre_id, pessoa, ordem=1):
+    linha = LiderDaTorre(
+        torre_id=torre_id, nome=pessoa.nome, pessoa_id=pessoa.id, ordem=ordem, versao=1
+    )
+    sessao.add(linha)
+    sessao.flush()
+    return linha
+
+
+def _trocas(cliente, ativo_id):
+    return [
+        (i["valor_anterior_nome"], i["valor_novo_nome"])
+        for i in cliente.get(f"/api/ativos/{ativo_id}/historico").json()
+        if i["tipo"] == "alteracao"
+        and i["campo"] == "lider_da_torre_id"
+        and i["valor_anterior"]  # a troca, e não o registro
+    ]
+
+
+def test_ca284_as_rotas_antigas_recusam_o_lider_substituido(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    [antes] = _definir(cliente, csrf, t.id, apoio.pessoa(sessao).id, 1).json()["lideres"]
+    assert _definir(cliente, csrf, t.id, apoio.pessoa(sessao).id, 2).status_code == 200
+    frase = "Este líder já foi substituído e fica só no histórico."
+
+    editar = cliente.put(
+        f"/api/organizacao/lideres/{antes['id']}", json={"nome": "Outro", "versao": 2}, headers=csrf
+    )
+    apagar = cliente.delete(f"/api/organizacao/lideres/{antes['id']}", headers=csrf)
+    mover = cliente.post(
+        f"/api/organizacao/lideres/{antes['id']}/mover", json={"direcao": "anterior"}, headers=csrf
+    )
+
+    assert [(x.status_code, x.json()["detalhe"]) for x in (editar, apagar, mover)] == [
+        (422, frase)
+    ] * 3
+
+
+def test_ca284_o_nome_do_lider_com_pessoa_se_corrige_na_pessoa(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    [lider] = _definir(cliente, csrf, t.id, apoio.pessoa(sessao).id, 1).json()["lideres"]
+
+    r = cliente.put(
+        f"/api/organizacao/lideres/{lider['id']}",
+        json={"nome": "Outro Nome", "versao": lider["versao"]},
+        headers=csrf,
+    )
+
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == (
+        "O nome do líder vem da pessoa: corrija o nome no cadastro de pessoas."
+    )
+
+
+def test_ca284_o_cadastro_antigo_de_lider_exige_a_pessoa(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    eva = apoio.pessoa(sessao, nome="Eva Cadastrada")
+
+    sem = cliente.post(
+        "/api/organizacao/lideres", json={"torre_id": t.id, "nome": "Texto"}, headers=csrf
+    )
+    com = cliente.post(
+        "/api/organizacao/lideres", json={"torre_id": t.id, "pessoa_id": str(eva.id)}, headers=csrf
+    )
+
+    assert (sem.status_code, sem.json()["detalhe"]) == (
+        422,
+        "Escolha o líder entre as pessoas cadastradas.",
+    )
+    assert com.status_code == 201, com.text
+    assert (com.json()["nome"], com.json()["pessoa_id"]) == ("Eva Cadastrada", str(eva.id))
+
+
+def test_ca284_a_torre_com_dois_lideres_mostra_os_dois_e_a_troca_resolve(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    n2 = apoio.n2(sessao, t.id)
+    ana = apoio.pessoa(sessao, nome="Ana Dupla")
+    primeira = _lider_da_pessoa(sessao, t.id, ana)
+    segunda = _lider_da_pessoa(sessao, t.id, ana, ordem=2)  # a mesma pessoa, duas linhas
+    outro = apoio.lider(sessao, t.id, "Homônimo Ambíguo")  # sem pessoa: nome ambíguo
+    fichas = [
+        apoio.registrar(cliente, csrf, torre_id=t.id, n2_id=n2.id, lider_da_torre_id=str(x.id))
+        for x in (primeira, segunda, outro)
+    ]
+    assert len(_torre_na_organizacao(cliente, t.id)["lideres"]) == 3
+    versoes = [sessao.get(Ativo, f["id"]).versao for f in fichas]
+
+    r = _definir(cliente, csrf, t.id, ana.id, t.versao)
+
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in r.json()["lideres"]] == [str(primeira.id)]
+    sessao.expire_all()
+    for ficha in fichas:
+        assert str(sessao.get(Ativo, ficha["id"]).lider_da_torre_id) == str(primeira.id)
+    assert [sessao.get(Ativo, f["id"]).versao for f in fichas] == [
+        versoes[0],
+        versoes[1] + 1,
+        versoes[2] + 1,
+    ]
+    assert _trocas(cliente, fichas[1]["id"])[0] == ("Ana Dupla", "Ana Dupla")
+    assert _trocas(cliente, fichas[2]["id"])[0] == ("Homônimo Ambíguo", "Ana Dupla")
+
+
+def test_ca284_trazer_de_volta_o_lider_anterior_registra_a_volta(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    n2 = apoio.n2(sessao, t.id)
+    ana, bia = apoio.pessoa(sessao, nome="Ana Volta"), apoio.pessoa(sessao, nome="Bia Meio")
+    [primeira] = _definir(cliente, csrf, t.id, ana.id, 1).json()["lideres"]
+    ficha = apoio.registrar(
+        cliente, csrf, torre_id=t.id, n2_id=n2.id, lider_da_torre_id=primeira["id"]
+    )
+    versao = sessao.get(Ativo, ficha["id"]).versao
+    assert _definir(cliente, csrf, t.id, bia.id, 2).status_code == 200
+
+    assert _definir(cliente, csrf, t.id, ana.id, 3).status_code == 200
+
+    sessao.expire_all()
+    ativo = sessao.get(Ativo, ficha["id"])
+    assert (str(ativo.lider_da_torre_id), ativo.versao) == (primeira["id"], versao + 2)
+    assert sorted(_trocas(cliente, ficha["id"])) == [
+        ("Ana Volta", "Bia Meio"),
+        ("Bia Meio", "Ana Volta"),
+    ]
+
+
+def test_ca284_a_torre_com_lider_no_historico_nao_se_apaga(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    t = apoio.torre(sessao)
+    n2 = apoio.n2(sessao, t.id)
+    outra = apoio.torre(sessao)
+    n2_outra = apoio.n2(sessao, outra.id)
+    [antes] = _definir(cliente, csrf, t.id, apoio.pessoa(sessao).id, 1).json()["lideres"]
+    ficha = apoio.registrar(
+        cliente, csrf, torre_id=t.id, n2_id=n2.id, lider_da_torre_id=antes["id"]
+    )
+    assert _definir(cliente, csrf, t.id, None, 2).status_code == 409  # o ativo usa o líder
+    assert _definir(cliente, csrf, t.id, apoio.pessoa(sessao).id, 2).status_code == 200
+    # O ativo sai da torre: ela fica sem sistema, mas o histórico dele cita o líder de antes.
+    atual = sessao.get(Ativo, ficha["id"])
+    sessao.refresh(atual)
+    r = cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={"versao": atual.versao, "torre_id": outra.id, "n2_id": n2_outra.id},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert _definir(cliente, csrf, t.id, None, 3).status_code == 200
+    assert cliente.delete(f"/api/organizacao/n2/{n2.id}", headers=csrf).status_code == 204
+
+    r = cliente.delete(f"/api/organizacao/torres/{t.id}", headers=csrf)
+
+    assert r.status_code == 409
+    assert r.json()["detalhe"] == (
+        "Esta torre tem líderes no histórico dos sistemas: desative a torre em vez de apagá-la."
+    )
+    assert _trocas(cliente, ficha["id"])

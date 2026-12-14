@@ -229,10 +229,10 @@ def test_ca259_torre_lider_e_copiado_uma_vez_para_lider_da_torre(conexao):  # no
     assert conexao.scalar(text("select lider from torre where id = :i"), {"i": f"t-{s}"})
 
 
-def _lider(cliente, csrf, torre_id, nome):  # noqa: F811
-    r = cliente.post(
-        "/api/organizacao/lideres", json={"torre_id": torre_id, "nome": nome}, headers=csrf
-    )
+def _lider(cliente, csrf, sessao, torre_id, nome):  # noqa: F811
+    # O líder é uma pessoa do cadastro desde o CA-284.
+    corpo = {"torre_id": torre_id, "pessoa_id": str(apoio.pessoa(sessao, nome=nome).id)}
+    r = cliente.post("/api/organizacao/lideres", json=corpo, headers=csrf)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -246,7 +246,7 @@ def _lideres_da_torre(cliente, torre_id):  # noqa: F811
 def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
-    um = _lider(cliente, csrf, t.id, "Líder Um")
+    um = _lider(cliente, csrf, sessao, t.id, "Líder Um")
     # O segundo é legado: a rota recusa o segundo líder desde o CA-284.
     segundo = apoio.lider(sessao, t.id, "Líder Dois")
     segundo.ordem = 2
@@ -262,15 +262,16 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
 
     # Mover renumera a fila e carimba quem mudou de lugar: a versão de antes venceu.
     [torre] = [x for x in r.json()["torres"] if x["id"] == t.id]
-    versao = next(x["versao"] for x in torre["lideres"] if x["id"] == um["id"])
+    versao = next(x["versao"] for x in torre["lideres"] if x["id"] == dois["id"])
+    # Só o legado sem pessoa se renomeia aqui; o com pessoa muda no cadastro de pessoas.
     r = cliente.put(
-        f"/api/organizacao/lideres/{um['id']}",
-        json={"nome": "Líder 1", "versao": versao},
+        f"/api/organizacao/lideres/{dois['id']}",
+        json={"nome": "Líder 2", "versao": versao},
         headers=csrf,
     )
     assert r.status_code == 200, r.text
     vencida = cliente.put(
-        f"/api/organizacao/lideres/{um['id']}",
+        f"/api/organizacao/lideres/{dois['id']}",
         json={"nome": "Outro", "versao": versao},
         headers=csrf,
     )
@@ -281,13 +282,13 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
     assert repetido.status_code == 422  # a torre já tem líder (CA-284)
 
     assert cliente.delete(f"/api/organizacao/lideres/{um['id']}", headers=csrf).status_code == 204
-    assert _lideres_da_torre(cliente, t.id) == ["Líder Dois"]
+    assert _lideres_da_torre(cliente, t.id) == ["Líder 2"]
 
 
 def test_ca259_lider_usado_por_algum_ativo_nao_se_retira(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
-    lider = _lider(cliente, csrf, t.id, "Líder em uso")
+    lider = _lider(cliente, csrf, sessao, t.id, "Líder em uso")
     apoio.registrar(
         cliente, csrf, torre_id=t.id, n2_id=apoio.n2(sessao, t.id).id, lider_da_torre_id=lider["id"]
     )
@@ -304,7 +305,7 @@ def test_ca259_torre_com_varios_lideres_exige_a_escolha_e_recusa_o_de_outra(clie
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id).id
-    _lider(cliente, csrf, t.id, "Primeiro")
+    _lider(cliente, csrf, sessao, t.id, "Primeiro")
     apoio.lider(sessao, t.id, "Segundo")  # legado: a rota recusa o segundo (CA-284)
     sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
     assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
@@ -320,7 +321,7 @@ def test_ca259_torre_com_um_lider_tambem_exige_o_id(cliente, sessao):  # noqa: F
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id).id
-    unico = _lider(cliente, csrf, t.id, "Único")
+    unico = _lider(cliente, csrf, sessao, t.id, "Único")
     sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
     assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
 
