@@ -18,8 +18,12 @@ def _sem_acento(coluna: ColumnElement) -> ColumnElement:
     return func.lower(func.translate(composto, COM_ACENTO, SEM_ACENTO))
 
 
-def _literal(palavra: str) -> str:
-    """O que a pessoa digita é texto: `%` e `_` não viram curinga."""
+def trecho_literal(palavra: str) -> str:
+    """Monta o padrão de `like` que acha o trecho como texto (busca, curinga, escape, contém).
+
+    `%`, `_` e a barra invertida não viram curinga; o escape é a barra invertida, o padrão
+    do Postgres.
+    """
     return "%" + palavra.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
@@ -32,5 +36,8 @@ def igual_sem_acento(coluna: ColumnElement, palavras: Sequence[str]) -> ColumnEl
 def contem_todas(colunas: Sequence[ColumnElement], palavras: Sequence[str]) -> ColumnElement:
     """Cada palavra aparece em alguma das colunas. As palavras já vêm sem acento e minúsculas."""
     return and_(
-        *(or_(*(_sem_acento(c).like(_literal(p), escape="\\") for c in colunas)) for p in palavras)
+        *(
+            or_(*(_sem_acento(c).like(trecho_literal(p), escape="\\") for c in colunas))
+            for p in palavras
+        )
     )
