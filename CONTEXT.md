@@ -94,7 +94,7 @@ vira extensão: entra como parte da Solução desenvolvida.
 **Modelo de gestão**:
 Quem cuida do ativo, em quatro opções: Gerida pela TI; Gerida por negócio e
 tecnologia; Gerida pelo negócio com fornecedor; Ferramenta isolada do negócio.
-Muda o texto das perguntas, quem responde cada camada e quem aprova o selo.
+Muda o texto das perguntas e quem responde cada camada.
 _Evite_: governança, dono
 
 **Registro**:
@@ -113,8 +113,8 @@ classificação; na triagem, conta como "não" (ver `PENDENCIAS.md`); na ficha,
 fica registrado como resposta.
 
 **Fila de classificação**:
-Os ativos ativos sem natureza ou sem modelo de gestão. A Peers investiga e
-conclui a classificação. Ativo na fila não pode receber selo.
+Os ativos ativos sem natureza ou sem modelo de gestão. Quem edita o ativo
+confirma e conclui a classificação. Ativo na fila não pode receber selo.
 _Evite_: backlog, pendentes
 
 **Reclassificação**:
@@ -161,7 +161,7 @@ _Evite_: automático, inferido, sugestão de IA
 De onde veio um valor: `declarada` (uma pessoa respondeu), `confirmada` (uma
 pessoa confirmou a proposta), `padrao` (valor da carga, nunca respondido),
 `alterada` (corrigida depois), `derivada` (ver Derivado), `proposta` (proposta
-da Peers à espera de confirmação).
+do portal à espera de confirmação).
 
 **Completude**:
 O percentual da ficha preenchido: campos da Camada 1 (proposta conta meio) mais
@@ -169,6 +169,17 @@ as perguntas obrigatórias respondidas, sobre o total aplicável.
 
 **Pendência**:
 Uma pergunta obrigatória sem resposta, ou um campo da Camada 1 em falta.
+
+**Documentação**:
+A resposta da i10 ("Existe documentação (manual do usuário e documentação
+técnica)?"). Com "Sim", aponta a versão atual da documentação.
+
+**Versão da documentação**:
+Cada link ou arquivo enviado como documentação do ativo, numerado 1, 2, 3... A
+de número mais alto é a atual; as outras são as versões anteriores. Uma versão
+não se altera nem se apaga (tabela `documentacao_versao`). O arquivo é guardado
+como evidência da i10.
+_Evite_: anexo da documentação, revisão
 
 ## A qualidade
 
@@ -191,8 +202,8 @@ reclassificação, divergência nova, prazo vencido, exceção vencida,
 tecnologia que perdeu o suporte.
 
 **Aprovador**:
-Quem pode dar o selo a uma ficha. É o responsável técnico; nos ativos geridos
-fora da TI (com fornecedor ou ferramenta isolada), é o responsável de negócio.
+Quem pode dar o selo a uma ficha: o Owner do ativo, dentro ou fora da TI. O superusuário
+aprova como contingência (P106).
 
 ## O catálogo
 
@@ -263,23 +274,22 @@ O Business Partner que atende a área do ativo: um N2 do grupo dos Business Part
 se aplicar, e a ficha marca isso.
 
 **Owner do ativo**:
-O responsável técnico ou de negócio do ativo que tem conta ligada no portal. Edita
-aquele ativo e registra ativos novos. Não é perfil concedido: vem dos responsáveis.
-Responsável sem conta não é owner, e a ligação é pela conta, nunca pelo nome.
-_Evite_: dono (para a pessoa), owner do N2
-
-**Owner (do registro)**:
-A pessoa que o modal de registro pede no campo "Owner" (`ativo.owner_id`), como no protótipo
-HTML. É um dado do ativo e não dá permissão: quem edita continua sendo o Owner do ativo, pelos
-responsáveis. O nome repete o de cima até a P100 decidir.
+O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do ativo
+(`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Edita aquele ativo e aprova o
+selo. Quem tem o perfil Owner e registra vira o Owner do ativo novo; o superusuário que
+registra escolhe o Owner na lista de Owners; depois, só o superusuário troca. Owner sem
+conta, ou cuja conta perdeu o perfil, não edita: o ativo fica com o superusuário. A ligação
+é pela conta, nunca pelo nome (P106).
+_Evite_: dono (para a pessoa), owner do N2, Owner do registro (é o mesmo campo)
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
-ponto focal da TI para cadastro, acessos e segurança.
+ponto focal da TI para cadastro, acessos e segurança. É informação: não dá edição nem
+aprova o selo.
 
 **Responsável de negócio**:
 Quem responde pelo ativo do lado da área que usa: define criticidade, funções e
-tolerância à parada.
+tolerância à parada. É informação: não dá edição nem aprova o selo.
 
 **Família do produto**:
 O nome que agrupa as instâncias e versões do mesmo produto ("SAP S/4 HANA"), dito por quem
@@ -303,8 +313,9 @@ Quem responde por ativos. Pode nunca entrar no portal; quando entra, fica ligada
 _Evite_: colaborador
 
 **Perfil**:
-O conjunto de bandeiras concedido a um usuário: **superusuário** (vê e edita tudo,
-inclusive acessos e perfis) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
+O conjunto de bandeiras concedido a um usuário pelo superusuário: **superusuário** (vê e
+edita tudo, inclusive acessos e perfis), **Owner** (registra ativos e edita aqueles de que
+é o Owner) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
 (leitura, responsável, gestor de torre, levantamento, arquitetura, catálogo,
 plataforma) estão inativos.
 _Evite_: papel (na fala), role
@@ -315,7 +326,7 @@ _Evite_: role, flag
 
 **Escopo**:
 As torres em que um usuário podia escrever. Guardado, sem uso: quem escreve num ativo é
-o owner dele ou o superusuário.
+o Owner dele ou o superusuário.
 _Evite_: alcance
 
 **Substituir** (nas dependências):

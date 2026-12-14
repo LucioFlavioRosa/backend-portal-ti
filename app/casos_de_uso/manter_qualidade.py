@@ -23,8 +23,8 @@ from app.casos_de_uso.responder_ficha import responder
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import exigir_aprovar_selo, exigir_edicao_da_ficha
-from app.dominio.selo import CONTINGENCIA, papel_do_aprovador
+from app.dominio.politica import e_owner_do_ativo, exigir_aprovar_selo, exigir_edicao_da_ficha
+from app.dominio.selo import APROVADOR, CONTINGENCIA
 from app.esquemas.ativos import Ficha, HospedagemEdicao, PaisagemEdicao, RespostaEdicao
 from app.esquemas.qualidade import CorrecaoEntrada, DivergenciaSaida, ResolucaoEntrada
 
@@ -168,23 +168,19 @@ def corrigir(
 def aprovar_selo(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
     alvo = alvo_da_edicao(sessao, a)
-    exigir_aprovar_selo(autor, alvo, a.modelo_gestao)
+    exigir_aprovar_selo(autor, alvo)
     selo = montar_ficha(sessao, a, autor).selo
     if selo.bloqueio:
         raise Conflito(selo.bloqueio)
     if not a.profundidade:
         raise Conflito("Conclua a classificação antes de aprovar.")
-    aprovador = papel_do_aprovador(a.modelo_gestao)
-    usuario_aprovador = (
-        alvo.usuario_de_negocio if aprovador == "responsável de negócio" else alvo.usuario_tecnico
-    )
     marcar_autor_na_sessao(sessao, autor.id)
     sessao.add(
         SeloAprovacao(
             ativo_id=a.id,
             profundidade=a.profundidade,
             aprovado_por=autor.id,
-            papel_do_aprovador=aprovador if autor.id == usuario_aprovador else CONTINGENCIA,
+            papel_do_aprovador=APROVADOR if e_owner_do_ativo(autor, alvo) else CONTINGENCIA,
             # Da aplicação, não do banco: `now()` é o início da transação e empataria com a quebra.
             aprovado_em=datetime.now(UTC),
         )

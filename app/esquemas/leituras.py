@@ -94,7 +94,7 @@ class FichaACompletar(BaseModel):
 
 class OndeRodaResumo(BaseModel):
     declarado: int
-    proposta_peers: int
+    proposta: int
     a_confirmar: int
 
 
@@ -358,7 +358,7 @@ class PadroesSaida(BaseModel):
     sub: str
     aneis: list[AnelRadar]
     sem_posicao: list[ItemRadar]
-    n_proposta_peers: int
+    n_proposta: int
     n_sem_posicao: int
     padroes_em_uso: PadroesEmUso
 

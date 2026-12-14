@@ -555,7 +555,7 @@ def test_correcao_que_reclassifica_e_do_owner_deste_ativo(cliente, csrf, area, s
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is False
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
     assert _ficha(cliente, a)["triagem"]["respostas"][0] == "nao"
-    h = apoio.entra(cliente, apoio.owner(sessao, a["id"], negocio=True))
+    h = apoio.entra(cliente, apoio.owner(sessao, a["id"]))
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is True
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code != 403
 

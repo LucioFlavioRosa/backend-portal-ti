@@ -33,7 +33,16 @@ class NaoEncontrado(ErroDeDominio):
 
 
 class Conflito(ErroDeDominio):
-    """O estado de agora recusa o pedido, que não tem defeito. Vira 409."""
+    """O estado de agora recusa o pedido, que não tem defeito. Vira 409 (conflito, colisão).
+
+    Args:
+        dados: campos que vão junto do `detalhe` na resposta, para a tela agir (ex.:
+            `ativo_existente`). Só o que quem pede já pode ver.
+    """
+
+    def __init__(self, mensagem: str, *, dados: dict[str, object] | None = None) -> None:
+        super().__init__(mensagem)
+        self.dados = dados or {}
 
 
 class Indisponivel(ErroDeDominio):

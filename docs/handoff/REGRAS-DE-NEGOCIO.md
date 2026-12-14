@@ -23,10 +23,15 @@ Todas as regras desta página são **funções puras em `app/dominio/`**.
    quebra do selo e explicação do funil saem como campos estruturados mais um
    texto simples. Quem estiliza (negrito, fonte da evidência) é o front. O
    protótipo monta HTML nessas frases; o back não.
-7. **Quem altera um ativo é o owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
-   §2). Owner é o responsável técnico ou de negócio com conta ligada; o comum só lê. O
-   owner escolhe para o próprio ativo entradas que já existem; criar ou editar o que é
-   global (vocabulários, catálogo, radar, organização) é do superusuário.
+7. **Quem altera um ativo é o Owner dele ou o superusuário** (`PERFIS-E-PERMISSOES.md`
+   §2, P106). O Owner do ativo é o usuário com o perfil Owner, concedido pelo
+   superusuário, que está no campo Owner do ativo (`owner_id`, pela conta ligada à
+   pessoa), com a conta em vigor (ativa, papel ativo, acesso não vencido). Vale na hora
+   (13/12/2026): a conta que recebe o perfil, ou que entra e é ligada pelo e-mail, edita os
+   ativos em que a pessoa dela já está em `owner_id`. Os responsáveis técnico e de negócio
+   são informação e não dão edição nem aprovam o selo; o comum só lê. O Owner escolhe para o próprio ativo entradas que já existem; criar ou editar o
+   que é global (vocabulários, catálogo, radar, organização) e trocar o Owner é do
+   superusuário.
 
 O registro em fluxo único (`registro-unico/`) troca a **forma** de registrar, não as regras
 desta página: onde o pacote dele discordar daqui, vale o que está aqui e no código, e a
@@ -59,18 +64,23 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
 | Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
-| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
-| Owner | sempre: uma pessoa, pela lista ou por nome e e-mail | "Escolha o owner do ativo." |
+| Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
 | Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
 | Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
 | Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
 | Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
 
-Escolher e marcar "não se aplica" ao mesmo tempo → 422. O responsável técnico pode vir
-no registro; sem ele, é quem registra. Quem escolhe outra pessoa perde a edição da ficha,
-como em qualquer troca de responsável (P94). O link de acesso continua opcional. O tipo
+Escolher e marcar "não se aplica" ao mesmo tempo → 422. Registra só quem tem o perfil
+Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem tem o perfil
+Owner registra em nome próprio (P106, 13/12/2026): o Owner do ativo novo é a pessoa da conta
+dele, cadastrada ou ligada pelo e-mail se ainda não houver; `owner_id` omitido ou igual ao
+dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu próprio nome.
+Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
+(pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
+vierem no corpo (a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
 declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
 não mudam a classificação nem o Catálogo.
 
@@ -224,9 +234,8 @@ contam (os sete da §5.1 que se aplicam) e quantas perguntas obrigatórias o
 ativo terá, em vez de um texto fixo.
 
 **Ponto focal e aprovador:** nos ativos geridos fora da TI (`fornecedor`,
-`isolada`), o responsável técnico é o ponto focal da TI, e o **aprovador do
-selo é o responsável de negócio** [`aprovador`]. Nos geridos pela TI ou de
-forma compartilhada, o aprovador é o responsável técnico.
+`isolada`), o responsável técnico é o ponto focal da TI. O **aprovador do selo é o
+Owner do ativo** em qualquer gestão [`aprovador`] (§12.1, P106).
 
 ---
 
@@ -380,12 +389,27 @@ A dispensa devolve o **motivo**, em texto.
 - **Crítico na Intermediária: saiu** (decisão do dono do produto de 11/12/2026, PENDENCIAS P89). A criticidade não muda o que se pergunta;
   a i5 é retirada, e a i8 é opcional para todos.
 - **Sim/Não.** d5, o1, i10, i6, s7 e s9 são `sim_nao`. d5 ("Qual?") aceita um complemento,
-  guardado só com "Sim".
+  guardado só com "Sim". O "Sim" da i10 abre a documentação, link ou arquivo (abaixo).
 - **Evidência** só em o3, o4, o8, i4, i5, i10 e i11 (`aceita_evidencia`). O arquivo vai ao Blob.
-- **Documentação se anexa, não se linka (17/11/2026, migration 0024).** A i10 perdeu o
-  "Link (opcional)" e passou a aceitar evidência. O link já informado fica no complemento:
-  nenhuma resposta o apaga (nem Não, Não sei ou Limpar), e a ficha o mostra, só para leitura,
-  quando a resposta é Sim.
+- **Documentação por link ou arquivo, com versões (decisão do dono do produto de 13/12/2026,
+  PENDENCIAS P103, migrations 0045 e 0046).** Substitui "Documentação se anexa, não se linka"
+  (17/11/2026, 0024). Com "Sim" na i10, a documentação é um link (http ou https, até 2048
+  caracteres, sem usuário nem senha, a mesma regra de `acesso_suporte_url`) ou um arquivo
+  (os tipos e o tamanho da evidência; o arquivo é uma evidência da i10). Cada envio é uma
+  **versão** nova, numerada 1, 2, 3... por ativo; a de número mais alto é a atual, e
+  atualizar pode trocar de link para arquivo e vice-versa. A versão não se altera nem se
+  apaga. Quem envia é quem edita a ficha (superusuário ou Owner do ativo); quem lê o inventário vê e
+  baixa todas as versões. A nova versão leva o número da atual que a pessoa viu
+  (`versao_atual`); se outra entrou antes, é 409. O registro aceita o link junto
+  (`documentacao_link`, só com "Sim", versão 1); o arquivo sobe logo depois do registro. Na
+  ficha, o "Sim" sem versão continua aceito (ativos antigos), e responder "Não" não apaga
+  versões: a ficha mostra a atual só com "Sim". O link antigo da 0024 continua no
+  complemento (nenhuma resposta o apaga), e a 0046 o transformou em versão, com os arquivos
+  já anexados à i10, em ordem de data. O complemento da i10 continua fechado em
+  `PUT /respostas` (422): o link novo entra só pelas rotas da documentação. Pelo mesmo
+  motivo, o anexo avulso (`POST .../evidencias`) recusa a i10 (422): nenhum arquivo da i10
+  fica fora das versões. O link mostrado nunca traz usuário nem senha embutidos (o link
+  antigo pode tê-los; o gravado fica, a leitura os corta), e o link novo com eles é recusado.
 - **Faixas de custo (o9)**, sem sobreposição: até R$ 100 mil; acima de R$ 100 mil até R$ 500 mil;
   acima de R$ 500 mil até R$ 2 milhões; acima de R$ 2 milhões (decididas em 17/11/2026).
 - **Ajustes da análise dos campos (17/11/2026, migration 0023).** t1 fica restrita
@@ -743,7 +767,7 @@ refinamento de campos (16/11/2026), B4.
 
 Concluir a classificação de um ativo da fila:
 
-- é de quem edita o ativo (owner ou superusuário);
+- é de quem edita o ativo (Owner do ativo ou superusuário);
 - usa o mesmo assistente do registro, em modo "confirmar";
 - grava a natureza, a gestão e a triagem com origem `declarada`;
 - reaplica os derivados;
@@ -756,7 +780,7 @@ Concluir a classificação de um ativo da fila:
 
 ## 10. Reclassificação [`openReg('reclass')`]
 
-**Quem reclassifica:** quem edita o ativo (owner ou superusuário).
+**Quem reclassifica:** quem edita o ativo (Owner do ativo ou superusuário).
 A reclassificação refaz o registro com as respostas novas, calcula natureza,
 gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
@@ -841,7 +865,7 @@ A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
 `adotar`, `manter`, `evitar`, `proibido`. É definido por `define_radar`, com
 `radar_fonte` (texto: "Arquitetura, comitê de 10/11"). O cadastro recebe uma
 **proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
-com fonte "Proposta Peers", que alguém confirma.
+com fonte "Proposta", que alguém confirma. A 0049 renomeou o valor antigo.
 
 | Situação de suporte | Proposta |
 |---|---|
@@ -856,7 +880,7 @@ decisão da Arquitetura não muda.
 
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
 da decisão) sem exceção. **Proposta não bloqueia nem diz que bloqueia**: na ficha, o aviso de
-uma proposta é "<tecnologia> — Proposta da Peers: proibir. A Arquitetura ainda não decidiu;
+uma proposta é "<tecnologia> — Proposta: proibir. A Arquitetura ainda não decidiu;
 nada é bloqueado."; só a decisão da Arquitetura mostra o que de fato acontece ("ativo
 registrado depois da decisão não pode usá-la sem exceção").
 
@@ -879,13 +903,17 @@ ativo; vencida, **quebra o selo**.
 
 ### 12.1 Aprovar
 
-Pode aprovar o **aprovador** do ativo (§3), se tiver conta ligada, ou o
-superusuário. A aprovação é **recusada** quando:
+Pode aprovar o **Owner do ativo** com o perfil Owner, dentro ou fora da TI, ou o
+superusuário, como contingência (P106, P107). Os responsáveis técnico e de negócio não
+aprovam. Quem não pode recebe 403 "Só o Owner deste ativo, ou um superusuário, aprova o
+selo. Peça a um deles a conferência da ficha.". O papel gravado do aprovador é "Owner", ou
+"plataforma" quando aprova um superusuário que não é o Owner. A aprovação é **recusada**
+quando:
 
 | Bloqueio | Mensagem |
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
-| na fila | "Bloqueado: classificação na fila da Peers" |
+| na fila | "Bloqueado: ativo na fila de classificação" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 
@@ -1059,7 +1087,7 @@ gente:
   arquivado sem aplicar…");
 - "Divergência resolvida com justificativa".
 
-A tela da ficha mostra os dois, do mais novo para o mais antigo.
+A tela da ficha mostra os dois, do mais novo para o mais antigo. Na mudança de um campo que guarda id (torre, N2, BP, líder da torre, Owner e responsáveis), o histórico traz também o nome de antes e o de depois, e a tela mostra "<Campo>: <antes> → <depois>" (CA-288).
 
 ## 15. Varreduras na plataforma
 
@@ -1082,7 +1110,7 @@ selo nem Avaliação, e não muda a `versao` do ativo.
 | `illumio_rotulo_app` | Illumio · rótulo de aplicação | 1 a 255 caracteres | `AEAGEA-PRD-DBW-BI` |
 | `outro` | Outro | 1 a 300 caracteres, com observação | — |
 
-- **Quem:** os de um ativo, quem edita aquele ativo (owner ou superusuário); o mapa de
+- **Quem:** os de um ativo, quem edita aquele ativo (Owner do ativo ou superusuário); o mapa de
   todos, só o superusuário. Quem não edita não vê nem sabe que existe: a ficha não traz a
   chave `identificadores`.
 - **Formato:** o valor, sem espaços nas pontas, tem de bater com o `formato` do tipo; senão,

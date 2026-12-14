@@ -132,7 +132,8 @@ def test_sem_texto_nao_sugere_ninguem(cliente, sessao):
 
 
 def test_so_superusuario_e_owner_veem_as_contas(cliente, sessao):
-    """Quem escolhe responsáveis: o superusuário e o owner de algum ativo. O comum não vê."""
+    """Quem escolhe responsáveis: o superusuário e o perfil Owner. O comum não vê, mesmo
+    sendo responsável de algum ativo."""
     from tests import apoio_de_ativos as apoio
 
     _entra(cliente, sessao, "comum")
@@ -140,7 +141,9 @@ def test_so_superusuario_e_owner_veem_as_contas(cliente, sessao):
     _entra(cliente, sessao, "superusuario")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
     a = apoio.registrar(cliente, apoio.entra_com_papel(cliente, sessao))
-    apoio.entra(cliente, apoio.owner(sessao, a["id"], negocio=True))
+    apoio.entra(cliente, apoio.responsavel(sessao, a["id"], negocio=True))
+    assert cliente.get(ROTA, params={"q": "a"}).status_code == 403
+    _entra(cliente, sessao, "owner")
     assert cliente.get(ROTA, params={"q": "a"}).status_code == 200
 
 

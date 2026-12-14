@@ -13,7 +13,7 @@ from datetime import date
 from typing import BinaryIO
 from uuid import UUID
 
-from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
+from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
 from azure.storage.blob import BlobServiceClient, ContentSettings
 
 from app.configuracao import obter_configuracao
@@ -244,3 +244,16 @@ def apagar(caminho: str) -> None:
         _contenedor().delete_blob(caminho)
     except ResourceNotFoundError:
         pass
+
+
+def apagar_se_der(caminho: str) -> bool:
+    """Apaga o byte sem deixar a falha subir (melhor esforço, limpeza, órfão).
+
+    Returns:
+        False se o Storage recusou ou não respondeu; o byte pode ter ficado.
+    """
+    try:
+        apagar(caminho)
+    except (AzureError, ArmazenamentoDesligado):
+        return False
+    return True

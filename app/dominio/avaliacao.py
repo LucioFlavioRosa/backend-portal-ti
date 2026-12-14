@@ -107,7 +107,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     "N3 · ambiente inventariado",
                     base,
                     lambda a: "confirmar" not in a.hospedagens and not a.hospedagem_da_varredura,
-                    "Conta o declarado pelo responsável e a proposta Peers.",
+                    "Conta o declarado pelo responsável e a proposta.",
                 ),
                 _linha(
                     "Código na CMDB informado",
@@ -173,7 +173,7 @@ def cobertura(base: Sequence[AtivoNaBase], funcoes_com_varios: int) -> tuple[Ati
                     lambda a: a.responsavel_negocio,
                 ),
                 _linha(
-                    "Classificação concluída (fora da fila da Peers)",
+                    "Classificação concluída (fora da fila de classificação)",
                     "N3 · padrões e procedimentos",
                     base,
                     lambda a: not a.na_fila,

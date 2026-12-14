@@ -42,6 +42,24 @@ class AvisosDaIdentificacao(BaseModel):
     parece_tecnologia: list[str]
 
 
+class AtivoExistente(BaseModel):
+    """Diz qual ativo já tem o nome pedido (duplicado, nome repetido, ficha existente)."""
+
+    id: UUID
+    nome: str
+
+
+class LimitesDoArquivo(BaseModel):
+    """Diz o tamanho máximo do arquivo enviado (limite, teto do upload, evidência, planilha)."""
+
+    tamanho_maximo_da_evidencia: int = Field(
+        description="Em bytes: o arquivo da documentação e as outras evidências."
+    )
+    tamanho_maximo_da_planilha: int = Field(
+        description="Em bytes: a evidência que é planilha (.xlsx, .xls, .csv)."
+    )
+
+
 class IdentificacaoSaida(BaseModel):
     ok: bool
     bloqueio: str | None = None
@@ -219,6 +237,10 @@ class RegistroDeAtivo(BaseModel):
     acesso_canal: str | None = _opcional("Como pedir acesso ou suporte: `servicenow` ou `outros`.")
     acesso_outro_canal: str | None = _opcional("O canal, quando não é o ServiceNow.")
     tecnologias_texto: str | None = _opcional("As tecnologias de base, em texto livre.")
+    documentacao_link: str | None = _opcional(
+        'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
+        "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
+    )
 
 
 class ClassificacaoEntrada(BaseModel):
@@ -392,6 +414,40 @@ class EvidenciaSaida(BaseModel):
     enviada_em: datetime
 
 
+class VersaoDaDocumentacao(BaseModel):
+    """Descreve uma versão da documentação na ficha (link, arquivo, manual, versão anterior)."""
+
+    numero: int = Field(description="1, 2, 3... por ativo; a de número mais alto é a atual.")
+    tipo: Literal["link", "arquivo"]
+    url: str | None = Field(default=None, description="Só no `link`.")
+    evidencia_id: UUID | None = Field(
+        default=None,
+        description="Só no `arquivo`: baixa por `GET /api/ativos/{id}/evidencias/{evidencia_id}`.",
+    )
+    nome: str | None = Field(default=None, description="Só no `arquivo`: o nome do arquivo.")
+    enviada_por: str | None = Field(description="O nome de quem enviou; nulo se não se sabe.")
+    enviada_em: datetime
+
+
+class DocumentacaoDoAtivo(BaseModel):
+    """Mostra a documentação do ativo, atual e anteriores (i10, manual, versões, histórico).
+
+    As anteriores vêm da mais nova à mais velha.
+    """
+
+    atual: VersaoDaDocumentacao | None = Field(description="Nula enquanto não há versão.")
+    anteriores: list[VersaoDaDocumentacao]
+
+
+class DocumentacaoLinkEntrada(BaseModel):
+    """Pede uma versão nova da documentação por link (atualizar documentação, URL, wiki)."""
+
+    url: str = Field(description="http(s), até 2048 caracteres, sem usuário nem senha.")
+    versao_atual: int = Field(
+        ge=0, description="O número da versão atual que a tela mostra; 0 sem nenhuma."
+    )
+
+
 class RespostaEdicao(BaseModel):
     """`versao` é a da resposta; 0 quando ela ainda não existe."""
 
@@ -425,6 +481,8 @@ class PerguntaDaFicha(BaseModel):
     complemento: str | None = None
     rotulo_do_complemento: str | None = None
     aceita_evidencia: bool = False
+    #: Só na i10: as versões da documentação, mostradas com qualquer resposta.
+    documentacao: DocumentacaoDoAtivo | None = None
     #: Só os papéis de `restrita_a` a recebem; ela não conta na completude.
     restrita: bool = False
     #: A resposta mostrada é a do sistema principal ou da plataforma. Só para leitura, salvo
@@ -664,5 +722,8 @@ class ItemDoHistorico(BaseModel):
     campo: str | None = None
     valor_anterior: str | None = None
     valor_novo: str | None = None
+    #: O nome da torre, do N2, do líder ou da pessoa quando o campo é um id; nulo nos demais.
+    valor_anterior_nome: str | None = None
+    valor_novo_nome: str | None = None
     por: str | None = None
     ocorrido_em: datetime

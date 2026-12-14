@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.armazenamento import blob
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_ativos import AtivoEvento, Evidencia
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, Evidencia
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -22,11 +23,13 @@ from app.casos_de_uso.ler_ficha import (
     papel_de,
     pergunta_que_vale,
 )
+from app.dominio.documentacao import exigir_anexo_fora_da_documentacao
 from app.dominio.erros import NaoAutorizado, NaoEncontrado
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.perguntas import le_o_respondido
 from app.dominio.politica import exigir_edicao_da_ficha
 
+_log = logging.getLogger(__name__)
 NOME_MAXIMO = 200
 
 
@@ -43,13 +46,36 @@ class ArquivoRecebido:
     conteudo: BinaryIO
 
 
-def anexar(
-    sessao: Session, id: UUID, pergunta_id: str, arquivo: ArquivoRecebido, autor: UsuarioAtual
-) -> Evidencia:
-    a = buscar_ativo(sessao, id)
+def conferir_quem_anexa(sessao: Session, a: Ativo, pergunta_id: str, autor: UsuarioAtual) -> None:
+    """Confere se a pessoa anexa arquivo nesta pergunta do ativo (permissão, edição, owner).
+
+    Raises:
+        NaoAutorizado: a pessoa não edita este ativo, ou a pergunta é restrita.
+        RegraViolada: a pergunta saiu da ficha ou não vale para a natureza do ativo.
+    """
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     pergunta_que_vale(sessao, pergunta_id, contexto_lido(sessao, a), autor)
 
+
+@dataclass(frozen=True)
+class ArquivoGuardado:
+    """Um arquivo já no Blob, à espera da linha da evidência (upload feito, caminho, blob)."""
+
+    evidencia_id: UUID
+    caminho: str
+
+
+def guardar_arquivo(
+    sessao: Session, ativo_id: UUID, pergunta_id: str, arquivo: ArquivoRecebido
+) -> ArquivoGuardado:
+    """Confere o arquivo e o guarda no Blob, fora da transação (upload, envio, anexo).
+
+    Confirma a transação antes do envio, para devolver a conexão ao pool: um arquivo grande
+    leva minutos até o Blob. O que quem chama travou antes deixa de valer.
+
+    Raises:
+        RegraViolada: tipo, tamanho, nome ou conteúdo do arquivo fora da regra.
+    """
     blob.exigir_tipo_aceito(arquivo.tipo)
     blob.exigir_tamanho_aceito(arquivo.tamanho, arquivo.tipo)
     inicio = arquivo.conteudo.read(INICIO_DO_ARQUIVO)
@@ -58,38 +84,77 @@ def anexar(
 
     evidencia_id = uuid4()
     caminho = blob.caminho_da_evidencia(
-        ativo_id=a.id,
+        ativo_id=ativo_id,
         pergunta_id=pergunta_id,
         dia=datetime.now(UTC).date(),
         arquivo_id=evidencia_id,
         nome=arquivo.nome,
     )
-    ativo_id = a.id
-    # Devolve a conexão ao pool: um arquivo grande leva minutos até o Blob.
     sessao.commit()
     # Antes da linha: se o banco falhar depois, sobra um byte órfão, que não quebra nada.
     # O contrário deixaria uma evidência apontando para o vazio.
     blob.guardar(caminho, arquivo.conteudo, arquivo.tipo)
+    return ArquivoGuardado(evidencia_id=evidencia_id, caminho=caminho)
 
-    marcar_autor_na_sessao(sessao, autor.id)
-    nome = arquivo.nome[:NOME_MAXIMO]
+
+def gravar_evidencia(
+    sessao: Session,
+    ativo_id: UUID,
+    pergunta_id: str,
+    guardado: ArquivoGuardado,
+    arquivo: ArquivoRecebido,
+    autor: UsuarioAtual,
+) -> Evidencia:
+    """Grava a linha da evidência de um arquivo já guardado no Blob (registro, anexo, prova)."""
     evidencia = Evidencia(
-        id=evidencia_id,
+        id=guardado.evidencia_id,
         ativo_id=ativo_id,
         pergunta_id=pergunta_id,
-        nome=nome,
-        caminho_blob=caminho,
+        nome=arquivo.nome[:NOME_MAXIMO],
+        caminho_blob=guardado.caminho,
         tamanho=arquivo.tamanho,
         tipo_mime=arquivo.tipo,
         enviada_por=autor.id,
     )
     sessao.add(evidencia)
+    sessao.flush()
+    return evidencia
+
+
+def apagar_guardado(guardado: ArquivoGuardado) -> None:
+    """Apaga do Blob o arquivo que ficou sem evidência (órfão, limpeza, desfazer envio).
+
+    Melhor esforço: se o apagamento falhar, fica o registro no log e o byte órfão.
+    """
+    if not blob.apagar_se_der(guardado.caminho):
+        _log.warning("Não foi possível apagar o arquivo órfão %s", guardado.caminho)
+
+
+def anexar(
+    sessao: Session, id: UUID, pergunta_id: str, arquivo: ArquivoRecebido, autor: UsuarioAtual
+) -> Evidencia:
+    """Guarda o arquivo no Blob e registra a evidência da pergunta (anexo, upload, prova).
+
+    A linha da evidência entra numa transação nova, depois do envio, que quem chama confirma.
+
+    Raises:
+        NaoAutorizado: a pessoa não edita este ativo, ou a pergunta é restrita.
+        RegraViolada: a i10, que se documenta pelas versões, ou arquivo fora da regra.
+    """
+    a = buscar_ativo(sessao, id)
+    conferir_quem_anexa(sessao, a, pergunta_id, autor)
+    exigir_anexo_fora_da_documentacao(pergunta_id)
+    ativo_id = a.id
+    guardado = guardar_arquivo(sessao, ativo_id, pergunta_id, arquivo)
+
+    marcar_autor_na_sessao(sessao, autor.id)
+    evidencia = gravar_evidencia(sessao, ativo_id, pergunta_id, guardado, arquivo, autor)
     sessao.add(
         AtivoEvento(
             ativo_id=ativo_id,
             tipo="evidencia",
-            texto=f"Evidência anexada por {autor.nome}: {nome}",
-            dados={"pergunta_id": pergunta_id, "evidencia_id": str(evidencia_id)},
+            texto=f"Evidência anexada por {autor.nome}: {evidencia.nome}",
+            dados={"pergunta_id": pergunta_id, "evidencia_id": str(evidencia.id)},
             por=autor.id,
         )
     )

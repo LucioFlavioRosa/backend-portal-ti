@@ -21,7 +21,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from pydantic_core import to_json
 
-from app.api.dependencias import QuemEOwner, UsuarioLogado, exigir_bandeira
+from app.api.dependencias import QuemRegistra, UsuarioLogado, exigir_bandeira
 from app.api.leituras import CacheDoPedido, base_guardada, conferir_situacao, tela
 from app.api.parametros import PaginaOpcional
 from app.armazenamento import blob
@@ -35,10 +35,13 @@ from app.casos_de_uso import (
     responder_ficha,
 )
 from app.casos_de_uso import editar_paisagem as edicao
+from app.casos_de_uso import registrar_versao_da_documentacao as documentacao
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import TODAS_AS_SITUACOES, TODAS_AS_TORRES, AtivoNaBase, Recorte
 from app.esquemas.ativos import (
     DesativacaoEntrada,
+    DocumentacaoDoAtivo,
+    DocumentacaoLinkEntrada,
     EvidenciaSaida,
     Ficha,
     FuncoesEdicao,
@@ -48,6 +51,7 @@ from app.esquemas.ativos import (
     IdentificacaoEntrada,
     IdentificacaoSaida,
     ItemDoHistorico,
+    LimitesDoArquivo,
     PaisagemEdicao,
     ProfundidadeEntrada,
     ProfundidadeSaida,
@@ -63,13 +67,15 @@ QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 
 @rotas.post("/registro/identificacao")
 def checar_identificacao(
-    sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: IdentificacaoEntrada
+    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: IdentificacaoEntrada
 ) -> IdentificacaoSaida:
     return registrar_ativo.checar_identificacao(sessao, dados)
 
 
 @rotas.post("/registro/funil")
-def avaliar_funil(sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: FunilEntrada) -> FunilSaida:
+def avaliar_funil(
+    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: FunilEntrada
+) -> FunilSaida:
     resultado = registrar_ativo.avaliar_funil(
         sessao, dados.respostas_do_registro, dados.antes, dados.ultima
     )
@@ -78,13 +84,22 @@ def avaliar_funil(sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: FunilEntr
 
 @rotas.post("/registro/profundidade")
 def prever_profundidade(
-    sessao: SessaoDoPedido, _usuario: QuemEOwner, dados: ProfundidadeEntrada
+    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
 ) -> ProfundidadeSaida:
     return registrar_ativo.prever_profundidade(sessao, dados)
 
 
+@rotas.get("/registro/limites")
+def limites_do_arquivo(_usuario: QuemRegistra) -> LimitesDoArquivo:
+    """Diz ao registro o tamanho máximo do arquivo da documentação (limite, teto, upload)."""
+    return LimitesDoArquivo(
+        tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
+        tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
+    )
+
+
 @rotas.post("/ativos", status_code=status.HTTP_201_CREATED)
-def registrar(sessao: SessaoDoPedido, usuario: QuemEOwner, dados: RegistroDeAtivo) -> Ficha:
+def registrar(sessao: SessaoDoPedido, usuario: QuemRegistra, dados: RegistroDeAtivo) -> Ficha:
     return registrar_ativo_completo.registrar_completo(sessao, dados, usuario)
 
 
@@ -210,17 +225,46 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
-    recebido = anexar_evidencia.ArquivoRecebido(
+    try:
+        evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, _recebido(arquivo), usuario)
+    except blob.ArmazenamentoDesligado as erro:
+        raise _sem_armazenamento(erro) from erro
+    return EvidenciaSaida.model_validate(evidencia)
+
+
+def _recebido(arquivo: UploadFile) -> anexar_evidencia.ArquivoRecebido:
+    """O arquivo do multipart como o caso de uso o recebe (upload, anexo, arquivo enviado)."""
+    return anexar_evidencia.ArquivoRecebido(
         nome=arquivo.filename or "",
         tipo=arquivo.content_type or "",
         tamanho=arquivo.size or 0,
         conteudo=arquivo.file,
     )
+
+
+@rotas.post("/ativos/{id}/documentacao", status_code=status.HTTP_201_CREATED)
+def documentar_por_link(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: DocumentacaoLinkEntrada
+) -> DocumentacaoDoAtivo:
+    """Cria a versão seguinte da documentação com um link (atualizar documentação, URL, wiki)."""
+    return documentacao.registrar_link(sessao, id, dados.url, dados.versao_atual, usuario)
+
+
+@rotas.post("/ativos/{id}/documentacao/arquivo", status_code=status.HTTP_201_CREATED)
+def documentar_por_arquivo(
+    sessao: SessaoDoPedido,
+    usuario: UsuarioLogado,
+    id: UUID,
+    versao_atual: Annotated[int, Form(ge=0)],
+    arquivo: Annotated[UploadFile, File()],
+) -> DocumentacaoDoAtivo:
+    """Cria a versão seguinte da documentação do ativo com um arquivo (upload, manual, anexo)."""
     try:
-        evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, recebido, usuario)
+        return documentacao.registrar_arquivo(
+            sessao, id, _recebido(arquivo), versao_atual, usuario
+        )
     except blob.ArmazenamentoDesligado as erro:
         raise _sem_armazenamento(erro) from erro
-    return EvidenciaSaida.model_validate(evidencia)
 
 
 @rotas.get("/ativos/{id}/evidencias/{evidencia_id}")

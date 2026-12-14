@@ -6,14 +6,14 @@ e-mail) aparece uma vez, como pessoa cadastrada.
 
 from __future__ import annotations
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import contem_todas
+from app.banco.contas_de_owner import conta_em_vigor
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.busca_por_palavras import palavras
-from app.dominio.relogio import RelogioDoSistema
 from app.esquemas.organizacao import SugestaoDePessoa
 
 TETO_DAS_SUGESTOES = 20
@@ -35,12 +35,8 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
         select(Usuario.nome, Usuario.email)
         .join(Papel, Papel.id == Usuario.papel_id)
         .where(
-            Usuario.ativo.is_(True),
+            conta_em_vigor(),
             Papel.ativo.is_(True),
-            or_(
-                Usuario.acesso_expira_em.is_(None),
-                Usuario.acesso_expira_em >= RelogioDoSistema().hoje(),
-            ),
             ~exists().where(Pessoa.email == Usuario.email),
             contem_todas([Usuario.nome, Usuario.email], termos),
         )

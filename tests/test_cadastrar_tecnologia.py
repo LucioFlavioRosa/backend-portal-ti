@@ -120,7 +120,7 @@ def test_e8_cadastro_sai_com_situacao_e_proposta(cliente, csrf):
     t = _cadastrar(cliente, csrf)
     assert t["situacao"] == "suportado"
     assert t["radar"] == "adotar"
-    assert t["radar_fonte"] == "Proposta Peers"
+    assert t["radar_fonte"] == "Proposta"
     assert t["radar_decidido_em"] is None
     assert t["n_ativos"] == 0
     assert t["nome"].endswith("2019 (Fabricante de Teste)")
@@ -234,7 +234,7 @@ def test_editar_data_recalcula_situacao_e_proposta(cliente, csrf):
     assert r.status_code == 200, r.text
     assert r.json()["situacao"] == "sem"
     assert r.json()["radar"] == "proibido"
-    assert r.json()["radar_fonte"] == "Proposta Peers"
+    assert r.json()["radar_fonte"] == "Proposta"
     assert r.json()["selos_que_mudam"] == 0
 
 

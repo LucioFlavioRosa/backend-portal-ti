@@ -22,7 +22,7 @@ from app.dominio.completude import (
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_conversoes_do_refinamento import conexao  # noqa: F401
-from tests.test_registro_unico import _dono_comum
+from tests.test_registro_unico import _dono, _dono_comum
 
 _MIGRATION_0044 = (
     Path(__file__).resolve().parents[1] / "app/banco/migrations/0044_dados_novos_do_registro.sql"
@@ -229,10 +229,10 @@ def test_ca259_torre_lider_e_copiado_uma_vez_para_lider_da_torre(conexao):  # no
     assert conexao.scalar(text("select lider from torre where id = :i"), {"i": f"t-{s}"})
 
 
-def _lider(cliente, csrf, torre_id, nome):  # noqa: F811
-    r = cliente.post(
-        "/api/organizacao/lideres", json={"torre_id": torre_id, "nome": nome}, headers=csrf
-    )
+def _lider(cliente, csrf, sessao, torre_id, nome):  # noqa: F811
+    # O líder é uma pessoa do cadastro desde o CA-284.
+    corpo = {"torre_id": torre_id, "pessoa_id": str(apoio.pessoa(sessao, nome=nome).id)}
+    r = cliente.post("/api/organizacao/lideres", json=corpo, headers=csrf)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -246,8 +246,12 @@ def _lideres_da_torre(cliente, torre_id):  # noqa: F811
 def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
-    um = _lider(cliente, csrf, t.id, "Líder Um")
-    dois = _lider(cliente, csrf, t.id, "Líder Dois")
+    um = _lider(cliente, csrf, sessao, t.id, "Líder Um")
+    # O segundo é legado: a rota recusa o segundo líder desde o CA-284.
+    segundo = apoio.lider(sessao, t.id, "Líder Dois")
+    segundo.ordem = 2
+    sessao.flush()
+    dois = {"id": str(segundo.id)}
     assert _lideres_da_torre(cliente, t.id) == ["Líder Um", "Líder Dois"]
 
     r = cliente.post(
@@ -258,15 +262,16 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
 
     # Mover renumera a fila e carimba quem mudou de lugar: a versão de antes venceu.
     [torre] = [x for x in r.json()["torres"] if x["id"] == t.id]
-    versao = next(x["versao"] for x in torre["lideres"] if x["id"] == um["id"])
+    versao = next(x["versao"] for x in torre["lideres"] if x["id"] == dois["id"])
+    # Só o legado sem pessoa se renomeia aqui; o com pessoa muda no cadastro de pessoas.
     r = cliente.put(
-        f"/api/organizacao/lideres/{um['id']}",
-        json={"nome": "Líder 1", "versao": versao},
+        f"/api/organizacao/lideres/{dois['id']}",
+        json={"nome": "Líder 2", "versao": versao},
         headers=csrf,
     )
     assert r.status_code == 200, r.text
     vencida = cliente.put(
-        f"/api/organizacao/lideres/{um['id']}",
+        f"/api/organizacao/lideres/{dois['id']}",
         json={"nome": "Outro", "versao": versao},
         headers=csrf,
     )
@@ -274,16 +279,16 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
     repetido = cliente.post(
         "/api/organizacao/lideres", json={"torre_id": t.id, "nome": "líder 1"}, headers=csrf
     )
-    assert repetido.status_code == 409
+    assert repetido.status_code == 422  # a torre já tem líder (CA-284)
 
     assert cliente.delete(f"/api/organizacao/lideres/{um['id']}", headers=csrf).status_code == 204
-    assert _lideres_da_torre(cliente, t.id) == ["Líder Dois"]
+    assert _lideres_da_torre(cliente, t.id) == ["Líder 2"]
 
 
 def test_ca259_lider_usado_por_algum_ativo_nao_se_retira(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
-    lider = _lider(cliente, csrf, t.id, "Líder em uso")
+    lider = _lider(cliente, csrf, sessao, t.id, "Líder em uso")
     apoio.registrar(
         cliente, csrf, torre_id=t.id, n2_id=apoio.n2(sessao, t.id).id, lider_da_torre_id=lider["id"]
     )
@@ -300,8 +305,8 @@ def test_ca259_torre_com_varios_lideres_exige_a_escolha_e_recusa_o_de_outra(clie
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id).id
-    _lider(cliente, csrf, t.id, "Primeiro")
-    _lider(cliente, csrf, t.id, "Segundo")
+    _lider(cliente, csrf, sessao, t.id, "Primeiro")
+    apoio.lider(sessao, t.id, "Segundo")  # legado: a rota recusa o segundo (CA-284)
     sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
     assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
 
@@ -316,7 +321,7 @@ def test_ca259_torre_com_um_lider_tambem_exige_o_id(cliente, sessao):  # noqa: F
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id).id
-    unico = _lider(cliente, csrf, t.id, "Único")
+    unico = _lider(cliente, csrf, sessao, t.id, "Único")
     sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
     assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
 
@@ -460,13 +465,13 @@ def test_ca260_desmarcar_nao_se_aplica_quebra_o_selo(cliente, sessao):  # noqa: 
     assert selo["estado"] != "aprovado"
 
 
-# -- CA-261: quem escolhe outro técnico perde a edição -----------------------------------
+# -- CA-261 e CA-280: quem escolhe outro Owner perde a edição ----------------------------
 
 
-def test_ca261_quem_registra_e_escolhe_outro_tecnico_nao_edita_depois(cliente, sessao):  # noqa: F811
-    dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
+def test_ca261_ca280_o_tecnico_escolhido_nao_tira_a_edicao_de_quem_registra(cliente, sessao):  # noqa: F811
+    dono = _dono_comum(cliente, sessao)
     outro = apoio.pessoa(sessao)
-    r = _registrar(cliente, dono, responsavel_tecnico_id=str(outro.id))
+    r = _registrar(cliente, dono, owner_id=None, responsavel_tecnico_id=str(outro.id))
     assert r.status_code == 201, r.text
     ficha = r.json()
     assert ficha["paisagem"]["responsavel_tecnico_id"] == str(outro.id)
@@ -476,14 +481,15 @@ def test_ca261_quem_registra_e_escolhe_outro_tecnico_nao_edita_depois(cliente, s
         json={"versao": ficha["versao"], "familia": "Outra família"},
         headers=dono,
     )
-    assert r.status_code == 403, r.text
+    assert r.status_code == 200, r.text
 
 
-def test_ca261_sem_escolher_o_tecnico_e_quem_registra(cliente, sessao):  # noqa: F811
-    dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
-    r = _registrar(cliente, dono)
+def test_ca261_ca280_o_owner_que_registra_nao_vira_tecnico_e_edita(cliente, sessao):  # noqa: F811
+    dono, pessoa = _dono(cliente, sessao)
+    r = _registrar(cliente, dono, owner_id=str(pessoa.id))
     assert r.status_code == 201, r.text
     ficha = r.json()
+    assert ficha["paisagem"]["responsavel_tecnico_id"] is None
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
         json={"versao": ficha["versao"], "familia": "Outra família"},
@@ -606,10 +612,10 @@ def test_ca263_mudar_de_torre_tira_o_lider_da_torre_antiga(cliente, sessao):  # 
     assert r.json()["paisagem"]["lider_da_torre_id"] is None
 
 
-def test_ca263_owner_por_nome_vira_o_id_de_quem_ja_esta_no_cadastro(cliente, sessao):  # noqa: F811
+def test_ca263_ca281_owner_por_nome_e_recusado_mesmo_de_quem_ja_esta_no_cadastro(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
-    conhecida = apoio.pessoa(sessao)
+    conhecida = apoio.pessoa_owner(sessao)
 
     r = cliente.patch(
         f"/api/ativos/{ficha['id']}/paisagem",
@@ -620,8 +626,11 @@ def test_ca263_owner_por_nome_vira_o_id_de_quem_ja_esta_no_cadastro(cliente, ses
         headers=csrf,
     )
 
-    assert r.status_code == 200, r.text
-    assert r.json()["paisagem"]["owner_id"] == str(conhecida.id)
+    assert r.status_code == 422, r.text
+    assert "escolha-o na lista de usuários com perfil Owner" in r.json()["detalhe"]
+    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["owner_id"] == (
+        ficha["paisagem"]["owner_id"]
+    )
 
 
 def test_ca260_reclassificar_sem_o_fornecedor_mantem_o_gravado(cliente, sessao):  # noqa: F811

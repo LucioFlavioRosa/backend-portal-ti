@@ -34,11 +34,26 @@ def entra(cliente, usuario: Usuario) -> dict[str, str]:
     return {"X-CSRF-Token": sessao_assinada.ler(cookie, SEGREDO).csrf}
 
 
-def owner(sessao, ativo_id, *, negocio: bool = False) -> Usuario:
-    """Uma conta Comum ligada como responsável (técnico ou de negócio) do ativo: o owner."""
+def pessoa_owner(sessao, codigo: str = "owner") -> Pessoa:
+    """Uma pessoa ligada a uma conta com o perfil Owner: entra na lista de Owners."""
+    return pessoa(sessao, usuario=usuario_com_papel(sessao, codigo))
+
+
+def owner(sessao, ativo_id) -> Usuario:
+    """Uma conta com o perfil Owner gravada no campo Owner do ativo: o Owner do ativo."""
     from app.banco.tabelas_ativos import Ativo
 
-    conta = usuario_com_papel(sessao, "comum")
+    p = pessoa_owner(sessao)
+    sessao.get(Ativo, ativo_id).owner_id = p.id
+    sessao.flush()
+    return sessao.get(Usuario, p.usuario_id)
+
+
+def responsavel(sessao, ativo_id, *, negocio: bool = False, codigo: str = "comum") -> Usuario:
+    """Uma conta ligada como responsável técnico ou de negócio do ativo: só informação."""
+    from app.banco.tabelas_ativos import Ativo
+
+    conta = usuario_com_papel(sessao, codigo)
     p = pessoa(sessao, usuario=conta)
     a = sessao.get(Ativo, ativo_id)
     if negocio:
@@ -112,7 +127,7 @@ def _sessao_do_cliente():
 
 
 def estrutura_do_registro(sessao=None, *, nova_torre: bool = True) -> dict:
-    """Torre com líder e N2, e um owner, na sessão do teste, para o registro novo.
+    """Torre com líder e N2, e um Owner da lista de Owners, na sessão do teste, para o registro.
 
     Sem `nova_torre`, a torre é a do teste: só o owner é criado, e o N2 e o líder ficam com o
     teste. Sem `sessao`, usa a do cliente de teste; sem cliente, devolve vazio e o registro
@@ -121,7 +136,7 @@ def estrutura_do_registro(sessao=None, *, nova_torre: bool = True) -> dict:
     sessao = sessao or _sessao_do_cliente()
     if sessao is None:
         return {}
-    estrutura = {"owner_id": str(pessoa(sessao).id)}
+    estrutura = {"owner_id": str(pessoa_owner(sessao).id)}
     if nova_torre:
         t = torre(sessao)
         estrutura |= {

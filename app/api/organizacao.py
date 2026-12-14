@@ -7,9 +7,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencias import QuemEOwner, exigir_bandeira
+from app.api.dependencias import QuemRegistra, exigir_bandeira
 from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import listar_owners as listar_owners_caso
 from app.casos_de_uso import manter_organizacao
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
@@ -20,11 +21,13 @@ from app.esquemas.organizacao import (
     LiderDaTorreSaida,
     LiderEdicao,
     LiderSaida,
+    LiderUnicoDaTorre,
     Movimento,
     N2Edicao,
     N2Novo,
     N2Saida,
     OrganizacaoSaida,
+    OwnerDisponivel,
     PessoaEdicao,
     PessoaNova,
     PessoaSaida,
@@ -56,10 +59,16 @@ def buscar_pessoas(
     return manter_organizacao.buscar_pessoas(sessao, q, usuario)
 
 
+@rotas.get("/pessoas/owners")
+def listar_owners(sessao: SessaoDoPedido, _usuario: QuemRegistra) -> list[OwnerDisponivel]:
+    """Lista quem pode ser o Owner de um ativo (owners, perfil Owner, escolher o dono)."""
+    return listar_owners_caso.listar_owners(sessao)
+
+
 @rotas.get("/organizacao/sugestoes-de-pessoa")
 def sugerir_pessoas(
     sessao: SessaoDoPedido,
-    _usuario: QuemEOwner,
+    _usuario: QuemRegistra,
     q: Busca = None,
 ) -> list[SugestaoDePessoa]:
     """Para quem escolhe responsáveis: lista contas com acesso, que o comum não vê."""
@@ -76,6 +85,18 @@ def editar_torre(
     sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, dados: TorreEdicao
 ) -> TorreSaida:
     return manter_organizacao.editar_torre(sessao, id, dados)
+
+
+@rotas.put("/organizacao/torres/{id}/lider")
+def definir_lider_unico_da_torre(
+    sessao: SessaoDoPedido, usuario: QuemMantem, id: str, dados: LiderUnicoDaTorre
+) -> TorreSaida:
+    """Define o líder único da torre entre as pessoas, ou o tira com `pessoa_id` nulo.
+
+    Versão da torre desatualizada, ou tirar o líder de algum ativo, é 409; pessoa fora do
+    cadastro ou o grupo dos BPs é 422.
+    """
+    return manter_organizacao.definir_lider_unico_da_torre(sessao, id, dados, usuario)
 
 
 @rotas.post("/organizacao/n2", status_code=status.HTTP_201_CREATED)

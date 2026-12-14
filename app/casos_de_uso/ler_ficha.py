@@ -18,11 +18,12 @@ from app.banco.tabelas_ativos import (
     AtivoHospedagem,
     CamadaDaFicha,
     Dependencia,
+    DocumentacaoVersao,
     Evidencia,
     Resposta,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import Pergunta as PerguntaRegistro
 from app.banco.tabelas_vocabulario import PerguntaDispensa, PerguntaVariante
 from app.casos_de_uso import (
@@ -46,9 +47,11 @@ from app.dominio.completude import (
 )
 from app.dominio.dependencias import SEM_DADOS, SEM_IMPACTO, SEM_INFRA, Marcas, resumos
 from app.dominio.derivados import FonteDosDerivados, RespostaGravada, reaproveitar
+from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO
 from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
+from app.dominio.links import sem_credenciais
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
@@ -74,6 +77,7 @@ from app.esquemas.ativos import (
     CamadaDaFichaSaida,
     CampoDaCamada1,
     ClassificacaoSaida,
+    DocumentacaoDoAtivo,
     EvidenciaSaida,
     Ficha,
     ItemDoHistorico,
@@ -82,6 +86,7 @@ from app.esquemas.ativos import (
     PerguntaDaFicha,
     PermissoesDaFicha,
     TriagemSaida,
+    VersaoDaDocumentacao,
 )
 
 TETO_DO_HISTORICO = 200
@@ -132,6 +137,36 @@ def buscar_ativo(sessao: Session, id: UUID, *, trava: bool = False) -> Ativo:
     return ativo
 
 
+def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtivo:
+    """Lê as versões da documentação do ativo (i10, manual, link, arquivo, versões anteriores).
+
+    O link sai sem usuário nem senha embutidos; o gravado fica como está.
+
+    Returns:
+        A versão de número mais alto como atual, e as outras da mais nova à mais velha.
+    """
+    linhas = sessao.execute(
+        select(DocumentacaoVersao, Evidencia.nome, Usuario.nome)
+        .outerjoin(Evidencia, Evidencia.id == DocumentacaoVersao.evidencia_id)
+        .outerjoin(Usuario, Usuario.id == DocumentacaoVersao.enviada_por)
+        .where(DocumentacaoVersao.ativo_id == ativo_id)
+        .order_by(DocumentacaoVersao.numero.desc())
+    ).all()
+    versoes = [
+        VersaoDaDocumentacao(
+            numero=v.numero,
+            tipo=v.tipo,
+            url=sem_credenciais(v.url),
+            evidencia_id=v.evidencia_id,
+            nome=nome_do_arquivo,
+            enviada_por=quem,
+            enviada_em=v.enviada_em,
+        )
+        for v, nome_do_arquivo, quem in linhas
+    ]
+    return DocumentacaoDoAtivo(atual=versoes[0] if versoes else None, anteriores=versoes[1:])
+
+
 def esta_na_fila(a: Ativo) -> bool:
     return (
         a.tipo == "sistema"
@@ -179,7 +214,8 @@ def dados_do_registro_na_completude(
 def _torre_tem_lider(sessao: Session, torre_id: str | None) -> bool:
     if torre_id is None:
         return False
-    return bool(sessao.scalar(select(exists().where(LiderDaTorre.torre_id == torre_id))))
+    em_vigor = exists().where(LiderDaTorre.torre_id == torre_id, LiderDaTorre.ativo)
+    return bool(sessao.scalar(select(em_vigor)))
 
 
 def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
@@ -191,7 +227,7 @@ def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
         "familia": a.familia,
         "natureza_declarada": a.natureza_declarada,
         "lider_da_torre_id": a.lider_da_torre_id,
-        "lider_da_torre_nome": lider.nome if lider else None,
+        "lider_da_torre_nome": lider.nome_atual if lider else None,
         "owner_id": a.owner_id,
         "owner_nome": owner.nome if owner else None,
         "bp_n2_id": a.bp_n2_id,
@@ -226,13 +262,12 @@ def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
 
 
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
-    tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
-    negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    """Monta o ativo para a permissão (alvo, conta do Owner, edição, selo)."""
+    owner = _pessoa(sessao, a.owner_id)
     return AlvoDaEdicao(
         torre_id=a.torre_id,
-        usuario_tecnico=tecnico.usuario_id if tecnico else None,
-        usuario_de_negocio=negocio.usuario_id if negocio else None,
         descontinuado=a.situacao == SITUACAO_FINAL,
+        usuario_owner=owner.usuario_id if owner else None,
     )
 
 
@@ -375,6 +410,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         select(Evidencia).where(Evidencia.ativo_id == a.id).order_by(Evidencia.enviada_em)
     ):
         evidencias.setdefault(e.pergunta_id, []).append(EvidenciaSaida.model_validate(e))
+    # Por pergunta, como as evidências: a condição dentro de `_pergunta` passaria o limite de
+    # complexidade do gate.
+    documentacao_por_pergunta = {PERGUNTA_DA_DOCUMENTACAO: documentacao_do_ativo(sessao, a.id)}
     # A sugestão da varredura não conta como resposta (§15.2): fica fora das marcas, das
     # respondidas e das divergências até uma pessoa confirmar.
     confirmadas = {pid: r for pid, r in respostas.items() if r.origem != ORIGEM_DA_VARREDURA}
@@ -501,7 +539,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             nao_sei=nao_sei,
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
-            complemento=gravada.complemento if tem_valor else None,
+            documentacao=documentacao_por_pergunta.get(p.id),
+            complemento=sem_credenciais(gravada.complemento) if tem_valor else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
             restrita=p.destino == "restrita",
@@ -531,7 +570,9 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             # A versão é a do filho: é nela que a resposta própria grava.
             versao=gravada.versao if gravada else 0,
             evidencias=evidencias.get(p.id, []),
-            complemento=do_pai_p.complemento if tem else None,
+            # A documentação é do próprio ativo: a herança é só da resposta.
+            documentacao=documentacao_por_pergunta.get(p.id),
+            complemento=sem_credenciais(do_pai_p.complemento) if tem else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=p.aceita_evidencia,
             restrita=p.destino == "restrita",
@@ -559,7 +600,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             motivo_da_dispensa=r.motivo_da_dispensa,
             resposta=_valor(do_pai_p),
             nao_sei=bool(tem and do_pai_p.nao_sei),
-            complemento=do_pai_p.complemento if tem else None,
+            complemento=sem_credenciais(do_pai_p.complemento) if tem else None,
             rotulo_do_complemento=p.rotulo_do_complemento,
             aceita_evidencia=False,
             restrita=p.destino == "restrita",
@@ -630,8 +671,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         a,
         usuario,
         alvo=alvo,
-        tecnico=tecnico,
-        negocio=negocio,
+        owner=_pessoa(sessao, a.owner_id),
         na_fila=esta_na_fila(a),
         abertas_agora=divergencias,
         tecnologias=do_catalogo.tecnologias,
@@ -710,7 +750,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         camadas=camadas,
         pendencias=pendencias,
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
-        # Superusuário ou owner deste ativo alteram tudo nele; os outros só leem.
+        # Superusuário ou o Owner deste ativo alteram tudo nele; os outros só leem.
         permissoes=PermissoesDaFicha(
             editar_ficha=edita,
             definir_responsaveis=edita,
@@ -783,9 +823,9 @@ def _item_da_trilha(
     )
 
 
-#: P86 (provisório): a justificativa da reclassificação fica gravada no evento, mas o
-#: histórico mostra só a frase.
-JUSTIFICATIVA_NO_HISTORICO = False
+#: REGRAS §10 (P86): a justificativa escrita na reclassificação vai para o histórico, depois
+#: da frase do evento.
+JUSTIFICATIVA_NO_HISTORICO = True
 
 
 def _texto_do_evento(e: AtivoEvento) -> str:
@@ -824,8 +864,53 @@ def historico(sessao: Session, id: UUID, usuario: UsuarioAtual) -> list[ItemDoHi
         # O evento de evidência diz o nome do arquivo: some junto com a pergunta restrita.
         if (e.dados or {}).get("pergunta_id") not in escondidas
     ]
+    da_trilha: list[tuple[AtivoAuditoria, ItemDoHistorico]] = []
     for x, nome in alteracoes:
         item = _item_da_trilha(x, nome, textos)
         if item and not (item.tipo == "resposta" and item.campo in escondidas):
-            itens.append(item)
+            da_trilha.append((x, item))
+    _dar_nome_aos_ids(sessao, da_trilha)
+    itens.extend(item for _, item in da_trilha)
     return sorted(itens, key=lambda i: i.ocorrido_em, reverse=True)[:TETO_DO_HISTORICO]
+
+
+#: As colunas do ativo que guardam o id de uma caixa da estrutura ou de uma pessoa.
+_TABELA_DO_ID = {
+    "torre_id": Torre,
+    "n2_id": N2,
+    "bp_n2_id": N2,
+    "lider_da_torre_id": LiderDaTorre,
+    "owner_id": Pessoa,
+    "responsavel_tecnico_id": Pessoa,
+    "responsavel_negocio_id": Pessoa,
+}
+
+
+def _dar_nome_aos_ids(
+    sessao: Session, da_trilha: list[tuple[AtivoAuditoria, ItemDoHistorico]]
+) -> None:
+    """Preenche o nome de antes e o de depois nos ids de torre, N2, líder e pessoa (de→para).
+
+    Uma consulta por tabela. O id que não existe mais fica sem nome: a tela mostra o id.
+
+    Args:
+        da_trilha: as linhas da trilha com o item do histórico que cada uma virou.
+    """
+    de_id = [
+        (_TABELA_DO_ID[item.campo], item)
+        for x, item in da_trilha
+        if x.tabela == "ativo" and item.campo in _TABELA_DO_ID
+    ]
+    por_tabela: dict[type, set[str]] = {}
+    for tabela, item in de_id:
+        por_tabela.setdefault(tabela, set()).update({item.valor_anterior, item.valor_novo} - {None})
+    nomes: dict[tuple[type, str], str] = {}
+    for tabela, ids in por_tabela.items():
+        chaves = [UUID(i) for i in ids] if tabela in (Pessoa, LiderDaTorre) else list(ids)
+        nome_mostrado = LiderDaTorre.nome_atual if tabela is LiderDaTorre else tabela.nome
+        consulta = select(tabela.id, nome_mostrado).where(tabela.id.in_(chaves))
+        for id, nome in sessao.execute(consulta):
+            nomes[(tabela, str(id))] = nome
+    for tabela, item in de_id:
+        item.valor_anterior_nome = nomes.get((tabela, item.valor_anterior or ""))
+        item.valor_novo_nome = nomes.get((tabela, item.valor_novo or ""))

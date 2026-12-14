@@ -474,13 +474,13 @@ def test_confirmar_o_que_nao_e_sugestao_e_422(cliente, csrf, area, sessao):
 
 
 def _com_responsavel(cliente, csrf, sessao, a):
-    """Um Responsável que edita a ficha (é o técnico) mas não vê as restritas."""
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    """O Owner do ativo, que edita a ficha mas não vê as restritas."""
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     pessoa = apoio.pessoa(sessao, usuario=u)
     ficha = _ficha(cliente, a["id"])
     r = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": ficha["versao"], "responsavel_tecnico_id": str(pessoa.id)},
+        json={"versao": ficha["versao"], "owner_id": str(pessoa.id)},
         headers=csrf,
     )
     assert r.status_code == 200, r.text
