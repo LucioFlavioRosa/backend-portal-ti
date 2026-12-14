@@ -58,13 +58,13 @@ def test_ca4_toda_profundidade_pede_o_mesmo(natureza):
     }
     assert len({frozenset(v) for v in pedidas.values()}) == 1
     assert len({frozenset(v) for v in opcionais_.values()}) == 1
-    assert pedidas["basica"] <= {"d1", "o2", "i10", "s4"}
-    assert opcionais_["basica"] <= {"o3", "i8"}
+    assert pedidas["basica"] <= {"d1", "o2", "s4"}
+    assert opcionais_["basica"] <= {"o3", "i8", "i10"}
 
 
 def test_produto_de_mercado_ti_pede_as_obrigatorias_do_registro():
-    assert {p.id for p in obrigatorias(CATALOGO, contexto())} == {"d1", "o2", "i10", "s4"}
-    assert {p.id for p in opcionais(CATALOGO, contexto())} == {"o3", "i8"}
+    assert {p.id for p in obrigatorias(CATALOGO, contexto())} == {"d1", "o2", "s4"}
+    assert {p.id for p in opcionais(CATALOGO, contexto())} == {"o3", "i8", "i10"}
 
 
 def test_o_motivo_do_seed_e_o_que_a_ficha_mostra():
@@ -83,7 +83,7 @@ def test_em_automacao_dez_gerais_deixam_de_valer_e_entram_as_de_robo():
     ids = {p.id for p in obrigatorias(CATALOGO, ctx)}
     assert not ids & set(dispensadas)
     # As perguntas de robô (a2, a4, a6, a7) saíram com a 0042: o robô responde o do registro.
-    assert ids == {"d1", "o2", "i10", "s4"} - set(dispensadas)
+    assert ids == {"d1", "o2", "s4"} - set(dispensadas)
 
 
 def test_modulo_responde_o_contrato():
@@ -130,7 +130,7 @@ def test_gestao_isolada_dispensa_e_vem_antes_da_natureza():
 
 def test_ca4_ficha_sem_profundidade_pede_o_do_registro():
     assert {p.id for p in obrigatorias(CATALOGO, contexto(profundidade=None))} == {
-        "d1", "o2", "i10", "s4",
+        "d1", "o2", "s4",
     }
 
 

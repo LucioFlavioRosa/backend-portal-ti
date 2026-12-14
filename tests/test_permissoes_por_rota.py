@@ -110,6 +110,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/registro/identificacao"): REGISTRA,
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,
+    ("POST", "/api/registro/divergencias"): REGISTRA,
     ("GET", "/api/registro/limites"): REGISTRA,
     ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",

@@ -243,6 +243,29 @@ class RegistroDeAtivo(BaseModel):
     )
 
 
+class DivergenciasDoRegistroEntrada(BaseModel):
+    """O que o registro já respondeu e as divergências conferem antes do envio (prévia, revisão).
+
+    Os campos têm o nome e o formato dos de `RegistroDeAtivo`: a tela manda o recorte do mesmo
+    corpo que vai enviar.
+    """
+
+    triagem: list[str | None] = Field(
+        max_length=4, description="As 4 respostas da triagem; nula é a ainda sem resposta."
+    )
+    criticidade: str | None = _opcional("A criticidade, do dicionário `criticidades`.")
+    tolerancia: str | None = _opcional("A tolerância à parada, do dicionário `tolerancias`.")
+    modelo_gestao: str | None = _opcional("O modelo de gestão, como vai no registro.")
+    hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    respostas_da_ficha: list[RespostaDoRegistro] = Field(
+        default_factory=list, description="Só a o2 (quem sustenta) conta aqui."
+    )
+    ligacoes: list[LigacaoDoRegistro] = Field(
+        default_factory=list, description="Contam os sistemas distintos que trocam dados."
+    )
+    sem_dados: bool = Field(default=False, description="Não troca dados; exclui `ligacoes`.")
+
+
 class ClassificacaoEntrada(BaseModel):
     """O registro sem nome e descrição: quem classifica é o servidor."""
 

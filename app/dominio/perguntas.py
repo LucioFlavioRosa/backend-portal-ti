@@ -11,10 +11,10 @@ from dataclasses import dataclass
 PERGUNTAS_DO_REGISTRO: dict[str, bool] = {
     "d1": True,
     "o2": True,
-    "i10": True,
     "s4": True,
     "o3": False,
     "i8": False,
+    "i10": False,
 }
 #: A resposta da o2 que dispensa dizer a empresa terceira.
 SUPORTE_INTERNO = "Equipe interna da Aegea"
@@ -226,7 +226,8 @@ def obrigatorias(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pe
 def opcionais(catalogo: Iterable[Pergunta], ctx: ContextoDoAtivo) -> tuple[Pergunta, ...]:
     """Lista as perguntas opcionais do ativo (opcionais, sem pendência, fora da completude).
 
-    São as opcionais do modal de registro (contingência e vencimento) que valem para o ativo.
+    São as opcionais do modal de registro (contingência, vencimento e documentação) que valem
+    para o ativo.
     """
     return tuple(p for p in catalogo if _do_registro(p, ctx, obrigatoria=False))
 

@@ -132,8 +132,8 @@ def test_ca2_na_basica_a_ficha_pede_o_mesmo_que_o_registro(cliente, sessao):
     ficha = apoio.registrar(cliente, csrf, apoio.area(sessao).id, triagem=basica)
     perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
     assert ficha["classificacao"]["profundidade"] == "basica"
-    assert {pid for pid, p in perguntas.items() if p["obrigatoria"]} == {"d1", "o2", "i10", "s4"}
-    assert {pid for pid, p in perguntas.items() if p["opcional"]} <= {"o3", "i8"}
+    assert {pid for pid, p in perguntas.items() if p["obrigatoria"]} == {"d1", "o2", "s4"}
+    assert {pid for pid, p in perguntas.items() if p["opcional"]} <= {"o3", "i8", "i10"}
 
 
 def test_ativo_inexistente_e_404_sem_eco(cliente, sessao):

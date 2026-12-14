@@ -30,6 +30,7 @@ from app.casos_de_uso import (
     anexar_evidencia,
     ler_ficha,
     ler_telas,
+    prever_divergencias_do_registro,
     registrar_ativo,
     registrar_ativo_completo,
     responder_ficha,
@@ -40,6 +41,7 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import TODAS_AS_SITUACOES, TODAS_AS_TORRES, AtivoNaBase, Recorte
 from app.esquemas.ativos import (
     DesativacaoEntrada,
+    DivergenciasDoRegistroEntrada,
     DocumentacaoDoAtivo,
     DocumentacaoLinkEntrada,
     EvidenciaSaida,
@@ -59,6 +61,7 @@ from app.esquemas.ativos import (
     RespostaEdicao,
 )
 from app.esquemas.leituras import AtivoDaBase
+from app.esquemas.qualidade import DivergenciaSaida
 
 rotas = APIRouter(prefix="/api", tags=["ativos"])
 
@@ -87,6 +90,14 @@ def prever_profundidade(
     sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
 ) -> ProfundidadeSaida:
     return registrar_ativo.prever_profundidade(sessao, dados)
+
+
+@rotas.post("/registro/divergencias")
+def prever_divergencias(
+    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: DivergenciasDoRegistroEntrada
+) -> list[DivergenciaSaida]:
+    """Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito)."""
+    return prever_divergencias_do_registro.prever_divergencias(sessao, dados)
 
 
 @rotas.get("/registro/limites")
