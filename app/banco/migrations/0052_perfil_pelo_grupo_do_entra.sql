@@ -24,18 +24,15 @@ set search_path = public, pg_temp
 as $$
 declare
   id_novo          smallint;
-  novo_administra  boolean := false;
+  novo_administra  boolean;
   id_atual         smallint;
   codigo_atual     text;
   atual_administra boolean;
-  ultima_linha     text;
 begin
-  if codigo is not null then
-    select p.id, p.administra_acessos into id_novo, novo_administra
-      from papel p where p.codigo = aplicar_perfil_do_grupo.codigo and p.ativo;
-    if id_novo is null then
-      raise exception 'Perfil desconhecido ou inativo: %', codigo;
-    end if;
+  select p.id, p.administra_acessos into id_novo, novo_administra
+    from papel p where p.codigo = aplicar_perfil_do_grupo.codigo and p.ativo;
+  if codigo is not null and id_novo is null then
+    raise exception 'Perfil desconhecido ou inativo: %', codigo;
   end if;
 
   select u.papel_id, p.codigo, coalesce(p.ativo and p.administra_acessos, false)
@@ -49,7 +46,8 @@ begin
   -- A mudança vem do Entra, não de uma pessoa: a trilha fica sem autor.
   perform set_config('painel.usuario_id', '', true);
 
-  if atual_administra and not novo_administra then
+  -- Sem perfil novo, o `select into` acima deixa `novo_administra` nulo: conta como false.
+  if atual_administra and not coalesce(novo_administra, false) then
     -- `try`: a releitura já carimbou o último acesso de quem pede, e esperar o cadeado
     -- segurando a linha cria deadlock com `conceder_acesso` (0004). A próxima releitura tenta.
     if not pg_try_advisory_xact_lock(chave_do_cadeado_de_administradores())
@@ -57,13 +55,13 @@ begin
          select 1 from usuario u join papel p on p.id = u.papel_id
           where u.ativo and p.ativo and p.administra_acessos and u.id <> alvo
        ) then
-      select a.campo into ultima_linha
-        from usuario_auditoria a where a.usuario_id = alvo order by a.id desc limit 1;
-      if ultima_linha is distinct from 'perfil_do_grupo_retido' then
-        insert into usuario_auditoria
-          (usuario_id, concedido_por, campo, valor_anterior, valor_novo, origem)
-        values (alvo, null, 'perfil_do_grupo_retido', codigo_atual, codigo, session_user);
-      end if;
+      -- Uma linha por episódio: só grava se a última linha da pessoa não for esta.
+      insert into usuario_auditoria
+        (usuario_id, concedido_por, campo, valor_anterior, valor_novo, origem)
+      select alvo, null, 'perfil_do_grupo_retido', codigo_atual, codigo, session_user
+       where (select a.campo from usuario_auditoria a
+               where a.usuario_id = alvo order by a.id desc limit 1)
+             is distinct from 'perfil_do_grupo_retido';
       return false;
     end if;
   end if;

@@ -116,7 +116,9 @@ def test_ca295_nunca_rebaixa_o_ultimo_superusuario_ativo(sessao_restrita):
     assert [(r.valor_anterior, r.valor_novo) for r in retido] == [("superusuario", "comum")]
 
     # A segunda releitura não repete a linha: a trilha não vira um relógio de 5 minutos.
+    # Sair de todos os grupos (perfil nulo) também não tira o último superusuário.
     assert _aplicar(sessao_restrita, alvo, None) is False
+    assert _codigo(sessao_restrita, alvo) == "superusuario"
     retido = _retido(sessao_restrita, alvo)
     assert len(retido) == 1
 
