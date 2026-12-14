@@ -113,8 +113,8 @@ classificação; na triagem, conta como "não" (ver `PENDENCIAS.md`); na ficha,
 fica registrado como resposta.
 
 **Fila de classificação**:
-Os ativos ativos sem natureza ou sem modelo de gestão. A Peers investiga e
-conclui a classificação. Ativo na fila não pode receber selo.
+Os ativos ativos sem natureza ou sem modelo de gestão. Quem edita o ativo
+confirma e conclui a classificação. Ativo na fila não pode receber selo.
 _Evite_: backlog, pendentes
 
 **Reclassificação**:
@@ -161,7 +161,7 @@ _Evite_: automático, inferido, sugestão de IA
 De onde veio um valor: `declarada` (uma pessoa respondeu), `confirmada` (uma
 pessoa confirmou a proposta), `padrao` (valor da carga, nunca respondido),
 `alterada` (corrigida depois), `derivada` (ver Derivado), `proposta` (proposta
-da Peers à espera de confirmação).
+do portal à espera de confirmação).
 
 **Completude**:
 O percentual da ficha preenchido: campos da Camada 1 (proposta conta meio) mais

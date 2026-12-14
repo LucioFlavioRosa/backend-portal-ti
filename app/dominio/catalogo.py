@@ -11,7 +11,7 @@ from app.dominio.erros import RegraViolada
 from app.dominio.nome_do_ativo import nome_normalizado
 
 JANELA_DO_PROXIMO = timedelta(days=365)
-FONTE_DA_PROPOSTA = "Proposta Peers"
+FONTE_DA_PROPOSTA = "Proposta"
 SEM_SUPORTE = frozenset({"sem", "estendido"})
 _GRAVIDADE = {"suportado": 0, "desconhecida": 1, "proximo": 2, "estendido": 3, "sem": 4}
 _GRAVIDADE_DO_RADAR = {"adotar": 0, "manter": 1, "evitar": 2, "proibido": 3}

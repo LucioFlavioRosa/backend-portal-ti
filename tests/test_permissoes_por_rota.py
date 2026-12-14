@@ -99,6 +99,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/acessos/do-diretorio"): "administra_acessos",
     # O organograma do Tech for Business, editado na página (etapa 12).
     ("PUT", "/api/organizacao/lider"): "administra_dicionarios",
+    # O líder único da torre, uma pessoa do cadastro (CA-284).
+    ("PUT", "/api/organizacao/torres/{id}/lider"): "administra_dicionarios",
     ("POST", "/api/organizacao/business-partners"): "administra_dicionarios",
     **{
         (metodo, f"/api/organizacao/{caixa}/{{id}}{sufixo}"): "administra_dicionarios"
@@ -108,6 +110,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/registro/identificacao"): REGISTRA,
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,
+    ("GET", "/api/registro/limites"): REGISTRA,
     ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",
     ("GET", "/api/ativos/{id}"): "le_inventario",

@@ -142,7 +142,7 @@ def exigir_o_que_o_registro_pergunta(sessao: Session, dados: RegistroDeAtivo) ->
             fornecedor=dados.respostas_do_registro.get("fornecedor"),
             torre_id=torre,
             lider_da_torre_id=dados.lider_da_torre_id,
-            torre_tem_lider=_existe(sessao, LiderDaTorre.torre_id == torre),
+            torre_tem_lider=_existe(sessao, (LiderDaTorre.torre_id == torre) & LiderDaTorre.ativo),
             n2_id=dados.n2_id,
             torre_tem_n2=_existe(sessao, N2.torre_id == torre),
             owner=bool(dados.owner_id or dados.owner_informado),

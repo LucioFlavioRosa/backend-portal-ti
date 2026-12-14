@@ -95,7 +95,7 @@ def test_tecnologia_ja_sem_suporte_ao_aprovar_nao_derruba():
     "ajuste,frase",
     [
         ({"situacao": "desativado"}, "Bloqueado: sistema descontinuado"),
-        ({"na_fila": True}, "Bloqueado: classificação na fila da Peers"),
+        ({"na_fila": True}, "Bloqueado: ativo na fila de classificação"),
         ({"divergencias_abertas": 1}, "Bloqueado: divergências abertas"),
     ],
 )

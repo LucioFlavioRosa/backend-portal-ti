@@ -83,6 +83,80 @@ def resposta_de_entrada_invalida(detalhe: str, campo: str | None) -> JSONRespons
     )
 
 
+FRASE_DO_EMAIL = "Confira o e-mail: use o formato nome@empresa.com."
+_FRASE_PADRAO = "Confira o campo {rotulo}."
+#: A frase de cada tipo de erro do Pydantic; as chaves entre chaves vêm do `ctx` do erro.
+_FRASE_DO_TIPO = {
+    "missing": "Preencha o campo {rotulo}.",
+    "string_too_short": "Confira o campo {rotulo}: use pelo menos {min_length} caracteres.",
+    "string_too_long": "Confira o campo {rotulo}: use no máximo {max_length} caracteres.",
+}
+#: O campo que não se diz palavra por palavra.
+_ROTULO_DO_CAMPO = {"bp_n2": "BP", "bp": "BP", "n2": "N2", "cmdb_codigo": "código do CMDB"}
+#: A grafia das palavras dos nomes de campo, que o código escreve sem acento.
+_ACENTO = dict(
+    par.split(":")
+    for par in (
+        "area:área ate:até atualizacao:atualização codigo:código classificacao:classificação "
+        "critico:crítico criticos:críticos dependencia:dependência dependencias:dependências "
+        "descricao:descrição direcao:direção divergencia:divergência documentacao:documentação "
+        "evidencia:evidência evidencias:evidências excecao:exceção exibicao:exibição "
+        "extensao:extensão familia:família funcao:função funcoes:funções frequencia:frequência "
+        "gestao:gestão inicio:início instancia:instância ja:já lider:líder ligacao:ligação "
+        "ligacoes:ligações maximo:máximo media:média nao:não negocio:negócio nivel:nível "
+        "numero:número observacao:observação opcao:opção opcoes:opções padrao:padrão "
+        "pagina:página periodo:período permissoes:permissões posicao:posição propria:própria "
+        "reclassificacao:reclassificação referencia:referência rejeicao:rejeição "
+        "responsaveis:responsáveis responsavel:responsável rotulo:rótulo servicos:serviços "
+        "situacao:situação substituido:substituído tecnico:técnico titulo:título "
+        "tolerancia:tolerância ultima:última ultimo:último usuario:usuário versao:versão"
+    ).split()
+)
+
+
+def rotulo_do_campo(campo: str) -> str:
+    """Diz o nome de gente de um campo da API (rótulo, legenda, nome do campo com acento).
+
+    Args:
+        campo: o nome na API, sem acento (`responsavel_tecnico_id`, `bp_n2_id`).
+    Returns:
+        O nome com acento e sem o `_id` (`responsável técnico`, `BP`).
+    """
+    base = campo.removesuffix("_id")
+    if base in _ROTULO_DO_CAMPO:
+        return _ROTULO_DO_CAMPO[base]
+    return " ".join(_ACENTO.get(p, p) for p in base.split("_"))
+
+
+def frase_da_validacao(erro: dict) -> str:
+    """Diz qual campo a validação recusou e o que fazer (422, entrada inválida, mensagem).
+
+    Sem termo técnico: o campo sai pelo nome de gente (`rotulo_do_campo`), e o erro que o
+    validador do esquema levanta, escrito para gente, vale como está. Faltando no `ctx` o
+    limite que a frase cita, sai a frase geral do campo.
+
+    Args:
+        erro: o primeiro item de `RequestValidationError.errors()`.
+    Returns:
+        A frase em português para o `detalhe`.
+    """
+    nomes = [p for p in erro.get("loc", ()) if isinstance(p, str)]
+    nomes = [p for p in nomes if p not in ("body", "query", "path")]
+    if not nomes:
+        return "Confira os dados enviados."
+    campo = nomes[-1]
+    if campo == "email" or campo.endswith("_email"):
+        return FRASE_DO_EMAIL
+    ctx = erro.get("ctx") or {}
+    if erro.get("type") == "value_error" and isinstance(ctx.get("error"), ValueError):
+        return str(ctx["error"])
+    rotulo = f"“{rotulo_do_campo(campo)}”"
+    try:
+        return _FRASE_DO_TIPO.get(erro.get("type", ""), _FRASE_PADRAO).format(rotulo=rotulo, **ctx)
+    except (KeyError, IndexError):
+        return _FRASE_PADRAO.format(rotulo=rotulo)
+
+
 def _texto_http(erro: StarletteHTTPException) -> str:
     """Frase de quem levantou, ou uma padrão: o `Not Found` do framework não é para gente."""
     if erro.status_code == 404:
@@ -175,7 +249,11 @@ def registrar_tratadores(app: FastAPI) -> None:
         )
         return JSONResponse(
             status_code=status,
-            content={"detalhe": publica, "referencia": referencia},
+            content={
+                **(erro.dados if isinstance(erro, Conflito) else {}),
+                "detalhe": publica,
+                "referencia": referencia,
+            },
         )
 
     app.add_exception_handler(ErroDeDominio, tratar)
@@ -226,7 +304,7 @@ def registrar_tratadores(app: FastAPI) -> None:
             # O `loc` do JSON malformado é a posição do erro no texto, não um campo.
             return resposta_de_entrada_invalida(JSON_INVALIDO, None)
         caminho = [str(p) for p in primeiro.get("loc", ()) if p not in ("body", "query", "path")]
-        return resposta_de_entrada_invalida("Confira os dados enviados.", ".".join(caminho) or None)
+        return resposta_de_entrada_invalida(frase_da_validacao(primeiro), ".".join(caminho) or None)
 
     app.add_exception_handler(RequestValidationError, tratar_validacao)
 

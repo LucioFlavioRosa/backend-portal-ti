@@ -5,10 +5,10 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func, select
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from app.banco import tabelas_acesso  # noqa: F401  # as chaves para `usuario` precisam dela
 from app.banco.sessao import Tabela
@@ -49,9 +49,11 @@ class N2(_Editavel, Tabela):
 
 
 class LiderDaTorre(_Editavel, Tabela):
-    """Guarda um líder da torre (gestor, responsável, liderança): a torre pode ter mais de um.
+    """Guarda o líder da torre, uma pessoa do cadastro (gestor, responsável, liderança).
 
-    O ativo escolhe o dele em `ativo.lider_da_torre_id`.
+    O ativo escolhe o dele em `ativo.lider_da_torre_id`. O líder substituído fica com
+    `ativo` falso, para o histórico dos ativos dizer o nome de antes. `nome_atual` é o
+    nome da pessoa; sem pessoa (nome ambíguo na 0051), o `nome` gravado.
     """
 
     __tablename__ = "lider_da_torre"
@@ -62,6 +64,10 @@ class LiderDaTorre(_Editavel, Tabela):
     torre_id: Mapped[str] = mapped_column(Text, ForeignKey("torre.id"))
     nome: Mapped[str] = mapped_column(Text)
     ordem: Mapped[int] = mapped_column(Integer, default=0)
+    pessoa_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("pessoa.id")
+    )
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class LiderDaTi(_Editavel, Tabela):
@@ -95,3 +101,15 @@ class Pessoa(_Editavel, Tabela):
     usuario_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("usuario.id"), unique=True
     )
+
+
+#: O nome mostrado do líder: o da pessoa, que renomear a pessoa atualiza.
+LiderDaTorre.nome_atual = column_property(
+    func.coalesce(
+        select(Pessoa.nome)
+        .where(Pessoa.id == LiderDaTorre.pessoa_id)
+        .correlate_except(Pessoa)
+        .scalar_subquery(),
+        LiderDaTorre.nome,
+    )
+)

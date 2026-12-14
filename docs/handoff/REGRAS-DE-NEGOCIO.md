@@ -64,7 +64,7 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
 | Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
 | Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
-| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre → 422. Torre sem líder cadastrado não pede (P101) | "Escolha o líder da torre." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
 | Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
 | BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
@@ -865,7 +865,7 @@ A ordem de gravidade é: sem > estendido > proximo > desconhecida > suportado.
 `adotar`, `manter`, `evitar`, `proibido`. É definido por `define_radar`, com
 `radar_fonte` (texto: "Arquitetura, comitê de 10/11"). O cadastro recebe uma
 **proposta de radar** calculada [`COMP_MATRIZ`/`COMP_CFG`, ver o protótipo]
-com fonte "Proposta Peers", que alguém confirma.
+com fonte "Proposta", que alguém confirma. A 0049 renomeou o valor antigo.
 
 | Situação de suporte | Proposta |
 |---|---|
@@ -880,7 +880,7 @@ decisão da Arquitetura não muda.
 
 `proibido` bloqueia ligar a tecnologia a um ativo **novo** (registrado depois
 da decisão) sem exceção. **Proposta não bloqueia nem diz que bloqueia**: na ficha, o aviso de
-uma proposta é "<tecnologia> — Proposta da Peers: proibir. A Arquitetura ainda não decidiu;
+uma proposta é "<tecnologia> — Proposta: proibir. A Arquitetura ainda não decidiu;
 nada é bloqueado."; só a decisão da Arquitetura mostra o que de fato acontece ("ativo
 registrado depois da decisão não pode usá-la sem exceção").
 
@@ -913,7 +913,7 @@ quando:
 | Bloqueio | Mensagem |
 |---|---|
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
-| na fila | "Bloqueado: classificação na fila da Peers" |
+| na fila | "Bloqueado: ativo na fila de classificação" |
 | divergência aberta | "Bloqueado: divergências abertas" |
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 
@@ -1087,7 +1087,7 @@ gente:
   arquivado sem aplicar…");
 - "Divergência resolvida com justificativa".
 
-A tela da ficha mostra os dois, do mais novo para o mais antigo.
+A tela da ficha mostra os dois, do mais novo para o mais antigo. Na mudança de um campo que guarda id (torre, N2, BP, líder da torre, Owner e responsáveis), o histórico traz também o nome de antes e o de depois, e a tela mostra "<Campo>: <antes> → <depois>" (CA-288).
 
 ## 15. Varreduras na plataforma
 

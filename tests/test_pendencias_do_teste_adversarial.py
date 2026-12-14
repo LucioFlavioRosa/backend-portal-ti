@@ -190,8 +190,9 @@ def test_p85_busca_do_inventario_depende_da_ordem_e_a_de_pessoas_nao(cliente, se
     assert achou("/api/pessoas", f"delta{marca} gama{marca}")
 
 
-def test_p86_justificativa_da_reclassificacao_fica_fora_do_historico(cliente, sessao):
-    assert ler_ficha.JUSTIFICATIVA_NO_HISTORICO is False
+def test_p86_f60_a_justificativa_da_reclassificacao_vai_para_o_historico(cliente, sessao):
+    # REGRAS §10: a justificativa é opcional; escrita, vai para o histórico.
+    assert ler_ficha.JUSTIFICATIVA_NO_HISTORICO is True
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf, triagem=["nao_sei"] * 4)
     justificativa = f"Motivo {apoio.sufixo()}"
@@ -212,7 +213,7 @@ def test_p86_justificativa_da_reclassificacao_fica_fora_do_historico(cliente, se
     historico = cliente.get(f"/api/ativos/{ficha['id']}/historico").json()
     reclassificacao = [i for i in historico if i["tipo"] == "reclassificacao_feita"]
     assert reclassificacao
-    assert justificativa not in reclassificacao[0]["texto"]
+    assert reclassificacao[0]["texto"].endswith(f"Justificativa: {justificativa}")
 
 
 def test_p87_nao_sei_e_nada_para_junto_dividem_a_resposta_da_d3(cliente, sessao):

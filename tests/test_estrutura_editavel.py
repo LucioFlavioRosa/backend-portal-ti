@@ -287,6 +287,7 @@ def test_a_estrutura_mudada_por_outra_replica_aparece_no_pedido_seguinte(cliente
         ("put", f"/api/organizacao/lideres/{uuid4()}", {"nome": "Alguém", "versao": 1}),
         ("post", f"/api/organizacao/lideres/{uuid4()}/mover", {"direcao": "anterior"}),
         ("delete", f"/api/organizacao/lideres/{uuid4()}", None),
+        ("put", "/api/organizacao/torres/qualquer/lider", {"pessoa_id": None, "versao": 1}),
     ],
 )
 def test_quem_nao_administra_a_organizacao_nao_edita_a_estrutura(

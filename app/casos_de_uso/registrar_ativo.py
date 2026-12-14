@@ -78,6 +78,7 @@ from app.dominio.politica import e_superusuario, tem_perfil_de_owner
 from app.dominio.profundidade import profundidade_da_triagem
 from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
+    AtivoExistente,
     AvisosDaIdentificacao,
     DuplicadoParecido,
     Ficha,
@@ -127,12 +128,53 @@ def nome_em_uso(sessao: Session, nome: str) -> str | None:
     Returns:
         A frase da recusa, que diferencia o ativo descontinuado; nulo se o nome está livre.
     """
-    situacao = sessao.scalar(
-        select(Ativo.situacao).where(Ativo.nome_normalizado == nome_normalizado(nome))
-    )
-    if situacao is None:
+    ocupado = _nome_ocupado(sessao, nome)
+    return ocupado[0] if ocupado else None
+
+
+def _nome_ocupado(sessao: Session, nome: str) -> tuple[str, AtivoExistente] | None:
+    """Diz a frase da recusa e o ativo que já tem o nome (duplicado, nome repetido)."""
+    existente = _ativo_com_o_nome(sessao, nome)
+    if existente is None:
         return None
-    return JA_EXISTE_DESCONTINUADO if situacao == SITUACAO_FINAL else JA_EXISTE
+    frase = JA_EXISTE_DESCONTINUADO if existente.situacao == SITUACAO_FINAL else JA_EXISTE
+    return frase, AtivoExistente(id=existente.id, nome=existente.nome)
+
+
+def _ativo_com_o_nome(sessao: Session, nome: str):  # noqa: ANN202
+    """Acha o ativo que já usa o nome, sem diferença de grafia (id, nome e situação)."""
+    return sessao.execute(
+        select(Ativo.id, Ativo.nome, Ativo.situacao).where(
+            Ativo.nome_normalizado == nome_normalizado(nome)
+        )
+    ).first()
+
+
+def recusar_nome_em_uso(sessao: Session, nome: str) -> None:
+    """Recusa o nome que já é de outro ativo, dizendo qual (duplicado, nome repetido, 409).
+
+    Raises:
+        Conflito: com `ativo_existente {id, nome}` junto da frase, para a tela ligar à ficha.
+    """
+    ocupado = _nome_ocupado(sessao, nome)
+    if ocupado is not None:
+        raise _conflito_do_nome(*ocupado)
+
+
+def _inserir_o_ativo(sessao: Session, ativo: Ativo) -> None:
+    """Grava o ativo novo; a colisão do nome diz qual ativo já o tem (409, duplicado)."""
+    try:
+        inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    except Conflito as colisao:
+        # Outro pedido gravou o mesmo nome depois da conferência.
+        ocupado = _nome_ocupado(sessao, ativo.nome)
+        if ocupado is None:
+            raise
+        raise _conflito_do_nome(*ocupado) from colisao
+
+
+def _conflito_do_nome(frase: str, existente: AtivoExistente) -> Conflito:
+    return Conflito(frase, dados={"ativo_existente": existente.model_dump(mode="json")})
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
@@ -582,8 +624,7 @@ def registrar[T](
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
-    if frase := nome_em_uso(sessao, nome):
-        raise Conflito(frase)
+    recusar_nome_em_uso(sessao, nome)
     if _parece_tecnologia(sessao, nome) and not dados.instancia_propria:
         raise RegraViolada(PARECE_TECNOLOGIA)
 
@@ -655,7 +696,7 @@ def registrar[T](
         versao=1,
         criado_por=autor.id,
     )
-    inserir(sessao, ativo, ao_colidir=JA_EXISTE)
+    _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
     onde_roda = (
         sorted(hospedagens)
