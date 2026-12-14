@@ -93,6 +93,33 @@ Sem o passo 3, as telas dizem que o grupo não está configurado e o resto funci
 passo 2, dizem que não foi possível ler o grupo (a Graph responde 403, que vai para o log).
 `DIRETORIO_MOCK=true` (membros fictícios, só local) impede a subida em produção.
 
+## Perfil pelo grupo do Entra (etapa GRP)
+
+Desligado por padrão: o deploy não muda nada até a infraestrutura informar os grupos (A1).
+Para ligar (`PERFIS-E-PERMISSOES.md` §8):
+
+1. **Os grupos**, criados pelo cliente no Entra, e o app emitindo a claim `groups` no
+   `id_token` (`group_membership_claims = ["SecurityGroup"]`).
+2. **As variáveis** do Container App da API, todas identificadores (nenhum segredo):
+
+   | Variável | Valor |
+   |---|---|
+   | `PERFIS_PELO_ENTRA` | `true` |
+   | `ENTRA_GRUPO_SUPERUSUARIO_ID` | *Object ID* do grupo dos superusuários |
+   | `ENTRA_GRUPO_OWNER_ID` | *Object ID* do grupo dos Owners |
+   | `ENTRA_GRUPO_COMUM_ID` | *Object ID* do grupo Comum; sem ela, vale o `ENTRA_GRUPO_ID` |
+   | `DOMINIOS_DE_PARCEIROS` | lista JSON, ex.: `["parceiro.com.br"]`. O cliente informa (D1); vazia, todo externo segue o fluxo manual |
+
+   Com o modo ligado e um dos três grupos faltando, a aplicação recusa subir.
+3. **A permissão da Graph** `GroupMember.Read.All` (de aplicação, com consentimento de
+   administrador; a mesma da seção acima), para a identidade do contêiner reler os grupos a
+   cada 5 minutos e no overage (`POST /users/{oid}/checkMemberGroups`, só com os três ids).
+   Nenhuma outra permissão: quem é convidado sai do token, no login. Sem ela, a releitura
+   falha, vale o último perfil de cada pessoa e o log registra (A2).
+4. **O primeiro superusuário** passa a vir do grupo: `SUPERUSUARIO_INICIAL_EMAIL` deixa de
+   valer com o modo ligado (A4). Para recuperar o acesso, desligue o modo e use a seção
+   "Primeiro superusuário".
+
 ## Ambiente novo
 
 O banco nasce sem dado de negócio. Antes de registrar ativos, o administrador concede os papéis e cadastra áreas, torres, N2 e pessoas: o registro exige ao menos uma área que usa.

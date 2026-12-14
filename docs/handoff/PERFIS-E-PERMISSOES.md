@@ -22,6 +22,9 @@ datas". Fechar essa falha é o principal ganho do back.
 
 ## 2. Perfis: superusuário, Owner e comum (0039, 0047)
 
+Com `PERFIS_PELO_ENTRA=true`, o "Como se chega" de cada perfil é o grupo do Entra (§8); a
+tabela abaixo vale com o modo desligado, que é o padrão.
+
 | Quem | Como se chega | O que faz |
 |---|---|---|
 | **Superusuário** | concedido por outro superusuário; o primeiro vem de `SUPERUSUARIO_INICIAL_EMAIL` | vê e edita tudo: qualquer ativo, perguntas restritas, vocabulários, catálogo, radar, organização, acessos e perfis, importação da varredura; troca o Owner de qualquer ativo |
@@ -124,7 +127,7 @@ caso de uso dá ao corpo do teste; os outros, 403.
 
 ## Quem entra pelo grupo do Entra
 
-Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem perfil, à espera de um superusuário. A regra só preenche o vazio: não troca perfil já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem perfil. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).
+Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem perfil, à espera de um superusuário. A regra só preenche o vazio: não troca perfil já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem perfil. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura). Com `PERFIS_PELO_ENTRA=true`, esta regra dá lugar à do §8.
 
 ## 7. Inventário de Agentes de IA
 
@@ -140,3 +143,41 @@ não ganha permissão nenhuma no portal.
 
 A rota confere a bandeira no servidor; o front só esconde o que a bandeira não deixa. O consumo
 por pessoa não sai em rota nenhuma, nem para o superusuário.
+
+## 8. O perfil vem do grupo do Entra (etapa GRP, P113)
+
+Com `PERFIS_PELO_ENTRA=true` (padrão `false`, A1), **quem manda no perfil é o Entra**. A
+tela de Acessos só mostra o perfil e de qual grupo ele veio.
+
+- **Grupos:** `ENTRA_GRUPO_SUPERUSUARIO_ID`, `ENTRA_GRUPO_OWNER_ID` e
+  `ENTRA_GRUPO_COMUM_ID` (sem este, vale o `ENTRA_GRUPO_ID`). O maior perfil vence:
+  Superusuário > Owner > Comum. Quem não está em nenhum entra no SSO, mas fica sem perfil e
+  é recusado com `negado_sem_papel` (CA-290).
+- **A cada login** o perfil do grupo é aplicado, e não só no primeiro.
+  `SUPERUSUARIO_INICIAL_EMAIL` deixa de valer (A4); com o modo desligado, continua valendo
+  para recuperação.
+- **A cada 5 minutos** (`AUTORIZACAO_CACHE_SEGUNDOS`): quando o cache de autorização vence,
+  o back relê na Graph os grupos da pessoa (`checkMemberGroups`, só com os três ids) e
+  reaplica o perfil. Quem sai do grupo perde o perfil sem novo login, e a troca fica em
+  `usuario_auditoria`, sem autor (CA-291). A releitura só troca ou tira um perfil que
+  existe: quem ficou sem perfil volta pelo login, que sabe pelo token se a pessoa é
+  convidada. Se a Graph cai, vale o último perfil e o caso fica no log (A2, CA-296).
+- **Overage:** token sem `groups` e com `_claim_names.groups` (mais de ~200 grupos): os
+  grupos vêm da Graph; com ela fora, vale o último perfil (CA-296).
+- **Externo:** o de domínio de `DOMINIOS_DE_PARCEIROS` segue o grupo, sem prazo (A5). O de
+  outro domínio segue o fluxo manual: o superusuário concede perfil e prazo pela tela (o
+  único `PUT /api/acessos/{id}` aceito com o modo ligado, além de revogar esse acesso). A
+  lista de domínios vem do cliente (D1); vazia, todo externo é manual (CA-293).
+- **Tela de Acessos:** mudar o perfil é 409 "O perfil vem do grupo do Entra: peça a mudança
+  a quem administra o Entra." (CA-292). Desativar e reativar a conta continuam valendo.
+  `GET /api/acessos` traz `origem_do_perfil` e `grupo_do_perfil`; `GET /api/eu` traz
+  `perfis_pelo_entra`. Marcar os ativos do Owner continua igual.
+- **Último superusuário (A3, CA-295):** o grupo nunca rebaixa o último superusuário ativo.
+  O perfil fica, o log registra, e o Histórico da pessoa na tela de Acessos ganha uma linha
+  `perfil_do_grupo_retido` (uma por episódio).
+- **Escrita:** pela função `aplicar_perfil_do_grupo` (0052, dona `painel_concessao`, só o
+  `painel_app` executa). Não reativa conta desativada nem mexe no externo do fluxo manual.
+- **IA (A6):** `importa_agentes_ia` e `governa_agentes_ia` continuam com o superusuário.
+- **Mudou a decisão da OWN (13/12):** "o Owner é um papel que o superusuário atribui" passa
+  a "o Owner é quem está no grupo Owner do Entra", a pedido do cliente. Ligar o Owner aos
+  ativos continua igual (pela pessoa do mesmo e-mail e pelo `owner_id`).

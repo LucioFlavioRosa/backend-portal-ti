@@ -15,6 +15,9 @@ Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**, q
 lê, no primeiro login. Vale também para quem foi
 pré-cadastrado sem papel; nunca troca um papel já concedido nem reativa conta
 desativada. A data da concessão fica em `papel_concedido_em`, e o login, em `acesso_log`.
+
+Com `PERFIS_PELO_ENTRA` ligado (etapa GRP), o perfil vem dos grupos do Entra a cada login
+(`aplicar_perfil_do_grupo`), e as duas regras acima não agem.
 """
 
 from __future__ import annotations
