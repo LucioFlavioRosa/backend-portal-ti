@@ -53,7 +53,7 @@ class Diretorio(Protocol):
 
 
 class LeitorDeGrupos(Protocol):
-    """O que a etapa GRP pergunta ao Entra sobre uma pessoa (grupos, membro, Graph)."""
+    """O que o perfil pelo grupo pergunta ao Entra sobre uma conta (grupos, membro, Graph)."""
 
     def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]: ...
 
@@ -84,6 +84,7 @@ class DiretorioEntra:
         self._token_vence_em = 0.0
         self._lista: list[Membro] = []
         self._lista_em = 0.0
+        self._membros_por_grupo: dict[str, tuple[float, frozenset[str]]] = {}
         # As rotas rodam em threads: quando a lista vence, quem chega junto espera a
         # primeira leitura em vez de cada um ler o grupo inteiro de novo.
         self._trava = threading.Lock()
@@ -98,39 +99,60 @@ class DiretorioEntra:
             return self._lista
 
     def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]:
-        """Diz em quais dos grupos a pessoa está (checkMemberGroups, membro, perfil pelo grupo).
+        """Diz em quais dos grupos a conta está (membros do grupo, perfil pelo grupo, Graph).
 
-        Pergunta só pelos `candidatos`, e conta subgrupo (transitivo). Sem cache: quem chama
-        relê no prazo do cache de autorização.
+        Lê os membros de cada candidato, com subgrupos, e guarda a lista de cada grupo por
+        `VALIDADE_DA_LISTA`: uma leitura por grupo na janela, nunca uma por pedido. Quem foi
+        apagado do Entra não está em grupo nenhum. Ids comparados sem diferença de caixa.
 
         Args:
-            oid: o `oid` da pessoa no Entra.
+            oid: o `oid` da conta no Entra.
             candidatos: os ids dos grupos dos perfis.
         Returns:
-            Os candidatos de que a pessoa é membro, na ordem dos candidatos.
+            Os candidatos de que a conta é membro, em minúsculas, na ordem dos candidatos.
         Raises:
             DiretorioIndisponivel: a Graph recusou, não respondeu ou respondeu fora do formato.
         """
-        if not candidatos:
-            return ()
-        valor = self._ler_json(
-            f"{self.graph}/users/{quote(oid, safe='')}/checkMemberGroups",
-            "dos grupos da pessoa",
-            corpo={"groupIds": list(candidatos)},
-        ).get("value")
-        if not isinstance(valor, list) or not all(isinstance(g, str) for g in valor):
-            raise DiretorioIndisponivel("Resposta da Graph sem a lista de grupos.")
-        return tuple(g for g in candidatos if g in set(valor))
+        procurado = oid.strip().lower()
+        grupos = [g.strip().lower() for g in candidatos if g and g.strip()]
+        return tuple(g for g in dict.fromkeys(grupos) if procurado in self._membros_do_grupo(g))
+
+    def _membros_do_grupo(self, grupo: str) -> frozenset[str]:
+        """Os `oid` dos membros do grupo, em minúsculas, guardados por `VALIDADE_DA_LISTA`."""
+        with self._trava:
+            guardado = self._membros_por_grupo.get(grupo)
+            if guardado and time.monotonic() - guardado[0] < VALIDADE_DA_LISTA:
+                return guardado[1]
+            oids = frozenset(
+                u["id"].lower()
+                for u in self._transitivos(grupo, "id")
+                if isinstance(u.get("id"), str) and u["id"]
+            )
+            self._membros_por_grupo[grupo] = (time.monotonic(), oids)
+            return oids
 
     def _ler_o_grupo(self) -> list[Membro]:
         if not self.grupo_id:
             raise DiretorioIndisponivel("Grupo do portal não configurado.")
+        achados: dict[str, Membro] = {}
+        for u in self._transitivos(self.grupo_id, "id,displayName,mail,userPrincipalName"):
+            membro = _membro(u)
+            if membro:
+                achados[membro.oid] = membro
+        return sorted(achados.values(), key=lambda m: (m.nome.lower(), m.email.lower()))
+
+    def _transitivos(self, grupo: str, campos: str) -> list[dict]:
+        """Lê os usuários do grupo, com os de subgrupos, página a página (membros, Graph).
+
+        Raises:
+            DiretorioIndisponivel: recusa, página fora da Graph ou formato inesperado.
+        """
         # `transitiveMembers`: quem está num subgrupo também é do grupo.
         url: str | None = (
-            f"{self.graph}/groups/{self.grupo_id}/transitiveMembers/microsoft.graph.user"
-            "?$select=id,displayName,mail,userPrincipalName&$top=999"
+            f"{self.graph}/groups/{quote(grupo, safe='')}/transitiveMembers/microsoft.graph.user"
+            f"?$select={campos}&$top=999"
         )
-        achados: dict[str, Membro] = {}
+        usuarios: list[dict] = []
         visitadas: set[str] = set()
         while url:
             # O token só vai para a Graph: um `nextLink` de outro endereço o levaria embora.
@@ -141,36 +163,23 @@ class DiretorioEntra:
             visitadas.add(url)
             corpo = self._pagina(url)
             for u in corpo["value"]:
-                membro = _membro(u)
-                if membro:
-                    achados[membro.oid] = membro
+                if not isinstance(u, dict):
+                    raise DiretorioIndisponivel("Membro da Graph em formato inesperado.")
+                usuarios.append(u)
             url = corpo.get("@odata.nextLink")
             if url is not None and not isinstance(url, str):
                 raise DiretorioIndisponivel("Próxima página da Graph sem endereço.")
-        return sorted(achados.values(), key=lambda m: (m.nome.lower(), m.email.lower()))
+        return usuarios
 
-    def _ler_json(self, url: str, do_que: str, corpo: dict | None = None) -> dict:
-        """Chama a Graph com o token e devolve o corpo da resposta (leitura, consulta, Graph).
-
-        Args:
-            corpo: com ele, `POST` em JSON (ações como `checkMemberGroups`); sem, `GET`.
-        """
+    def _pagina(self, url: str) -> dict:
         cabecalhos = {"Authorization": f"Bearer {self._token_da_graph()}"}
         try:
-            if corpo is None:
-                resposta = httpx.get(url, headers=cabecalhos, timeout=self.tempo_limite)
-            else:
-                resposta = httpx.post(
-                    url, json=corpo, headers=cabecalhos, timeout=self.tempo_limite
-                )
+            resposta = httpx.get(url, headers=cabecalhos, timeout=self.tempo_limite)
         except httpx.HTTPError as erro:
             raise DiretorioIndisponivel(f"Graph não respondeu: {erro}") from erro
         if resposta.status_code != 200:
-            raise DiretorioIndisponivel(f"Graph recusou a leitura {do_que}: {resposta.status_code}")
-        return _json(resposta)
-
-    def _pagina(self, url: str) -> dict:
-        corpo = self._ler_json(url, "do grupo")
+            raise DiretorioIndisponivel(f"Graph recusou a leitura do grupo: {resposta.status_code}")
+        corpo = _json(resposta)
         if not isinstance(corpo.get("value"), list):
             raise DiretorioIndisponivel("Resposta da Graph sem a lista de membros.")
         return corpo
@@ -219,10 +228,8 @@ def _json(resposta) -> dict:  # noqa: ANN001
     return corpo
 
 
-def _membro(u: object) -> Membro | None:
+def _membro(u: dict) -> Membro | None:
     """Sem e-mail não há como ligar à pessoa nem ao login: fica de fora."""
-    if not isinstance(u, dict):
-        raise DiretorioIndisponivel("Membro da Graph em formato inesperado.")
     oid, nome = u.get("id"), u.get("displayName")
     email = u.get("mail") or u.get("userPrincipalName")
     for valor in (oid, nome, email):
