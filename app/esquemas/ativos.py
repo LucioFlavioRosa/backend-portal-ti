@@ -42,6 +42,13 @@ class AvisosDaIdentificacao(BaseModel):
     parece_tecnologia: list[str]
 
 
+class AtivoExistente(BaseModel):
+    """Diz qual ativo já tem o nome pedido (duplicado, nome repetido, ficha existente)."""
+
+    id: UUID
+    nome: str
+
+
 class IdentificacaoSaida(BaseModel):
     ok: bool
     bloqueio: str | None = None

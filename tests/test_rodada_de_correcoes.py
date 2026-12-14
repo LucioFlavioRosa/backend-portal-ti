@@ -2,6 +2,7 @@
 
 # ruff: noqa: F401, F811
 
+from app.casos_de_uso import registrar_ativo
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
 
@@ -33,3 +34,16 @@ def test_outro_conflito_nao_traz_o_ativo_existente(cliente, sessao):
 
     assert r.status_code == 409
     assert set(r.json()) == {"detalhe", "referencia"}
+
+
+def test_a_colisao_na_gravacao_tambem_diz_qual_ativo_tem_o_nome(cliente, sessao, monkeypatch):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    s = apoio.sufixo()
+    existente = apoio.registrar(cliente, csrf, nome=f"Corrida {s}")
+    # Os dois pedidos passam pela conferência ao mesmo tempo: só o índice único recusa.
+    monkeypatch.setattr(registrar_ativo, "recusar_nome_em_uso", lambda *_: None)
+
+    r = cliente.post("/api/ativos", json=apoio.corpo_do_registro(nome=f"corrida {s}"), headers=csrf)
+
+    assert r.status_code == 409
+    assert r.json()["ativo_existente"] == {"id": existente["id"], "nome": f"Corrida {s}"}
