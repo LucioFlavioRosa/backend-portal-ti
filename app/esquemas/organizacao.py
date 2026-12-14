@@ -6,7 +6,7 @@ import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, StringConstraints
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -115,11 +115,14 @@ class N2Saida(_DoBanco):
 
 
 class LiderDaTorreSaida(_DoBanco):
-    """Devolve um líder da torre na ordem do organograma (líder, gestor, liderança)."""
+    """Devolve o líder da torre em vigor (líder, gestor, liderança), com a pessoa dele."""
 
     id: UUID
     torre_id: str
-    nome: str
+    #: O nome da pessoa; sem pessoa (nome ambíguo na 0051), o nome gravado.
+    nome: str = Field(validation_alias=AliasChoices("nome_atual", "nome"))
+    #: Nula só no líder antigo que a 0051 não ligou: sai no `relatorio_de_lideres`.
+    pessoa_id: UUID | None = None
     ordem: int
     versao: int
 
@@ -127,7 +130,7 @@ class LiderDaTorreSaida(_DoBanco):
 class TorreSaida(_DoBanco):
     id: str
     nome: str
-    #: O nome do líder da torre (o de `lideres`); sem nenhum, o texto antigo (P98).
+    #: O nome do líder da torre (o de `lideres`); nulo sem líder. O texto antigo não volta.
     lider: str | None
     ativo: bool
     ordem: int

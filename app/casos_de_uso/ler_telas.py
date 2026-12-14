@@ -653,7 +653,7 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     if recorte.torre != TODAS_AS_TORRES:
         consulta = select(Torre).where(Torre.id == recorte.torre)
     torres = [
-        montar(t.id, t.nome, nome_do_lider(t, lideres.get(t.id, [])) or "", t.business_partners)
+        montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, [])) or "", t.business_partners)
         for t in sessao.scalars(consulta)
         if (t.ativo or t.id in por_n2 or recorte.torre == t.id)
         # O grupo dos BPs sem nenhum BP some da página.

@@ -369,7 +369,7 @@ def _conferir_dados_do_registro(
     torre = dados.torre_id if "torre_id" in enviados else a.torre_id
     if dados.lider_da_torre_id is not None:
         lider = sessao.get(LiderDaTorre, dados.lider_da_torre_id)
-        if lider is None or lider.torre_id != torre:
+        if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
         bp = sessao.get(N2, dados.bp_n2_id)

@@ -247,7 +247,11 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     um = _lider(cliente, csrf, t.id, "Líder Um")
-    dois = _lider(cliente, csrf, t.id, "Líder Dois")
+    # O segundo é legado: a rota recusa o segundo líder desde o CA-284.
+    segundo = apoio.lider(sessao, t.id, "Líder Dois")
+    segundo.ordem = 2
+    sessao.flush()
+    dois = {"id": str(segundo.id)}
     assert _lideres_da_torre(cliente, t.id) == ["Líder Um", "Líder Dois"]
 
     r = cliente.post(
@@ -274,7 +278,7 @@ def test_ca259_cadastrar_ordenar_renomear_e_retirar_lideres(cliente, sessao):  #
     repetido = cliente.post(
         "/api/organizacao/lideres", json={"torre_id": t.id, "nome": "líder 1"}, headers=csrf
     )
-    assert repetido.status_code == 409
+    assert repetido.status_code == 422  # a torre já tem líder (CA-284)
 
     assert cliente.delete(f"/api/organizacao/lideres/{um['id']}", headers=csrf).status_code == 204
     assert _lideres_da_torre(cliente, t.id) == ["Líder Dois"]
@@ -301,7 +305,7 @@ def test_ca259_torre_com_varios_lideres_exige_a_escolha_e_recusa_o_de_outra(clie
     t = apoio.torre(sessao)
     n2 = apoio.n2(sessao, t.id).id
     _lider(cliente, csrf, t.id, "Primeiro")
-    _lider(cliente, csrf, t.id, "Segundo")
+    apoio.lider(sessao, t.id, "Segundo")  # legado: a rota recusa o segundo (CA-284)
     sem = _registrar(cliente, csrf, torre_id=t.id, n2_id=n2)
     assert sem.status_code == 422 and sem.json()["detalhe"] == falta.FALTA_LIDER
 

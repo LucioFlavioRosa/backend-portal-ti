@@ -631,8 +631,9 @@ def test_torre_inativa_e_vazia_nao_aparece(cliente, csrf, sessao):
 
 def test_titulo_da_torre_e_o_lider_e_nao_repete_o_nome(cliente, csrf, sessao):
     t = apoio.torre(sessao)
-    t.lider = "Liderança Um"
-    sessao.flush()
+    # O texto antigo não aparece mais: o líder é o de `lider_da_torre` (CA-284).
+    t.lider = "Texto antigo"
+    apoio.lider(sessao, t.id, "Liderança Um")
     arvore = cliente.get("/api/tech-for-business", params={"torre": t.id}).json()["arvore"]
     [torre] = arvore["torres"]
     assert (torre["titulo"], torre["lider"], torre["torre"]) == ("", "Liderança Um", t.nome)

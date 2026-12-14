@@ -214,7 +214,8 @@ def dados_do_registro_na_completude(
 def _torre_tem_lider(sessao: Session, torre_id: str | None) -> bool:
     if torre_id is None:
         return False
-    return bool(sessao.scalar(select(exists().where(LiderDaTorre.torre_id == torre_id))))
+    em_vigor = exists().where(LiderDaTorre.torre_id == torre_id, LiderDaTorre.ativo)
+    return bool(sessao.scalar(select(em_vigor)))
 
 
 def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
@@ -226,7 +227,7 @@ def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
         "familia": a.familia,
         "natureza_declarada": a.natureza_declarada,
         "lider_da_torre_id": a.lider_da_torre_id,
-        "lider_da_torre_nome": lider.nome if lider else None,
+        "lider_da_torre_nome": lider.nome_atual if lider else None,
         "owner_id": a.owner_id,
         "owner_nome": owner.nome if owner else None,
         "bp_n2_id": a.bp_n2_id,
@@ -906,7 +907,9 @@ def _dar_nome_aos_ids(
     nomes: dict[tuple[type, str], str] = {}
     for tabela, ids in por_tabela.items():
         chaves = [UUID(i) for i in ids] if tabela in (Pessoa, LiderDaTorre) else list(ids)
-        for id, nome in sessao.execute(select(tabela.id, tabela.nome).where(tabela.id.in_(chaves))):
+        nome_mostrado = LiderDaTorre.nome_atual if tabela is LiderDaTorre else tabela.nome
+        consulta = select(tabela.id, nome_mostrado).where(tabela.id.in_(chaves))
+        for id, nome in sessao.execute(consulta):
             nomes[(tabela, str(id))] = nome
     for tabela, item in de_id:
         item.valor_anterior_nome = nomes.get((tabela, item.valor_anterior or ""))

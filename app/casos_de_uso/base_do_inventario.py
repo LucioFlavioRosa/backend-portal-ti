@@ -153,7 +153,9 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             )
         ).all()
     )
-    torres_com_lider = set(sessao.scalars(select(LiderDaTorre.torre_id).distinct()))
+    torres_com_lider = set(
+        sessao.scalars(select(LiderDaTorre.torre_id).where(LiderDaTorre.ativo).distinct())
+    )
 
     excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))
     for ativo_id, tecnologia_id, ate in sessao.execute(
