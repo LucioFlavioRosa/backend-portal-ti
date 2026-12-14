@@ -62,6 +62,18 @@ class Configuracao(BaseSettings):
     #: administrador do banco grava. Também recupera o acesso se todos se perderem.
     superusuario_inicial_email: str | None = None
 
+    #: Etapa GRP (`PERFIS-E-PERMISSOES.md` §8): o perfil vem dos grupos do Entra, a cada
+    #: login e a cada releitura (`AUTORIZACAO_CACHE_SEGUNDOS`), e a tela de Acessos só mostra.
+    #: Desligado, tudo como antes. Ligado, `SUPERUSUARIO_INICIAL_EMAIL` deixa de valer (A4).
+    perfis_pelo_entra: bool = False
+    #: Os grupos de cada perfil: identificadores, não segredos. Sem o do Comum, vale o
+    #: `ENTRA_GRUPO_ID`.
+    entra_grupo_superusuario_id: str | None = None
+    entra_grupo_owner_id: str | None = None
+    entra_grupo_comum_id: str | None = None
+    #: Domínios de e-mail cujo externo segue o grupo. Vazio (D1): todo externo é manual.
+    dominios_de_parceiros: list[str] = []
+
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"
 
@@ -136,6 +148,11 @@ class Configuracao(BaseSettings):
     inventario_ia_dias_desatualizado: int = 30
     inventario_ia_consumo_alto: Decimal = Decimal("5000")
     inventario_ia_dias_parado: int = 90
+
+    @property
+    def grupo_do_comum(self) -> str | None:
+        """O grupo do perfil Comum: o próprio, ou o grupo do portal (`ENTRA_GRUPO_ID`)."""
+        return self.entra_grupo_comum_id or self.entra_grupo_id
 
     @property
     def blob_ligado(self) -> bool:

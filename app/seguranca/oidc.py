@@ -85,6 +85,18 @@ class Identidade:
     #: A claim `groups` (o app registra "groups" no token) e se é convidado B2B.
     grupos: tuple[str, ...] = ()
     externo: bool = False
+    #: O token não trouxe `groups` porque a pessoa está em grupos demais (overage): os
+    #: grupos têm de vir da Graph.
+    grupos_em_excesso: bool = False
+
+
+def grupos_em_excesso(claims: dict) -> bool:
+    """Diz se o token trocou `groups` por `_claim_names` (overage, grupos demais, Graph).
+
+    Acima de cerca de 200 grupos, o Entra tira a lista do token e aponta para a Graph.
+    """
+    nomes = claims.get("_claim_names")
+    return "groups" not in claims and isinstance(nomes, dict) and "groups" in nomes
 
 
 def grupos_e_externo(claims: dict) -> tuple[tuple[str, ...], bool]:
@@ -276,4 +288,5 @@ class ClienteEntraId:
             nome=str(claims.get("name") or email),
             grupos=grupos,
             externo=externo,
+            grupos_em_excesso=grupos_em_excesso(claims),
         )

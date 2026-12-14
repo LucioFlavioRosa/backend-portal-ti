@@ -34,9 +34,11 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.banco.tabelas_organizacao import Pessoa
+from app.casos_de_uso import aplicar_perfil_do_grupo
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
 from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
+from app.dominio.perfil_pelo_grupo import PerfilDoGrupo
 
 #: De quanto em quanto tempo `ultimo_acesso_em` é atualizado.
 #:
@@ -64,6 +66,7 @@ def provisionar(
     membro_do_grupo: bool = False,
     externo: bool = False,
     superusuario_inicial_email: str | None = None,
+    perfil_do_grupo: PerfilDoGrupo | None = None,
 ) -> UsuarioAtual:
     """Encontra o usuário pelo `oid` do diretório, ou o cria.
 
@@ -73,6 +76,9 @@ def provisionar(
     `papel_inicial` só age na **criação**, e existe para o provedor mock de
     desenvolvimento — sem ele, subir o ambiente local daria uma tela vazia. No
     SSO real ele fica nulo e a concessão é um ato explícito de alguém.
+
+    `perfil_do_grupo` vem com `PERFIS_PELO_ENTRA` ligado: o grupo decide o perfil a cada
+    login, e `membro_do_grupo` e `superusuario_inicial_email` não agem.
     """
     registro = sessao.scalar(
         select(Usuario).where(Usuario.entra_object_id == entra_object_id)
@@ -123,6 +129,28 @@ def provisionar(
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
 
+    if perfil_do_grupo is not None:
+        # Modo ligado (etapa GRP): o grupo decide a cada login, e o superusuário inicial
+        # deixa de valer, porque ele vem do grupo (A4).
+        aplicar_perfil_do_grupo.aplicar(sessao, registro, perfil_do_grupo)
+    else:
+        _conceder_pelo_modo_antigo(
+            sessao, registro, membro_do_grupo, externo, superusuario_inicial_email
+        )
+
+    _ligar_a_pessoa(sessao, registro)
+    _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao, registro)
+    return _montar(sessao, registro)
+
+
+def _conceder_pelo_modo_antigo(
+    sessao: Session,
+    registro: Usuario,
+    membro_do_grupo: bool,
+    externo: bool,
+    superusuario_inicial_email: str | None,
+) -> None:
+    """Comum ao membro do grupo e o superusuário inicial, com o perfil pelo grupo desligado."""
     # Comum para quem é do grupo e não é de fora: só para quem nunca teve papel concedido.
     # Quem teve o papel revogado continua sem ele. Pela função do banco: `painel_app` não
     # altera `papel_id` (migrations 0003, 0036 e 0039).
@@ -136,10 +164,6 @@ def provisionar(
             "select promover_superusuario_inicial(:alvo, :email)",
             email=superusuario_inicial_email,
         )
-
-    _ligar_a_pessoa(sessao, registro)
-    _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao, registro)
-    return _montar(sessao, registro)
 
 
 def _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao: Session, registro: Usuario) -> None:

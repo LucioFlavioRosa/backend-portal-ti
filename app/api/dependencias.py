@@ -16,13 +16,14 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.sessao import SessaoDoPedido
-from app.casos_de_uso import registrar_ativo
+from app.casos_de_uso import aplicar_perfil_do_grupo, registrar_ativo
 from app.casos_de_uso.provisionar_usuario import carregar, provisionar
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import NaoAutorizado, SessaoAusente
 from app.dominio.identidade import Perfil, UsuarioAtual
 from app.seguranca import sessao_assinada
 from app.seguranca.cache_de_autorizacao import CacheDeAutorizacao, cache_para
+from app.seguranca.diretorio_entra import LeitorDeGrupos, leitor_de_grupos
 from app.seguranca.limite_de_taxa import (
     ExcessoDeRequisicoes,
     RegistroDeBaldes,
@@ -58,14 +59,32 @@ def _exigir_csrf(requisicao: Request, sessao_atual: sessao_assinada.Sessao) -> N
         )
 
 
+def obter_leitor_de_grupos(
+    configuracao: Annotated[Configuracao, Depends(obter_configuracao)],
+) -> LeitorDeGrupos | None:
+    """Devolve a Graph que lê os grupos de uma pessoa, só com o perfil pelo grupo ligado.
+
+    Com `PERFIS_PELO_ENTRA` desligado, nada: nenhuma chamada à Graph. Só monta o cliente;
+    quem chama a Graph é a releitura, quando precisa.
+    """
+    c = configuracao
+    if not (c.perfis_pelo_entra and c.entra_tenant_id and c.entra_client_id):
+        return None
+    return leitor_de_grupos(c.entra_tenant_id, c.entra_client_id, c.entra_autoridade)
+
+
+LeitorDoPedido = Annotated[LeitorDeGrupos | None, Depends(obter_leitor_de_grupos)]
+
+
 def _usuario_provisionado(
     requisicao: Request,
     sessao: SessaoDoPedido,
     configuracao: Annotated[Configuracao, Depends(obter_configuracao)],
+    leitor: LeitorDoPedido,
 ) -> UsuarioAtual:
     """Só identidade. A autorização vem depois, e o limite antes dela."""
     if not configuracao.auth_mock:
-        return _da_sessao(requisicao, sessao, configuracao)
+        return _da_sessao(requisicao, sessao, configuracao, leitor)
 
     perfil = configuracao.auth_mock_perfil
     usuario = provisionar(
@@ -81,8 +100,16 @@ def _usuario_provisionado(
     return usuario
 
 
-def _da_sessao(requisicao: Request, sessao: Session, configuracao: Configuracao) -> UsuarioAtual:
-    """Cookie assinado e usuário do cache ou do banco. O cookie nunca carrega papel."""
+def _da_sessao(
+    requisicao: Request,
+    sessao: Session,
+    configuracao: Configuracao,
+    leitor: LeitorDeGrupos | None,
+) -> UsuarioAtual:
+    """Cookie assinado e usuário do cache ou do banco. O cookie nunca carrega papel.
+
+    Com o perfil pelo grupo ligado, o cache vencido também relê os grupos na Graph.
+    """
     try:
         atual = sessao_assinada.ler(
             requisicao.cookies.get(sessao_assinada.NOME_DO_COOKIE),
@@ -98,6 +125,13 @@ def _da_sessao(requisicao: Request, sessao: Session, configuracao: Configuracao)
     usuario = cache.obter(atual.usuario_id)
 
     if usuario is None:
+        grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
+        if grupos is not None and aplicar_perfil_do_grupo.reler(
+            sessao, atual.usuario_id, grupos, leitor
+        ):
+            # Confirmada já: a troca vale e fica na trilha mesmo que este pedido seja
+            # recusado logo adiante por falta de perfil (o rollback a desfaria).
+            sessao.commit()
         # O marcador vem antes da leitura: se alguém revogar agora, `guardar` recusa.
         marcador = cache.marcador()
         usuario = carregar(sessao, atual.usuario_id)

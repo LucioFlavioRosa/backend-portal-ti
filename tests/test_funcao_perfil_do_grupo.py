@@ -18,7 +18,10 @@ def _aplicar(sessao, alvo, codigo):
 
 def _codigo(sessao, alvo):
     return sessao.execute(
-        text("select p.codigo from usuario u left join papel p on p.id = u.papel_id where u.id = :a"),
+        text(
+            "select p.codigo from usuario u left join papel p on p.id = u.papel_id "
+            "where u.id = :a"
+        ),
         {"a": alvo},
     ).scalar()
 
@@ -31,6 +34,10 @@ def _trilha(sessao, alvo):
         ),
         {"a": alvo},
     ).all()
+
+
+def _retido(sessao, alvo):
+    return [linha for linha in _trilha(sessao, alvo) if linha.campo == "perfil_do_grupo_retido"]
 
 
 def _novo(sessao, **colunas):
@@ -105,12 +112,12 @@ def test_ca295_nunca_rebaixa_o_ultimo_superusuario_ativo(sessao_restrita):
 
     assert _aplicar(sessao_restrita, alvo, "comum") is False
     assert _codigo(sessao_restrita, alvo) == "superusuario"
-    retido = [linha for linha in _trilha(sessao_restrita, alvo) if linha.campo == "perfil_do_grupo_retido"]
+    retido = _retido(sessao_restrita, alvo)
     assert [(r.valor_anterior, r.valor_novo) for r in retido] == [("superusuario", "comum")]
 
     # A segunda releitura não repete a linha: a trilha não vira um relógio de 5 minutos.
     assert _aplicar(sessao_restrita, alvo, None) is False
-    retido = [linha for linha in _trilha(sessao_restrita, alvo) if linha.campo == "perfil_do_grupo_retido"]
+    retido = _retido(sessao_restrita, alvo)
     assert len(retido) == 1
 
 

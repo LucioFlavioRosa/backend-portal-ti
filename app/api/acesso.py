@@ -43,11 +43,12 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.api.dependencias import UsuarioLogado
+from app.api.dependencias import LeitorDoPedido, UsuarioLogado
 from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import (
     administrar_acessos,
+    aplicar_perfil_do_grupo,
     atribuir_ativos_ao_owner,
     encerrar_sessoes,
     registrar_acesso,
@@ -224,6 +225,7 @@ def callback(
     requisicao: Request,
     sessao: Sessao,
     configuracao: Config,
+    leitor: LeitorDoPedido,
     code: Annotated[str | None, Query()] = None,
     state: Annotated[str | None, Query()] = None,
     error: Annotated[str | None, Query()] = None,
@@ -298,6 +300,7 @@ def callback(
             )
             raise _RecusaDoLogin(LOGIN_NAO_CONCLUIDO) from erro
 
+        grupos = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
         try:
             usuario = provisionar(
                 sessao,
@@ -311,6 +314,11 @@ def callback(
                 ),
                 externo=identidade.externo,
                 superusuario_inicial_email=configuracao.superusuario_inicial_email,
+                perfil_do_grupo=(
+                    aplicar_perfil_do_grupo.decidir_no_login(identidade, grupos, leitor)
+                    if grupos is not None
+                    else None
+                ),
             )
         except NaoAutorizado as erro:
             raise _RecusaDoLogin(EMAIL_EM_CONFLITO) from erro
