@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.casos_de_uso.relatorio_de_lideres import relatorio
+from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_conversoes_do_refinamento import conexao  # noqa: F401
 
@@ -114,3 +115,43 @@ def test_ca284_o_relatorio_lista_a_pessoa_sem_email_e_o_nome_ambiguo(conexao):
     assert linhas[f"cria-{s}"].lider == f"Fulana Nova {s}"
     assert linhas[f"cria-{s}"].situacao == "pessoa sem e-mail: complete o e-mail no cadastro"
     assert linhas[f"ambigua-{s}"].situacao.startswith("2 pessoas com este nome")
+
+
+def test_ca284_a_0051_normaliza_como_o_dominio(conexao):
+    s = apoio.sufixo()
+    combinante = _pessoa(conexao, f"Jose\u0301 Combinado {s}")  # o acento é marca à parte
+    _torre(conexao, f"combinante-{s}", f"JOSÉ combinado {s}")
+    _torre(conexao, f"nbsp-{s}", f"Ana\u00a0Sem\u00a0Quebra {s}")
+    _torre(conexao, f"tab-{s}", f"Rui\tCom\tTab {s}")
+
+    conexao.exec_driver_sql(_0051)
+
+    assert _lider(conexao, f"combinante-{s}") == [(f"Jose\u0301 Combinado {s}", combinante)]
+    for torre, nome in ((f"nbsp-{s}", f"Ana Sem Quebra {s}"), (f"tab-{s}", f"Rui Com Tab {s}")):
+        [(mostrado, pessoa)] = _lider(conexao, torre)
+        assert mostrado == nome and pessoa
+    for nome in (f"Ana Sem Quebra {s}", f"Rui Com Tab {s}"):
+        criada = conexao.scalar(text("select count(*) from pessoa where nome = :n"), {"n": nome})
+        assert criada == 1
+    # A mesma regra do domínio: o que a 0051 casou, `nome_normalizado` também casa.
+    assert nome_normalizado(f"Ana\u00a0Sem\u00a0Quebra {s}") == f"ana sem quebra {s}"
+    assert nome_normalizado(f"Jose\u0301 Combinado {s}") == nome_normalizado(f"JOSÉ combinado {s}")
+
+
+def test_ca284_a_torre_com_dois_lideres_fica_com_os_dois(conexao):
+    s = apoio.sufixo()
+    joao = _pessoa(conexao, f"João Lima {s}")
+    _torre(conexao, f"duas-{s}", None)
+    for nome in (f"João Lima {s}", f"Joao Lima {s}", f"Outra Pessoa {s}"):
+        conexao.execute(
+            text("insert into lider_da_torre (torre_id, nome) values (:t, :n)"),
+            {"t": f"duas-{s}", "n": nome},
+        )
+
+    conexao.exec_driver_sql(_0051)
+
+    lideres = _lider(conexao, f"duas-{s}")
+    assert len(lideres) == 3
+    assert [p for _, p in lideres].count(joao) == 2  # as duas linhas da mesma pessoa
+    linhas = [x for x in relatorio(Session(bind=conexao)) if x.torre_id == f"duas-{s}"]
+    assert [x.situacao for x in linhas] == ["torre com 3 líderes: escolha um"]

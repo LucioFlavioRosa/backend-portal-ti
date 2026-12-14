@@ -7,8 +7,9 @@
 -- `ativo`: trocar o líder cria a linha do novo e desliga a do anterior, sem apagá-la: o
 -- histórico dos ativos ainda aponta para ela e precisa dizer o nome de antes.
 --
--- O nome só é único entre os líderes em vigor da torre que não têm pessoa; com pessoa, a
--- pessoa é única. Os direitos de `painel_app` na tabela (0044) já cobrem as colunas novas.
+-- O nome só é único entre os líderes em vigor da torre que não têm pessoa. A mesma pessoa
+-- pode estar em duas linhas em vigor da torre (nomes que só diferem no acento, ligados pela
+-- 0051): a torre fica com dois líderes até alguém escolher um, sem o sistema escolher. Os direitos de `painel_app` na tabela (0044) já cobrem as colunas novas.
 
 alter table lider_da_torre
   add column pessoa_id uuid references pessoa(id),
@@ -17,8 +18,6 @@ alter table lider_da_torre
 drop index lider_da_torre_nome_unico;
 create unique index lider_da_torre_nome_unico_sem_pessoa
   on lider_da_torre (torre_id, lower(nome)) where ativo and pessoa_id is null;
-create unique index lider_da_torre_pessoa_unica
-  on lider_da_torre (torre_id, pessoa_id) where ativo and pessoa_id is not null;
 create index lider_da_torre_pessoa on lider_da_torre (pessoa_id);
 
 comment on column lider_da_torre.pessoa_id is 'A pessoa que é o líder; o nome mostrado é o dela.';

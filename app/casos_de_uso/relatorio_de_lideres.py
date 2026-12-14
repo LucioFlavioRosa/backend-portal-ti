@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.banco.tabelas_organizacao import LiderDaTorre, Pessoa, Torre
 from app.dominio.nome_do_ativo import nome_normalizado
 
-SEM_PESSOA = "sem pessoa no cadastro: cadastre a pessoa e use a troca de líder"
+SEM_PESSOA = "sem pessoa ligada: escolha a pessoa na troca de líder"
 SEM_EMAIL = "pessoa sem e-mail: complete o e-mail no cadastro"
 
 
@@ -26,10 +26,11 @@ class LinhaDoRelatorio:
 
 
 def relatorio(sessao: Session) -> list[LinhaDoRelatorio]:
-    """Lista os líderes da torre a conferir (pessoa sem e-mail, nome ambíguo, sem pessoa).
+    """Lista os líderes da torre a conferir (vários na torre, sem e-mail, ambíguo, sem pessoa).
 
-    O líder sem pessoa casa com o cadastro pelo nome normalizado (`nome_normalizado`, a regra
-    que a 0051 repete em SQL). Só entram os líderes em vigor; o com pessoa de e-mail, não.
+    A torre com mais de um líder em vigor sai numa linha só, com os nomes unidos: o sistema
+    não escolhe, e a escolha vem antes de conferir cada um. O líder sem pessoa casa com o
+    cadastro pelo nome normalizado (`nome_normalizado`, a regra que a 0051 repete em SQL).
 
     Returns:
         As linhas por torre e líder, na ordem do nome da torre.
@@ -40,10 +41,20 @@ def relatorio(sessao: Session) -> list[LinhaDoRelatorio]:
         .join(LiderDaTorre, LiderDaTorre.torre_id == Torre.id)
         .outerjoin(Pessoa, Pessoa.id == LiderDaTorre.pessoa_id)
         .where(~Torre.business_partners, LiderDaTorre.ativo)
-        .order_by(Torre.nome, LiderDaTorre.ordem)
+        .order_by(Torre.nome, LiderDaTorre.ordem, LiderDaTorre.nome)
     )
+    por_torre: dict[str, list] = defaultdict(list)
+    for linha in sessao.execute(consulta):
+        por_torre[linha.id].append(linha)
     linhas: list[LinhaDoRelatorio] = []
-    for torre_id, torre, lider, pessoa_id, email in sessao.execute(consulta):
+    for torre_id, lideres in por_torre.items():
+        torre = lideres[0].nome
+        if len(lideres) > 1:
+            nomes = " · ".join(x.nome_atual for x in lideres)
+            situacao = f"torre com {len(lideres)} líderes: escolha um"
+            linhas.append(LinhaDoRelatorio(torre_id, torre, nomes, situacao))
+            continue
+        [(_, _, lider, pessoa_id, email)] = lideres
         if pessoa_id is not None:
             situacao = None if email else SEM_EMAIL
         elif (n := quantas[nome_normalizado(lider)]) > 1:
