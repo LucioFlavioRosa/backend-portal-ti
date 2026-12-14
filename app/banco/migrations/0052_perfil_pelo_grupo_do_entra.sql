@@ -31,7 +31,8 @@ declare
 begin
   select p.id, p.administra_acessos into id_novo, novo_administra
     from papel p where p.codigo = aplicar_perfil_do_grupo.codigo and p.ativo;
-  if codigo is not null and id_novo is null then
+  -- Código pedido sem perfil ativo achado (com código nulo, os dois são nulos e passa).
+  if (id_novo is null) <> (codigo is null) then
     raise exception 'Perfil desconhecido ou inativo: %', codigo;
   end if;
 
