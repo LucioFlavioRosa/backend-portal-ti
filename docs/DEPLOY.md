@@ -108,16 +108,24 @@ Para ligar (`PERFIS-E-PERMISSOES.md` §8):
    | `ENTRA_GRUPO_SUPERUSUARIO_ID` | *Object ID* do grupo dos superusuários |
    | `ENTRA_GRUPO_OWNER_ID` | *Object ID* do grupo dos Owners |
    | `ENTRA_GRUPO_COMUM_ID` | *Object ID* do grupo Comum; sem ela, vale o `ENTRA_GRUPO_ID` |
-   | `DOMINIOS_DE_PARCEIROS` | lista JSON, ex.: `["parceiro.com.br"]`. O cliente informa (D1); vazia, todo externo segue o fluxo manual |
+   | `DOMINIOS_DE_PARCEIROS` | lista JSON, ex.: `["parceiro.com.br"]`. O cliente informa; vazia, todo externo segue o fluxo manual |
 
-   Com o modo ligado e um dos três grupos faltando, a aplicação recusa subir.
+   Com o modo ligado, a aplicação recusa subir se faltar um dos três grupos, o
+   `ENTRA_TENANT_ID` ou o `ENTRA_CLIENT_ID` (sem eles a Graph não é lida), ou se dois perfis
+   apontarem para o mesmo grupo. `AUTORIZACAO_CACHE_SEGUNDOS` passa a valer no máximo 300.
 3. **A permissão da Graph** `GroupMember.Read.All` (de aplicação, com consentimento de
-   administrador; a mesma da seção acima), para a identidade do contêiner reler os grupos a
-   cada 5 minutos e no overage (`POST /users/{oid}/checkMemberGroups`, só com os três ids).
-   Nenhuma outra permissão: quem é convidado sai do token, no login. Sem ela, a releitura
-   falha, vale o último perfil de cada pessoa e o log registra (A2).
-4. **O primeiro superusuário** passa a vir do grupo: `SUPERUSUARIO_INICIAL_EMAIL` deixa de
-   valer com o modo ligado (A4). Para recuperar o acesso, desligue o modo e use a seção
+   administrador; a mesma da seção acima), e só ela. A identidade do contêiner lê os membros
+   de cada um dos três grupos
+   (`GET /groups/{id}/transitiveMembers/microsoft.graph.user?$select=id`) e guarda a lista
+   por até 5 minutos: uma leitura por grupo a cada 5 minutos, não uma por pedido. Quem saiu
+   do grupo ou foi apagado do Entra não está em lista nenhuma e perde o perfil. Se a Graph
+   cai, vale o último perfil de cada pessoa e o log registra.
+4. **As declarações opcionais `acct` e `upn` no `id_token`** do registro do aplicativo
+   (*Token configuration* → *Add optional claim* → ID). Quem é convidado B2B sai delas
+   (`acct` = 1 ou `#EXT#` no UPN). Sem elas, o convidado parece conta interna: segue o grupo
+   como interno e não pode receber o acesso externo pela tela.
+5. **O primeiro superusuário** passa a vir do grupo: `SUPERUSUARIO_INICIAL_EMAIL` deixa de
+   valer com o modo ligado. Para recuperar o acesso, desligue o modo e use a seção
    "Primeiro superusuário".
 
 ## Ambiente novo

@@ -156,27 +156,41 @@ tela de Acessos só mostra o perfil e de qual grupo ele veio.
 - **A cada login** o perfil do grupo é aplicado, e não só no primeiro.
   `SUPERUSUARIO_INICIAL_EMAIL` deixa de valer (A4); com o modo desligado, continua valendo
   para recuperação.
-- **A cada 5 minutos** (`AUTORIZACAO_CACHE_SEGUNDOS`): quando o cache de autorização vence,
-  o back relê na Graph os grupos da pessoa (`checkMemberGroups`, só com os três ids) e
-  reaplica o perfil. Quem sai do grupo perde o perfil sem novo login, e a troca fica em
-  `usuario_auditoria`, sem autor (CA-291). A releitura só troca ou tira um perfil que
-  existe: quem ficou sem perfil volta pelo login, que sabe pelo token se a pessoa é
-  convidada. Se a Graph cai, vale o último perfil e o caso fica no log (A2, CA-296).
+- **A cada 5 minutos** (`AUTORIZACAO_CACHE_SEGUNDOS`, no máximo 300 com o modo ligado):
+  quando o cache de autorização vence, o back reaplica o perfil pela mesma regra do login.
+  Os membros de cada um dos três grupos vêm da Graph
+  (`/groups/{id}/transitiveMembers/microsoft.graph.user`, permissão `GroupMember.Read.All`
+  e só ela) e ficam guardados no processo por até 5 minutos: uma leitura por grupo, não uma
+  por pedido. Quem sai do grupo, ou é apagado do Entra, perde o perfil sem novo login, e a
+  troca fica em `usuario_auditoria`, sem autor (CA-291); quem entra num grupo ganha o
+  perfil. Se a Graph cai, vale o último perfil e o caso fica no log (A2, CA-296).
 - **Overage:** token sem `groups` e com `_claim_names.groups` (mais de ~200 grupos): os
   grupos vêm da Graph; com ela fora, vale o último perfil (CA-296).
-- **Externo:** o de domínio de `DOMINIOS_DE_PARCEIROS` segue o grupo, sem prazo (A5). O de
-  outro domínio segue o fluxo manual: o superusuário concede perfil e prazo pela tela (o
-  único `PUT /api/acessos/{id}` aceito com o modo ligado, além de revogar esse acesso). A
-  lista de domínios vem do cliente (D1); vazia, todo externo é manual (CA-293).
+- **Quem é convidado vem do token** (`acct` = 1 ou `#EXT#` no UPN; o registro do aplicativo
+  precisa emitir as declarações opcionais `acct` e `upn`, senão o convidado parece interno).
+  O login grava a marca em `usuario.convidado`, que a tela não muda. `usuario.externo`
+  continua sendo o acesso dado pela tela, com prazo.
+- **Externo:** o convidado de domínio de `DOMINIOS_DE_PARCEIROS` segue o grupo, sem prazo
+  (A5); se tinha acesso dado pela tela, o grupo passa a mandar. O de outro domínio segue o
+  fluxo manual: o superusuário concede Owner ou Comum, com `externo: true` e prazo, pela
+  tela (o único `PUT /api/acessos/{id}` aceito com o modo ligado, além de revogar esse
+  acesso). Superusuário por esse fluxo é 422; conta interna é 409, mesmo pedindo
+  `externo: true`. Se o domínio sai da lista, o convidado perde o perfil que veio do grupo
+  no próximo login ou releitura; o dado pela tela fica. A lista de domínios vem do cliente
+  (D1); vazia, todo convidado é manual (CA-293).
 - **Tela de Acessos:** mudar o perfil é 409 "O perfil vem do grupo do Entra: peça a mudança
   a quem administra o Entra." (CA-292). Desativar e reativar a conta continuam valendo.
-  `GET /api/acessos` traz `origem_do_perfil` e `grupo_do_perfil`; `GET /api/eu` traz
-  `perfis_pelo_entra`. Marcar os ativos do Owner continua igual.
-- **Último superusuário (A3, CA-295):** o grupo nunca rebaixa o último superusuário ativo.
-  O perfil fica, o log registra, e o Histórico da pessoa na tela de Acessos ganha uma linha
-  `perfil_do_grupo_retido` (uma por episódio).
+  `GET /api/acessos` traz `origem_do_perfil` (`grupo` quando o perfil não tem autor de
+  concessão; `portal` quando foi dado pela tela, inclusive o legado), `grupo_do_perfil` e
+  `convidado`; `GET /api/eu` traz `perfis_pelo_entra`. Marcar os ativos do Owner continua
+  igual.
+- **Último superusuário (A3, CA-295):** o grupo nunca rebaixa o último superusuário em
+  vigor (conta ativa, perfil ativo, acesso não vencido). O perfil fica, o log registra, e o
+  Histórico da pessoa na tela de Acessos ganha uma linha `perfil_do_grupo_retido` (uma por
+  episódio).
 - **Escrita:** pela função `aplicar_perfil_do_grupo` (0052, dona `painel_concessao`, só o
-  `painel_app` executa). Não reativa conta desativada nem mexe no externo do fluxo manual.
+  `painel_app` executa). Espera o cadeado dos administradores, confere a conta presa, não
+  reativa conta desativada nem mexe no acesso dado pela tela a quem não segue o grupo.
 - **IA (A6):** `importa_agentes_ia` e `governa_agentes_ia` continuam com o superusuário.
 - **Mudou a decisão da OWN (13/12):** "o Owner é um papel que o superusuário atribui" passa
   a "o Owner é quem está no grupo Owner do Entra", a pedido do cliente. Ligar o Owner aos
