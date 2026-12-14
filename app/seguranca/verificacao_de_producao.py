@@ -149,6 +149,29 @@ def _diretorio_de_mentira(c: Configuracao) -> Achado | None:
     )
 
 
+def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
+    """Barra a subida com o perfil pelo grupo ligado e um grupo faltando (etapa GRP, grupos)."""
+    if not c.perfis_pelo_entra:
+        return None
+    faltam = [
+        nome
+        for nome, grupo in (
+            ("ENTRA_GRUPO_SUPERUSUARIO_ID", c.entra_grupo_superusuario_id),
+            ("ENTRA_GRUPO_OWNER_ID", c.entra_grupo_owner_id),
+            ("ENTRA_GRUPO_COMUM_ID (ou ENTRA_GRUPO_ID)", c.grupo_do_comum),
+        )
+        if not grupo
+    ]
+    if not faltam:
+        return None
+    return Achado(
+        "PERFIS_PELO_ENTRA",
+        "o perfil vem dos grupos do Entra, e falta " + ", ".join(faltam)
+        + ": ninguém receberia esse perfil, e quem o tem o perderia no próximo login",
+        "informar os três grupos do Entra, ou PERFIS_PELO_ENTRA=false",
+    )
+
+
 def _origem_impropria(c: Configuracao) -> Achado | None:
     problemas = [p for p in (_problema_na_origem(o) for o in c.origens_permitidas) if p]
     if not problemas:
@@ -387,6 +410,7 @@ def _telemetria_desligada(c: Configuracao) -> Achado | None:
 GRAVES: tuple[Verificacao, ...] = (
     _autenticacao_de_mentira,
     _diretorio_de_mentira,
+    _perfil_pelo_grupo_sem_grupos,
     _origem_impropria,
     _segredo_de_sessao_fraco,
     _sso_sem_porta,

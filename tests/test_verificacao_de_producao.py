@@ -102,6 +102,40 @@ def test_diretorio_inventado_em_producao_impede_a_subida():
         conferir(producao(diretorio_mock=True))
 
 
+GRUPOS_DOS_PERFIS = {
+    "entra_grupo_superusuario_id": "g-super",
+    "entra_grupo_owner_id": "g-owner",
+    "entra_grupo_comum_id": "g-comum",
+}
+
+
+@pytest.mark.parametrize(
+    "faltando", ["entra_grupo_superusuario_id", "entra_grupo_owner_id", "entra_grupo_comum_id"]
+)
+def test_perfil_pelo_grupo_sem_os_tres_grupos_impede_a_subida(faltando):
+    """Etapa GRP: com o modo ligado e um grupo faltando, ninguém teria aquele perfil."""
+    with pytest.raises(ConfiguracaoInsegura, match="PERFIS_PELO_ENTRA"):
+        conferir(producao(perfis_pelo_entra=True, **{**GRUPOS_DOS_PERFIS, faltando: None}))
+
+
+def test_perfil_pelo_grupo_com_os_tres_grupos_sobe():
+    conferir(producao(perfis_pelo_entra=True, **GRUPOS_DOS_PERFIS))
+
+
+def test_perfil_pelo_grupo_usa_o_grupo_do_portal_como_comum():
+    conferir(
+        producao(
+            perfis_pelo_entra=True,
+            entra_grupo_id="g-portal",
+            **{**GRUPOS_DOS_PERFIS, "entra_grupo_comum_id": None},
+        )
+    )
+
+
+def test_modo_desligado_nao_exige_os_grupos():
+    conferir(producao(perfis_pelo_entra=False))
+
+
 def test_localhost_na_allowlist_de_producao_impede_a_subida():
     """Com `allow_credentials=True`, uma origem a mais é uma porta a mais.
 
