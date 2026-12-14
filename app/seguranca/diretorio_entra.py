@@ -53,11 +53,9 @@ class Diretorio(Protocol):
 
 
 class LeitorDeGrupos(Protocol):
-    """O que a etapa GRP pergunta ao Entra sobre uma pessoa (grupos, convidado, Graph)."""
+    """O que a etapa GRP pergunta ao Entra sobre uma pessoa (grupos, membro, Graph)."""
 
     def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]: ...
-
-    def convidado(self, oid: str) -> bool: ...
 
 
 class DiretorioEntra:
@@ -123,21 +121,6 @@ class DiretorioEntra:
         if not isinstance(valor, list) or not all(isinstance(g, str) for g in valor):
             raise DiretorioIndisponivel("Resposta da Graph sem a lista de grupos.")
         return tuple(g for g in candidatos if g in set(valor))
-
-    def convidado(self, oid: str) -> bool:
-        """Diz se a pessoa é convidada (B2B, externo, `userType` Guest ou `#EXT#` no UPN).
-
-        Raises:
-            DiretorioIndisponivel: a Graph recusou, não respondeu ou respondeu fora do formato.
-        """
-        corpo = self._ler_json(
-            f"{self.graph}/users/{quote(oid, safe='')}?$select=userType,userPrincipalName",
-            "do usuário",
-        )
-        tipo, upn = corpo.get("userType"), corpo.get("userPrincipalName")
-        if not isinstance(tipo, str | None) or not isinstance(upn, str | None):
-            raise DiretorioIndisponivel("Usuário da Graph com campo em formato inesperado.")
-        return tipo == "Guest" or "#ext#" in (upn or "").lower()
 
     def _ler_o_grupo(self) -> list[Membro]:
         if not self.grupo_id:

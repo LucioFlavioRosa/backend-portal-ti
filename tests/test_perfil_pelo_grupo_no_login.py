@@ -42,7 +42,6 @@ class _GraphFalsa:
 
     def __init__(self) -> None:
         self.grupos: set[str] = set()
-        self.e_convidado = False
         self.fora = False
         self.chamadas: list[tuple[str, str]] = []
 
@@ -51,12 +50,6 @@ class _GraphFalsa:
         if self.fora:
             raise DiretorioIndisponivel("Graph fora do ar (simulada).")
         return tuple(g for g in candidatos if g in self.grupos)
-
-    def convidado(self, oid):  # noqa: ANN001
-        self.chamadas.append(("convidado", oid))
-        if self.fora:
-            raise DiretorioIndisponivel("Graph fora do ar (simulada).")
-        return self.e_convidado
 
 
 @pytest.fixture
@@ -235,6 +228,40 @@ def test_ca291_quem_entra_num_grupo_maior_ganha_o_perfil_na_releitura(
     graph.grupos = {"g-comum", "g-owner"}
     limpar_todos()
     assert cliente.get("/api/eu").json()["papel"]["codigo"] == "owner"
+
+
+def test_ca291_quem_perdeu_o_perfil_so_volta_pelo_login(graph, cliente, sessao, marca, monkeypatch):
+    """A releitura só troca ou tira: dar perfil é do login, que sabe pelo token quem é convidado."""
+    identidade = _identidade(marca, grupos=("g-comum",))
+    _chamar_callback(cliente, monkeypatch, identidade)
+    limpar_todos()
+    assert cliente.get("/api/eu").status_code == 403  # a Graph diz: sem grupo
+    graph.grupos = {"g-comum"}
+    graph.chamadas.clear()
+    limpar_todos()
+    assert cliente.get("/api/eu").status_code == 403
+    assert graph.chamadas == []
+    _chamar_callback(cliente, monkeypatch, identidade)
+    assert _papel(sessao, identidade.email) == "comum"
+
+
+def test_ca293_a_releitura_nao_mexe_no_externo_do_fluxo_manual(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    identidade = _identidade(marca, grupos=("g-super",), externo=True, dominio="outra.com")
+    _chamar_callback(cliente, monkeypatch, identidade)
+    sessao.execute(
+        text(
+            "update usuario set papel_id = (select id from papel where codigo = 'comum'), "
+            "externo = true, acesso_expira_em = current_date + 30 where email = :e"
+        ),
+        {"e": identidade.email},
+    )
+    sessao.commit()
+    _chamar_callback(cliente, monkeypatch, identidade)  # o login não decide: fica o manual
+    limpar_todos()
+    assert cliente.get("/api/eu").json()["papel"]["codigo"] == "comum"
+    assert graph.chamadas == []
 
 
 def test_ca296_releitura_com_a_graph_fora_mantem_o_perfil_e_registra(

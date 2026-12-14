@@ -18,12 +18,9 @@ class _Resposta:
 
 @pytest.fixture
 def graph(monkeypatch):
-    """Responde como a Graph: o token, o `checkMemberGroups` e o usuário."""
-    pedidos: dict[str, list] = {"token": [], "grupos": [], "usuario": []}
-    respostas = {
-        "grupos": _Resposta(200, {"value": ["g-owner"]}),
-        "usuario": _Resposta(200, {"userType": "Member", "userPrincipalName": "a@aegea.com.br"}),
-    }
+    """Responde como a Graph: o token e o `checkMemberGroups`."""
+    pedidos: dict[str, list] = {"token": [], "grupos": []}
+    respostas = {"grupos": _Resposta(200, {"value": ["g-owner"]})}
 
     def post(url, data=None, json=None, headers=None, timeout=None):
         if url.endswith("/oauth2/v2.0/token"):
@@ -32,13 +29,8 @@ def graph(monkeypatch):
         pedidos["grupos"].append((url, json, headers["Authorization"]))
         return respostas["grupos"]
 
-    def get(url, headers, timeout):
-        pedidos["usuario"].append((url, headers["Authorization"]))
-        return respostas["usuario"]
-
     monkeypatch.setattr(identidade_azure, "token_para_troca", lambda: "asercao-do-conteiner")
     monkeypatch.setattr(diretorio_entra.httpx, "post", post)
-    monkeypatch.setattr(diretorio_entra.httpx, "get", get)
     return pedidos, respostas
 
 
@@ -54,7 +46,16 @@ def test_ca291_pergunta_so_pelos_grupos_dos_perfis(graph):
     assert url == f"{diretorio_entra.GRAPH}/users/oid-1/checkMemberGroups"
     assert corpo == {"groupIds": ["g-super", "g-owner", "g-comum"]}
     assert autorizacao == "Bearer token-da-graph"
+    assert pedidos["token"][0]["grant_type"] == "client_credentials"
     assert "client_secret" not in pedidos["token"][0]
+
+
+def test_o_token_e_reaproveitado(graph):
+    pedidos, _ = graph
+    leitor = _leitor()
+    leitor.grupos_de("oid-1", ("g-owner",))
+    leitor.grupos_de("oid-2", ("g-owner",))
+    assert len(pedidos["token"]) == 1 and len(pedidos["grupos"]) == 2
 
 
 def test_grupo_que_nao_foi_perguntado_nao_entra(graph):
@@ -77,23 +78,6 @@ def test_o_oid_vai_escapado_no_endereco(graph):
 
 
 @pytest.mark.parametrize(
-    ("corpo", "convidado"),
-    [
-        ({"userType": "Guest", "userPrincipalName": "a_x.com#EXT#@aegea.onmicrosoft.com"}, True),
-        ({"userType": "Member", "userPrincipalName": "a_x.com#EXT#@aegea.onmicrosoft.com"}, True),
-        ({"userType": "Member", "userPrincipalName": "a@aegea.com.br"}, False),
-    ],
-)
-def test_convidado_pelo_tipo_ou_pelo_upn(graph, corpo, convidado):
-    pedidos, respostas = graph
-    respostas["usuario"] = _Resposta(200, corpo)
-    assert _leitor().convidado("oid-1") is convidado
-    assert pedidos["usuario"][0][0] == (
-        f"{diretorio_entra.GRAPH}/users/oid-1?$select=userType,userPrincipalName"
-    )
-
-
-@pytest.mark.parametrize(
     "resposta",
     [_Resposta(403, {}), _Resposta(200, {"value": "x"}), _Resposta(200, {"value": [1]})],
 )
@@ -105,14 +89,19 @@ def test_ca296_recusa_ou_resposta_estranha_vira_indisponivel(graph, resposta):
 
 
 def test_ca296_falha_de_rede_vira_indisponivel(graph, monkeypatch):
-    def sem_rede(url, headers, timeout):
-        raise httpx.ConnectError("sem rede")
+    original = diretorio_entra.httpx.post
 
-    monkeypatch.setattr(diretorio_entra.httpx, "get", sem_rede)
+    def sem_rede(url, data=None, json=None, headers=None, timeout=None):
+        if json is not None:
+            raise httpx.ConnectError("sem rede")
+        return original(url, data=data, timeout=timeout)
+
+    monkeypatch.setattr(diretorio_entra.httpx, "post", sem_rede)
     with pytest.raises(DiretorioIndisponivel):
-        _leitor().convidado("oid-1")
+        _leitor().grupos_de("oid-1", ("g-owner",))
 
 
-def test_sem_grupo_do_portal_a_lista_de_membros_e_indisponivel(graph):
+def test_sem_grupo_do_portal_a_lista_de_membros_e_indisponivel(graph, monkeypatch):
+    monkeypatch.setattr(diretorio_entra.httpx, "get", lambda *a, **k: _Resposta(200, {}))
     with pytest.raises(DiretorioIndisponivel):
         _leitor().membros()

@@ -116,19 +116,21 @@ def reler(
     """Relê os grupos na Graph e reaplica o perfil (releitura a cada 5 minutos, CA-291, CA-296).
 
     Chamada quando o cache de autorização vence. Se a Graph não responde, vale o último perfil.
+    Só troca ou tira um perfil que existe: dar perfil a quem não tem é do login, que sabe pelo
+    token se a pessoa é convidada. Assim a releitura não precisa ler o usuário na Graph, e o
+    externo do fluxo manual fica de fora pela própria função do banco (`externo`).
 
     Returns:
         True se o perfil mudou; quem chama confirma a transação, para a troca valer mesmo que o
         pedido seja recusado em seguida por falta de perfil.
     """
     registro = sessao.get(Usuario, usuario_id)
-    if registro is None or not registro.ativo:
+    if registro is None or not registro.ativo or registro.papel_id is None or registro.externo:
         return False
     try:
         if leitor is None:
             raise DiretorioIndisponivel("Graph não configurada (tenant ou client id).")
         da_pessoa = leitor.grupos_de(registro.entra_object_id, grupos.ids())
-        externo = leitor.convidado(registro.entra_object_id)
     except DiretorioIndisponivel as erro:
         logger.warning(
             "Releitura dos grupos do Entra falhou: vale o último perfil. %s",
@@ -137,6 +139,6 @@ def reler(
         )
         return False
     decisao = perfil_pelo_grupo(
-        da_pessoa, externo=externo, email=str(registro.email), grupos_dos_perfis=grupos
+        da_pessoa, externo=False, email=str(registro.email), grupos_dos_perfis=grupos
     )
     return aplicar(sessao, registro, decisao)
