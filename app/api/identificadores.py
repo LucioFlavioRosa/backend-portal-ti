@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencias import QuemEOwner, UsuarioLogado, exigir_bandeira
+from app.api.dependencias import QuemRegistra, UsuarioLogado, exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import consultar_identificadores, manter_identificadores
 from app.dominio.identidade import UsuarioAtual
@@ -27,10 +27,10 @@ QuemMantem = Annotated[UsuarioAtual, Depends(exigir_bandeira("mantem_identificad
 
 
 @rotas.get("/identificadores/tipos")
-def tipos(sessao: SessaoDoPedido, _usuario: QuemEOwner) -> list[TipoDeIdentificadorSaida]:
+def tipos(sessao: SessaoDoPedido, _usuario: QuemRegistra) -> list[TipoDeIdentificadorSaida]:
     """Lista os tipos de identificador técnico (hostname, IP, código) para escolher no ativo.
 
-    Para quem pode ter identificadores a editar: superusuário ou owner de algum ativo.
+    Para quem pode ter identificadores a editar: o superusuário e o perfil Owner.
     """
     return consultar_identificadores.tipos(sessao)
 

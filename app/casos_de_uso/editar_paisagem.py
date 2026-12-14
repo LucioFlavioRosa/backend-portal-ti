@@ -33,6 +33,7 @@ from app.casos_de_uso.edicao_de_ativo import (
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.dominio.dados_do_registro import conferir_nao_se_aplica, conferir_textos
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
@@ -63,6 +64,9 @@ SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
+SO_O_SUPERUSUARIO_TROCA_O_OWNER = (
+    "Só um superusuário troca o Owner do ativo. Peça a um superusuário."
+)
 ATIVO_DESCONTINUADO_NAO_VOLTA = (
     "Ativo descontinuado não volta a ficar ativo. "
     "Se ele voltou a ser usado, registre um ativo novo."
@@ -80,11 +84,11 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "bp_nao_se_aplica",
     "responsavel_negocio_nao_se_aplica",
 )
-#: O responsável também pode vir por nome; o caso de uso o troca pelo id.
+#: O responsável também pode vir por nome; o caso de uso o troca pelo id. O Owner, não: vem
+#: só da lista de Owners.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
-    "owner_id": "owner_informado",
 }
 #: Texto livre do registro (protótipo HTML): vazio grava nulo.
 TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
@@ -123,6 +127,31 @@ def reaplicar_e_montar(sessao: Session, a: Ativo, autor: UsuarioAtual) -> Ficha:
     return montar_ficha(sessao, a, autor)
 
 
+def _troca_o_owner(a: Ativo, dados: PaisagemEdicao) -> bool:
+    return "owner_id" in dados.model_fields_set and dados.owner_id != a.owner_id
+
+
+def exigir_quem_edita_a_paisagem(
+    sessao: Session, a: Ativo, dados: PaisagemEdicao, autor: UsuarioAtual
+) -> None:
+    """Confere quem edita a paisagem (permissão, Owner do ativo, troca do Owner, superusuário).
+
+    Raises:
+        NaoAutorizado: sem a edição da ficha, ou troca do Owner por quem não é superusuário.
+    """
+    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    if _troca_o_owner(a, dados) and not e_superusuario(autor):
+        raise NaoAutorizado(SO_O_SUPERUSUARIO_TROCA_O_OWNER)
+
+
+def _conferir_o_owner(sessao: Session, a: Ativo, dados: PaisagemEdicao) -> None:
+    # O Owner que não muda não se confere de novo: o ativo antigo pode ter um fora da lista.
+    troca = _troca_o_owner(a, dados)
+    exigir_owner_escolhido(
+        sessao, dados.owner_id if troca else None, dados.owner_informado, nulo_vale=not troca
+    )
+
+
 def editar_paisagem[T](
     sessao: Session,
     id: UUID,
@@ -130,6 +159,9 @@ def editar_paisagem[T](
     autor: UsuarioAtual,
     *,
     depois: Callable[[Session, Ativo, UsuarioAtual], T] = reaplicar_e_montar,
+    conferir_quem_edita: Callable[
+        [Session, Ativo, PaisagemEdicao, UsuarioAtual], None
+    ] = exigir_quem_edita_a_paisagem,
 ) -> T:
     """Confere e grava os campos da paisagem do ativo (criticidade, N2, CMDB, responsáveis, link).
 
@@ -137,25 +169,29 @@ def editar_paisagem[T](
         dados: só os campos enviados contam (`model_fields_set`); `versao` é a do ativo.
         depois: o passo final, com o ativo gravado. O padrão, `reaplicar_e_montar`, reaplica
             os derivados e devolve a ficha.
+        conferir_quem_edita: a permissão, com a linha travada. O padrão exige a edição da
+            ficha e o superusuário para trocar o Owner; o registro passa a de quem registra.
     Returns:
         O que `depois` devolve: a ficha, no padrão.
     Raises:
         Conflito: versão desatualizada.
-        NaoAutorizado: sem permissão de editar a ficha, ou pessoa nova como responsável por
-            quem não é superusuário.
-        RegraViolada: campo desconhecido ou valor fora do dicionário.
+        NaoAutorizado: sem permissão de editar a ficha, troca do Owner por quem não é
+            superusuário, ou pessoa nova como responsável por quem não é superusuário.
+        RegraViolada: campo desconhecido, valor fora do dicionário, Owner fora da lista ou
+            informado por nome.
     """
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
-
+    conferir_quem_edita(sessao, a, dados, autor)
     extras = set(dados.model_extra or ())
     if extras & CAMPOS_DE_CLASSIFICACAO:
         raise RegraViolada("A classificação muda pela reclassificação.")
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     conferir_versao(a, dados.versao)
+    _conferir_o_owner(sessao, a, dados)
 
-    enviados = dados.model_fields_set - {"versao", *RESPONSAVEL_INFORMADO.values()}
+    fora = {"versao", "owner_informado", *RESPONSAVEL_INFORMADO.values()}
+    enviados = dados.model_fields_set - fora
     # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
@@ -333,7 +369,7 @@ def _conferir_dados_do_registro(
     torre = dados.torre_id if "torre_id" in enviados else a.torre_id
     if dados.lider_da_torre_id is not None:
         lider = sessao.get(LiderDaTorre, dados.lider_da_torre_id)
-        if lider is None or lider.torre_id != torre:
+        if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
         bp = sessao.get(N2, dados.bp_n2_id)

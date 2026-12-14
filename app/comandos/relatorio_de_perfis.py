@@ -1,8 +1,8 @@
-"""Relatório da troca dos papéis antigos pelos perfis superusuário, comum e owner.
+"""Relatório da troca dos papéis antigos pelos perfis superusuário, Owner e comum.
 
 Só lê: roda numa transação somente leitura, antes ou depois da migration 0039. Lista cada
-pessoa com o papel antigo, o perfil proposto e de quantos ativos é owner, e conta os
-ativos em uso sem responsável com conta ligada.
+pessoa com o papel antigo, o perfil proposto e de quantos ativos é o Owner (pelo campo
+Owner), e conta os ativos em uso sem um Owner com o perfil.
 
     python -m app.comandos.relatorio_de_perfis
 """
@@ -33,9 +33,9 @@ def main(argumentos: list[str] | None = None) -> None:
         )
     print()  # noqa: T201
     print(f"Ativos em uso: {resumo.ativos}")  # noqa: T201
-    print(f"Sem responsável com conta ligada: {resumo.sem_owner}")  # noqa: T201
-    print(f"  sem responsável nenhum: {resumo.sem_responsavel}")  # noqa: T201
-    print(f"  com responsável, nenhum com conta: {resumo.so_sem_conta}")  # noqa: T201
+    print(f"Sem Owner com o perfil: {resumo.sem_owner}")  # noqa: T201
+    print(f"  sem ninguém no campo Owner: {resumo.sem_owner_no_campo}")  # noqa: T201
+    print(f"  com Owner sem o perfil: {resumo.owner_sem_perfil}")  # noqa: T201
 
 
 if __name__ == "__main__":

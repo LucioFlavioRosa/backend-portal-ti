@@ -24,7 +24,13 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
 )
 from app.casos_de_uso import simular_parada
-from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, ORDEM_DA_TORRE, ORDEM_DO_N2
+from app.casos_de_uso.manter_organizacao import (
+    GRUPO_DE_BPS,
+    ORDEM_DA_TORRE,
+    ORDEM_DO_N2,
+    lideres_por_torre,
+    nome_do_lider,
+)
 from app.dominio.avaliacao import cobertura
 from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
@@ -241,7 +247,7 @@ def _por_torre(lista: Sequence[AtivoNaBase]) -> str:
 def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
     return OndeRodaResumo(
         declarado=sum(1 for a in lista if a.hospedagem_confirmada),
-        proposta_peers=sum(
+        proposta=sum(
             1
             for a in lista
             if not a.hospedagem_confirmada
@@ -606,6 +612,7 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     for x in sessao.scalars(select(N2).order_by(*ORDEM_DO_N2)):
         n2s[x.torre_id].append(x)
     lider = sessao.get(LiderDaTi, True)
+    lideres = lideres_por_torre(sessao)
 
     def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
         return N2NaArvore(
@@ -646,7 +653,7 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     if recorte.torre != TODAS_AS_TORRES:
         consulta = select(Torre).where(Torre.id == recorte.torre)
     torres = [
-        montar(t.id, t.nome, t.lider or "", t.business_partners)
+        montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, [])) or "", t.business_partners)
         for t in sessao.scalars(consulta)
         if (t.ativo or t.id in por_n2 or recorte.torre == t.id)
         # O grupo dos BPs sem nenhum BP some da página.
@@ -719,8 +726,8 @@ def onde_roda(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -
         ],
         resumo=resumo,
         texto=(
-            f"{resumo.declarado} declarados pelo responsável, {resumo.proposta_peers} com "
-            f"proposta Peers e {resumo.a_confirmar} a confirmar."
+            f"{resumo.declarado} declarados pelo responsável, {resumo.proposta} com "
+            f"proposta e {resumo.a_confirmar} a confirmar."
         ),
     )
 
@@ -912,11 +919,11 @@ def padroes(
         frase=frase,
         sub=(
             f"A posição de cada versão é decisão da Arquitetura; hoje {propostas} são proposta "
-            f"Peers e {len(sem_posicao)} estão sem posição."
+            f"e {len(sem_posicao)} estão sem posição."
         ),
         aneis=aneis,
         sem_posicao=sem_posicao,
-        n_proposta_peers=propostas,
+        n_proposta=propostas,
         n_sem_posicao=len(sem_posicao),
         padroes_em_uso=PadroesEmUso(
             fora=_ids(fora), proibido=_ids(proibido), criticos=_ids(criticos)

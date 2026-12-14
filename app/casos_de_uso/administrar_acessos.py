@@ -38,6 +38,7 @@ from app.banco.tabelas_acesso import (
     Usuario,
     UsuarioEscopo,
 )
+from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
@@ -197,6 +198,7 @@ def conceder(
     alterado = sessao.get(Usuario, alvo)
     if alterado is not None:
         sessao.expire(alterado)
+        ligar_pessoa_de_quem_pode_ser_owner(sessao, alterado, solicitante.id)
 
     # Mesmo motivo do `expire` acima, uma camada adiante: papel e escopo ficam em
     # memória por `autorizacao_cache_segundos` (ver

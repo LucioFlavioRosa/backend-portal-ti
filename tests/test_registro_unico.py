@@ -132,18 +132,20 @@ def _linhas(s) -> dict[str, int]:
     }
 
 
-def _dono_comum(cliente, sessao, csrf):  # noqa: F811
-    """Uma pessoa de perfil comum que já é responsável por um ativo: ela registra (P80)."""
-    a = apoio.registrar(cliente, csrf)
-    u = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+def _dono(cliente, sessao):  # noqa: F811
+    """Uma pessoa com o perfil Owner e acesso restrito: ela registra (CA-280).
+
+    Returns:
+        Os cabeçalhos da sessão dela e a pessoa ligada à conta, para ser o Owner escolhido.
+    """
+    u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     p = apoio.pessoa(sessao, usuario=u)
-    r = cliente.patch(
-        f"/api/ativos/{a['id']}/paisagem",
-        json={"versao": a["versao"], "responsavel_tecnico_id": str(p.id)},
-        headers=csrf,
-    )
-    assert r.status_code == 200, r.text
-    return apoio.entra(cliente, u)
+    return apoio.entra(cliente, u), p
+
+
+def _dono_comum(cliente, sessao, _csrf=None):  # noqa: F811
+    """Os cabeçalhos de quem tem o perfil Owner sem ser superusuário (`_dono`)."""
+    return _dono(cliente, sessao)[0]
 
 
 def _falha(caso, sessao):  # noqa: F811
@@ -224,7 +226,7 @@ def test_ca202_ca208_pergunta_restrita_por_quem_nao_tem_o_papel_e_403_sem_gravar
 ):
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
     corpo = apoio.corpo_do_registro(
-        respostas_da_ficha=[{"pergunta_id": "o10", "valor": "CC 4100"}]
+        owner_id=None, respostas_da_ficha=[{"pergunta_id": "o10", "valor": "CC 4100"}]
     )
     antes = _linhas(sessao)
 
@@ -355,10 +357,12 @@ def test_ca206_origens_autor_e_criticidade_informada(cliente, sessao):  # noqa: 
     assert {r.origem for r in gravadas if r.pergunta_id != "o2"} <= {"derivada"}
 
 
-def test_ca207_owner_comum_registra_completo_e_comum_sem_ativo_nao(cliente, sessao):  # noqa: F811
+def test_ca207_ca280_perfil_owner_registra_completo_e_comum_nao(cliente, sessao):  # noqa: F811
+    """O Owner registra a ficha inteira em nome próprio; o comum leva 403."""
     super_ = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     corpo = apoio.corpo_do_registro(
+        owner_id=None,
         torre_id=t.id,
         n2_id=apoio.n2(sessao, t.id).id,
         criticidade="Média",
@@ -379,6 +383,7 @@ def test_ca207_owner_comum_registra_completo_e_comum_sem_ativo_nao(cliente, sess
 def test_ca207_responsavel_de_negocio_novo_por_quem_nao_e_superusuario_e_403(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
     corpo = apoio.corpo_do_registro(
+        owner_id=None,
         responsavel_negocio_informado={
             "nome": "Pessoa Nova",
             "email": f"nova{apoio.sufixo()}@exemplo.invalid",
@@ -500,12 +505,12 @@ def test_ca202_falha_ao_montar_a_ficha_tambem_desfaz_o_registro(sessao, monkeypa
     assert _linhas(sessao) == antes
 
 
-def _mesmo_erro(cliente, csrf, alvo, pergunta, codigo):  # noqa: F811
+def _mesmo_erro(cliente, csrf, alvo, pergunta, codigo, **ajustes):  # noqa: F811
     pela_rota = _individual(cliente, csrf, alvo, "respostas", (pergunta, "CC 4100"))
     pelo_registro = cliente.post(
         "/api/ativos",
         json=apoio.corpo_do_registro(
-            respostas_da_ficha=[{"pergunta_id": pergunta, "valor": "CC 4100"}]
+            respostas_da_ficha=[{"pergunta_id": pergunta, "valor": "CC 4100"}], **ajustes
         ),
         headers=csrf,
     )
@@ -520,25 +525,30 @@ def test_ca204_pergunta_inexistente_tem_o_mesmo_codigo_e_frase(cliente, sessao):
 
 @pytest.mark.usefixtures("catalogo_antes_da_0042")
 def test_ca204_pergunta_restrita_tem_o_mesmo_codigo_e_frase(cliente, sessao):  # noqa: F811
-    dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
-    # O dono comum edita a própria ficha: é nela que a restrita é recusada.
-    proprio = apoio.registrar(cliente, dono)
-    _mesmo_erro(cliente, dono, proprio, "o10", 403)
+    dono, pessoa = _dono(cliente, sessao)
+    # O Owner edita a própria ficha: é nela que a restrita é recusada.
+    proprio = apoio.registrar(cliente, dono, owner_id=str(pessoa.id))
+    assert proprio["permissoes"]["editar_ficha"] is True
+    # Quem tem o perfil Owner registra em nome próprio: o corpo vai sem outro Owner.
+    _mesmo_erro(cliente, dono, proprio, "o10", 403, owner_id=None)
 
 
 def test_ca207_quem_registra_fora_do_escopo_de_torre_registra_completo_como_hoje(
     cliente,  # noqa: F811
     sessao,  # noqa: F811
 ):
-    # O dono comum tem acesso restrito: a torre nova não está no escopo dele. Hoje ele registra
-    # em qualquer torre e vira o responsável; o registro completo segue igual.
+    # O Owner tem acesso restrito: a torre nova não está no escopo dele. Ele registra em
+    # qualquer torre; o registro completo segue igual.
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
     fora = apoio.torre(sessao)
 
     r = cliente.post(
         "/api/ativos",
         json=apoio.corpo_do_registro(
-            torre_id=fora.id, n2_id=apoio.n2(sessao, fora.id).id, criticidade="Média"
+            owner_id=None,
+            torre_id=fora.id,
+            n2_id=apoio.n2(sessao, fora.id).id,
+            criticidade="Média",
         ),
         headers=dono,
     )

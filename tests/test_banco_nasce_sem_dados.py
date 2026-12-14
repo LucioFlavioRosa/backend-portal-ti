@@ -68,7 +68,7 @@ def test_os_perfis_do_portal_e_os_papeis_antigos_inativos(banco_novo):
     with banco_novo.connect() as conexao:
         papeis = dict(conexao.execute(text("select codigo, ativo from papel")).tuples().all())
     assert papeis == {
-        "superusuario": True, "comum": True,
+        "superusuario": True, "comum": True, "owner": True,
         "leitura": False, "responsavel": False, "gestor_torre": False, "levantamento": False,
         "arquitetura": False, "catalogo": False, "plataforma": False,
     }

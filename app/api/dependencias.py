@@ -216,17 +216,17 @@ def _consumir_limite(
         raise ExcessoDeRequisicoes(espera)
 
 
-def exigir_owner_de_algum_ativo(sessao: SessaoDoPedido, usuario: UsuarioLogado) -> UsuarioAtual:
-    """Deixa passar o superusuário e o owner de algum ativo (registrar, escolher, owner).
+def exigir_perfil_que_registra(usuario: UsuarioLogado) -> UsuarioAtual:
+    """Deixa passar o superusuário e o perfil Owner (registrar, escolher pessoas, Owner).
 
-    Para o que só serve a quem altera ativos: registrar um novo, escolher pessoas e
-    tipos de identificador. O comum que não responde por nada leva 403.
+    Para o que só serve a quem altera ativos: registrar um novo, escolher pessoas, a lista
+    de Owners e os tipos de identificador. O comum leva 403.
 
     Raises:
-        NaoAutorizado: não é superusuário nem owner de nenhum ativo.
+        NaoAutorizado: não tem o perfil Owner nem é superusuário.
     """
-    registrar_ativo.exigir_pode_registrar(sessao, usuario)
+    registrar_ativo.exigir_pode_registrar(usuario)
     return usuario
 
 
-QuemEOwner = Annotated[UsuarioAtual, Depends(exigir_owner_de_algum_ativo)]
+QuemRegistra = Annotated[UsuarioAtual, Depends(exigir_perfil_que_registra)]

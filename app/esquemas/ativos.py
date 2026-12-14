@@ -42,6 +42,24 @@ class AvisosDaIdentificacao(BaseModel):
     parece_tecnologia: list[str]
 
 
+class AtivoExistente(BaseModel):
+    """Diz qual ativo já tem o nome pedido (duplicado, nome repetido, ficha existente)."""
+
+    id: UUID
+    nome: str
+
+
+class LimitesDoArquivo(BaseModel):
+    """Diz o tamanho máximo do arquivo enviado (limite, teto do upload, evidência, planilha)."""
+
+    tamanho_maximo_da_evidencia: int = Field(
+        description="Em bytes: o arquivo da documentação e as outras evidências."
+    )
+    tamanho_maximo_da_planilha: int = Field(
+        description="Em bytes: a evidência que é planilha (.xlsx, .xls, .csv)."
+    )
+
+
 class IdentificacaoSaida(BaseModel):
     ok: bool
     bloqueio: str | None = None
@@ -704,5 +722,8 @@ class ItemDoHistorico(BaseModel):
     campo: str | None = None
     valor_anterior: str | None = None
     valor_novo: str | None = None
+    #: O nome da torre, do N2, do líder ou da pessoa quando o campo é um id; nulo nos demais.
+    valor_anterior_nome: str | None = None
+    valor_novo_nome: str | None = None
     por: str | None = None
     ocorrido_em: datetime

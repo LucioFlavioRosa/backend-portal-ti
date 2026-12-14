@@ -367,7 +367,7 @@ def test_ca274_perder_a_edicao_durante_o_envio_da_403_e_apaga_o_arquivo(
 ):
     conta = apoio.owner(sessao, ficha["id"])
     outra = apoio.pessoa(sessao)
-    trocar = text("update ativo set responsavel_tecnico_id = :p where id = :a")
+    trocar = text("update ativo set owner_id = :p where id = :a")
     _guardar_e_depois(
         monkeypatch, lambda: sessao.execute(trocar, {"p": outra.id, "a": ficha["id"]})
     )

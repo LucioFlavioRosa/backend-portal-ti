@@ -11,9 +11,9 @@ from app.dominio.relogio import somar_meses
 NUNCA = "nunca"
 APROVADO = "aprovado"
 VERIFICAR = "verificar"
-GERIDOS_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
-RESPONSAVEL_TECNICO = "responsável técnico"
-RESPONSAVEL_DE_NEGOCIO = "responsável de negócio"
+#: Quem aprova o selo, dentro ou fora da TI: o Owner do ativo (gravado em `papel_do_aprovador`).
+APROVADOR = "Owner"
+#: O superusuário que aprova sem ser o Owner do ativo.
 CONTINGENCIA = "plataforma"
 SITUACAO_FINAL = "desativado"
 #: Validade do selo, igual para todo ativo: a profundidade não muda o prazo.
@@ -42,10 +42,6 @@ class EstadoDoSelo:
     dias_para_vencer: int | None = None
 
 
-def papel_do_aprovador(gestao: str | None) -> str:
-    return RESPONSAVEL_DE_NEGOCIO if gestao in GERIDOS_FORA_DA_TI else RESPONSAVEL_TECNICO
-
-
 def bloqueio(
     *,
     situacao: str,
@@ -56,7 +52,7 @@ def bloqueio(
     if situacao == SITUACAO_FINAL:
         return "Bloqueado: sistema descontinuado"
     if na_fila:
-        return "Bloqueado: classificação na fila da Peers"
+        return "Bloqueado: ativo na fila de classificação"
     if divergencias_abertas:
         return "Bloqueado: divergências abertas"
     # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.

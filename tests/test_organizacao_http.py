@@ -250,12 +250,12 @@ def test_versao_desatualizada_e_409_e_nao_grava(cliente, sessao):
     # Renomear não muda o id: o escopo das pessoas aponta para ele.
     assert atualizada.json()["id"] == torre["id"]
 
-    velha = cliente.put(url, json={**corpo, "lider": "Terceira"}, headers=csrf)
+    velha = cliente.put(url, json={**corpo, "nome": "Terceiro nome " + _sufixo()}, headers=csrf)
     assert velha.status_code == 409
     atual = next(
         t for t in cliente.get("/api/organizacao").json()["torres"] if t["id"] == torre["id"]
     )
-    assert atual["lider"] == "Outra"
+    assert atual["nome"] == corpo["nome"]
 
 
 def test_torre_inexistente_e_404_sem_eco_do_id(cliente, sessao):

@@ -118,7 +118,7 @@ function seloInfo(s) {
 /* ---- seloBloqueio ---- */
 function seloBloqueio(s) {
   if (s.status === 'desativado') return 'Sistema descontinuado: não recebe selo.';
-  if (naFila(s)) return 'A classificação ainda está na fila da Peers: conclua a classificação antes de aprovar.';
+  if (naFila(s)) return 'A classificação ainda está na fila de classificação: conclua a classificação antes de aprovar.';
   if (s.reclass) return 'Há um pedido de reclassificação aguardando a Arquitetura: aprove depois da decisão.';
   if (abertas(s).length) return 'Resolva as divergências antes de aprovar.';
   return '';

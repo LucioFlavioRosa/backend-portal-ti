@@ -48,14 +48,17 @@ from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import (
     administrar_acessos,
+    atribuir_ativos_ao_owner,
     encerrar_sessoes,
     registrar_acesso,
     registrar_ativo,
+    sugerir_owners,
 )
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, UsuarioAtual
+from app.esquemas.owners import AtivosDoOwnerEntrada, SugestaoDeOwner
 from app.observabilidade import obter_logger
 from app.seguranca import sessao_assinada
 from app.seguranca.limite_de_taxa import (
@@ -469,8 +472,7 @@ def eu(
         ),
         bandeiras={
             **{bandeira: usuario.pode(bandeira) for bandeira in BANDEIRAS},
-            # Owner de algum ativo registra ativo novo sem ter a bandeira no perfil.
-            "registra_ativo": registrar_ativo.pode_registrar(sessao, usuario),
+            "registra_ativo": registrar_ativo.pode_registrar(usuario),
         },
         escopo=EscopoSaida(
             irrestrito=usuario.escopo.irrestrito, torres=sorted(usuario.escopo.torres)
@@ -667,6 +669,22 @@ def conceder(
         solicitante=usuario,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@rotas.get("/acessos/sugestoes-de-owner")
+def sugestoes_de_owner(sessao: Sessao, usuario: UsuarioLogado) -> list[SugestaoDeOwner]:
+    """Lista quem pode virar Owner, com os ativos de cada um (transição, sugestão)."""
+    return sugerir_owners.sugerir_owners(sessao, usuario)
+
+
+@rotas.put("/acessos/{id}/ativos-do-owner", status_code=status.HTTP_204_NO_CONTENT)
+def ativos_do_owner(
+    sessao: Sessao, usuario: UsuarioLogado, id: UUID, entrada: AtivosDoOwnerEntrada
+) -> None:
+    """Torna a conta Owner dos ativos marcados (tornar Owner destes ativos, owner_id)."""
+    atribuir_ativos_ao_owner.atribuir_ativos_ao_owner(
+        sessao, usuario_id=id, ativo_ids=entrada.ativo_ids, solicitante=usuario
+    )
 
 
 class SituacaoEntrada(BaseModel):

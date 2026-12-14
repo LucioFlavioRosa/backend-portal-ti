@@ -433,40 +433,32 @@ def test_owner_nao_ve_nem_grava_pergunta_restrita(cliente, csrf, sessao):
 # -- quem registra ---------------------------------------------------------------------
 
 
-def test_quem_registra_vira_responsavel_tecnico_e_owner(cliente, sessao):
+def test_ca280_quem_registra_nao_vira_responsavel_tecnico_nem_owner(cliente, sessao):
     su = apoio.usuario_com_papel(sessao, "superusuario")
     h = apoio.entra(cliente, su)
     a = apoio.registrar(cliente, h)
-    pessoa = sessao.get(Pessoa, sessao.get(Ativo, a["id"]).responsavel_tecnico_id)
-    assert pessoa.usuario_id == su.id
-    assert pessoa.email == su.email
+    gravado = sessao.get(Ativo, a["id"])
+    assert gravado.responsavel_tecnico_id is None
+    assert sessao.get(Pessoa, gravado.owner_id).usuario_id != su.id
+    assert sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == su.id)) is None
     assert a["permissoes"]["editar_ficha"] is True
 
 
-def test_quem_registra_reaproveita_a_pessoa_do_mesmo_email(cliente, sessao):
-    su = apoio.usuario_com_papel(sessao, "superusuario")
-    ja = apoio.pessoa(sessao, email=su.email.upper())
-    a = apoio.registrar(cliente, apoio.entra(cliente, su))
-    assert sessao.get(Ativo, a["id"]).responsavel_tecnico_id == ja.id
-    assert sessao.get(Pessoa, ja.id).usuario_id == su.id
-
-
-def test_owner_registra_e_o_novo_tambem_e_dele(cliente, sessao):
-    su = apoio.entra_com_papel(cliente, sessao)
-    a = apoio.registrar(cliente, su)
-    dono = apoio.usuario_com_papel(sessao, "comum")
-    sessao.get(Ativo, a["id"]).responsavel_negocio_id = apoio.pessoa(sessao, usuario=dono).id
-    sessao.flush()
+def test_ca280_owner_registra_escolhendo_a_si_e_edita_o_novo(cliente, sessao):
+    dono = apoio.pessoa_owner(sessao)
     limpar_todos()
-    novo = apoio.registrar(cliente, apoio.entra(cliente, dono))
+    h = apoio.entra(cliente, sessao.get(Usuario, dono.usuario_id))
+    novo = apoio.registrar(cliente, h, owner_id=str(dono.id))
     assert novo["permissoes"]["editar_ficha"] is True
 
 
-def test_comum_que_nao_responde_por_nada_nao_registra(cliente, sessao):
-    h = apoio.entra(cliente, apoio.usuario_com_papel(sessao, "comum"))
+def test_ca280_comum_nao_registra_nem_sendo_responsavel(cliente, sessao):
+    a = apoio.registrar(cliente, apoio.entra_com_papel(cliente, sessao))
+    h = apoio.entra(cliente, apoio.responsavel(sessao, a["id"], negocio=True))
+    limpar_todos()
     r = cliente.post("/api/ativos", json=apoio.corpo_do_registro(), headers=h)
     assert r.status_code == 403
-    assert "Registra ativo novo quem já responde" in r.json()["detalhe"]
+    assert "Registra ativo novo quem tem o perfil Owner" in r.json()["detalhe"]
 
 
 # -- o histórico dos responsáveis ------------------------------------------------------
@@ -506,14 +498,36 @@ def test_o_relatorio_propoe_comum_e_avisa_o_superusuario_configurado(sessao):
     assert "vira superusuário ao entrar" in linhas[configurado.email].observacao
 
 
-def test_o_relatorio_conta_ativos_sem_responsavel_com_conta(cliente, csrf, sessao):
+def test_o_relatorio_conta_ativos_sem_owner_com_o_perfil(cliente, csrf, sessao):
+    """Conta pelo campo Owner (`owner_id`) e pelo perfil da conta; o técnico não conta."""
     antes = resumo_dos_responsaveis(sessao)
     a = apoio.registrar(cliente, csrf)
-    # Quem registrou é owner: um ativo com responsável com conta não entra na conta.
-    assert resumo_dos_responsaveis(sessao).sem_owner == antes.sem_owner
+    # Registrado com um Owner da lista: não entra na conta.
+    depois = resumo_dos_responsaveis(sessao)
+    assert (depois.ativos, depois.sem_owner) == (antes.ativos + 1, antes.sem_owner)
+
     x = sessao.get(Ativo, a["id"])
-    x.responsavel_tecnico_id = apoio.pessoa(sessao).id
+    x.owner_id = None
     sessao.flush()
     depois = resumo_dos_responsaveis(sessao)
-    assert depois.so_sem_conta == antes.so_sem_conta + 1
-    assert depois.ativos == antes.ativos + 1
+    assert depois.sem_owner_no_campo == antes.sem_owner_no_campo + 1
+    assert depois.sem_owner == antes.sem_owner + 1
+
+    comum = apoio.usuario_com_papel(sessao, "comum")
+    x.owner_id = apoio.pessoa(sessao, usuario=comum).id
+    x.responsavel_tecnico_id = apoio.pessoa_owner(sessao).id
+    sessao.flush()
+    depois = resumo_dos_responsaveis(sessao)
+    assert depois.owner_sem_perfil == antes.owner_sem_perfil + 1
+    assert depois.sem_owner == antes.sem_owner + 1
+
+
+def test_o_relatorio_diz_de_quantos_ativos_a_conta_e_owner_pelo_campo(cliente, csrf, sessao):
+    dono = apoio.pessoa_owner(sessao)
+    tecnico = apoio.pessoa_owner(sessao)
+    a = apoio.registrar(cliente, csrf, owner_id=str(dono.id))
+    sessao.get(Ativo, a["id"]).responsavel_tecnico_id = tecnico.id
+    sessao.flush()
+    linhas = {x.email: x for x in relatorio(sessao)}
+    assert linhas[sessao.get(Usuario, dono.usuario_id).email].owner_de == 1
+    assert linhas[sessao.get(Usuario, tecnico.usuario_id).email].owner_de == 0
