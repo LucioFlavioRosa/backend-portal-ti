@@ -1,4 +1,4 @@
-"""O perfil que vem dos grupos do Entra ID (etapa GRP, `PERFIS-E-PERMISSOES.md` §8).
+"""O perfil que vem dos grupos do Entra ID (`PERFIS-E-PERMISSOES.md` §8).
 
 Com `PERFIS_PELO_ENTRA` ligado, quem manda no perfil é o Entra: cada perfil tem um grupo, e
 a tela de Acessos só mostra. A exceção é o externo de domínio que não é parceiro da Aegea,
@@ -9,28 +9,53 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
-from app.dominio.erros import Conflito
+from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import Perfil
 
-#: A recusa do `PUT /acessos/{id}` com o modo ligado (CA-292).
+#: A recusa do `PUT /acessos/{id}` com o modo ligado.
 FRASE_DO_PERFIL_PELO_ENTRA = (
     "O perfil vem do grupo do Entra: peça a mudança a quem administra o Entra."
 )
+FRASE_DO_EXTERNO_PELO_TOKEN = (
+    "Quem é pessoa externa vem do login do Entra: a tela não liga nem desliga essa marca."
+)
+FRASE_DO_EXTERNO_SUPERUSUARIO = (
+    "Pessoa externa não recebe o perfil Superusuário pela tela. Escolha Owner ou Comum."
+)
+
+
+class OrigemDoPerfil(StrEnum):
+    """De onde vem o perfil de uma conta (grupo do Entra, tela do portal, concessão)."""
+
+    GRUPO = "grupo"
+    PORTAL = "portal"
+
+
+def _normalizado(valor: str | None) -> str | None:
+    limpo = (valor or "").strip().lower()
+    return limpo or None
 
 
 @dataclass(frozen=True, slots=True)
 class GruposDosPerfis:
-    """Os grupos do Entra de cada perfil e os domínios de parceiros (configuração do modo).
+    """A configuração do perfil pelo grupo: o grupo de cada perfil e os domínios parceiros.
 
-    Um grupo nulo ou vazio não casa com ninguém.
+    Ids e domínios ficam em minúsculas: o Entra não diferencia caixa nos GUIDs. Um grupo
+    nulo ou vazio não casa com ninguém. Sem domínios parceiros, nenhum externo segue o grupo.
     """
 
     superusuario: str | None
     owner: str | None
     comum: str | None
-    #: Em minúsculas. Vazio (D1, até o cliente informar): todo externo segue o fluxo manual.
     dominios_de_parceiros: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        for campo in ("superusuario", "owner", "comum"):
+            object.__setattr__(self, campo, _normalizado(getattr(self, campo)))
+        dominios = frozenset(filter(None, map(_normalizado, self.dominios_de_parceiros)))
+        object.__setattr__(self, "dominios_de_parceiros", dominios)
 
     def em_ordem(self) -> tuple[tuple[Perfil, str | None], ...]:
         """Os perfis do maior para o menor, cada um com o seu grupo."""
@@ -41,27 +66,26 @@ class GruposDosPerfis:
         )
 
     def ids(self) -> tuple[str, ...]:
-        """Os ids dos grupos configurados, sem repetir (os que se perguntam à Graph)."""
-        vistos: list[str] = []
-        for _, grupo in self.em_ordem():
-            if grupo and grupo not in vistos:
-                vistos.append(grupo)
-        return tuple(vistos)
+        """Os ids dos grupos configurados, sem repetir (os que se leem na Graph)."""
+        return tuple(dict.fromkeys(g for _, g in self.em_ordem() if g))
+
+    def tem_grupo_repetido(self) -> bool:
+        """Diz se dois perfis apontam o mesmo grupo (configuração perigosa, Comum = Superusuário)."""
+        configurados = [g for _, g in self.em_ordem() if g]
+        return len(configurados) != len(set(configurados))
 
 
 @dataclass(frozen=True, slots=True)
 class PerfilDoGrupo:
-    """O que o grupo diz do perfil de uma pessoa.
+    """O que o grupo diz do perfil de uma conta.
 
-    `decide` falso é o externo de domínio que não é parceiro: vale o que estiver no banco.
-    Com `decide` verdadeiro, `perfil` nulo é "sem perfil" (a pessoa não está em nenhum grupo).
+    `segue_o_grupo` falso é o externo de domínio que não é parceiro: o grupo não lhe dá
+    perfil, e o banco mantém o que foi dado à mão e tira o que veio do grupo.
+    Com `perfil` nulo, a conta fica sem perfil.
     """
 
-    decide: bool
+    segue_o_grupo: bool
     perfil: Perfil | None = None
-
-
-NAO_DECIDE = PerfilDoGrupo(decide=False)
 
 
 def dominio_do_email(email: str) -> str:
@@ -80,59 +104,69 @@ def e_de_parceiro(email: str, dominios_de_parceiros: Iterable[str]) -> bool:
 
 
 def perfil_pelo_grupo(
-    grupos: Iterable[str],
-    *,
-    externo: bool,
-    email: str,
-    grupos_dos_perfis: GruposDosPerfis,
+    grupos: Iterable[str], *, externo: bool, email: str, modo: GruposDosPerfis
 ) -> PerfilDoGrupo:
     """Decide o perfil pelos grupos do Entra (maior perfil, superusuário, Owner, comum, sem grupo).
 
-    O maior perfil vence: Superusuário > Owner > Comum. Sem nenhum dos grupos, sem perfil.
-    O externo de domínio parceiro segue o grupo, como os de casa.
+    A mesma regra serve ao login e à releitura. O maior perfil vence: Superusuário > Owner >
+    Comum; sem nenhum dos grupos, sem perfil. O externo de domínio parceiro segue o grupo,
+    como os de casa; o de outro domínio não recebe perfil do grupo.
 
     Args:
-        grupos: os ids de grupo da pessoa (claim `groups` ou Graph); outros grupos não contam.
-        externo: convidado B2B no Entra.
-        email: o e-mail do login; o domínio decide se o externo é parceiro.
-        grupos_dos_perfis: a configuração do modo.
-    Returns:
-        `NAO_DECIDE` para o externo de outro domínio (fluxo manual); senão, o perfil ou nenhum.
+        grupos: os ids de grupo da conta (claim `groups` ou Graph), em qualquer caixa.
+        externo: convidado B2B, pelo token do Entra.
+        email: o e-mail da conta; o domínio decide se o externo é parceiro.
+        modo: a configuração do perfil pelo grupo.
     """
-    if externo and not e_de_parceiro(email, grupos_dos_perfis.dominios_de_parceiros):
-        return NAO_DECIDE
-    da_pessoa = set(grupos)
-    for perfil, grupo in grupos_dos_perfis.em_ordem():
+    if externo and not e_de_parceiro(email, modo.dominios_de_parceiros):
+        return PerfilDoGrupo(segue_o_grupo=False)
+    da_pessoa = {g.strip().lower() for g in grupos}
+    for perfil, grupo in modo.em_ordem():
         if grupo and grupo in da_pessoa:
-            return PerfilDoGrupo(decide=True, perfil=perfil)
-    return PerfilDoGrupo(decide=True, perfil=None)
+            return PerfilDoGrupo(segue_o_grupo=True, perfil=perfil)
+    return PerfilDoGrupo(segue_o_grupo=True)
 
 
-def exigir_concessao_pelo_portal(
+def origem_do_perfil(*, modo_ligado: bool, concedido_por: object | None) -> OrigemDoPerfil:
+    """Diz de onde vem o perfil da conta (grupo do Entra ou tela, concessão manual, legado).
+
+    Args:
+        concedido_por: o autor da concessão; nulo quando quem deu foi o grupo ou o sistema.
+    """
+    if modo_ligado and concedido_por is None:
+        return OrigemDoPerfil.GRUPO
+    return OrigemDoPerfil.PORTAL
+
+
+def exigir_concessao_manual(
     *,
-    email_do_alvo: str,
-    alvo_externo: bool,
+    conta_convidada: bool,
+    email: str,
     papel_pedido: str | None,
     externo_pedido: bool,
-    dominios_de_parceiros: Iterable[str],
+    papel_administra: bool,
+    modo: GruposDosPerfis,
 ) -> None:
-    """Barra a concessão pela tela quando o perfil vem do grupo (modo ligado, 409, Entra manda).
+    """Barra a concessão pela tela com o perfil pelo grupo ligado (fluxo manual, externo, 409).
 
-    Com o modo ligado, o portal só concede acesso externo, com prazo, a quem não é de domínio
-    parceiro, e só revoga o acesso externo que ele mesmo deu. O resto vem do grupo.
+    Só a conta que o token marcou como convidada, de domínio que não é parceiro, recebe ou
+    perde perfil pela tela; recebe como acesso externo, com prazo, e nunca o de Superusuário.
 
     Args:
-        email_do_alvo: o e-mail da conta que recebe a concessão.
-        alvo_externo: a conta já tem acesso externo dado pelo portal.
-        papel_pedido: o perfil pedido; nulo revoga.
-        externo_pedido: o pedido é de acesso externo (com prazo).
-        dominios_de_parceiros: os domínios cujo externo segue o grupo.
+        conta_convidada: a marca de convidado gravada pelo login, vinda do token.
+        email: o e-mail da conta.
+        papel_pedido: o perfil pedido; nulo revoga o acesso dado pela tela.
+        externo_pedido: o que a tela mandou em `externo`; ao conceder, tem de ser verdadeiro.
+        papel_administra: o perfil pedido administra acessos (Superusuário).
     Raises:
-        Conflito: a mudança tem de ser feita no Entra.
+        Conflito: a conta segue o grupo; a mudança se faz no Entra.
+        RegraViolada: a tela tentou dar perfil sem a marca de externo, ou Superusuário.
     """
-    revoga_o_externo = alvo_externo and papel_pedido is None
-    if revoga_o_externo:
+    if not conta_convidada or e_de_parceiro(email, modo.dominios_de_parceiros):
+        raise Conflito(FRASE_DO_PERFIL_PELO_ENTRA)
+    if papel_pedido is None:
         return
-    if externo_pedido and not e_de_parceiro(email_do_alvo, dominios_de_parceiros):
-        return
-    raise Conflito(FRASE_DO_PERFIL_PELO_ENTRA)
+    if not externo_pedido:
+        raise RegraViolada(FRASE_DO_EXTERNO_PELO_TOKEN)
+    if papel_administra:
+        raise RegraViolada(FRASE_DO_EXTERNO_SUPERUSUARIO)
