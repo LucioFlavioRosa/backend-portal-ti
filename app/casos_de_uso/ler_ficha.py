@@ -55,6 +55,7 @@ from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
 from app.dominio.links import sem_credenciais
+from app.dominio.nome_de_pessoa import parece_varias_pessoas
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
@@ -224,6 +225,17 @@ def _torre_tem_lider(sessao: Session, torre_id: str | None) -> bool:
         return False
     em_vigor = exists().where(LiderDaTorre.torre_id == torre_id, LiderDaTorre.ativo)
     return bool(sessao.scalar(select(em_vigor)))
+
+
+def campos_com_varios_nomes(**nomes: str | None) -> list[str]:
+    """Lista os campos de pessoa cujo nome parece de várias pessoas (aviso, C.3, vários nomes).
+
+    Args:
+        nomes: o nome gravado em cada campo de pessoa, pelo código do campo.
+    Returns:
+        Os códigos dos campos a avisar, na ordem recebida.
+    """
+    return [campo for campo, nome in nomes.items() if parece_varias_pessoas(nome)]
 
 
 def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
@@ -635,6 +647,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
 
     tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
     negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    registro = _dados_do_registro(sessao, a)
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
     # O herdado entra como a resposta do pai, igual à base.
@@ -733,6 +746,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             responsavel_negocio_id=a.responsavel_negocio_id,
             responsavel_tecnico_nome=tecnico.nome if tecnico else None,
             responsavel_negocio_nome=negocio.nome if negocio else None,
+            parece_varias_pessoas=campos_com_varios_nomes(
+                responsavel_tecnico=tecnico.nome if tecnico else None,
+                responsavel_negocio=negocio.nome if negocio else None,
+                owner=registro["owner_nome"],
+            ),
             ferramenta_da_automacao=_valor(ferramenta),
             ferramenta_da_automacao_versao=ferramenta.versao if ferramenta else 0,
             opcoes_da_ferramenta=list(FERRAMENTA_DA_AUTOMACAO.opcoes or ()),
@@ -748,7 +766,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             funcoes=funcoes,
             funcoes_confirmadas=a.funcoes_confirmadas,
             descontinuado_em=_descontinuado_em(sessao, a),
-            **_dados_do_registro(sessao, a),
+            **registro,
         ),
         camada_1=[
             CampoDaCamada1(

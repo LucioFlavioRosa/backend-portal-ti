@@ -104,10 +104,10 @@ CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
 MOTIVO_DA_QUEBRA = {
-    "descricao": "O que faz alterado",
-    "situacao": "Situação alterada",
+    "descricao": "Descrição alterada",
+    "situacao": "Status alterado",
     "cmdb_codigo": "Código na CMDB alterado",
-    "acesso_suporte_url": "Como pedir acesso ou suporte alterado",
+    "acesso_suporte_url": "Link para pedir acesso ou suporte alterado",
     "criticidade": "Criticidade alterada",
     "tolerancia": "Tolerância à parada alterada",
     "torre_id": "Torre alterada",
@@ -118,7 +118,7 @@ MOTIVO_DA_QUEBRA = {
     "lider_da_torre_id": "Líder da torre alterado",
     "owner_id": "Owner alterado",
     "bp_n2_id": "BP de negócio alterado",
-    "acesso_canal": "Como pedir acesso alterado",
+    "acesso_canal": "Como pedir acesso ou suporte alterado",
     "bp_nao_se_aplica": "BP de negócio alterado",
     "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
 }
@@ -333,7 +333,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         if dados.situacao == "desativado":
             raise RegraViolada("Use a desativação para descontinuar um ativo.")
         if dados.situacao is None or sessao.get(SituacaoAtivo, dados.situacao) is None:
-            raise RegraViolada("Escolha uma situação da lista.")
+            raise RegraViolada("Escolha um status da lista.")
     _exigir_no_dicionario(
         sessao, Criticidade, dados.criticidade, "Escolha uma criticidade da lista."
     )

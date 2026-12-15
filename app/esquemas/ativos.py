@@ -408,6 +408,9 @@ class PaisagemSaida(BaseModel):
     responsavel_negocio_id: UUID | None
     responsavel_tecnico_nome: str | None = None
     responsavel_negocio_nome: str | None = None
+    #: Os campos de pessoa cujo nome parece juntar mais de uma pessoa (`responsavel_tecnico`,
+    #: `responsavel_negocio`, `owner`): a ficha avisa, sem bloquear (C.3).
+    parece_varias_pessoas: list[str] = []
     ferramenta_da_automacao: str | None = None
     #: É uma resposta (`a3`), com a versão dela: grava em `PUT .../respostas/a3`.
     ferramenta_da_automacao_versao: int = 0

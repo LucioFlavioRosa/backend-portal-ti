@@ -381,6 +381,17 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-310 | `POST /api/registro/faltas` devolve o que o envio recusaria, sem gravar; permissão igual à do registro | `test_faltas_do_registro.py`, `test_permissoes_por_rota.py` |
 | CA-311 | `/identificacao`, `/funil` e `/profundidade` passam sem edição | os testes delas |
 
+### 3.21 Termos e pessoas com vários nomes (FN-2)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-333 | A 0054 troca os rótulos de `azure`, `onprem` e `confirmar` (onde roda) e de `confirmar` (status); os códigos ficam, nenhuma linha de `ativo` ou `ativo_hospedagem` muda, e rodar duas vezes dá o mesmo | `test_rotulos_de_onde_roda.py` |
+| CA-334 | A completude, a quebra do selo, o bloqueio ("Bloqueado: N pendências") e as mensagens usam os rótulos do CONTEXT; o canal e o link deixam de usar o mesmo rótulo; "a confirmar" não aparece no Início, na fila, no catálogo nem no histórico do registro | `test_termos_do_html.py` |
+| CA-335 | `parece_varias_pessoas`: vírgula, ponto e vírgula, barra ou " e " entre nomes dão verdadeiro; nome simples, falso | `test_nome_de_pessoa.py` |
+| CA-336 | As sugestões de pessoa e a ficha trazem o aviso; a pessoa não é apagada, separada nem ganha e-mail | `test_aviso_de_varias_pessoas.py` |
+| CA-337 | `relatorio_de_pessoas` lista sem e-mail e vários nomes, com os ativos e os campos, numa transação só de leitura | `test_relatorio_de_pessoas.py` |
+| CA-338 | O CONTEXT.md tem os termos da §5 do plano FN e a D12 | revisão do PR |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

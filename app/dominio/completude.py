@@ -29,7 +29,7 @@ NAO_SEI = "Não sei"
 
 def respondida(valor: str | None) -> bool:
     """"Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
-    continua nas pendências como "A confirmar"."""
+    continua nas pendências como "Não sei"."""
     return bool(valor) and valor != NAO_SEI
 
 
@@ -37,7 +37,7 @@ def respondidas_da_ficha(
     gravadas: Mapping[str, str | None], calculadas: Mapping[str, str | None]
 ) -> set[str]:
     """As respondidas: o valor gravado, ou o calculado das dependências. O "Não sei" gravado
-    vence o calculado: a pessoa disse que não sabe, e a pergunta segue a confirmar."""
+    vence o calculado: a pessoa disse que não sabe, e a pergunta segue pendente."""
     nao_sei = {p for p, v in gravadas.items() if v == NAO_SEI}
     return {p for p, v in gravadas.items() if respondida(v)} | {
         p for p, t in calculadas.items() if t and p not in nao_sei
@@ -82,11 +82,11 @@ def campos_aplicaveis_da_camada_1(
 
 #: Nome e quem responde cada campo da Camada 1 (`perguntas.json`, `camada_1_campos`).
 CAMPOS_DA_CAMADA_1 = {
-    "o_que_faz": ("O que faz", "Responsável técnico"),
+    "o_que_faz": ("Descrição", "Responsável técnico"),
     "responsavel_tecnico": ("Responsável técnico", "Gestor da torre"),
     "cmdb": ("Código na CMDB", "Responsável técnico"),
-    "acesso_suporte": ("Como pedir acesso ou suporte", "Responsável técnico"),
-    "n2": ("N2 da torre e owner", "Gestor da torre"),
+    "acesso_suporte": ("Link para pedir acesso ou suporte", "Responsável técnico"),
+    "n2": ("N2 da torre e Responsável do N2", "Gestor da torre"),
     "situacao": ("Status", "Responsável técnico"),
     "funcoes": ("Para que serve (funções de negócio)", "Responsável de negócio"),
     "onde_roda": ("Onde roda", "Responsável técnico"),
@@ -101,7 +101,7 @@ CAMPOS_DA_CAMADA_1 = {
     "lider_da_torre": ("Líder da torre", "Gestor da torre"),
     "owner": ("Owner", "Gestor da torre"),
     "bp": ("BP de negócio", "Gestor da torre"),
-    "acesso_canal": ("Canal para pedir acesso ou suporte", "Responsável técnico"),
+    "acesso_canal": ("Como pedir acesso ou suporte", "Responsável técnico"),
     "empresa_terceira": ("Empresa terceira do suporte", "Responsável técnico"),
 }
 #: Os dados que o modal de registro pergunta: contam em todo sistema, menos

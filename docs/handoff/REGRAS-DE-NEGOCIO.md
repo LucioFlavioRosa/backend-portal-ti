@@ -141,7 +141,7 @@ A lista de termos genéricos é um dicionário em tabela, não uma constante.
 
 ```
 1. campo ∈ {sinais, supervisorio}              → automacao_to
-   campo = ns                                  → fila ("conexão com campo a confirmar")
+   campo = ns                                  → fila ("se conversa com equipamentos de campo")
 2. dentro = sim:
      quemDentro = mesmo                        → modulo (pai)
      quemDentro = outro                        → extensao (pai, subtipo terceiro)
@@ -339,7 +339,21 @@ Os quatro campos de triagem (natureza, plataforma-pai, gestão, triagem) **não
 contam** na completude: eles são da classificação.
 
 **Responsável técnico proposto** [`pfProposta`]: num ativo gerido fora da TI
-sem responsável técnico, o owner do N2 aparece como proposta (conta meio).
+sem responsável técnico, o Responsável do N2 (`n2.owner`) aparece como proposta (conta meio).
+
+**Rótulos (FN-2, D17 a D19):** a completude, a quebra do selo e as mensagens usam os rótulos
+do CONTEXT.md: "Descrição", "Status", "Tolerância à parada", "Como pedir acesso ou suporte"
+(o canal), "Link para pedir acesso ou suporte" (o link do catálogo de serviços), "N2 da torre e
+Responsável do N2". O código `confirmar` de onde roda e do status se chama "Sem resposta"
+(0054), e o ativo sem natureza aparece "na fila de classificação". "A confirmar" não é mais
+usado.
+
+**Vários nomes numa pessoa (FN-2, C.3, D21):** `dominio/nome_de_pessoa.parece_varias_pessoas`
+é verdadeiro quando o nome tem vírgula, ponto e vírgula ou barra entre dois trechos, ou " e "
+entre duas palavras ("Silva e Souza Ltda" também, e o falso positivo é aceito). As sugestões
+de pessoa e a ficha (`paisagem.parece_varias_pessoas`, com os campos) trazem o aviso, que não
+bloqueia; nada é apagado, separado ou ganha e-mail. `python -m app.comandos.relatorio_de_pessoas`
+lista, só lendo, as pessoas sem e-mail ou com vários nomes, com os ativos e os campos.
 
 ### 5.2 Camadas 2 a 5 — perguntas
 
@@ -946,7 +960,7 @@ quando:
 | situação `desativado` | "Bloqueado: sistema descontinuado" |
 | na fila | "Bloqueado: ativo na fila de classificação" |
 | divergência aberta | "Bloqueado: divergências abertas" |
-| campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
+| campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N pendências" (com N = 1: "Bloqueado: 1 pendência"; FN-2, D17) |
 
 O bloqueio de campo em falta usa as mesmas pendências da completude (§5.3): os dados do
 modal de registro entram nele (Rodada AL). O campo em "Não sei" (§6.4) conta como pendência,
@@ -980,7 +994,7 @@ aprovador (nome e papel). O front destaca o selo a 30 dias do vencimento.
 **A mudança de um valor que já existia** na Camada 1 e nas respostas, depois de uma
 aprovação, grava uma quebra com o nome do campo ("Responsável técnico alterado"). A
 quebra é **fato gravado**, não cálculo. **Preencher o que estava vazio não derruba o
-selo** (refinamento de campos, PR 5, §6.4): campo sem valor, onde roda "a confirmar",
+selo** (refinamento de campos, PR 5, §6.4): campo sem valor, onde roda "Sem resposta" (código `confirmar`),
 lista vazia de áreas ou funções e resposta vazia ou em "Não sei".
 
 - [ ] Aprovar dá o selo; editar a ficha depois o derruba para "verificação necessária".

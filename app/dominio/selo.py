@@ -58,8 +58,8 @@ def bloqueio(
     # Refinamento de campos, §6.4: campo aplicável em falta, obrigatória sem resposta ou Não sei.
     if pendentes:
         if pendentes == 1:
-            return "Bloqueado: 1 pergunta obrigatória pendente"
-        return f"Bloqueado: {pendentes} perguntas obrigatórias pendentes"
+            return "Bloqueado: 1 pendência"
+        return f"Bloqueado: {pendentes} pendências"
     return None
 
 

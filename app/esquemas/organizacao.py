@@ -164,6 +164,8 @@ class SugestaoDePessoa(BaseModel):
     origem: Literal["pessoa", "acesso"]
     #: Só de quem está no cadastro: é o que a ficha grava. A conta vai por nome e e-mail.
     pessoa_id: UUID | None = None
+    #: O nome parece juntar mais de uma pessoa: a tela avisa, sem bloquear (C.3).
+    parece_varias_pessoas: bool = False
 
 
 class PessoaSaida(BaseModel):

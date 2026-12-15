@@ -98,9 +98,11 @@ Muda o texto das perguntas e quem responde cada camada.
 _Evite_: governança, dono
 
 **Registro**:
-O assistente que cria o ativo, em seis passos: Identificação → Natureza →
-Gestão → Alcance → Profundidade → Sua ficha. É o **único** lugar onde a
-natureza é decidida.
+O modal que cria o ativo e, depois, edita a ficha dele, em oito passos: Identificação →
+Responsáveis → Criticidade → Funções de negócio → Suporte e continuidade → Tecnologia e
+acesso → Integrações → Revisão e envio. É o **único** lugar onde a natureza é decidida. Na
+edição, o nome e a classificação (régua, gestão, triagem e produto digital) ficam só para
+leitura: mudam pela Reclassificação.
 _Evite_: cadastro (cadastro é do catálogo), onboarding
 
 **Funil**:
@@ -108,14 +110,28 @@ O contador que o registro mostra a cada resposta: "Classificações possíveis: 
 de 8". Ele só estreita e nunca descarta a classificação que vai ser a final.
 
 **Não sei**:
-Resposta válida em qualquer pergunta. No registro, manda o ativo para a fila de
-classificação; na triagem, conta como "não" (ver `PENDENCIAS.md`); na ficha,
-fica registrado como resposta.
+Resposta de uma pessoa, válida em qualquer pergunta e nos campos da lista fechada do
+registro (`ativo.campos_nao_sei`). Na régua e no modelo de gestão, manda o ativo para a fila
+de classificação; na triagem, conta como "não" (ver `PENDENCIAS.md`); na ficha, fica
+registrado como resposta, com quem e quando na trilha, e conta como pendência ("Não sei:
+{campo}"). Substitui o valor que havia: o campo nunca guarda os dois. Nome, descrição,
+status, produto digital e Owner não aceitam "Não sei".
+_Evite_: a confirmar, sem resposta (são outros conceitos)
+
+**Sem resposta**:
+Ninguém respondeu ainda: o código `confirmar` de onde roda e do status. Não é resposta, ao
+contrário do "Não sei"; na ficha, o campo aparece como **Faltando**.
+_Evite_: a confirmar, Não sei
+
+**Faltando**:
+O rótulo da pendência de um campo que ninguém respondeu.
+_Evite_: a confirmar
 
 **Fila de classificação**:
 Os ativos ativos sem natureza ou sem modelo de gestão. Quem edita o ativo
-confirma e conclui a classificação. Ativo na fila não pode receber selo.
-_Evite_: backlog, pendentes
+confirma e conclui a classificação. Ativo na fila não pode receber selo. Na tela, a
+natureza dele aparece como **Na fila de classificação**.
+_Evite_: backlog, pendentes, natureza a confirmar
 
 **Reclassificação**:
 A mudança de natureza, gestão ou profundidade de um ativo já classificado, feita
@@ -132,17 +148,18 @@ As quatro perguntas de sim ou não do passo Profundidade: processo crítico;
 dados pessoais ou sensíveis; acessível pela internet ou operado por terceiro;
 troca com 5 ou mais sistemas.
 
-**Profundidade**:
+**Profundidade** (nome interno, fora da tela):
 Quanto a ficha precisa ter, pelo número de "sim" na triagem: 0–1 **Básica**,
-2 **Intermediária**, 3–4 **Profunda**. Mede o risco do ativo, não o tamanho.
+2 **Intermediária**, 3–4 **Profunda**. Mede o risco do ativo, não o tamanho. Segue no
+código, no banco e na API, mas nenhuma tela diz "profundidade".
 _Evite_: nível, tier (só no nome interno)
 
-**Camada**:
+**Camada** (nome interno, fora da tela):
 Um bloco da ficha. A Camada 1 é a **Paisagem**: o que é, quem responde, onde
 roda e criticidade. As outras são 2 Dependências, 3 Responsáveis e contrato,
 4 Impactos e continuidade e 5 Dados e segurança. A Básica pede só a Camada 1;
 a Intermediária acrescenta as perguntas de nível intermediário; a Profunda,
-todas.
+todas. Segue no código e na API; a ficha mostra os dados nos passos do Registro.
 _Evite_: aba, seção, etapa
 
 **Pergunta aplicável**:
@@ -168,7 +185,8 @@ O percentual da ficha preenchido: campos da Camada 1 (proposta conta meio) mais
 as perguntas obrigatórias respondidas, sobre o total aplicável.
 
 **Pendência**:
-Uma pergunta obrigatória sem resposta, ou um campo da Camada 1 em falta.
+Uma pergunta obrigatória sem resposta ou com "Não sei", ou um campo aplicável em falta ou com
+"Não sei". O selo bloqueado diz "Bloqueado: N pendências".
 
 **Documentação**:
 A resposta da i10 ("Existe documentação (manual do usuário e documentação
@@ -261,8 +279,13 @@ transição / descontinuação. Todo número de todas as telas sai da mesma base
 
 **Torre**, **N2**:
 A organização da TI: a torre tem um ou mais líderes; o N2 é a equipe de sustentação
-dentro da torre, e tem um responsável (o campo `n2.owner`, texto livre, que não dá
-permissão).
+dentro da torre, e tem um Responsável do N2.
+
+**Responsável do N2**:
+Quem responde pelo N2: o campo `n2.owner`, texto livre, que não dá permissão. Fora da TI,
+vale como proposta de responsável técnico. Na tela, "N2 da torre e Responsável do N2". O
+nome do campo na API (`owner`) não muda.
+_Evite_: owner do N2, Owner (sozinho)
 
 **Líder da torre**:
 Uma pessoa que lidera a torre, cadastrada na estrutura (`lider_da_torre`). A torre pode ter
@@ -279,8 +302,10 @@ O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do a
 selo. Quem tem o perfil Owner e registra vira o Owner do ativo novo; o superusuário que
 registra escolhe o Owner na lista de Owners; depois, só o superusuário troca. Owner sem
 conta, ou cuja conta perdeu o perfil, não edita: o ativo fica com o superusuário. A ligação
-é pela conta, nunca pelo nome (P106).
-_Evite_: dono (para a pessoa), owner do N2, Owner do registro (é o mesmo campo)
+é pela conta, nunca pelo nome (P106). Na tela, "Owner". O "Owner da aplicação" do protótipo
+HTML é o mesmo campo.
+_Evite_: dono (para a pessoa), owner do N2 (é o Responsável do N2), Owner do registro (é o
+mesmo campo), perfil Owner (é o perfil de acesso)
 
 **Responsável técnico**:
 A pessoa da TI que responde pelo ativo. Nos ativos geridos fora da TI, é o
@@ -297,7 +322,19 @@ registra. Não muda a classificação.
 
 **Canal de acesso**:
 Por onde se pede acesso ou suporte ao ativo: o ServiceNow, com o código na CMDB, ou outro
-canal, descrito em texto. O link do item no catálogo de serviços continua opcional.
+canal, descrito em texto. Na tela, "Como pedir acesso ou suporte". O link do item no
+catálogo de serviços continua opcional, e o rótulo dele é "Link para pedir acesso ou
+suporte".
+
+**Rótulos dos campos**:
+Em toda tela e mensagem: **Status** (`situacao`; o CONTEXT diz "situação" ao falar da Base),
+**Descrição** (`descricao`), **Tipo declarado** (`natureza_declarada`, a natureza que quem
+registra diz; não é a Natureza calculada), **Tolerância à parada** (`tolerancia`). Onde roda
+usa os rótulos do dicionário `hospedagem`: "Assinatura Azure da Aegea", "Data center próprio",
+"SaaS do fornecedor", "Unidades operacionais" e "Sem resposta". O valor "Não sei" de "Quem
+mantém" de uma integração aparece como "Não informado".
+_Evite_: O que faz, Situação (no rótulo), Tempo limite de parada, Natureza do ativo, Nuvem
+Aegea, On-prem
 
 **Área usuária**:
 A área da Aegea que usava o ativo. Podia haver várias. Na tela, era **Quem usa (áreas)**.
@@ -309,13 +346,16 @@ Quem entra no portal pelo SSO. Nem todo usuário responde por um ativo.
 _Evite_: conta, login
 
 **Pessoa**:
-Quem responde por ativos. Pode nunca entrar no portal; quando entra, fica ligada ao usuário dela.
+Quem responde por ativos: uma só, escolhida do cadastro ou do diretório, com e-mail; nunca um
+nome digitado. Pode nunca entrar no portal; quando entra, fica ligada ao usuário dela. Um
+nome que parece de várias pessoas ("Ana e Bia", "Ana, Bia") ganha um aviso que não bloqueia;
+equipe ou empresa vai em "Quem dá suporte".
 _Evite_: colaborador
 
 **Perfil**:
 O conjunto de bandeiras concedido a um usuário pelo superusuário: **superusuário** (vê e
-edita tudo, inclusive acessos e perfis), **Owner** (registra ativos e edita aqueles de que
-é o Owner) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
+edita tudo, inclusive acessos e perfis), **perfil Owner** (registra ativos e edita aqueles de
+que é o Owner do ativo) ou **comum** (só lê). Na tabela, `papel`. Os papéis antigos
 (leitura, responsável, gestor de torre, levantamento, arquitetura, catálogo,
 plataforma) estão inativos.
 _Evite_: papel (na fala), role

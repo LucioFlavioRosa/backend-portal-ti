@@ -156,7 +156,7 @@ def _texto_da_base(n: int, base: Sequence[AtivoNaBase], recorte: Recorte) -> str
         fora = sum(1 for a in base if a.situacao == "desativado")
         return (
             f"Base: {n} sistemas ativos · "
-            f"fora: {confirmar} a confirmar, {fora} descontinuados"
+            f"fora: {confirmar} sem resposta, {fora} descontinuados"
         )
     return f"Base: {n} sistemas no filtro · fora da base: {len(base) - n}"
 
@@ -256,7 +256,7 @@ def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
             and "confirmar" not in a.hospedagens
             and not a.hospedagem_da_varredura
         ),
-        # A sugestão da varredura ainda não é informação: conta como a confirmar.
+        # A sugestão da varredura ainda não é informação: conta como sem resposta.
         a_confirmar=sum(
             1 for a in lista if "confirmar" in a.hospedagens or a.hospedagem_da_varredura
         ),
@@ -456,8 +456,8 @@ def inicio(
         sinal(
             "critico_sem_tolerancia",
             critico_sem_tolerancia,
-            "críticos/altos sem tempo limite de parada",
-            "Campo pendente: tempo limite de parada",
+            "críticos/altos sem tolerância à parada",
+            "Campo pendente: tolerância à parada",
         ),
         sinal(
             "sem_criticidade",
@@ -785,7 +785,7 @@ def onde_roda(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -
         resumo=resumo,
         texto=(
             f"{resumo.declarado} declarados pelo responsável, {resumo.proposta} com "
-            f"proposta e {resumo.a_confirmar} a confirmar."
+            f"proposta e {resumo.a_confirmar} sem resposta."
         ),
     )
 
