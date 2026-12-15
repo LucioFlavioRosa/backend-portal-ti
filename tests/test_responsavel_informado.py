@@ -75,6 +75,23 @@ def test_d20_rev_nome_sem_email_cria_a_pessoa_e_o_mesmo_nome_a_reaproveita(clien
     assert outra.status_code == 200, outra.text
     assert outra.json()["paisagem"]["responsavel_negocio_id"] == str(criada.id)
     assert _quantas(sessao, nome=nome) == 1
+    # Sem acento: "José" e "Jose" são a mesma pessoa.
+    acentuada = _paisagem(
+        cliente, plataforma, outra.json(), responsavel_tecnico_informado={"nome": f"José {marca}"}
+    )
+    assert acentuada.status_code == 200, acentuada.text
+    sem_acento = _paisagem(
+        cliente,
+        plataforma,
+        acentuada.json(),
+        responsavel_negocio_informado={"nome": f"jose {marca}"},
+    )
+    assert sem_acento.status_code == 200, sem_acento.text
+    p = sem_acento.json()["paisagem"]
+    assert p["responsavel_tecnico_id"] == p["responsavel_negocio_id"]
+    assert p["responsavel_tecnico_id"] != str(criada.id)
+    assert _quantas(sessao, nome=f"José {marca}") == 1
+    outra = sem_acento
     # O mesmo nome de quem tem e-mail não é a mesma pessoa: cria uma sem e-mail.
     homonima = _paisagem(
         cliente, plataforma, outra.json(), responsavel_tecnico_informado={"nome": com_email.nome}
@@ -228,6 +245,12 @@ def test_d20_rev_perfil_owner_registra_com_pessoa_digitada_e_a_pessoa_entra_no_c
     r = cliente.post("/api/ativos", json=corpo, headers=dono)
     assert r.status_code == 201, r.text
     assert _quantas(sessao, email=nova["email"]) == 1
+    criada = sessao.scalars(select(Pessoa).where(Pessoa.email == nova["email"])).one()
+    paisagem = r.json()["paisagem"]
+    assert paisagem[f"{campo}_id"] == str(criada.id)
+    # O Owner segue sendo quem registra, não a pessoa digitada.
+    assert paisagem["owner_id"] != str(criada.id)
+    assert paisagem["owner_id"] is not None
 
 
 @pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
@@ -243,21 +266,29 @@ def test_d20_rev_pre_checagem_e_envio_concordam_com_nome_sem_email_e_nao_gravam_
     envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert envio.status_code == 201, envio.text
     assert _quantas(sessao, nome=nome) == 1
+    criada = sessao.scalars(select(Pessoa).where(Pessoa.nome == nome)).one()
+    paisagem = envio.json()["paisagem"]
+    assert paisagem[f"{campo}_id"] == str(criada.id)
+    assert paisagem["owner_id"] == corpo["owner_id"]
 
 
 def test_d20_rev_owner_e_bp_digitados_continuam_so_da_lista(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     digitada = {"nome": "Fulano de Tal", "email": f"fulano.{apoio.sufixo()}@exemplo.invalid"}
     casos = {
-        "owner": {"owner_informado": digitada},
+        "owner": {"owner_informado": digitada, "owner_id": None},
         "bp": {"bp_n2_id": "digitado-a-mao", "bp_nao_se_aplica": False},
     }
     for campo, ajuste in casos.items():
         corpo = apoio.corpo_do_registro(**ajuste)
+        if campo == "owner":
+            assert corpo["owner_id"] is None and "owner_informado" in corpo
         previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
         envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
         assert envio.status_code == 422, (campo, envio.text)
         assert previa.status_code == 200, (campo, previa.text)
         assert previa.json()["faltas"], (campo, previa.text)
+        assert previa.json()["faltas"][0]["campo"] == campo, (campo, previa.text)
         assert previa.json()["faltas"][0]["detalhe"] == envio.json()["detalhe"], campo
+        assert envio.json()["campo"] == campo, (campo, envio.text)
     assert _quantas(sessao, email=digitada["email"]) == 0
