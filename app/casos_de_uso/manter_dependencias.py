@@ -27,6 +27,8 @@ from app.dominio.identidade import UsuarioAtual
 from app.esquemas.ativos import DependenciasEdicao, Ficha, LigacaoEntrada
 
 _FONTE_POR_TIPO = {"dados": "ficha:d1", "infra": "ficha:d2", "para": "ficha:d3"}
+_CAMPOS_OPCIONAIS = ("grau", "fluxo", "meio", "frequencia", "mantido_por")
+_PADRAO_DO_CAMPO = {("grau", "para"): "para", ("fluxo", "dados"): "negocio"}
 LIGACAO_DECLARADA_AGORA = (
     "Alguém declarou esta mesma ligação enquanto você editava. "
     "Recarregue a página e confira antes de salvar."
@@ -86,6 +88,19 @@ def _conferir(sessao: Session, a: Ativo, dados: DependenciasEdicao) -> None:
         raise RegraViolada("Marque que nada para junto só quando não houver nada informado.")
 
 
+def _copiar_campos_opcionais(d: Dependencia, x: LigacaoEntrada, nova: bool) -> None:
+    """Grava grau, fluxo, meio, frequência e quem mantém (omitido mantém, nulo esvazia).
+
+    Campo que o pedido não trouxe fica como está na ligação gravada; nulo explícito esvazia (grau
+    e fluxo voltam ao padrão do tipo). A ligação nova leva o que veio e o padrão do tipo.
+    """
+    for campo in _CAMPOS_OPCIONAIS:
+        if campo in x.model_fields_set or nova:
+            padrao = _PADRAO_DO_CAMPO.get((campo, x.tipo))
+            valor = getattr(x, campo)
+            setattr(d, campo, (valor or padrao) if padrao else valor)
+
+
 def _aplicar_ligacoes(
     sessao: Session,
     a: Ativo,
@@ -131,11 +146,7 @@ def _aplicar_ligacoes(
                 declarada_no_ativo=a.id,
                 criado_por=autor.id,
             )
-        d.grau = x.grau or ("para" if x.tipo == "para" else None)
-        d.fluxo = x.fluxo or ("negocio" if x.tipo == "dados" else None)
-        d.meio = x.meio
-        d.frequencia = x.frequencia
-        d.mantido_por = x.mantido_por
+        _copiar_campos_opcionais(d, x, nova)
         d.situacao = x.situacao
         d.observacao = x.observacao
         d.dados = x.dados

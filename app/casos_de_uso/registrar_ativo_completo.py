@@ -148,17 +148,24 @@ def _quem_registra_ja_foi_conferido(
 
 
 def ligacao_de_dados(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
-    """A integração do registro na forma de `PUT /dependencias`: sempre uma ligação de dados."""
+    """A integração do registro na forma de `PUT /dependencias`: sempre uma ligação de dados.
+
+    Fluxo, meio, frequência e quem mantém só vão se o pedido os trouxe: o omitido deixa a
+    ligação gravada como está (nulo explícito esvazia).
+    """
+    enviados = {
+        c: getattr(x, c)
+        for c in ("fluxo", "meio", "frequencia", "mantido_por")
+        if c in x.model_fields_set
+    }
     return LigacaoEntrada(
         tipo="dados",
         origem_id=pontas.origem_id,
         destino_id=pontas.destino_id,
         destino_externo=pontas.destino_externo,
         sentido_externo=pontas.sentido_externo,
-        meio=x.meio,
-        frequencia=x.frequencia,
-        mantido_por=x.mantido_por,
         situacao=x.situacao,
         observacao=x.observacao,
         dados=x.dados,
+        **enviados,
     )

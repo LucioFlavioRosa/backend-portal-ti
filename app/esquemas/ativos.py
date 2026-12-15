@@ -159,6 +159,10 @@ class LigacaoDoRegistro(BaseModel):
     )
     meio: str | None = _opcional("Como integra (API, arquivo, banco…).")
     frequencia: str | None = _opcional("Com que frequência os dados passam.")
+    fluxo: str | None = _opcional(
+        "`negocio`, `identidade`, `logs` ou `arquivos`. Omitido, a edição mantém o gravado e a "
+        "ligação nova fica `negocio`."
+    )
     mantido_por: str | None = _opcional("Quem mantém a integração.")
     situacao: str = Field(default="ativa", description="`ativa` ou `planejada`.")
     observacao: str | None = _opcional("O que mais valer anotar sobre a integração.")
