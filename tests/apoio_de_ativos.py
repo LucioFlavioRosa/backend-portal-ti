@@ -190,8 +190,9 @@ def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
         "familia": "Família de teste",
         # FN-1: o registro exige estes, com o valor ou com "Não sei" (CA-303, CA-307).
         "natureza_declarada": "produto_mercado",
-        "criticidade": "Alta",
-        "tolerancia": _TOLERANCIA_DA_CRITICIDADE["Alta"],
+        # Média e 1 dia não elevam a profundidade nem abrem divergência com a triagem.
+        "criticidade": "Média",
+        "tolerancia": _TOLERANCIA_DA_CRITICIDADE["Média"],
         "acesso_canal": "servicenow",
         "bp_nao_se_aplica": "bp_n2_id" not in ajustes,
         "responsavel_negocio_nao_se_aplica": not (
@@ -225,7 +226,13 @@ def registrar_como_carga(sessao=None, **ajustes) -> dict:
     sessao = sessao or _sessao_do_cliente()
     autor = provisionar_usuario.carregar(sessao, usuario_com_papel(sessao, "superusuario").id)
     ajustes.setdefault("hospedagens", [])
-    corpo = RegistroDeAtivo.model_validate(corpo_do_registro(_sessao=sessao, **ajustes))
+    bruto = corpo_do_registro(_sessao=sessao, **ajustes)
+    # A carga não traz o que só o modal pergunta (FN-1): tipo, criticidade, tolerância, técnico.
+    so_do_modal = ("natureza_declarada", "criticidade", "tolerancia", "responsavel_tecnico_id")
+    for campo in so_do_modal:
+        if campo not in ajustes:
+            bruto.pop(campo, None)
+    corpo = RegistroDeAtivo.model_validate(bruto)
     return registrar_ativo.registrar(sessao, corpo, autor).model_dump(mode="json")
 
 

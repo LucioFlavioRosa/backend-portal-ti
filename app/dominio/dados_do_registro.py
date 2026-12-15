@@ -46,7 +46,7 @@ def conferir_textos(
 ) -> None:
     """Confere formato e tamanho dos dados do registro (família, canal de acesso, tecnologias).
 
-    Só confere o que veio preenchido: o vazio é falta, e quem cobra a falta é `falta_no_registro`.
+    Só confere o que veio preenchido: o vazio é falta, e quem cobra a falta é `faltas_do_registro`.
 
     Raises:
         RegraViolada: texto curto ou longo demais, ou canal fora da lista.

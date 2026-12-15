@@ -272,8 +272,16 @@ def test_versao_desatualizada_e_409_e_nao_grava(cliente, sessao, ficha):
     )
 
 
-def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao, ficha):
+def test_paisagem_grava_e_a_situacao_do_campo_muda(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
+    # FN-1: o registro exige a criticidade; sem ela, só com "Não sei", que a resposta tira.
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        criticidade=None,
+        tolerancia=None,
+        campos_nao_sei=["criticidade", "tolerancia"],
+    )
     t = apoio.torre(sessao)
     n = apoio.n2(sessao, t.id)
     r = _paisagem(
@@ -591,8 +599,12 @@ def test_a_ficha_da_o_nome_dos_responsaveis(cliente, sessao, ficha):
 
 def test_sem_responsavel_de_negocio_o_nome_e_nulo(cliente, sessao, ficha):
     """Quem registra não vira responsável: sem eles, os dois nomes vêm nulos."""
+    # FN-1 (D14): o técnico é obrigatório; sem ele, só com "Não sei".
+    sem = apoio.registrar(
+        cliente, apoio.entra_com_papel(cliente, sessao), campos_nao_sei=["responsavel_tecnico"]
+    )
     apoio.entra_com_papel(cliente, sessao, "comum")
-    paisagem = cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]
+    paisagem = cliente.get(f"/api/ativos/{sem['id']}").json()["paisagem"]
     assert paisagem["responsavel_tecnico_nome"] is None
     assert paisagem["responsavel_negocio_nome"] is None
 

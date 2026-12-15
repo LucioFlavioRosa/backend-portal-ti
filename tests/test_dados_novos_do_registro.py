@@ -486,7 +486,8 @@ def test_ca261_ca280_o_tecnico_escolhido_nao_tira_a_edicao_de_quem_registra(clie
 
 def test_ca261_ca280_o_owner_que_registra_nao_vira_tecnico_e_edita(cliente, sessao):  # noqa: F811
     dono, pessoa = _dono(cliente, sessao)
-    r = _registrar(cliente, dono, owner_id=str(pessoa.id))
+    # FN-1 (D14): sem técnico, só com "Não sei"; quem registra não vira técnico.
+    r = _registrar(cliente, dono, owner_id=str(pessoa.id), campos_nao_sei=["responsavel_tecnico"])
     assert r.status_code == 201, r.text
     ficha = r.json()
     assert ficha["paisagem"]["responsavel_tecnico_id"] is None

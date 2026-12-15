@@ -164,7 +164,8 @@ def test_nao_sei_fica_a_confirmar_nas_pendencias(cliente, sessao, ficha):
     assert p["nao_sei"] is True
     assert p["resposta"] == NAO_SEI
     pendencias = {x["chave"]: x["texto"] for x in nova["pendencias"]}
-    assert pendencias["o2"].startswith("A confirmar: ")
+    # FN-1 (CA-308): a pendência do "Não sei" diz "Não sei:".
+    assert pendencias["o2"].startswith("Não sei: ")
 
 
 def test_a_resposta_nao_mexe_na_versao_do_ativo(cliente, sessao, ficha):
