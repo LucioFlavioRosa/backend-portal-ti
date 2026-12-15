@@ -873,3 +873,29 @@ def test_ca250_versao_desatualizada_com_substituir_dados_e_409(cliente, csrf, ar
     r = _salvar(cliente, csrf, a, versao=1, substituir="dados", ligacoes=[_dados(b["id"], a["id"])])
     assert r.status_code == 409
     assert _no_banco(sessao, a["id"]) == antes
+
+
+def test_put_das_dependencias_omitido_mantem_e_nulo_explicito_volta_ao_padrao(
+    cliente, csrf, area, sessao
+):
+    a = _ativo(cliente, csrf, area)
+    b = _ativo(cliente, csrf, area)
+    ligacao = _dados(
+        a["id"], b["id"], fluxo="logs", meio="Manual", frequencia="Semanal", mantido_por="AMS"
+    )
+    r = _salvar(cliente, csrf, a, ligacoes=[ligacao])
+    assert r.status_code == 200, r.text
+
+    def estado():
+        sessao.expire_all()
+        d = sessao.scalar(select(Dependencia).where(Dependencia.origem_id == a["id"]))
+        return d.fluxo, d.meio, d.frequencia, d.mantido_por
+
+    r = _salvar(cliente, csrf, r.json(), ligacoes=[_dados(a["id"], b["id"])])
+    assert r.status_code == 200, r.text
+    assert estado() == ("logs", "Manual", "Semanal", "AMS")
+
+    nulos = _dados(a["id"], b["id"], fluxo=None, meio=None, frequencia=None, mantido_por=None)
+    r = _salvar(cliente, csrf, r.json(), ligacoes=[nulos])
+    assert r.status_code == 200, r.text
+    assert estado() == ("negocio", None, None, None)

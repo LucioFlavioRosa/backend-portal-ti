@@ -3,7 +3,7 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
-2026-12-15 | edição do registro | a edição pelo registro não apaga mais o fluxo da integração: LigacaoDoRegistro aceita `fluxo` opcional e, omitido, _aplicar_ligacoes mantém o fluxo e o grau gravados da mesma ligação (mesma chave); só a ligação nova pega o padrão | o PUT /registro regravava as integrações sem fluxo e zerava para `negocio` (perda de dado); o grau só existe em ligação `para`, que a edição não toca | hotfix fix/edicao-mantem-fluxo-e-grau
+2026-12-15 | edição do registro e dependências | a ligação de dados mantém grau, fluxo, meio, frequência e quem mantém quando o pedido omite o campo (model_fields_set), e nulo explícito esvazia (grau e fluxo voltam ao padrão); vale no PUT /registro e no PUT /dependencias; `LigacaoDoRegistro` aceita `fluxo` | a edição pelo registro zerava o que a pessoa não mexeu; o front manda `mantido_por` só quando preenchido | PR #89
 
 2026-12-15 | edição do registro | PUT /api/ativos/{id}/registro e a pré-checagem aceitam o técnico e o de negócio digitados (nome, e-mail opcional) pelo mesmo editar_paisagem e char_ou_cadastrar_pessoa.achar do registro novo (D20 revista); dois testes novos | a edição passa o corpo de pessoa para editar_paisagem, então a regra é uma só, sem cópia | FN-2
 2026-12-15 | edição do registro | PUT /api/ativos/{id}/registro (uma transação, uma versão), pré-checagem em /registro/faltas do ativo, ficha com campos_nao_sei e campo da pendência, fornecedor editável | a ficha passa a editar pelo mesmo modal do registro (D5, Q3: Não sei substitui o valor); a edição reusa conferir_marcas, faltas_do_registro e os miolos das rotas antigas | FN-2

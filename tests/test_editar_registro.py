@@ -485,32 +485,98 @@ def test_ca348_status_a_confirmar_e_falta_e_um_status_da_lista_resolve(cliente, 
     assert resolvido.status_code == 200, resolvido.text
 
 
-def _fluxo_gravado(sessao, ficha: dict, destino: dict) -> str | None:  # noqa: F811
+_VALORES = {
+    "envia": {
+        "fluxo": "logs",
+        "meio": "API / webservice",
+        "frequencia": "Diário",
+        "mantido_por": "AMS",
+    },
+    "recebe": {
+        "fluxo": "identidade",
+        "meio": "Manual",
+        "frequencia": "Semanal",
+        "mantido_por": "Fornecedor",
+    },
+}
+_CAMPOS = ("fluxo", "meio", "frequencia", "mantido_por", "grau")
+
+
+def _retrato_das_ligacoes(sessao, ficha: dict) -> dict:  # noqa: F811
+    """Cada ligação do ativo pela chave completa (origem, destino, tipo) com os campos em jogo."""
     sessao.expire_all()
-    return sessao.scalar(
-        select(Dependencia.fluxo).where(
-            Dependencia.origem_id == ficha["id"], Dependencia.destino_id == destino["id"]
-        )
-    )
+    return {
+        (str(d.origem_id), str(d.destino_id), d.tipo): {c: getattr(d, c) for c in _CAMPOS}
+        for d in sessao.scalars(select(Dependencia))
+    }
 
 
-def test_fluxo_omitido_na_edicao_mantem_o_gravado_e_enviado_troca(cliente, sessao):  # noqa: F811
-    csrf = apoio.entra_com_papel(cliente, sessao)
+def _ativo_com_duas_ligacoes_e_uma_que_para(cliente, csrf, sessao):  # noqa: F811
+    """Um ativo que envia a b e recebe de c, com valores distintos, e um `para` degrada para b."""
     b = apoio.registrar(cliente, csrf)
+    c = apoio.registrar(cliente, csrf)
     ficha = apoio.registrar(
         cliente,
         csrf,
-        ligacoes=[{"sentido": "envia", "destino_id": b["id"], "dados": "Medições"}],
+        ligacoes=[
+            {"sentido": "envia", "destino_id": b["id"], "dados": "Medições"},
+            {"sentido": "recebe", "destino_id": c["id"], "dados": "Pedidos"},
+        ],
     )
     for d in sessao.scalars(select(Dependencia)):
-        d.fluxo = "logs"
+        sentido = "envia" if str(d.origem_id) == ficha["id"] else "recebe"
+        for campo, valor in _VALORES[sentido].items():
+            setattr(d, campo, valor)
+    sessao.add(
+        Dependencia(
+            origem_id=ficha["id"],
+            destino_id=b["id"],
+            tipo="para",
+            grau="degrada",
+            fonte="ficha:d3",
+            declarada_no_ativo=ficha["id"],
+            situacao="ativa",
+        )
+    )
     sessao.commit()
-    reenvio = {"sentido": "envia", "destino_id": b["id"], "dados": "Medições"}
+    reenvio = [
+        {"sentido": "envia", "destino_id": b["id"], "dados": "Medições"},
+        {"sentido": "recebe", "destino_id": c["id"], "dados": "Pedidos"},
+    ]
+    return ficha, b, c, reenvio
 
-    r = _put(cliente, csrf, ficha, ligacoes=[reenvio])
+
+def test_edicao_que_omite_os_campos_da_ligacao_mantem_cada_ligacao_como_estava(
+    cliente, sessao  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha, b, c, reenvio = _ativo_com_duas_ligacoes_e_uma_que_para(cliente, csrf, sessao)
+    antes = _retrato_das_ligacoes(sessao, ficha)
+    assert antes[(ficha["id"], b["id"], "dados")]["fluxo"] == "logs"
+    assert antes[(c["id"], ficha["id"], "dados")]["mantido_por"] == "Fornecedor"
+    assert antes[(ficha["id"], b["id"], "para")]["grau"] == "degrada"
+
+    r = _put(cliente, csrf, ficha, ligacoes=reenvio)
 
     assert r.status_code == 200, r.text
-    assert _fluxo_gravado(sessao, ficha, b) == "logs"
-    r = _put(cliente, csrf, r.json(), ligacoes=[{**reenvio, "fluxo": "identidade"}])
+    assert _retrato_das_ligacoes(sessao, ficha) == antes
+
+
+def test_edicao_com_valor_enviado_troca_e_com_nulo_explicito_esvazia(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha, b, c, reenvio = _ativo_com_duas_ligacoes_e_uma_que_para(cliente, csrf, sessao)
+    antes = _retrato_das_ligacoes(sessao, ficha)
+    novo = [
+        {**reenvio[0], "fluxo": "arquivos", "meio": None, "frequencia": "Mensal"},
+        reenvio[1],
+    ]
+
+    r = _put(cliente, csrf, ficha, ligacoes=novo)
+
     assert r.status_code == 200, r.text
-    assert _fluxo_gravado(sessao, ficha, b) == "identidade"
+    depois = _retrato_das_ligacoes(sessao, ficha)
+    envia = depois[(ficha["id"], b["id"], "dados")]
+    trocados = {"fluxo": "arquivos", "meio": None, "frequencia": "Mensal"}
+    assert envia == {**_VALORES["envia"], "grau": None, **trocados}
+    assert depois[(c["id"], ficha["id"], "dados")] == antes[(c["id"], ficha["id"], "dados")]
+    assert depois[(ficha["id"], b["id"], "para")] == antes[(ficha["id"], b["id"], "para")]
