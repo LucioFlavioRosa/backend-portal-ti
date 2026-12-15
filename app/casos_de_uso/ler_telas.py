@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -35,6 +35,7 @@ from app.dominio.avaliacao import cobertura
 from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
 from app.dominio.classificacao import em_ordem_de_plataforma, pode_ser_plataforma
+from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import (
     FORA_DO_PADRAO,
@@ -46,6 +47,7 @@ from app.dominio.inventario import (
 )
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.plataformas import GRUPOS, plataformas, riscos
+from app.dominio.politica import PENDENCIAS_DE_TODOS, alcance_das_pendencias
 from app.dominio.relogio import Relogio, RelogioDoSistema, somar_meses
 from app.esquemas.leituras import (
     Agrupado,
@@ -272,8 +274,69 @@ def _tecnologias_vencendo(
     return sorted(contagem.items())
 
 
-def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> InicioSaida:
-    base = todos
+#: Sinais da base inteira, que não se recortam por Owner: as lacunas do mapa e a fila, que só
+#: o superusuário trabalha.
+_SINAIS_DA_BASE_INTEIRA = frozenset({"funcoes_sem_sistema", "fila_classificacao"})
+
+
+def pessoas_da_conta(sessao: Session, usuario: UsuarioAtual) -> frozenset[UUID]:
+    """Lista as pessoas ligadas à conta (pessoa do usuário, Owner, responsável, cadastro)."""
+    return frozenset(sessao.scalars(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id)))
+
+
+#: A conta sem o painel de pendências (o perfil Comum).
+SEM_O_PAINEL = (
+    "As pendências são do Owner e do superusuário. Peça o perfil Owner a um superusuário."
+)
+
+
+def owner_do_painel(sessao: Session, usuario: UsuarioAtual) -> frozenset[UUID] | None:
+    """Diz de quem são os ativos do painel de pendências (alcance, Owner, superusuário, recorte).
+
+    Returns:
+        None para a base inteira (superusuário); as pessoas da conta para o Owner.
+    Raises:
+        NaoAutorizado: a conta não vê o painel.
+    """
+    alcance = alcance_das_pendencias(usuario)
+    if alcance is None:
+        raise NaoAutorizado(SEM_O_PAINEL)
+    return None if alcance == PENDENCIAS_DE_TODOS else pessoas_da_conta(sessao, usuario)
+
+
+def _alcance_do_owner(
+    todos: Sequence[AtivoNaBase], owner: frozenset[UUID] | None
+) -> tuple[Sequence[AtivoNaBase], Callable[[Sinal | None], bool]]:
+    """Recorta o painel de pendências pelo Owner (alcance, carteira, sinais, base inteira).
+
+    Args:
+        todos: a base inteira do inventário.
+        owner: as pessoas do Owner que vê o painel; nulo é a base inteira (superusuário).
+    Returns:
+        Os ativos que o painel conta e o filtro dos sinais: tira o sinal vazio e, para o
+        Owner, os sinais da base inteira.
+    """
+    if owner is None:
+        return todos, lambda s: s is not None
+    return (
+        [a for a in todos if a.owner_id in owner],
+        lambda s: s is not None and s.chave not in _SINAIS_DA_BASE_INTEIRA,
+    )
+
+
+def inicio(
+    sessao: Session,
+    todos: Sequence[AtivoNaBase],
+    recorte: Recorte,
+    owner: frozenset[UUID] | None = None,
+) -> InicioSaida:
+    """Monta o painel de pendências (início, indicadores, sinais, fichas a completar).
+
+    Args:
+        owner: as pessoas do Owner que vê o painel; com elas, tudo se conta só sobre os ativos
+            de que ele é Owner, e saem os sinais da base inteira. Nulo é a base inteira.
+    """
+    base, mostra_o_sinal = _alcance_do_owner(todos, owner)
     visiveis = recorte.aplicar(base)
     funcoes = list(sessao.scalars(select(Funcao.id)))
     com_sistema = {f for a in visiveis for f in a.funcoes}
@@ -404,8 +467,8 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
         ),
     ]
 
-    # Pendência por torre e N2, nunca por pessoa (refinamento de campos, PR 7): a tela é aberta
-    # a todos, e o ranking por nome expunha quem tinha mais itens.
+    # Pendência por torre e N2, nunca por pessoa (refinamento de campos, PR 7): o ranking por
+    # nome expunha quem tinha mais itens.
     por_grupo: dict[str, list[AtivoNaBase]] = defaultdict(list)
     for a in visiveis:
         if a.pendencias:
@@ -458,7 +521,7 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
                 sub=f"{onde.a_confirmar} sem “onde roda” informado",
             ),
         ],
-        sinais=[s for s in sinais if s],
+        sinais=[s for s in sinais if mostra_o_sinal(s)],
         fichas_a_completar=[
             FichaACompletar(
                 grupo=nome,
@@ -477,27 +540,22 @@ def inicio(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -> I
 def minhas_fichas(
     sessao: Session, base: Sequence[AtivoNaBase], usuario: UsuarioAtual
 ) -> MinhasFichasSaida:
-    """As fichas em que a pessoa do usuário responde: cada um vê só a própria lista (PR 7)."""
-    pessoas = set(sessao.scalars(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id)))
-    fichas = []
-    for a in base:
-        if a.situacao == "desativado":
-            continue
-        for papel, pessoa in (
-            ("Responsável técnico", a.responsavel_tecnico_id),
-            ("Responsável de negócio", a.responsavel_negocio_id),
-        ):
-            if pessoa in pessoas:
-                fichas.append(
-                    MinhaFicha(
-                        id=a.id,
-                        nome=a.nome,
-                        papel=papel,
-                        completude=round(a.completude * 100),
-                        pendencias=a.pendencias,
-                    )
-                )
-                break
+    """Lista as fichas de que a pessoa é Owner (minhas fichas, carteira, Owner, edição).
+
+    O Owner é quem edita o ativo: cada um vê só a própria lista.
+    """
+    pessoas = pessoas_da_conta(sessao, usuario)
+    fichas = [
+        MinhaFicha(
+            id=a.id,
+            nome=a.nome,
+            papel="Owner",
+            completude=round(a.completude * 100),
+            pendencias=a.pendencias,
+        )
+        for a in base
+        if a.situacao != "desativado" and a.owner_id in pessoas
+    ]
     fichas.sort(key=lambda f: (-f.pendencias, f.nome))
     return MinhasFichasSaida(fichas=fichas)
 

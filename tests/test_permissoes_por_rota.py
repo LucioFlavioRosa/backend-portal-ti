@@ -60,6 +60,9 @@ LOGADO = "logado"
 EDICAO = "edicao"
 #: Superusuário ou perfil Owner (`registrar_ativo.pode_registrar`).
 REGISTRA = "registra"
+#: Lê o inventário e confere o alcance do painel dentro da rota: superusuário vê tudo, o
+#: perfil Owner só os ativos dele, e o comum leva 403 (`test_painel_de_pendencias.py`).
+PENDENCIAS = "le_inventario+pendencias"
 APROVADOR = "aprovador"
 
 MATRIZ: dict[tuple[str, str], str] = {
@@ -110,6 +113,7 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/registro/identificacao"): REGISTRA,
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,
+    ("POST", "/api/registro/divergencias"): REGISTRA,
     ("GET", "/api/registro/limites"): REGISTRA,
     ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",
@@ -184,11 +188,11 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("PUT", "/api/ativos/{id}/tecnologias"): EDICAO,
     ("POST", "/api/ativos/{id}/excecoes"): EDICAO,
     ("DELETE", "/api/ativos/{id}/excecoes/{eid}"): EDICAO,
+    ("GET", "/api/inicio"): PENDENCIAS,
+    ("GET", "/api/inicio/minhas-fichas"): PENDENCIAS,
     **{
         ("GET", f"/api/{tela}"): "le_inventario"
         for tela in (
-            "inicio",
-            "inicio/minhas-fichas",
             "capabilities",
             "tech-for-business",
             "tech-for-tech/onde-roda",

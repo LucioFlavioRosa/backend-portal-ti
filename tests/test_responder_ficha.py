@@ -9,7 +9,7 @@ from app.banco.sessao import obter_sessao
 from app.banco.tabelas_ativos import AtivoAuditoria
 from app.configuracao import obter_configuracao
 from app.dominio.erros import RegraViolada
-from app.dominio.perguntas import PerguntaResolvida
+from app.dominio.perguntas import SUPORTE_INTERNO, PerguntaResolvida
 from app.dominio.respostas import NAO_SEI, valor_da_resposta
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -143,28 +143,28 @@ def test_dependencia_nao_se_responde_por_aqui():
 def test_responder_grava_com_origem_declarada_e_atualiza_a_ficha(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     antes = ficha["completude"]
-    # i10 é obrigatória do registro: responder sobe a completude e tira a pendência.
-    r = _responder(cliente, csrf, ficha["id"], "i10", valor="Sim")
+    # o2 é obrigatória do registro: responder sobe a completude e tira a pendência.
+    r = _responder(cliente, csrf, ficha["id"], "o2", valor=SUPORTE_INTERNO)
     assert r.status_code == 200, r.text
     nova = r.json()
-    p = _pergunta(nova, "i10")
-    assert p["resposta"] == "Sim"
+    p = _pergunta(nova, "o2")
+    assert p["resposta"] == SUPORTE_INTERNO
     assert p["origem"] == "declarada"
     assert p["versao"] == 1
     assert p["nao_sei"] is False
     assert nova["completude"] > antes
-    assert "i10" not in {x["chave"] for x in nova["pendencias"]}
+    assert "o2" not in {x["chave"] for x in nova["pendencias"]}
 
 
 def test_nao_sei_fica_a_confirmar_nas_pendencias(cliente, sessao, ficha):
     """Refinamento de campos, §6.3: "Não sei" deixa de contar como respondida."""
     csrf = apoio.entra_com_papel(cliente, sessao)
-    nova = _responder(cliente, csrf, ficha["id"], "i10", nao_sei=True).json()
-    p = _pergunta(nova, "i10")
+    nova = _responder(cliente, csrf, ficha["id"], "o2", nao_sei=True).json()
+    p = _pergunta(nova, "o2")
     assert p["nao_sei"] is True
     assert p["resposta"] == NAO_SEI
     pendencias = {x["chave"]: x["texto"] for x in nova["pendencias"]}
-    assert pendencias["i10"].startswith("A confirmar: ")
+    assert pendencias["o2"].startswith("A confirmar: ")
 
 
 def test_a_resposta_nao_mexe_na_versao_do_ativo(cliente, sessao, ficha):
@@ -193,13 +193,13 @@ def test_respostas_diferentes_nao_conflitam(cliente, sessao, ficha):
 
 def test_apagar_tira_a_resposta_e_volta_a_pendencia(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    _responder(cliente, csrf, ficha["id"], "i10", valor="Sim")
-    nova = _responder(cliente, csrf, ficha["id"], "i10", valor="", versao=1).json()
-    p = _pergunta(nova, "i10")
+    _responder(cliente, csrf, ficha["id"], "o2", valor=SUPORTE_INTERNO)
+    nova = _responder(cliente, csrf, ficha["id"], "o2", valor="", versao=1).json()
+    p = _pergunta(nova, "o2")
     assert p["resposta"] is None
     assert p["origem"] is None
     assert p["versao"] == 2
-    assert "i10" in {x["chave"] for x in nova["pendencias"]}
+    assert "o2" in {x["chave"] for x in nova["pendencias"]}
 
 
 def test_apagar_e_recriar_nao_deixa_a_gravacao_antiga_passar(cliente, sessao, ficha):

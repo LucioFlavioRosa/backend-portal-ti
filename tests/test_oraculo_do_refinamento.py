@@ -1,7 +1,7 @@
 """Os casos reais do teste E2E (§10 do README de refinamento): o que cada ficha pede.
 
 Desde a decisão do dono do produto de 11/12/2026, a ficha pede só o que o modal de registro
-pergunta, igual em qualquer profundidade: d1, o2, i10 e s4 obrigatórias; o3 e i8 opcionais.
+pergunta, igual em qualquer profundidade: d1, o2 e s4 obrigatórias; o3, i8 e i10 opcionais.
 As dispensas e a herança da plataforma (`herda_de`) continuam valendo.
 """
 
@@ -21,7 +21,7 @@ CASOS = [
             quem="fornecedor",
             hospedagens=("saas",),
         ),
-        ({"d1", "o2", "i10", "s4"}, {"o3", "i8"}),
+        ({"d1", "o2", "s4"}, {"o3", "i8", "i10"}),
         id="A-pesquisa-de-clima",
     ),
     pytest.param(
@@ -32,7 +32,7 @@ CASOS = [
             criticidade="Alta",
             herda_de="ERP Exemplo",
         ),
-        ({"d1", "o2", "i10", "s4"}, {"o3", "i8"}),
+        ({"d1", "o2", "s4"}, {"o3", "i8", "i10"}),
         id="B-contas-a-pagar",
     ),
     pytest.param(
@@ -44,7 +44,7 @@ CASOS = [
             criticidade="Alta",
             herda_de="ERP Exemplo",
         ),
-        ({"d1", "o2", "i10", "s4"}, {"o3", "i8"}),
+        ({"d1", "o2", "s4"}, {"o3", "i8", "i10"}),
         id="C-captura-de-notas",
     ),
     pytest.param(
@@ -55,7 +55,7 @@ CASOS = [
             quem="fabrica",
             hospedagens=("azure",),
         ),
-        ({"d1", "o2", "i10", "s4"}, {"o3", "i8"}),
+        ({"d1", "o2", "s4"}, {"o3", "i8", "i10"}),
         id="D-agendamento-de-vistoria",
     ),
     pytest.param(
@@ -63,7 +63,7 @@ CASOS = [
             natureza="dados", profundidade="intermediaria", gestao="ti", herda_de="Power BI"
         ),
         # s4 vem do Power BI; o3 não vale para dados e analytics.
-        ({"d1", "o2", "i10"}, {"i8"}),
+        ({"d1", "o2"}, {"i8", "i10"}),
         id="E-painel-de-inadimplencia",
     ),
     pytest.param(
@@ -74,7 +74,7 @@ CASOS = [
             hospedagens=("unidades",),
             criticidade="Alta",
         ),
-        ({"d1", "o2", "i10", "s4"}, {"o3", "i8"}),
+        ({"d1", "o2", "s4"}, {"o3", "i8", "i10"}),
         id="F-supervisorio-da-eta",
     ),
 ]

@@ -107,11 +107,18 @@ def tela(
 
 @rotas.get("/inicio", response_model=InicioSaida)
 def inicio(
-    sessao: SessaoDoPedido, _usuario: QuemLe, recorte: RecorteDoPedido, cache: CacheDoPedido
+    sessao: SessaoDoPedido, usuario: QuemLe, recorte: RecorteDoPedido, cache: CacheDoPedido
 ) -> Response:
-    return tela(
-        sessao, cache, recorte, "inicio", lambda base: ler_telas.inicio(sessao, base, recorte)
-    )
+    """Mostra o painel de pendências: a base inteira ao superusuário, a carteira ao Owner."""
+    owner = ler_telas.owner_do_painel(sessao, usuario)
+    if owner is None:
+        return tela(
+            sessao, cache, recorte, "inicio", lambda base: ler_telas.inicio(sessao, base, recorte)
+        )
+    # O painel do Owner é por pessoa: fica fora do cache das telas, que é de todos.
+    conferir_situacao(sessao, recorte.situacao)
+    painel = ler_telas.inicio(sessao, base_guardada(sessao, cache), recorte, owner)
+    return Response(content=to_json(painel), media_type="application/json")
 
 
 @rotas.get("/inicio/minhas-fichas")
@@ -119,6 +126,7 @@ def minhas_fichas(
     sessao: SessaoDoPedido, usuario: QuemLe, cache: CacheDoPedido
 ) -> MinhasFichasSaida:
     """Por pessoa e fora do cache das telas: cada um vê só a própria lista (PR 7)."""
+    ler_telas.owner_do_painel(sessao, usuario)
     return ler_telas.minhas_fichas(sessao, base_guardada(sessao, cache), usuario)
 
 

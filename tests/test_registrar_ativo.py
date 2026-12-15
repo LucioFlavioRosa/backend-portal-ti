@@ -63,6 +63,7 @@ def cliente(sessao):
         "/api/registro/identificacao",
         "/api/registro/funil",
         "/api/registro/profundidade",
+        "/api/registro/divergencias",
         "/api/ativos",
     ],
 )

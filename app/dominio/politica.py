@@ -45,6 +45,24 @@ def e_superusuario(u: UsuarioAtual) -> bool:
     return u.pode("administra_acessos")
 
 
+#: O painel de pendências com a base inteira (superusuário).
+PENDENCIAS_DE_TODOS = "todos"
+#: O painel de pendências só com os ativos de que a pessoa é Owner (perfil Owner).
+PENDENCIAS_PROPRIAS = "proprios"
+
+
+def alcance_das_pendencias(u: UsuarioAtual) -> str | None:
+    """Diz que ativos o painel de pendências mostra à conta (início, painel, recorte, Owner).
+
+    Returns:
+        `PENDENCIAS_DE_TODOS` ao superusuário, `PENDENCIAS_PROPRIAS` a quem tem o perfil
+        Owner e None aos demais, que não veem o painel.
+    """
+    if e_superusuario(u):
+        return PENDENCIAS_DE_TODOS
+    return PENDENCIAS_PROPRIAS if tem_perfil_de_owner(u) else None
+
+
 def tem_perfil_de_owner(u: UsuarioAtual) -> bool:
     """Diz se a conta pode ser Owner de ativo (perfil Owner ou Superusuário, dono, em vigor).
 
