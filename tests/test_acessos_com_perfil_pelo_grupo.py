@@ -1,4 +1,4 @@
-﻿"""A tela de Acessos com o perfil pelo grupo do Entra (CA-292, CA-294)."""
+"""A tela de Acessos com o perfil pelo grupo do Entra (CA-292, CA-294)."""
 
 # ruff: noqa: F401, F811
 
@@ -93,11 +93,10 @@ def test_ca292_o_escopo_segue_editavel_com_o_mesmo_perfil(ligado, sessao):
 
 def test_ca292_a_lista_diz_que_o_perfil_nao_se_edita(ligado, sessao):
     admin = cria_usuario(sessao, "superusuario", acesso_irrestrito=True)
-    token = entra(ligado, admin)
+    entra(ligado, admin)
     linhas = ligado.get("/api/acessos").json()
     assert linhas and all(linha["pode_editar_perfil"] is False for linha in linhas)
     assert ligado.get("/api/eu").json()["perfis_pelo_entra"] is True
-    assert token
 
 
 def test_ca294_com_o_modo_desligado_a_tela_muda_o_perfil_como_antes(desligado, sessao):

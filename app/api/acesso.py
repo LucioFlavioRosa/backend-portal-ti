@@ -327,10 +327,7 @@ def callback(
         # diretório e acabou de ser criada aqui; se a recusa desfizesse isso,
         # quem administra acessos não teria a quem conceder — teria de esperar
         # a pessoa tentar de novo, e a tentativa seria negada de novo.
-        sessao.commit()
-        if configuracao.perfis_pelo_entra:
-            # O cache esquecido antes do commit pode ter sido reabastecido com o perfil antigo.
-            esquecer_em_todos(usuario.id)
+        _confirmar_o_provisionamento(sessao, usuario.id, configuracao)
 
         negativa = _motivo_da_recusa(usuario)
         if negativa:
@@ -343,9 +340,7 @@ def callback(
             )
             # A pessoa é quem diz ser; só não tem acesso liberado. O código pode
             # ser específico: não revela nada que ela já não saiba sobre si.
-            if configuracao.perfis_pelo_entra and negativa == registrar_acesso.NEGADO_SEM_PAPEL:
-                raise _RecusaDoLogin(SEM_GRUPO_DO_PORTAL)
-            raise _RecusaDoLogin(CODIGO_DA_NEGATIVA[negativa])
+            raise _RecusaDoLogin(_codigo_da_negativa(negativa, configuracao))
     except _RecusaDoLogin as recusa:
         destino = configuracao.url_do_front.rstrip("/") + "/?erro=" + recusa.codigo
         recusada = RedirectResponse(destino, status_code=status.HTTP_303_SEE_OTHER)
@@ -509,6 +504,24 @@ def _pessoa_ligada(sessao: Session, usuario: UsuarioAtual) -> str | None:
     """Fora de `UsuarioAtual`, que fica em cache: quem liga a pessoa não pode esperar a janela."""
     pessoa_id = sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id))
     return str(pessoa_id) if pessoa_id else None
+
+
+def _confirmar_o_provisionamento(sessao: Sessao, usuario_id: UUID, configuracao: Configuracao) -> None:
+    """Confirma a conta e o perfil do login e esquece o cache de autorização da conta.
+
+    Com o perfil pelo grupo, o cache esquecido antes do commit pode ter sido reabastecido com o
+    perfil antigo por uma requisição em andamento.
+    """
+    sessao.commit()
+    if configuracao.perfis_pelo_entra:
+        esquecer_em_todos(usuario_id)
+
+
+def _codigo_da_negativa(negativa: str, configuracao: Configuracao) -> str:
+    """O código de recusa que a tela traduz (conta sem perfil, desativada, vencida, sem grupo)."""
+    if configuracao.perfis_pelo_entra and negativa == registrar_acesso.NEGADO_SEM_PAPEL:
+        return SEM_GRUPO_DO_PORTAL
+    return CODIGO_DA_NEGATIVA[negativa]
 
 
 def _perfil_do_token(identidade: Identidade, configuracao: Configuracao) -> Perfil | None:

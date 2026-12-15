@@ -1,4 +1,4 @@
-﻿"""Aplica o perfil do grupo do Entra à conta, no login (PERFIS-E-PERMISSOES.md §8).
+"""Aplica o perfil do grupo do Entra à conta, no login (PERFIS-E-PERMISSOES.md §8).
 
 A escrita é a função `aplicar_perfil_do_grupo` do banco (migration 0055): `painel_app` não
 altera `papel_id`. Quando o perfil muda, as sessões abertas da conta são encerradas pelo

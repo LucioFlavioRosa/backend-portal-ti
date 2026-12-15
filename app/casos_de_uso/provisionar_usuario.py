@@ -132,12 +132,28 @@ def provisionar(
 
     if pelo_grupo:
         aplicar_perfil_do_grupo.aplicar(sessao, registro, perfil_do_grupo)
-        membro_do_grupo = False
-        superusuario_inicial_email = None
+    else:
+        _conceder_pelo_grupo_do_portal(
+            sessao, registro, membro_do_grupo, externo, superusuario_inicial_email
+        )
 
-    # Comum para quem é do grupo e não é de fora: só para quem nunca teve papel concedido.
-    # Quem teve o papel revogado continua sem ele. Pela função do banco: `painel_app` não
-    # altera `papel_id` (migrations 0003, 0036 e 0039).
+    _ligar_a_pessoa(sessao, registro)
+    _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao, registro)
+    return _montar(sessao, registro)
+
+
+def _conceder_pelo_grupo_do_portal(
+    sessao: Session,
+    registro: Usuario,
+    membro_do_grupo: bool,
+    externo: bool,
+    superusuario_inicial_email: str | None,
+) -> None:
+    """Dá Comum a quem é do grupo do portal e o superusuário inicial (modo sem perfil pelo grupo).
+
+    Comum só a quem nunca teve papel concedido: quem teve o papel revogado continua sem ele.
+    Pela função do banco, porque `painel_app` não altera `papel_id` (migrations 0003, 0036 e 0039).
+    """
     nunca_teve_papel = registro.papel_id is None and registro.papel_concedido_em is None
     if membro_do_grupo and not externo and registro.ativo and nunca_teve_papel:
         _pela_funcao(sessao, registro, "select conceder_comum_ao_membro_do_grupo(:alvo)")
@@ -148,10 +164,6 @@ def provisionar(
             "select promover_superusuario_inicial(:alvo, :email)",
             email=superusuario_inicial_email,
         )
-
-    _ligar_a_pessoa(sessao, registro)
-    _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao, registro)
-    return _montar(sessao, registro)
 
 
 def _cadastrar_a_pessoa_de_quem_pode_ser_owner(sessao: Session, registro: Usuario) -> None:
