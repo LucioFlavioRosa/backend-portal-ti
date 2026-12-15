@@ -12,7 +12,7 @@ from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.conferir_faltas_do_registro import marcas_do_corpo
+from app.casos_de_uso.conferir_faltas_do_registro import conferir_blocos_da_ficha
 from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
 from app.casos_de_uso.editar_paisagem import (
     ATIVO_DESCONTINUADO_NAO_VOLTA,
@@ -25,7 +25,8 @@ from app.casos_de_uso.editar_paisagem import (
 )
 from app.casos_de_uso.ler_ficha import buscar_ativo, de_quem_herda
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
-from app.casos_de_uso.registrar_ativo_completo import _ligacao, conferir_blocos_da_ficha
+from app.casos_de_uso.registrar_ativo import marcas_do_corpo
+from app.casos_de_uso.registrar_ativo_completo import _ligacao
 from app.casos_de_uso.responder_ficha import gravar_resposta
 from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro
 from app.dominio.erros import Falta, RegraViolada
@@ -130,6 +131,14 @@ def _corpo_do_pedido(sessao: Session, a: Ativo, dados: RegistroEdicao) -> Regist
         c: getattr(dados, c) for c in dados.model_fields_set & set(RegistroDeAtivo.model_fields)
     }
     dentro = (a.respostas_do_registro or {}).get("dentro")
+    if _o2_do_pedido(dados) is None:
+        # O suporte gravado vale para saber se a empresa terceira se aplica; sem complemento,
+        # ele não conta como valor da empresa.
+        gravada = sessao.get(Resposta, (a.id, PERGUNTA_DO_SUPORTE))
+        if gravada is not None and gravada.valor and not gravada.nao_sei:
+            campos["respostas_da_ficha"] = [
+                RespostaDoRegistro(pergunta_id=PERGUNTA_DO_SUPORTE, valor=gravada.valor)
+            ]
     return RegistroDeAtivo.model_construct(
         **campos,
         respostas_do_registro={"fornecedor": dados.fornecedor, "dentro": dentro},
@@ -167,7 +176,7 @@ def _marcas_do_pedido(
             a.campos_nao_sei or (), _respondidos_pelo_pedido(dados, paisagem)
         )
     corpo = _corpo_do_pedido(sessao, a, dados).model_copy(update={"campos_nao_sei": pedidas})
-    return marcas_do_corpo(corpo)
+    return marcas_do_corpo(corpo, natureza=a.natureza)
 
 
 def _escolha_ou_nao_se_aplica(a: Ativo, p: dict, escolha: str, marca: str) -> tuple[object, bool]:
@@ -412,6 +421,10 @@ def _gravar_blocos(
             depois=_o_ativo,
         )
     _gravar_fornecedor(sessao, a, dados, plano.marcas, autor)
+    # As marcas entram depois dos valores esvaziados: o banco recusa valor e marca juntos
+    # nas colunas do ativo (0053). As funções e onde roda já contam com elas.
+    a.campos_nao_sei = na_ordem_da_lista(plano.marcas)
+    sessao.flush()
     if "funcoes" in dados.model_fields_set or "funcoes" in plano.marcas:
         funcoes = [] if "funcoes" in plano.marcas else list(dados.funcoes)
         editar_funcoes(
@@ -476,8 +489,6 @@ def editar_registro(sessao: Session, id: UUID, dados: RegistroEdicao, autor: Usu
     inicial = a.versao
     # O savepoint desfaz o que os blocos já gravaram quando um deles recusa.
     with sessao.begin_nested():
-        a.campos_nao_sei = na_ordem_da_lista(plano.marcas)
-        sessao.flush()
         _gravar_blocos(sessao, a, dados, plano, pontas, autor)
         a.versao = inicial + 1
         sessao.flush()

@@ -350,7 +350,7 @@ def test_ca308_responder_tira_a_marca_e_a_pendencia_e_o_selo_conta_igual(cliente
     assert pendentes["funcoes"].startswith("Não sei: ")
     # O selo fica bloqueado pelo mesmo número de pendências (§12.1).
     n = len(ficha["pendencias"])
-    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} perguntas obrigatórias pendentes"
+    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} pendências"
 
     # Com a marca, a lista vazia de funções passa; com uma função, a marca sai.
     r = cliente.put(
@@ -446,7 +446,7 @@ def test_ca308_tipo_declarado_em_nao_sei_e_pendencia_e_bloqueia_o_selo(cliente, 
     campos = {x["chave"]: x["situacao"] for x in ficha["camada_1"]}
     assert campos["natureza_declarada"] == "nao_sei"
     n = len(ficha["pendencias"])
-    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} perguntas obrigatórias pendentes"
+    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} pendências"
 
 
 def test_q3_o_registro_direto_tambem_recusa_valor_e_marca_juntos(sessao):  # noqa: F811
