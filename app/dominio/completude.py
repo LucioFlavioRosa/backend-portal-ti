@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from app.dominio.catalogo import regra_de_tecnologia
 from app.dominio.dados_do_registro import suporte_por_terceiro
+from app.dominio.nao_sei import DISPENSADOS_PELA_TORRE
 from app.dominio.perguntas import ContextoDoAtivo
 
 OK = "ok"
@@ -16,9 +17,11 @@ NAO_SE_APLICA = "na"
 #: Fora da completude e sem "Faltando" (refinamento de campos, §6.1): a CMDB, como pedir
 #: acesso, e o que veio do registro, que aparece só para edição.
 OPCIONAL = "opcional"
+#: A pessoa respondeu "Não sei" (`ativo.campos_nao_sei`): pesa 0 e fica pendente, como a falta.
+NAO_SEI_NO_CAMPO = "nao_sei"
 
 #: Proposta vale meio: alguém ainda precisa confirmar.
-_PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0}
+_PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0, NAO_SEI_NO_CAMPO: 0.0}
 GESTOES_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
 #: O texto gravado quando a pessoa responde "Não sei" (`dominio.respostas.NAO_SEI`).
 NAO_SEI = "Não sei"
@@ -163,6 +166,8 @@ class PaisagemDoAtivo:
     #: A resposta da o2 e o complemento dela (a empresa terceira).
     suporte: str | None = None
     empresa_terceira: str | None = None
+    #: Os campos em que a pessoa respondeu "Não sei" (`ativo.campos_nao_sei`).
+    nao_sei: frozenset[str] = frozenset()
 
 
 def _aplicaveis(p: PaisagemDoAtivo) -> tuple[str, ...]:
@@ -238,7 +243,19 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
             _opcional(p.ferramenta_da_automacao) if p.natureza == "automacao" else NAO_SE_APLICA
         ),
         **_dados_do_registro(p),
-    }
+    } | _marcas_nao_sei(p)
+
+
+def _marcas_nao_sei(p: PaisagemDoAtivo) -> dict[str, str]:
+    """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta (D2, D7).
+
+    A torre em "Não sei" dispensa o líder e o N2, que não se aplicam até ela ser respondida.
+    O tipo declarado não conta na completude, e a marca dele também não.
+    """
+    situacoes = {c: NAO_SEI_NO_CAMPO for c in p.nao_sei if c in CAMPOS_DA_CAMADA_1}
+    if "torre" in p.nao_sei:
+        situacoes |= dict.fromkeys(DISPENSADOS_PELA_TORRE, NAO_SE_APLICA)
+    return situacoes
 
 
 def _dados_do_registro(p: PaisagemDoAtivo) -> dict[str, str]:
@@ -268,7 +285,7 @@ def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
 
 def campos_em_falta(p: PaisagemDoAtivo) -> list[str]:
     situacoes = situacao_dos_campos(p)
-    return [c for c in _contados(p, situacoes) if situacoes[c] == FALTA]
+    return [c for c in _contados(p, situacoes) if situacoes[c] in (FALTA, NAO_SEI_NO_CAMPO)]
 
 
 def completude(
