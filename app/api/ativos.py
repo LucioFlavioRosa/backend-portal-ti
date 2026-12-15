@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
@@ -19,6 +19,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from pydantic_core import to_json
 
 from app.api.dependencias import QuemRegistra, UsuarioLogado, exigir_bandeira
@@ -70,11 +71,46 @@ rotas = APIRouter(prefix="/api", tags=["ativos"])
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 
 
-@rotas.post("/registro/identificacao")
-def checar_identificacao(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: IdentificacaoEntrada
-) -> IdentificacaoSaida:
-    return registrar_ativo.checar_identificacao(sessao, dados)
+def _publicar_previa_do_registro(
+    caminho: str,
+    caso_de_uso: Callable[..., object],
+    entrada: type[BaseModel],
+    saida: object,
+    descricao: str | None = None,
+) -> None:
+    """Publica a rota POST de prévia do registro (checagem, prévia, revisão, modal de registro).
+
+    A rota lê o corpo, chama o caso de uso com a sessão e devolve o que ele devolver; só quem
+    registra a chama. O nome do caso de uso vira o nome da rota, e dele saem o operationId e o
+    resumo do contrato.
+
+    Args:
+        caminho: o trecho depois de `/registro/`.
+        caso_de_uso: função `(sessao, dados)` do caso de uso.
+        entrada: o modelo do corpo.
+        saida: o tipo da resposta, que vira o response_model.
+        descricao: a descrição da rota no contrato; sem ela, a rota sai sem descrição.
+    """
+
+    def previa(sessao, _usuario, dados):
+        return caso_de_uso(sessao, dados)
+
+    # O módulo usa `from __future__ import annotations`: anotação escrita na função aninhada
+    # viraria texto que o FastAPI não resolve. Os tipos entram já resolvidos.
+    previa.__annotations__ = {
+        "sessao": SessaoDoPedido,
+        "_usuario": QuemRegistra,
+        "dados": entrada,
+        "return": saida,
+    }
+    previa.__name__ = previa.__qualname__ = caso_de_uso.__name__
+    previa.__doc__ = descricao
+    rotas.add_api_route(f"/registro/{caminho}", previa, methods=["POST"])
+
+
+_publicar_previa_do_registro(
+    "identificacao", registrar_ativo.checar_identificacao, IdentificacaoEntrada, IdentificacaoSaida
+)
 
 
 @rotas.post("/registro/funil")
@@ -87,19 +123,16 @@ def avaliar_funil(
     return FunilSaida.model_validate(resultado)
 
 
-@rotas.post("/registro/profundidade")
-def prever_profundidade(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
-) -> ProfundidadeSaida:
-    return registrar_ativo.prever_profundidade(sessao, dados)
-
-
-@rotas.post("/registro/divergencias")
-def prever_divergencias(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: DivergenciasDoRegistroEntrada
-) -> list[DivergenciaSaida]:
-    """Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito)."""
-    return prever_divergencias_do_registro.prever_divergencias(sessao, dados)
+_publicar_previa_do_registro(
+    "profundidade", registrar_ativo.prever_profundidade, ProfundidadeEntrada, ProfundidadeSaida
+)
+_publicar_previa_do_registro(
+    "divergencias",
+    prever_divergencias_do_registro.prever_divergencias,
+    DivergenciasDoRegistroEntrada,
+    list[DivergenciaSaida],
+    "Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito).",
+)
 
 
 @rotas.post("/registro/faltas")
