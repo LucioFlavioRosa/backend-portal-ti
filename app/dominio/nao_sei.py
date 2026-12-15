@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from app.dominio.erros import RegraViolada
+from app.dominio.tabela_de_rotulos import rotulos_por_codigo
 
 #: Os códigos que aceitam "Não sei", na ordem do modal. A 0053 confere a mesma lista no banco.
 CAMPOS_COM_NAO_SEI = (
@@ -30,23 +31,25 @@ CAMPOS_COM_NAO_SEI = (
     "onde_roda",
 )
 #: Os nomes de gente de cada código, para as frases.
-ROTULO = {
-    "familia": "a família do produto",
-    "natureza_declarada": "o tipo declarado",
-    "fornecedor": "o fornecedor",
-    "torre": "a torre",
-    "lider_da_torre": "o líder da torre",
-    "n2": "o N2 da torre",
-    "responsavel_tecnico": "o responsável técnico",
-    "bp": "o BP de negócio",
-    "responsavel_negocio": "o responsável de negócio",
-    "criticidade": "a criticidade",
-    "tolerancia": "a tolerância à parada",
-    "funcoes": "as funções de negócio",
-    "empresa_terceira": "a empresa terceira do suporte",
-    "acesso_canal": "como pedir acesso ou suporte",
-    "onde_roda": "onde ele roda",
-}
+ROTULO = rotulos_por_codigo(
+    """
+familia | a família do produto
+natureza_declarada | o tipo declarado
+fornecedor | o fornecedor
+torre | a torre
+lider_da_torre | o líder da torre
+n2 | o N2 da torre
+responsavel_tecnico | o responsável técnico
+bp | o BP de negócio
+responsavel_negocio | o responsável de negócio
+criticidade | a criticidade
+tolerancia | a tolerância à parada
+funcoes | as funções de negócio
+empresa_terceira | a empresa terceira do suporte
+acesso_canal | como pedir acesso ou suporte
+onde_roda | onde ele roda
+    """
+)
 #: D6: o que o back precisa de verdade, e por que não aceita "Não sei".
 CAMPOS_SEM_NAO_SEI = {
     "nome": "O nome não aceita “Não sei”: é ele que identifica o ativo.",

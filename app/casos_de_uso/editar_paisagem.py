@@ -46,6 +46,7 @@ from app.dominio.links import e_link_http, link_com_credenciais
 from app.dominio.nao_sei import codigo_do_campo, exige_funcao
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
+from app.dominio.tabela_de_rotulos import rotulos_por_codigo
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -110,25 +111,27 @@ TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
-MOTIVO_DA_QUEBRA = {
-    "descricao": "Descrição alterada",
-    "situacao": "Status alterado",
-    "cmdb_codigo": "Código na CMDB alterado",
-    "acesso_suporte_url": "Link para pedir acesso ou suporte alterado",
-    "criticidade": "Criticidade alterada",
-    "tolerancia": "Tolerância à parada alterada",
-    "torre_id": "Torre alterada",
-    "n2_id": "N2 da torre alterado",
-    "responsavel_tecnico_id": "Responsável técnico alterado",
-    "responsavel_negocio_id": "Responsável de negócio alterado",
-    "familia": "Família do produto alterada",
-    "lider_da_torre_id": "Líder da torre alterado",
-    "owner_id": "Owner alterado",
-    "bp_n2_id": "BP de negócio alterado",
-    "acesso_canal": "Como pedir acesso ou suporte alterado",
-    "bp_nao_se_aplica": "BP de negócio alterado",
-    "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
-}
+MOTIVO_DA_QUEBRA = rotulos_por_codigo(
+    """
+descricao | Descrição alterada
+situacao | Status alterado
+cmdb_codigo | Código na CMDB alterado
+acesso_suporte_url | Link para pedir acesso ou suporte alterado
+criticidade | Criticidade alterada
+tolerancia | Tolerância à parada alterada
+torre_id | Torre alterada
+n2_id | N2 da torre alterado
+responsavel_tecnico_id | Responsável técnico alterado
+responsavel_negocio_id | Responsável de negócio alterado
+familia | Família do produto alterada
+lider_da_torre_id | Líder da torre alterado
+owner_id | Owner alterado
+bp_n2_id | BP de negócio alterado
+acesso_canal | Como pedir acesso ou suporte alterado
+bp_nao_se_aplica | BP de negócio alterado
+responsavel_negocio_nao_se_aplica | Responsável de negócio alterado
+    """
+)
 
 
 def _nao_sei_respondidos(a: Ativo, enviados: set[str]) -> list[str]:
