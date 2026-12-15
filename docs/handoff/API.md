@@ -129,6 +129,24 @@ paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o
 Tudo numa transação: qualquer recusa desfaz o ativo inteiro, a pessoa nova inclusive. Sem os
 blocos, a resposta é a de antes.
 
+**"Não sei" nos campos (FN-1, REGRAS §6.4).** `campos_nao_sei: [código]` (até 20) diz os
+campos que a pessoa respondeu com "Não sei", da lista fechada `familia`, `natureza_declarada`,
+`fornecedor`, `torre`, `lider_da_torre`, `n2`, `responsavel_tecnico`, `bp`,
+`responsavel_negocio`, `criticidade`, `tolerancia`, `funcoes`, `empresa_terceira`,
+`acesso_canal`, `onde_roda`. Grava em `ativo.campos_nao_sei`, na ordem da lista; a ficha
+mostra o campo com o estado `nao_sei` e a pendência "Não sei: <campo>". Código fora da lista,
+repetido, ou de `nome`, `descricao`, `situacao`, `produto` e `owner` (D6) → 422 com o campo;
+o valor e a marca do mesmo campo → 422 "Informe X ou marque Não sei, não os dois.". A gestão
+em "Não sei" vai em `modelo_gestao = "ns"`: o ativo nasce na fila, sem gestão (D16). O técnico
+é obrigatório, ou "Não sei" (D14).
+
+**O 422 diz o campo (FN-1, C.2).** A recusa com campo sai `{detalhe, campo, referencia}`; o
+registro com mais de uma falta sai também `faltas: [{campo, detalhe}]`, todas na ordem do
+modal, e `detalhe`/`campo` são os da primeira. Os campos são os nomes da API sem `_id`
+(`familia`, `torre`, `owner`, `responsavel_tecnico`, `modelo_gestao`, `campos_nao_sei`…). O 403
+de pessoa nova por quem não é superusuário também traz `campo`. Recusa sem campo segue
+`{detalhe, referencia}`.
+
 `documentacao_link` (DOC-1, 13/12/2026, P103): o link da documentação, só com a i10 = "Sim"
 em `respostas_da_ficha`. Grava a versão 1 (`link`) da documentação no mesmo savepoint. Com a
 i10 diferente de "Sim" (Não, Não sei ou sem resposta) é 422 'O link da documentação só vale
@@ -141,6 +159,7 @@ registro: sobe depois, por `POST /api/ativos/{id}/documentacao/arquivo` com `ver
 | POST | `/api/registro/identificacao` | owner | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}`. Nome acima de 200 ou descrição acima de 4000 caracteres é 422, com a mesma frase do `POST /api/ativos`. Nome de ativo descontinuado vem em `bloqueio` com a frase própria (abaixo) |
 | POST | `/api/registro/funil` | owner | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
 | POST | `/api/registro/profundidade` | owner | `{triagem: [4], respostas_do_registro?, modelo_gestao?, hospedagens?, ferramenta_id?}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo, campos_da_camada_1, perguntas_obrigatorias}`. Os dois últimos são contados para o contexto mandado (README de refinamento de campos, PR 4): "Ficha intermediária: 6 campos e 5 perguntas". Desde a P89, `perguntas_previstas.intermediaria` e `.profunda` trazem o mesmo número (as perguntas da ficha, iguais em toda profundidade) e `meses_do_selo` é sempre 12; os campos ficam no contrato até a rodada 2 | |
+| POST | `/api/registro/faltas` | owner | **FN-1:** o mesmo corpo do `POST /api/ativos` → `{faltas: [{campo, detalhe}]}`, vazia quando nada falta. Calcula com a mesma função do envio (`faltas_do_corpo`), sem gravar: o que ela devolve é o que o envio recusaria. Os erros de marca (código fora da lista, D6, valor e marca juntos) são 422, iguais aos do envio. Não cobre a régua, nome, descrição, status, triagem e produto, que têm as pré-checagens próprias |
 | POST | `/api/registro/divergencias` | owner | **P114 (14/12/2026):** a prévia das divergências na revisão do registro. `{triagem: [4, nula = sem resposta], criticidade?, tolerancia?, modelo_gestao?, hospedagens?, respostas_da_ficha?, ligacoes?, sem_dados?}`, com os nomes e formatos do `POST /api/ativos` → a mesma lista `divergencias` da ficha (`{id, camada, titulo, descricao, fontes, assinatura, opcoes_de_correcao}`), calculada pela mesma regra (§8) sobre o que o registro grava: gestão e hospedagem respondidas contam como confirmadas, a o2 é a única resposta lida, e os sistemas que trocam dados são os distintos das `ligacoes` (zero com `sem_dados`). Não entram a varredura, o uso medido nem a hospedagem herdada do sistema principal |
 | GET | `/api/registro/limites` | owner | **F54:** `{tamanho_maximo_da_evidencia, tamanho_maximo_da_planilha}`, em bytes, os mesmos da ficha (`BLOB_TAMANHO_MAXIMO` e `BLOB_TAMANHO_MAXIMO_DA_PLANILHA`): o registro confere o arquivo da documentação antes de enviar |
 | POST | `/api/ativos` | owner | **conclui o registro.** Quem tem o perfil Owner vira o Owner do ativo; o superusuário escolhe o Owner (abaixo, OWN-1). Nome acima de 200 ou descrição acima de 4000 caracteres é 422 ("O nome pode ter até 200 caracteres.", "O que ele faz pode ter até 4000 caracteres."). Nome repetido é 409: "Já existe um ativo com este nome. Abra a ficha existente…" ou, se o ativo do nome foi descontinuado, "Este nome é de um ativo descontinuado, que não volta a ficar ativo. Diferencie o nome do novo (ex.: unidade, ambiente ou ano)." O 409 traz `ativo_existente: {id, nome}`, para a tela ligar à ficha (rodada de correções) O corpo e a resposta estão abaixo |
