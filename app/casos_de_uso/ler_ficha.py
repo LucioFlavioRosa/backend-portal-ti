@@ -289,6 +289,11 @@ def _valor(r: Resposta | None) -> str | None:
     return (r.valor or None) if r else None
 
 
+def _nome_de(pessoa: Pessoa | None) -> str | None:
+    """Dá o nome da pessoa, ou nulo sem pessoa (responsável, Owner, aviso)."""
+    return pessoa.nome if pessoa else None
+
+
 def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
     return sessao.get(Pessoa, id) if id else None
 
@@ -761,8 +766,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             responsavel_tecnico_nome=tecnico.nome if tecnico else None,
             responsavel_negocio_nome=negocio.nome if negocio else None,
             parece_varias_pessoas=campos_com_varios_nomes(
-                responsavel_tecnico=tecnico.nome if tecnico else None,
-                responsavel_negocio=negocio.nome if negocio else None,
+                responsavel_tecnico=_nome_de(tecnico),
+                responsavel_negocio=_nome_de(negocio),
                 owner=registro["owner_nome"],
             ),
             ferramenta_da_automacao=_valor(ferramenta),
