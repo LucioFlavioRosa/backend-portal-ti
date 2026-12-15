@@ -69,7 +69,7 @@ superusuário. O comum só lê.
 
 | Escolher para o ativo (superusuário ou o Owner daquele ativo) | Criar ou editar global (só superusuário) |
 |---|---|
-| `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados (o Owner, só o superusuário troca) | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, pessoas, pessoas do diretório |
+| `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados (o Owner, só o superusuário troca) | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, marcar a torre dos BPs e a prévia da troca, pessoas, pessoas do diretório |
 | `PUT /ativos/{id}/funcoes`, `/hospedagem`, `/tecnologias` (ligar), `/dependencias`, `/uso` | `POST`/`PATCH`/`DELETE /tecnologias`, pré-checagem; `PUT /tecnologias/{tid}/radar` |
 | `PUT /ativos/{id}/respostas/{q}` (restrita: só superusuário), `POST .../evidencias` | `/acessos*`, `/acessos/papeis`, `/acessos/do-diretorio` |
 | `POST .../classificacao`, `POST .../reclassificacoes`, `POST .../desativacao` | `/importacoes-da-varredura*` |

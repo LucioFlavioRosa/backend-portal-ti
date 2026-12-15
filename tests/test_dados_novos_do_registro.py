@@ -44,6 +44,18 @@ def _ativos(sessao) -> int:  # noqa: F811
 
 
 def _bp(cliente, csrf) -> str:  # noqa: F811
+    """Cadastra um BP na torre dos BPs, marcando uma torre nova se nenhuma está marcada."""
+    organizacao = cliente.get("/api/organizacao").json()
+    if not any(t["business_partners"] for t in organizacao["torres"]):
+        torre = cliente.post(
+            "/api/organizacao/torres", json={"nome": f"Torre {apoio.sufixo()}"}, headers=csrf
+        ).json()
+        marcada = cliente.put(
+            f"/api/organizacao/torres/{torre['id']}",
+            json={**torre, "business_partners": True},
+            headers=csrf,
+        )
+        assert marcada.status_code == 200, marcada.text
     r = cliente.post(
         "/api/organizacao/business-partners",
         json={"nome": f"Negócio {apoio.sufixo()}", "owner": None},
@@ -197,12 +209,12 @@ def test_ca258_valor_fora_da_regra_e_422(cliente, sessao, ajustes, frase):  # no
     assert r.json()["detalhe"] == frase
 
 
-def test_ca258_bp_fora_do_grupo_dos_business_partners_e_422(cliente, sessao):  # noqa: F811
+def test_ca258_bp_fora_da_torre_dos_bps_e_422(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     t = apoio.torre(sessao)
     r = _registrar(cliente, csrf, bp_n2_id=apoio.n2(sessao, t.id).id, bp_nao_se_aplica=False)
     assert r.status_code == 422, r.text
-    assert "Business Partners" in r.json()["detalhe"]
+    assert "torre dos BPs" in r.json()["detalhe"]
 
 
 # -- CA-259: os líderes da torre ---------------------------------------------------------

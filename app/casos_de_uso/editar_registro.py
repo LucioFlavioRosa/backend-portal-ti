@@ -28,6 +28,7 @@ from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import marcas_do_corpo
 from app.casos_de_uso.registrar_ativo_completo import ligacao_de_dados
 from app.casos_de_uso.responder_ficha import gravar_resposta
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.dados_do_registro import (
     RegistroParaConferir,
     faltas_da_identificacao,
@@ -251,7 +252,10 @@ def _faltas_da_edicao(
         return p[campo] if campo in p else getattr(a, campo)
 
     torre = depois("torre_id")
+    torre_dos_bps = ler_torre_dos_bps(sessao)
     bp, bp_nao_se_aplica = _escolha_ou_nao_se_aplica(a, p, "bp_n2_id", "bp_nao_se_aplica")
+    # O BP de negócio gravado que não vale mais (torre que perdeu a marca) conta como sem resposta.
+    bp = torre_dos_bps.bp_que_vale(torre, bp)
     _, negocio_nao_se_aplica = _escolha_ou_nao_se_aplica(
         a, p, "responsavel_negocio_id", "responsavel_negocio_nao_se_aplica"
     )
@@ -299,6 +303,7 @@ def _faltas_da_edicao(
             suporte=suporte,
             empresa_terceira=empresa,
             nao_sei=marcas,
+            torre_dos_bps=torre_dos_bps.e_a_torre(torre),
         )
     )
 

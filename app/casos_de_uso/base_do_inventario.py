@@ -48,6 +48,7 @@ from app.casos_de_uso.ler_ficha import (
     esta_na_fila,
     motivo_da_fila,
 )
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
 from app.dominio.catalogo import (
     TecnologiaDoAtivo,
@@ -153,6 +154,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             )
         ).all()
     )
+    torre_dos_bps = ler_torre_dos_bps(sessao)
     torres_com_lider = set(
         sessao.scalars(select(LiderDaTorre.torre_id).where(LiderDaTorre.ativo).distinct())
     )
@@ -438,6 +440,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             **dados_do_registro_na_completude(
                 a,
                 torre_tem_lider=a.torre_id in torres_com_lider,
+                torre_dos_bps=torre_dos_bps,
                 suporte=respostas.get(a.id, {}).get("o2"),
                 empresa_terceira=empresas_terceiras.get(a.id),
             ),

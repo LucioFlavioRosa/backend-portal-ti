@@ -51,6 +51,15 @@ def _n2(cliente, adm, torre_id, nome=None):
 
 
 def _bp(cliente, adm, nome=None, owner=None):
+    """Cadastra um BP na torre dos BPs, marcando uma torre nova se nenhuma está marcada."""
+    if not any(t["business_partners"] for t in _org(cliente)["torres"]):
+        torre = _torre(cliente, adm)
+        marcada = cliente.put(
+            f"/api/organizacao/torres/{torre['id']}",
+            json={**torre, "business_partners": True},
+            headers=adm,
+        )
+        assert marcada.status_code == 200, marcada.text
     return cliente.post(
         "/api/organizacao/business-partners",
         json={"nome": nome or f"Negócio {apoio.sufixo()}", "owner": owner},
@@ -131,27 +140,18 @@ def test_equipe_se_move_dentro_da_area(cliente, adm):
 # -- business partners -------------------------------------------------------------------
 
 
-def test_o_primeiro_bp_cria_o_grupo_e_os_seguintes_entram_nele(cliente, adm):
+def test_os_bps_entram_na_torre_marcada_e_so_ha_uma(cliente, adm):
     a = _bp(cliente, adm, owner="Pessoa BP")
     b = _bp(cliente, adm)
     assert a.status_code == b.status_code == 201, a.text
     grupos = [t for t in _org(cliente)["torres"] if t["business_partners"]]
     assert len(grupos) == 1
-    assert grupos[0]["nome"] == "Business Partners"
-    assert {x["id"] for x in grupos[0]["n2"]} >= {a.json()["id"], b.json()["id"]}
+    assert {x["id"] for x in grupos[0]["n2"]} == {a.json()["id"], b.json()["id"]}
     assert a.json()["owner"] == "Pessoa BP"
 
 
-def test_o_grupo_de_bps_nao_se_renomeia_nem_se_remove_nem_se_move(cliente, adm):
+def test_a_torre_dos_bps_fica_por_ultimo_e_nao_se_move(cliente, adm):
     grupo_id = _bp(cliente, adm).json()["torre_id"]
-    [grupo] = [t for t in _org(cliente)["torres"] if t["id"] == grupo_id]
-    r = cliente.put(
-        f"/api/organizacao/torres/{grupo_id}",
-        json={"nome": "Outro nome", "lider": None, "ativo": True, "versao": grupo["versao"]},
-        headers=adm,
-    )
-    assert r.status_code == 422
-    assert cliente.delete(f"/api/organizacao/torres/{grupo_id}", headers=adm).status_code == 422
     mover = cliente.post(
         f"/api/organizacao/torres/{grupo_id}/mover", json={"direcao": "anterior"}, headers=adm
     )
@@ -288,6 +288,12 @@ def test_a_estrutura_mudada_por_outra_replica_aparece_no_pedido_seguinte(cliente
         ("post", f"/api/organizacao/lideres/{uuid4()}/mover", {"direcao": "anterior"}),
         ("delete", f"/api/organizacao/lideres/{uuid4()}", None),
         ("put", "/api/organizacao/torres/qualquer/lider", {"pessoa_id": None, "versao": 1}),
+        (
+            "put",
+            "/api/organizacao/torres/qualquer",
+            {"nome": "Torre X", "ativo": True, "versao": 1, "business_partners": True},
+        ),
+        ("get", "/api/organizacao/torres/qualquer/troca-da-torre-dos-bps", None),
     ],
 )
 def test_quem_nao_administra_a_organizacao_nao_edita_a_estrutura(

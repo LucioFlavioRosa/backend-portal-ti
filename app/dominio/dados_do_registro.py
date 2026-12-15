@@ -26,6 +26,8 @@ FALTA_FORNECEDOR = "Informe o fornecedor" + OU_NAO_SEI
 FALTA_TORRE = "Escolha a torre" + OU_NAO_SEI
 FALTA_LIDER = "Escolha o líder da torre" + OU_NAO_SEI
 FALTA_N2 = "Escolha o N2 da torre" + OU_NAO_SEI
+#: Na torre dos BPs o BP toma o lugar do N2, no mesmo campo `n2`.
+FALTA_BP_DA_TORRE = "Escolha o BP da torre" + OU_NAO_SEI
 #: D6: o Owner não aceita "Não sei".
 FALTA_OWNER = "Escolha o Owner do ativo."
 FALTA_TECNICO = "Escolha o responsável técnico" + OU_NAO_SEI
@@ -125,6 +127,8 @@ class RegistroParaConferir:
     empresa_terceira: str | None
     #: As marcas "Não sei" que valem (`nao_sei.marcas_que_valem`).
     nao_sei: frozenset[str] = field(default_factory=frozenset)
+    #: A torre escolhida é a dos BPs: o BP toma o lugar do N2 e o BP de negócio não se aplica.
+    torre_dos_bps: bool = False
 
 
 def suporte_por_terceiro(suporte: str | None) -> bool:
@@ -221,10 +225,14 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
         ("fornecedor", texto_dado(r.fornecedor), FALTA_FORNECEDOR),
         ("torre", bool(r.torre_id), FALTA_TORRE),
         ("lider_da_torre", not r.torre_tem_lider or r.lider_da_torre_id is not None, FALTA_LIDER),
-        ("n2", not r.torre_tem_n2 or bool(r.n2_id), FALTA_N2),
+        (
+            "n2",
+            not r.torre_tem_n2 or bool(r.n2_id),
+            FALTA_BP_DA_TORRE if r.torre_dos_bps else FALTA_N2,
+        ),
         ("owner", r.owner, FALTA_OWNER),
         ("responsavel_tecnico", r.tecnico, FALTA_TECNICO),
-        ("bp", bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
+        ("bp", r.torre_dos_bps or bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
         ("responsavel_negocio", r.negocio or r.negocio_nao_se_aplica, FALTA_NEGOCIO),
         ("criticidade", bool(r.criticidade), FALTA_CRITICIDADE),
         ("tolerancia", bool(r.tolerancia), FALTA_TOLERANCIA),

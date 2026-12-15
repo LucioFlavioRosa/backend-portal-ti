@@ -29,6 +29,7 @@ from app.casos_de_uso.registrar_ativo import (
     marcas_do_corpo,
     suporte_do_corpo,
 )
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.classificacao import gestao_fixa
 from app.dominio.dados_do_registro import (
     RegistroParaConferir,
@@ -115,7 +116,7 @@ def _faltas_dos_valores(
     for campo_do_id in RESPONSAVEL_INFORMADO:
         faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
     if dados.bp_n2_id is not None:
-        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
+        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id, dados.torre_id))
     faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
     faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
     return faltas
@@ -165,6 +166,7 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
             suporte=None if suporte is None or suporte.nao_sei else suporte.valor,
             empresa_terceira=suporte.complemento if suporte else None,
             nao_sei=nao_sei,
+            torre_dos_bps=ler_torre_dos_bps(sessao).e_a_torre(torre),
         )
     )
     da_classificacao = faltas_da_classificacao(
