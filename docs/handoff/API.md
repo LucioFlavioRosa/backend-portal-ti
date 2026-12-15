@@ -511,13 +511,52 @@ própria requisição (IA-D1): o envio responde 201 com a importação no estado
 | Método | Caminho | Corpo ou parâmetros | Resposta |
 |---|---|---|---|
 | GET | `/importacoes/tipos` | — | os nove tipos, na ordem da detecção: `tipo_arquivo`, `nome`, `descricao`, `extensoes`, `assinatura` (vazia no HTML), `situacao` (`carregado`, `carregado_com_aviso`, `nao_enviado`, `desatualizado`) e `importacao_ativa` |
-| POST | `/importacoes` | `multipart/form-data`: `arquivo`, `data_referencia` (opcional; sem ela, a data `AAAA-MM-DD` do nome ou a do envio) e `tipo_arquivo` (opcional; diferente do detectado rejeita) | 201 com a importação: `concluido`, `aguardando_confirmacao`, `rejeitado` (com `motivo_rejeicao` e `mensagem`) ou `falhou`. 409 com outra do mesmo tipo em andamento; 422 vazio ou acima de 50 MB (IA-V17); 503 sem armazenamento |
+| POST | `/importacoes` | `multipart/form-data`: `arquivo`, `data_referencia` (opcional; sem ela, a data `AAAA-MM-DD` do nome ou a do envio) e `tipo_arquivo` (opcional; diferente do detectado rejeita) | 201 com a importação: `concluido`, `aguardando_confirmacao`, `rejeitado` (com `motivo_rejeicao` e `mensagem`) ou `falhou`. 409 com outra do mesmo tipo em andamento; 422 vazio, acima de 50 MB (IA-V17) ou com extensão que não é `.csv`, `.html` ou `.htm`; 503 sem armazenamento |
 | GET | `/importacoes` | `tipo_arquivo`, `status`, `pagina`, `tamanho` (1 a 100, padrão 10) | `{itens, total, pagina, tamanho}`, da mais recente para a mais antiga |
 | GET | `/importacoes/{id}` | — | a importação: estado, contagens, `avisos` (`codigo`, `mensagem`, `linhas`, `exige_confirmacao`), até 100 `erros` (`linha`, `motivo`, nunca o conteúdo), `sha256`, `nome_arquivo`, `tamanho_bytes`, `data_referencia`, `enviado_por` (nome da conta), `enviado_em` |
-| POST | `/importacoes/{id}/confirmacao` | — | relê o original do Blob e importa; 409 fora de `aguardando_confirmacao` |
+| POST | `/importacoes/{id}/confirmacao` | — | relê o original do Blob e importa; volta a `aguardando_confirmacao` se surgiu aviso que a pessoa não viu; 409 fora de `aguardando_confirmacao` |
 | POST | `/importacoes/{id}/cancelamento` | — | `cancelado`; 409 fora de `aguardando_confirmacao` |
 | POST | `/importacoes/{id}/ativacao` | — | a importação concluída volta a ser a ativa do tipo; 409 se já for a ativa, se não estiver concluída ou se a retenção apagou as linhas (IA-P20) |
 
 Motivos de rejeição: `tipo_nao_reconhecido`, `tipo_divergente`, `arquivo_vazio`,
 `muitas_linhas_rejeitadas`, `bloco_json_ausente` e `arquivo_ilegivel` (aspas sem fechar, com a
 linha e a coluna na mensagem, IA-D18).
+
+### Painel (IA-4)
+
+Sob `/api/inventario-ia`, para quem tem `le_inventario`. Os números saem das importações ativas,
+pelas consultas de `app/banco/consultas_do_inventario_ia.sql`, com os limites da configuração
+(`inventario_ia_consumo_alto`, `inventario_ia_dias_parado`) passados à visão `ia_item` na
+transação. Sem o inventário ativo, os indicadores vêm nulos e as listas vazias (IA-P28); `fontes`
+diz a situação de cada tipo.
+
+| Método | Caminho | Parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/painel` | — | `{data_referencia, indicadores, graficos, fontes}`: os onze gráficos do contrato; as linhas clicáveis (plataformas, funil, categorias, lacunas, capacidades, empresas) trazem `filtro`, os parâmetros de `GET /itens` que contam a mesma barra. Indicador de um arquivo sem importação ativa vem nulo |
+| GET | `/painel/temas/{tema}` | `origem`, `classificacao`, `adocao` ou `consumo` | o tema, com o discriminador `tema`; `recentes` e `mais_sessoes` são os oito itens mais recentes ou com mais sessões. Outro valor: 422 (IA-V3) |
+| GET | `/consumo/detalhe` | `tipo` (`dia`, `modelo`, `recurso`) e `valor` | `ambientes` do dia, ou os dez `agentes` do modelo ou recurso, com `chave_item` para abrir a ficha. Dia fora de `AAAA-MM-DD`: 422 |
+
+### Itens e alertas (IA-5)
+
+Sob `/api/inventario-ia`, para quem tem `le_inventario`. Sem o inventário ativo, a lista, as opções
+e a exportação vêm vazias, os alertas com total 0 e a ficha é 404 (IA-P30).
+
+| Método | Caminho | Parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/itens` | os filtros do contrato (`q`, `tipo`, `origem` com vírgula, `plataforma`, `status`, `empresa`, `uso`, `consumo`, `alerta`, `lacuna`, `capacidade`, `categoria`, `recorte`, `mes`), `ordenar` (padrão `total_sessoes`), `direcao` (padrão `desc`, `asc` para `nome`), `pagina` (1 a 100.000), `tamanho` (1 a 100) | `{itens, total, pagina, tamanho}`; nulos no fim nas duas direções, nome e chave desempatam; página além da última vem vazia com o total do filtro. `q` acha o trecho como texto (`%` e `_` não são curinga); `mes` é `AAAA-MM` com mês de 01 a 12. Sem e-mail: a lista mostra a empresa (IA-D9). Valor fora do contrato: 422 |
+| GET | `/itens/filtros` | — | opções com total: `tipos`, `plataformas`, `status`, `empresas`, `categorias` e `alertas` (com `rotulo`) |
+| GET | `/itens/exportacao` | os mesmos filtros e ordem, sem página | CSV com `;`, UTF-8 com BOM, `attachment` com a data de Brasília no nome; colunas chave, tipo, nome, plataforma, status, empresa, último uso, usuários ativos, créditos faturados e alertas, sem o e-mail (IA-V7). Texto que, sem os espaços do começo, começa com `=`, `+`, `-`, `@` ou `|` sai com apóstrofo |
+| GET | `/itens/{chave}` | — | a ficha: dados do item, `responsavel_email` e `responsavel_origem`, `capacidades` (com `tem_instrucoes`, nunca o texto), `classificacao`, `alertas` e `historico` (do mais recente); 404 sem o item |
+| GET | `/alertas` | — | as oito regras na ordem de severidade, com `nome`, `severidade`, `regra` (limites da configuração no texto) e `total` |
+
+### Governança (IA-6)
+
+Sob `/api/inventario-ia`, para quem tem `governa_agentes_ia`. Cada ação devolve a ficha atualizada,
+com `versao` (a da governança do item; 0 sem registro). O item tem de abrir na ficha: sem ele, ou
+sem inventário ativo, 404.
+
+| Método | Caminho | Corpo | Resposta |
+|---|---|---|---|
+| PUT | `/itens/{chave}/responsavel` | `{email, observacao?, versao}`; observação até 500 caracteres | 200 com a ficha; grava a governança e o evento `responsavel_definido`, mesmo que o e-mail seja o mesmo. Versão desatualizada: 409. E-mail inválido: 422 |
+| POST | `/itens/{chave}/revisoes` | `{observacao?}`, opcional; sem versão (IA-V6) | 201 com a ficha e o evento `revisao_solicitada`; só registra (IA-D10). Item sem responsável: 409 que orienta a atribuir um (CA-21) |
+| PUT | `/itens/{chave}/desativacao` | `{marcado, observacao?, versao}` | 200 com a ficha; `desativacao_marcada` ou `desativacao_desfeita`. Repetir o valor gravado não grava nem cria evento. Versão desatualizada: 409 |
