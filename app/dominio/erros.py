@@ -106,6 +106,8 @@ class NaoAutorizado(ErroDeDominio):
         self.sobre_o_pedido = sobre_o_pedido
         #: O campo da API que pediu o que a pessoa não pode, para a tela destacar.
         self.campo = campo
+        #: A recusa de permissão é uma só: não lista faltas.
+        self.faltas: tuple[Falta, ...] = ()
 
     def publica(self, *, externo: bool) -> str:
         if self.sobre_o_pedido or not externo:

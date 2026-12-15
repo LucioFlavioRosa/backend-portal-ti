@@ -247,7 +247,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
 
 
 def _marcas_nao_sei(p: PaisagemDoAtivo) -> dict[str, str]:
-    """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta (D2, D7).
+    """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta.
 
     A torre em "Não sei" dispensa o líder e o N2, que não se aplicam até ela ser respondida.
     O tipo declarado não conta na completude, e a marca dele também não.

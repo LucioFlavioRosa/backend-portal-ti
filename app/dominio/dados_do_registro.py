@@ -131,7 +131,8 @@ def suporte_por_terceiro(suporte: str | None) -> bool:
     return suporte in OPCOES_DO_REGISTRO["o2"] and suporte != SUPORTE_INTERNO
 
 
-def _texto(valor: str | None) -> bool:
+def texto_dado(valor: str | None) -> bool:
+    """Diz se o texto veio preenchido, sem contar os espaços (vazio, em branco, informado)."""
     return bool((valor or "").strip())
 
 
@@ -140,7 +141,7 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
 
     A ordem é a do modal: Identificação, Responsáveis, Criticidade, Funções, Suporte e
     Tecnologia. Cada campo da lista do "Não sei" vale respondido com o valor ou com a marca;
-    o Owner só com o valor (D6); a gestão aceita o `ns`, que manda o ativo à fila (D16). A
+    o Owner só com o valor; a gestão aceita o `ns`, que manda o ativo à fila. A
     pré-checagem da Revisão e o envio chamam esta mesma regra.
 
     Returns:
@@ -148,9 +149,9 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
     """
     terceiro = suporte_por_terceiro(r.suporte)
     respondidos = (
-        ("familia", _texto(r.familia), FALTA_FAMILIA),
+        ("familia", texto_dado(r.familia), FALTA_FAMILIA),
         ("natureza_declarada", bool(r.natureza_declarada), FALTA_NATUREZA_DECLARADA),
-        ("fornecedor", _texto(r.fornecedor), FALTA_FORNECEDOR),
+        ("fornecedor", texto_dado(r.fornecedor), FALTA_FORNECEDOR),
         ("torre", bool(r.torre_id), FALTA_TORRE),
         ("lider_da_torre", not r.torre_tem_lider or r.lider_da_torre_id is not None, FALTA_LIDER),
         ("n2", not r.torre_tem_n2 or bool(r.n2_id), FALTA_N2),
@@ -162,7 +163,7 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
         ("tolerancia", bool(r.tolerancia), FALTA_TOLERANCIA),
         ("funcoes", not r.pede_funcoes or r.funcoes, FALTA_FUNCOES),
         ("modelo_gestao", bool(r.gestao), FALTA_GESTAO),
-        ("empresa_terceira", not terceiro or _texto(r.empresa_terceira), FALTA_EMPRESA),
+        ("empresa_terceira", not terceiro or texto_dado(r.empresa_terceira), FALTA_EMPRESA),
         ("acesso_canal", bool(r.acesso_canal), FALTA_ACESSO),
         ("onde_roda", r.onde_roda, FALTA_ONDE_RODA),
     )

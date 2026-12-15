@@ -68,6 +68,23 @@ def _corpos(sessao) -> dict[str, dict]:  # noqa: F811
         "sem-familia": {**base, "familia": None},
         "sem-quase-nada": sem_quase_nada,
         "tudo-em-nao-sei": tudo_em_nao_sei,
+        # A régua e o produto digital também entram na lista, antes dos dados do modal.
+        "regua-incompleta": {
+            **base,
+            "respostas_do_registro": {"campo": "nao", "fornecedor": "Fornecedor X"},
+            "familia": None,
+        },
+        # Construído pela TI: a natureza pede o produto digital.
+        "sem-produto": {
+            **base,
+            "respostas_do_registro": {
+                **base["respostas_do_registro"],
+                "uso": "e",
+                "quem": "ti",
+            },
+            "produto": {},
+        },
+        "gestao-desconhecida": {**base, "modelo_gestao": "nao-existe"},
     }
 
 
@@ -89,6 +106,9 @@ FALTAS_ESPERADAS = {
         "onde_roda",
     ],
     "tudo-em-nao-sei": [],
+    "regua-incompleta": ["respostas_do_registro", "familia"],
+    "sem-produto": ["produto"],
+    "gestao-desconhecida": ["modelo_gestao"],
 }
 
 
@@ -273,3 +293,25 @@ def test_ca308_pergunta_com_nao_sei_vira_nao_sei_na_pendencia(cliente, sessao): 
     )
     [o2] = [p for p in ficha["pendencias"] if p["chave"] == "o2"]
     assert o2["texto"].startswith("Não sei: ")
+
+
+def test_ca308_responder_a_empresa_terceira_tira_a_marca(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    suporte = {"pergunta_id": "o2", "valor": "Fornecedor do produto"}
+    ficha = apoio.registrar(
+        cliente, csrf, respostas_da_ficha=[suporte], campos_nao_sei=["empresa_terceira"]
+    )
+    assert sessao.get(Ativo, ficha["id"]).campos_nao_sei == ["empresa_terceira"]
+    o2 = sessao.execute(
+        text("select versao from resposta where ativo_id = :a and pergunta_id = 'o2'"),
+        {"a": ficha["id"]},
+    ).scalar_one()
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/respostas/o2",
+        json={**suporte, "complemento": "Empresa X", "versao": o2},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    sessao.expire_all()
+    assert sessao.get(Ativo, ficha["id"]).campos_nao_sei == []
+    assert "empresa_terceira" not in {p["chave"] for p in r.json()["pendencias"]}

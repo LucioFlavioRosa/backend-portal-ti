@@ -36,6 +36,7 @@ def prever_divergencias(
     o2 = next(
         (r for r in dados.respostas_da_ficha if r.pergunta_id == "o2" and not r.nao_sei), None
     )
+    gestao = gestao_respondida(dados.modelo_gestao)
     achadas = divergencias(
         FatosDaFicha(
             triagem=tuple(t or _SEM_RESPOSTA for t in dados.triagem),
@@ -44,8 +45,8 @@ def prever_divergencias(
             tolerancia=tolerancia.codigo if tolerancia else None,
             horas_da_tolerancia=tolerancia.horas if tolerancia else None,
             # A gestão em "Não sei" (D16) é como a sem resposta: nada a comparar.
-            gestao=gestao_respondida(dados.modelo_gestao),
-            gestao_confirmada=bool(gestao_respondida(dados.modelo_gestao)),
+            gestao=gestao,
+            gestao_confirmada=bool(gestao),
             rotulos_de_gestao={g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))},
             hospedagens=tuple(dados.hospedagens),
             hospedagem_confirmada=bool(dados.hospedagens),

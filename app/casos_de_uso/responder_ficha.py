@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, Resposta
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.edicao_de_ativo import quebrar_selo
+from app.casos_de_uso.edicao_de_ativo import quebrar_selo, tirar_nao_sei_dos_respondidos
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -79,6 +79,10 @@ def responder(
     return montar_ficha(sessao, a, autor)
 
 
+#: A pergunta de quem dá suporte, cujo complemento é a empresa terceira.
+PERGUNTA_DO_SUPORTE = "o2"
+
+
 def gravar_resposta(
     sessao: Session, a: Ativo, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> None:
@@ -143,6 +147,9 @@ def gravar_resposta(
                 versao=1,
             )
         )
+    if pergunta_id == PERGUNTA_DO_SUPORTE and (complemento or "").strip():
+        # A empresa terceira vive no complemento da o2: com ela, a marca "Não sei" sai.
+        tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
     sessao.flush()
     ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
 

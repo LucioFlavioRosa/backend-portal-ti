@@ -57,6 +57,7 @@ from app.dominio.classificacao import (
     respostas_do_json,
 )
 from app.dominio.completude import CAMPOS_DA_CAMADA_1, campos_aplicaveis_da_camada_1
+from app.dominio.dados_do_registro import FALTA_GESTAO
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
@@ -400,6 +401,10 @@ class ClassificacaoCalculada:
     camada: str
 
 
+#: O campo da régua de classificação nas recusas que apontam o campo (C.2).
+CAMPO_DA_REGUA = "respostas_do_registro"
+
+
 def calcular_classificacao(
     sessao: Session,
     respostas_brutas: dict,
@@ -424,18 +429,22 @@ def calcular_classificacao(
     respostas = respostas_do_json(respostas_brutas)
     pai = _pai(sessao, respostas)
     if respostas.pai and pai is None:
-        raise RegraViolada("Escolha um sistema principal que exista no inventário.")
+        raise RegraViolada(
+            "Escolha um sistema principal que exista no inventário.", campo=CAMPO_DA_REGUA
+        )
     c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
     if c.falta:
-        raise RegraViolada(c.falta)
+        raise RegraViolada(c.falta, campo=CAMPO_DA_REGUA)
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
     codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
     gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
     em_nao_sei = aceita_gestao_nao_sei and codigo_da_gestao == GESTAO_NAO_SEI
     if gestao is None and not em_nao_sei:
-        raise RegraViolada("Escolha o modelo de gestão.", campo="modelo_gestao")
+        # Só o registro oferece o "Não sei"; a fila e a reclassificação pedem a gestão.
+        frase = FALTA_GESTAO if aceita_gestao_nao_sei else "Escolha o modelo de gestão."
+        raise RegraViolada(frase, campo="modelo_gestao")
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
-        raise RegraViolada("Responda se ele é gerido como produto digital.")
+        raise RegraViolada("Responda se ele é gerido como produto digital.", campo="produto")
     profundidade = profundidade_da_triagem(triagem)
     camada = (
         camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"

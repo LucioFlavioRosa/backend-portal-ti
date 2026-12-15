@@ -6,18 +6,19 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
-from app.casos_de_uso.registrar_ativo import classificacao_prevista, exigir_pode_registrar
+from app.casos_de_uso.registrar_ativo import (
+    CAMPO_DA_REGUA,
+    calcular_classificacao,
+    classificacao_prevista,
+    exigir_pode_registrar,
+)
 from app.dominio.classificacao import gestao_fixa
-from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro
-from app.dominio.erros import Falta
+from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro, texto_dado
+from app.dominio.erros import Falta, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nao_sei import conferir_marcas, marcas_que_valem
 from app.dominio.politica import e_superusuario
 from app.esquemas.ativos import FaltaSaida, FaltasDoRegistro, RegistroDeAtivo
-
-
-def _texto(valor: str | None) -> bool:
-    return bool((valor or "").strip())
 
 
 def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
@@ -25,7 +26,7 @@ def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
 
 
 def marcas_do_corpo(dados: RegistroDeAtivo) -> frozenset[str]:
-    """Confere e devolve as marcas "Não sei" do corpo do registro (campos_nao_sei, D2).
+    """Confere e devolve as marcas "Não sei" do corpo do registro (campos_nao_sei, marca).
 
     Returns:
         As marcas que ficam gravadas: sem o líder e o N2 da torre em "Não sei", e sem onde
@@ -34,11 +35,11 @@ def marcas_do_corpo(dados: RegistroDeAtivo) -> frozenset[str]:
         RegraViolada: marca fora da lista, repetida, de campo que não aceita "Não sei", ou
             junto com um valor (com o `campo`).
     """
-    suporte = next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
+    suporte = _suporte(dados)
     respondidos = {
-        "familia": _texto(dados.familia),
+        "familia": texto_dado(dados.familia),
         "natureza_declarada": bool(dados.natureza_declarada),
-        "fornecedor": _texto(dados.respostas_do_registro.get("fornecedor")),
+        "fornecedor": texto_dado(dados.respostas_do_registro.get("fornecedor")),
         "torre": bool(dados.torre_id),
         "lider_da_torre": dados.lider_da_torre_id is not None,
         "n2": bool(dados.n2_id),
@@ -54,12 +55,32 @@ def marcas_do_corpo(dados: RegistroDeAtivo) -> frozenset[str]:
         "criticidade": bool(dados.criticidade),
         "tolerancia": bool(dados.tolerancia),
         "funcoes": bool(dados.funcoes),
-        "empresa_terceira": _texto(suporte.complemento if suporte else None),
+        "empresa_terceira": texto_dado(suporte.complemento if suporte else None),
         "acesso_canal": bool(dados.acesso_canal),
         "onde_roda": bool(dados.hospedagens),
     }
     conferir_marcas(dados.campos_nao_sei, respondidos)
     return marcas_que_valem(dados.campos_nao_sei, herda_onde_roda=_herda_onde_roda(dados))
+
+
+def _suporte(dados: RegistroDeAtivo):  # noqa: ANN202
+    return next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
+
+
+def _falta_da_classificacao(sessao: Session, dados: RegistroDeAtivo) -> Falta | None:
+    """A falta da régua, da gestão ou do produto digital, com a regra do envio (classificação)."""
+    try:
+        calcular_classificacao(
+            sessao,
+            dados.respostas_do_registro,
+            dados.produto,
+            dados.modelo_gestao,
+            dados.triagem,
+            aceita_gestao_nao_sei=True,
+        )
+    except RegraViolada as erro:
+        return Falta(campo=erro.campo or CAMPO_DA_REGUA, detalhe=str(erro))
+    return None
 
 
 def _herda_onde_roda(dados: RegistroDeAtivo) -> bool:
@@ -80,9 +101,9 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
     """
     nao_sei = marcas_do_corpo(dados)
     c, _r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
-    suporte = next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
+    suporte = _suporte(dados)
     torre = dados.torre_id
-    return faltas_do_registro(
+    do_modal = faltas_do_registro(
         RegistroParaConferir(
             familia=dados.familia,
             natureza_declarada=dados.natureza_declarada,
@@ -110,6 +131,13 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
             nao_sei=nao_sei,
         )
     )
+    # A régua e o produto vêm antes dos dados, como no modal; a gestão já está na lista.
+    da_classificacao = _falta_da_classificacao(sessao, dados)
+    if da_classificacao is None or da_classificacao.campo in {f.campo for f in do_modal}:
+        return do_modal
+    if da_classificacao.campo == "modelo_gestao":
+        return [*do_modal, da_classificacao]
+    return [da_classificacao, *do_modal]
 
 
 def conferir_faltas(

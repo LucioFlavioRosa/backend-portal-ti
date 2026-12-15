@@ -213,12 +213,12 @@ def _quem(requisicao: Request) -> dict[str, object]:
 def _campo_e_faltas(erro: RegraViolada | NaoAutorizado) -> dict[str, object]:
     """Diz o campo da recusa e, com mais de uma falta, todas elas (422, 403, destaque, C.2).
 
-    Sem campo, nada entra: o corpo fica `{detalhe, referencia}`, como antes.
+    Sem campo, nada entra: o corpo fica `{detalhe, referencia}`.
     """
     extra: dict[str, object] = {}
     if erro.campo:
         extra["campo"] = erro.campo
-    if len(getattr(erro, "faltas", ())) > 1:
+    if len(erro.faltas) > 1:
         extra["faltas"] = [{"campo": f.campo, "detalhe": f.detalhe} for f in erro.faltas]
     return extra
 

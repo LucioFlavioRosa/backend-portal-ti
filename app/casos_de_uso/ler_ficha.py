@@ -40,6 +40,7 @@ from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
     FALTA,
+    NAO_SEI,
     NAO_SEI_NO_CAMPO,
     PaisagemDoAtivo,
     campos_em_falta,
@@ -169,9 +170,8 @@ def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtiv
     return DocumentacaoDoAtivo(atual=versoes[0] if versoes else None, anteriores=versoes[1:])
 
 
-#: A pendência de quem respondeu "Não sei", no campo e na pergunta (§6.1 do passo 1 da FN).
-PREFIXO_DO_NAO_SEI = "Não sei"
-_PREFIXO_DA_PENDENCIA = {FALTA: "Falta", NAO_SEI_NO_CAMPO: PREFIXO_DO_NAO_SEI}
+#: O começo do texto da pendência, pelo estado do campo; a pergunta em "Não sei" usa o mesmo.
+_PREFIXO_DA_PENDENCIA = {FALTA: "Falta", NAO_SEI_NO_CAMPO: NAO_SEI}
 
 
 def esta_na_fila(a: Ativo) -> bool:
@@ -670,7 +670,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             texto=(
                 f"{PENDENCIA_DA_VARREDURA}: {p.texto}"
                 if p.id in respostas and respostas[p.id].origem == ORIGEM_DA_VARREDURA
-                else f"{PREFIXO_DO_NAO_SEI}: {p.texto}"
+                else f"{NAO_SEI}: {p.texto}"
                 if p.id in respostas and respostas[p.id].nao_sei
                 else p.texto
             ),

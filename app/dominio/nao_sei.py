@@ -1,8 +1,8 @@
-"""O "Não sei" dos campos do registro: a lista fechada e as regras da marca (D2, D6, D7, D16).
+"""O "Não sei" dos campos do registro: a lista fechada e as regras da marca.
 
 "Não sei" é resposta de uma pessoa, não falta de resposta: fica gravado em
 `ativo.campos_nao_sei`, com quem e quando na trilha. O campo nunca guarda o valor e a marca
-juntos: responder tira a marca, e marcar "Não sei" tira o valor (Q3).
+juntos: responder tira a marca, e marcar "Não sei" tira o valor.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ CAMPO_DAS_MARCAS = "campos_nao_sei"
 
 
 def conferir_marcas(marcas: Iterable[str], respondidos: Mapping[str, bool]) -> None:
-    """Confere as marcas "Não sei" do pedido (lista fechada, repetição, valor junto, D6).
+    """Confere as marcas "Não sei" do pedido (lista fechada, repetição, valor junto).
 
     Args:
         marcas: os códigos de `campos_nao_sei`, como vieram.
@@ -114,7 +114,7 @@ def marcas_que_valem(marcas: Iterable[str], *, herda_onde_roda: bool) -> frozens
 
 
 def gestao_respondida(codigo: str | None) -> str | None:
-    """Dá o modelo de gestão respondido, sem o "Não sei" (gestão, fila, D16).
+    """Dá o modelo de gestão respondido, sem o "Não sei" (gestão, fila).
 
     Returns:
         O código escolhido; nulo sem resposta ou com `ns`.
