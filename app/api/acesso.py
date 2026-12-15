@@ -57,16 +57,19 @@ from app.casos_de_uso import (
 from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import NaoAutorizado
-from app.dominio.identidade import BANDEIRAS, UsuarioAtual
+from app.dominio.identidade import BANDEIRAS, Perfil, UsuarioAtual
+from app.dominio.perfil_pelo_grupo import perfil_do_token
 from app.esquemas.owners import AtivosDoOwnerEntrada, SugestaoDeOwner
 from app.observabilidade import obter_logger
 from app.seguranca import sessao_assinada
+from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 from app.seguranca.limite_de_taxa import (
     ip_do_cliente,
 )
 from app.seguranca.oidc import (
     ClienteEntraId,
     FalhaNoLogin,
+    Identidade,
     novo_desafio,
 )
 
@@ -96,6 +99,8 @@ PEDIDO_INVALIDO = "pedido_invalido"
 LOGIN_NAO_CONCLUIDO = "login_nao_concluido"
 EMAIL_EM_CONFLITO = "email_em_conflito"
 SSO_INDISPONIVEL = "sso_indisponivel"
+#: Com `PERFIS_PELO_ENTRA`: o token não trouxe nenhum dos três grupos (ou trouxe grupos demais).
+SEM_GRUPO_DO_PORTAL = "sem_grupo_do_portal"
 CODIGO_DA_NEGATIVA = {
     registrar_acesso.NEGADO_INATIVO: "conta_desativada",
     registrar_acesso.NEGADO_SEM_PAPEL: "acesso_nao_liberado",
@@ -109,6 +114,7 @@ CODIGOS_DE_RECUSA = frozenset(
         LOGIN_NAO_CONCLUIDO,
         EMAIL_EM_CONFLITO,
         SSO_INDISPONIVEL,
+        SEM_GRUPO_DO_PORTAL,
         *CODIGO_DA_NEGATIVA.values(),
     }
 )
@@ -311,6 +317,8 @@ def callback(
                 ),
                 externo=identidade.externo,
                 superusuario_inicial_email=configuracao.superusuario_inicial_email,
+                pelo_grupo=configuracao.perfis_pelo_entra,
+                perfil_do_grupo=_perfil_do_token(identidade, configuracao),
             )
         except NaoAutorizado as erro:
             raise _RecusaDoLogin(EMAIL_EM_CONFLITO) from erro
@@ -319,7 +327,7 @@ def callback(
         # diretório e acabou de ser criada aqui; se a recusa desfizesse isso,
         # quem administra acessos não teria a quem conceder — teria de esperar
         # a pessoa tentar de novo, e a tentativa seria negada de novo.
-        sessao.commit()
+        _confirmar_o_provisionamento(sessao, usuario.id, configuracao)
 
         negativa = _motivo_da_recusa(usuario)
         if negativa:
@@ -332,7 +340,7 @@ def callback(
             )
             # A pessoa é quem diz ser; só não tem acesso liberado. O código pode
             # ser específico: não revela nada que ela já não saiba sobre si.
-            raise _RecusaDoLogin(CODIGO_DA_NEGATIVA[negativa])
+            raise _RecusaDoLogin(_codigo_da_negativa(negativa, configuracao))
     except _RecusaDoLogin as recusa:
         destino = configuracao.url_do_front.rstrip("/") + "/?erro=" + recusa.codigo
         recusada = RedirectResponse(destino, status_code=status.HTTP_303_SEE_OTHER)
@@ -439,6 +447,8 @@ class EuSaida(BaseModel):
     csrf: str
     #: A pessoa ligada a este usuário. A tabela `pessoa` entra na etapa 1.
     pessoa_id: str | None = None
+    #: O perfil vem do grupo do Entra (`PERFIS_PELO_ENTRA`): a tela de Acessos só o mostra.
+    perfis_pelo_entra: bool = False
 
 
 @rotas.get("/eu")
@@ -483,6 +493,7 @@ def eu(
         ),
         csrf=token,
         pessoa_id=_pessoa_ligada(sessao, usuario),
+        perfis_pelo_entra=configuracao.perfis_pelo_entra,
     )
 
 
@@ -493,6 +504,33 @@ def _pessoa_ligada(sessao: Session, usuario: UsuarioAtual) -> str | None:
     """Fora de `UsuarioAtual`, que fica em cache: quem liga a pessoa não pode esperar a janela."""
     pessoa_id = sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == usuario.id))
     return str(pessoa_id) if pessoa_id else None
+
+
+def _confirmar_o_provisionamento(
+    sessao: Sessao, usuario_id: UUID, configuracao: Configuracao
+) -> None:
+    """Confirma a conta e o perfil do login e esquece o cache de autorização da conta.
+
+    Com o perfil pelo grupo, o cache esquecido antes do commit pode ter sido reabastecido com o
+    perfil antigo por uma requisição em andamento.
+    """
+    sessao.commit()
+    if configuracao.perfis_pelo_entra:
+        esquecer_em_todos(usuario_id)
+
+
+def _codigo_da_negativa(negativa: str, configuracao: Configuracao) -> str:
+    """O código de recusa que a tela traduz (conta sem perfil, desativada, vencida, sem grupo)."""
+    if configuracao.perfis_pelo_entra and negativa == registrar_acesso.NEGADO_SEM_PAPEL:
+        return SEM_GRUPO_DO_PORTAL
+    return CODIGO_DA_NEGATIVA[negativa]
+
+
+def _perfil_do_token(identidade: Identidade, configuracao: Configuracao) -> Perfil | None:
+    """O perfil dos grupos do token (nenhum com o modo desligado ou sem a lista de grupos)."""
+    if not configuracao.perfis_pelo_entra or identidade.grupos_em_excesso:
+        return None
+    return perfil_do_token(identidade.grupos, configuracao.grupos_dos_perfis)
 
 
 def _motivo_da_recusa(usuario: UsuarioAtual) -> str | None:
@@ -577,6 +615,8 @@ class AcessoSaida(BaseModel):
     torres: list[str]
     concedido_por: str | None
     concedido_em: str | None
+    #: Falso com `PERFIS_PELO_ENTRA`: o `PUT` que muda o perfil é 409.
+    pode_editar_perfil: bool = True
 
 
 class ConcessaoEntrada(BaseModel):
@@ -600,7 +640,9 @@ class PapelDisponivel(BaseModel):
 
 
 @rotas.get("/acessos")
-def listar_acessos(sessao: Sessao, usuario: UsuarioLogado) -> list[AcessoSaida]:
+def listar_acessos(
+    sessao: Sessao, usuario: UsuarioLogado, configuracao: Config
+) -> list[AcessoSaida]:
     """Quem existe e o que cada um alcança."""
     return [
         AcessoSaida(
@@ -615,6 +657,7 @@ def listar_acessos(sessao: Sessao, usuario: UsuarioLogado) -> list[AcessoSaida]:
             torres=list(linha.torres),
             concedido_por=linha.concedido_por,
             concedido_em=linha.concedido_em,
+            pode_editar_perfil=not configuracao.perfis_pelo_entra,
         )
         for linha in administrar_acessos.listar(sessao, solicitante=usuario)
     ]
@@ -647,7 +690,11 @@ def listar_papeis(sessao: Sessao, usuario: UsuarioLogado) -> list[PapelDisponive
 
 @rotas.put("/acessos/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def conceder(
-    sessao: Sessao, usuario: UsuarioLogado, id: UUID, entrada: ConcessaoEntrada
+    sessao: Sessao,
+    usuario: UsuarioLogado,
+    id: UUID,
+    entrada: ConcessaoEntrada,
+    configuracao: Config,
 ) -> Response:
     """Substitui o acesso da pessoa pelo que foi pedido.
 
@@ -667,6 +714,7 @@ def conceder(
             versao_vista=entrada.versao_vista,
         ),
         solicitante=usuario,
+        perfil_pelo_grupo=configuracao.perfis_pelo_entra,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
