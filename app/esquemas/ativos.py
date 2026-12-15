@@ -357,6 +357,23 @@ class HospedagemEdicao(BaseModel):
     hospedagem_confirmada: bool
 
 
+class RegistroEdicao(PaisagemEdicao):
+    """O registro de um ativo que já existe, no corpo do modal em modo edição (PUT, pré-checagem).
+
+    Os campos de `PaisagemEdicao` valem como lá. O nome, a régua, a gestão, o produto digital e
+    a triagem ficam de fora: caem em `model_extra` e o caso de uso os recusa com a frase deles.
+    Só os campos enviados contam; um campo marcado em `campos_nao_sei` perde o valor que tinha.
+    """
+
+    fornecedor: str | None = Field(default=None, max_length=200)
+    funcoes: list[str] = Field(default_factory=list, max_length=200)
+    hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    respostas_da_ficha: list[RespostaDoRegistro] = Field(default_factory=list)
+    ligacoes: list[LigacaoDoRegistro] = Field(default_factory=list)
+    sem_dados: bool = False
+    campos_nao_sei: list[str] = Field(default_factory=list, max_length=20)
+
+
 class VersaoEntrada(BaseModel):
     versao: int
 
@@ -560,6 +577,8 @@ class Pendencia(BaseModel):
     tipo: str
     chave: str
     texto: str
+    #: O campo da API que a tela abre para resolver a pendência (o de `POST /registro/faltas`).
+    campo: str | None = None
 
 
 class LigacaoSaida(BaseModel):
@@ -734,6 +753,8 @@ class Ficha(BaseModel):
     camada_1: list[CampoDaCamada1]
     camadas: list[CamadaDaFichaSaida]
     pendencias: list[Pendencia]
+    #: Os campos em que a pessoa respondeu "Não sei" (a lista fechada de `RegistroDeAtivo`).
+    campos_nao_sei: list[str] = Field(default_factory=list)
     completude: float
     divergencias: list[DivergenciaSaida]
     selo: SeloSaida

@@ -121,6 +121,9 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/ativos"): "le_inventario",
     ("GET", "/api/ativos/{id}"): "le_inventario",
     ("PATCH", "/api/ativos/{id}/paisagem"): EDICAO,
+    # CA-340 a CA-347: a edição pelo registro e a pré-checagem dela.
+    ("PUT", "/api/ativos/{id}/registro"): EDICAO,
+    ("POST", "/api/ativos/{id}/registro/faltas"): EDICAO,
     ("PUT", "/api/ativos/{id}/respostas/{pergunta_id}"): EDICAO,
     ("PUT", "/api/ativos/{id}/funcoes"): EDICAO,
     ("PUT", "/api/ativos/{id}/hospedagem"): EDICAO,
@@ -367,6 +370,8 @@ CASOS = [
 #: corpo, e um 422 de corpo esconderia o 403.
 ROTAS_DO_ATIVO = {
     "paisagem": ("PATCH", "paisagem"),
+    "registro": ("PUT", "registro"),
+    "faltas_da_edicao": ("POST", "registro/faltas"),
     "responsaveis": ("PATCH", "paisagem"),
     "respostas": ("PUT", "respostas/{q}"),
     "funcoes": ("PUT", "funcoes"),
@@ -420,6 +425,8 @@ def _corpo(rota: str, versao: int, quem: str) -> dict | None:
     item = [{"alvo": "resposta", "ref": "s4"}]
     return {
         "paisagem": {"versao": versao, "descricao": "Descrição pela matriz de permissões"},
+        "registro": {"versao": versao, "descricao": "Descrição pela matriz de permissões"},
+        "faltas_da_edicao": {"versao": versao},
         "responsaveis": {"versao": versao, "responsavel_negocio_id": None},
         "respostas": {"valor": None, "nao_sei": False, "versao": 0},
         "funcoes": {"versao": versao, "funcoes": ["P001"], "funcoes_confirmadas": True},

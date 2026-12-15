@@ -173,6 +173,18 @@ def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtiv
 
 #: O começo do texto da pendência, pelo estado do campo; a pergunta em "Não sei" usa o mesmo.
 _PREFIXO_DA_PENDENCIA = {FALTA: "Falta", NAO_SEI_NO_CAMPO: NAO_SEI}
+#: As chaves da Camada 1 que a API chama de outro jeito; as demais têm o mesmo nome.
+_CAMPO_DA_API_DA_CHAVE = {
+    "o_que_faz": "descricao",
+    "cmdb": "cmdb_codigo",
+    "acesso_suporte": "acesso_suporte_url",
+    "tecnologias": "tecnologias_texto",
+}
+
+
+def campo_da_api_da_pendencia(chave: str) -> str:
+    """Dá o campo da API de uma pendência de campo (campo, passo, abrir o campo certo)."""
+    return _CAMPO_DA_API_DA_CHAVE.get(chave, chave)
 
 
 def esta_na_fila(a: Ativo) -> bool:
@@ -665,6 +677,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             tipo="campo",
             chave=chave,
             texto=f"{_PREFIXO_DA_PENDENCIA[situacoes[chave]]}: {CAMPOS_DA_CAMADA_1[chave][0]}",
+            campo=campo_da_api_da_pendencia(chave),
         )
         for chave in campos_em_falta(paisagem)
     ]
@@ -687,6 +700,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
                 if p.id in respostas and respostas[p.id].nao_sei
                 else p.texto
             ),
+            campo=p.id,
         )
         for p in pedidas
         if p.id not in respondidas
@@ -779,6 +793,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ],
         camadas=camadas,
         pendencias=pendencias,
+        campos_nao_sei=list(a.campos_nao_sei or ()),
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         # Superusuário ou o Owner deste ativo alteram tudo nele; os outros só leem.
         permissoes=PermissoesDaFicha(

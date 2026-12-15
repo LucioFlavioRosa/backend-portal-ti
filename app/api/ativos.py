@@ -30,6 +30,7 @@ from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
     anexar_evidencia,
     conferir_faltas_do_registro,
+    editar_registro,
     ler_ficha,
     ler_telas,
     prever_divergencias_do_registro,
@@ -61,6 +62,7 @@ from app.esquemas.ativos import (
     ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
+    RegistroEdicao,
     RespostaEdicao,
 )
 from app.esquemas.leituras import AtivoDaBase
@@ -224,10 +226,31 @@ def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoH
     return ler_ficha.historico(sessao, id, usuario)
 
 
+@rotas.put("/ativos/{id}/registro")
+def editar_o_registro(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: RegistroEdicao
+) -> Ficha:
+    """Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).
+
+    O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui
+    o valor. As faltas do registro voltam todas, com o campo, como em `POST /registro/faltas`.
+    """
+    return editar_registro.editar_registro(sessao, id, dados, usuario)
+
+
+@rotas.post("/ativos/{id}/registro/faltas")
+def conferir_faltas_da_edicao(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: RegistroEdicao
+) -> FaltasDoRegistro:
+    """Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição)."""
+    return editar_registro.conferir_faltas_da_edicao(sessao, id, dados, usuario)
+
+
 @rotas.patch("/ativos/{id}/paisagem")
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao
 ) -> Ficha:
+    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
     return edicao.editar_paisagem(sessao, id, dados, usuario)
 
 
@@ -235,6 +258,7 @@ def editar_paisagem(
 def editar_funcoes(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: FuncoesEdicao
 ) -> Ficha:
+    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
     return edicao.editar_funcoes(sessao, id, dados, usuario)
 
 
@@ -242,6 +266,7 @@ def editar_funcoes(
 def editar_hospedagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: HospedagemEdicao
 ) -> Ficha:
+    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
     return edicao.editar_hospedagem(sessao, id, dados, usuario)
 
 
@@ -271,6 +296,7 @@ def responder(
     pergunta_id: str,
     dados: RespostaEdicao,
 ) -> Ficha:
+    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
     return responder_ficha.responder(sessao, id, pergunta_id, dados, usuario)
 
 
@@ -282,6 +308,7 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
+    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
     try:
         evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, _recebido(arquivo), usuario)
     except blob.ArmazenamentoDesligado as erro:

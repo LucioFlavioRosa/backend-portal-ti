@@ -451,7 +451,21 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
 
 
-def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+def editar_funcoes[T](
+    sessao: Session,
+    id: UUID,
+    dados: FuncoesEdicao,
+    autor: UsuarioAtual,
+    *,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = reaplicar_e_montar,
+) -> T:
+    """Troca as funções de negócio do ativo (capability, Para que serve, mapa, "Não sei").
+
+    Args:
+        depois: o passo final, com o ativo gravado; o padrão devolve a ficha.
+    Returns:
+        O que `depois` devolve.
+    """
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
     edicao_de_ativo.conferir_funcoes(
@@ -467,13 +481,24 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     a.funcoes_confirmadas = True
     carimbar(a)
     sessao.flush()
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
+    return depois(sessao, a, autor)
 
 
-def editar_hospedagem(
-    sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
-) -> Ficha:
+def editar_hospedagem[T](
+    sessao: Session,
+    id: UUID,
+    dados: HospedagemEdicao,
+    autor: UsuarioAtual,
+    *,
+    depois: Callable[[Session, Ativo, UsuarioAtual], T] = reaplicar_e_montar,
+) -> T:
+    """Troca onde o ativo roda (hospedagem, Azure, data center, "Sem resposta").
+
+    Args:
+        depois: o passo final, com o ativo gravado; o padrão devolve a ficha.
+    Returns:
+        O que `depois` devolve.
+    """
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.hospedagens)
     # "A confirmar" é a ausência de resposta: não convive com uma resposta.
@@ -499,8 +524,7 @@ def editar_hospedagem(
     a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)
     sessao.flush()
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
+    return depois(sessao, a, autor)
 
 
 def desativar(

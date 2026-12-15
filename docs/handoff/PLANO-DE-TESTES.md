@@ -391,6 +391,15 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-336 | As sugestões de pessoa e a ficha trazem o aviso; a pessoa não é apagada, separada nem ganha e-mail | `test_aviso_de_varias_pessoas.py` |
 | CA-337 | `relatorio_de_pessoas` lista sem e-mail e vários nomes, com os ativos e os campos, numa transação só de leitura | `test_relatorio_de_pessoas.py` |
 | CA-338 | O CONTEXT.md tem os termos da §5 do plano FN e a D12 | revisão do PR |
+| CA-339 | A ficha traz `campos_nao_sei` e, em cada pendência, o `campo` da API que a tela abre (a chave da Camada 1 com outro nome vira `descricao`, `cmdb_codigo`, `acesso_suporte_url` ou `tecnologias_texto`; a pergunta leva o próprio id) | `test_ficha_com_campo_e_nao_sei.py` |
+| CA-340 | `PUT /api/ativos/{id}/registro` grava os passos numa transação e numa versão, devolve a ficha com a versão seguinte, e o fornecedor é editável (P102) | `test_editar_registro.py` |
+| CA-341 | Versão desatualizada é 409 com a frase de `edicao_de_ativo`, e nada é gravado | `test_editar_registro.py` |
+| CA-342 | Recusa em qualquer bloco desfaz tudo; o 422 traz todas as faltas com o `campo`, as mesmas da pré-checagem; marcar "Não sei" nas faltas deixa passar | `test_editar_registro.py` |
+| CA-343 | Nome, régua, gestão, produto, triagem e `desativado` são 422 com a frase que diz o caminho (D3, D4, D11) | `test_editar_registro.py` |
+| CA-344 | Permissão: o Owner do ativo e o superusuário editam; Owner de outro ativo e comum levam 403, na edição e na pré-checagem; só o superusuário troca o Owner | `test_editar_registro.py`, `test_permissoes_por_rota.py` |
+| CA-345 | Uma edição é uma versão, um autor e uma linha da trilha por coluna; o selo quebra com os motivos, sem repetir | `test_editar_registro.py` |
+| CA-346 | O "Não sei" substitui o valor e o antigo fica na trilha (Q3); responder tira a marca; valor e marca juntos é 422 com o campo; fornecedor e empresa terceira em "Não sei" saem | `test_editar_registro.py` |
+| CA-347 | A pré-checagem em edição (`POST /api/ativos/{id}/registro/faltas`) não grava e usa a mesma conferência de marcas | `test_editar_registro.py` |
 
 ## 4. Critério de pronto
 
