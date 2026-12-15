@@ -7,8 +7,9 @@ regra do registro novo.
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
 from app.banco.tabelas_organizacao import Pessoa
 from tests import apoio_de_ativos as apoio
@@ -205,6 +206,18 @@ def test_ca344_o_owner_do_ativo_edita_e_so_o_superusuario_troca_o_owner(cliente,
         headers=csrf,
     )
     assert troca.status_code == 200, troca.text
+    assert _ativo(sessao, ficha).owner_id == outro.id
+    versao = troca.json()["versao"]
+
+    novo = apoio.entra(cliente, sessao.get(Usuario, outro.usuario_id))
+    pelo_novo = _put(cliente, novo, {"id": ficha["id"], "versao": versao}, familia="Pelo novo")
+    assert pelo_novo.status_code == 200, pelo_novo.text
+
+    antigo = apoio.entra(cliente, dono)
+    pelo_antigo = _put(
+        cliente, antigo, {"id": ficha["id"], "versao": pelo_novo.json()["versao"]}, familia="Velho"
+    )
+    assert pelo_antigo.status_code == 403, pelo_antigo.text
 
 
 @pytest.mark.parametrize("papel", ["owner", "comum"])
@@ -391,3 +404,82 @@ def test_d20_rev_a_edicao_recusa_id_e_nome_juntos_no_responsavel_de_negocio(
 
     assert r.status_code == 422, r.text
     assert r.json()["campo"] == "responsavel_negocio"
+
+
+def test_ca347_so_sem_dados_falso_mantem_as_ligacoes_de_dados(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    b = apoio.registrar(cliente, csrf)
+    c = apoio.registrar(cliente, csrf)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        ligacoes=[
+            {"sentido": "envia", "destino_id": b["id"], "dados": "Medições"},
+            {"sentido": "recebe", "destino_id": c["id"], "dados": "Pedidos"},
+        ],
+    )
+    antes = ficha["dependencias"]
+    assert len(antes["envia"]) == 1 and len(antes["recebe"]) == 1
+
+    r = _put(cliente, csrf, ficha, sem_dados=False)
+
+    assert r.status_code == 200, r.text
+    depois = r.json()["dependencias"]
+    assert [x["dados"] for x in depois["envia"]] == ["Medições"]
+    assert [x["dados"] for x in depois["recebe"]] == ["Pedidos"]
+
+
+def test_ca347_ligacoes_enviadas_vazias_removem_as_de_dados(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    b = apoio.registrar(cliente, csrf)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        ligacoes=[{"sentido": "envia", "destino_id": b["id"], "dados": "Medições"}],
+    )
+
+    r = _put(cliente, csrf, ficha, ligacoes=[], sem_dados=True)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["dependencias"]["envia"] == []
+
+
+def _com_descricao_vazia(sessao, ficha: dict) -> None:  # noqa: F811
+    sessao.execute(
+        text("update ativo set descricao = '     ' where id = :i"),
+        {"i": ficha["id"]},
+    )
+    sessao.commit()
+
+
+def test_ca348_descricao_vazia_no_estado_final_e_falta_na_previa_e_no_envio(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    _com_descricao_vazia(sessao, ficha)
+
+    previa = _previa(cliente, csrf, ficha)
+    envio = _put(cliente, csrf, ficha, familia="Outra")
+
+    assert "descricao" in [f["campo"] for f in previa.json()["faltas"]], previa.text
+    assert envio.status_code == 422, envio.text
+    assert envio.json()["campo"] == "descricao"
+    corrigido = _put(cliente, csrf, ficha, descricao="Descrição já corrigida")
+    assert corrigido.status_code == 200, corrigido.text
+
+
+def test_ca348_status_a_confirmar_e_falta_e_um_status_da_lista_resolve(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    sessao.execute(
+        text("update ativo set situacao = 'confirmar' where id = :i"), {"i": ficha["id"]}
+    )
+    sessao.commit()
+
+    previa = _previa(cliente, csrf, ficha)
+    envio = _put(cliente, csrf, ficha, familia="Outra")
+
+    assert "situacao" in [f["campo"] for f in previa.json()["faltas"]], previa.text
+    assert envio.status_code == 422, envio.text
+    assert envio.json()["campo"] == "situacao"
+    resolvido = _put(cliente, csrf, ficha, situacao="em-uso")
+    assert resolvido.status_code == 200, resolvido.text

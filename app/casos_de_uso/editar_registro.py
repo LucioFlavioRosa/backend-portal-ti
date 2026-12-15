@@ -28,7 +28,11 @@ from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import marcas_do_corpo
 from app.casos_de_uso.registrar_ativo_completo import ligacao_de_dados
 from app.casos_de_uso.responder_ficha import gravar_resposta
-from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro
+from app.dominio.dados_do_registro import (
+    RegistroParaConferir,
+    faltas_da_identificacao,
+    faltas_do_registro,
+)
 from app.dominio.erros import Falta, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nao_sei import (
@@ -259,7 +263,9 @@ def _faltas_da_edicao(
         if "fornecedor" in dados.model_fields_set
         else (a.respostas_do_registro or {}).get("fornecedor")
     )
-    return faltas_do_registro(
+    descricao = str(depois("descricao") or "").strip()
+    identificacao = faltas_da_identificacao(descricao, depois("situacao"))
+    return identificacao + faltas_do_registro(
         RegistroParaConferir(
             familia=depois("familia"),
             natureza_declarada=depois("natureza_declarada"),
@@ -450,7 +456,8 @@ def _gravar_blocos(
         ligacoes_por_resposta.travar_antes_de_responder(sessao, pergunta_id, valor)
         gravar_resposta(sessao, a, pergunta_id, resposta, autor)
         conferir_opcao_do_registro(pergunta_id, valor)
-    if {"ligacoes", "sem_dados"} & dados.model_fields_set:
+    # Sem `ligacoes` no pedido, as ligações de dados ficam; só `sem_dados: true` as esvazia.
+    if "ligacoes" in dados.model_fields_set or dados.sem_dados:
         ligacoes = [ligacao_de_dados(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
         # Só as integrações de dados: a infraestrutura e o que para junto ficam como estão.
         gravar_dependencias(
