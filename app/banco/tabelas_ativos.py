@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -100,7 +101,9 @@ class Ativo(Tabela):
     acesso_outro_canal: Mapped[str | None] = mapped_column(Text)
     tecnologias_texto: Mapped[str | None] = mapped_column(Text)
     #: Os campos do registro em que a pessoa respondeu "Não sei" (`dominio.nao_sei`).
-    campos_nao_sei: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    campos_nao_sei: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'")
+    )
     versao: Mapped[int] = mapped_column(Integer, default=1)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

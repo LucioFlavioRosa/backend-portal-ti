@@ -28,7 +28,7 @@ NAO_SEI = "Não sei"
 
 
 def respondida(valor: str | None) -> bool:
-    """"Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
+    """ "Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
     continua nas pendências como "A confirmar"."""
     return bool(valor) and valor != NAO_SEI
 
@@ -103,6 +103,7 @@ CAMPOS_DA_CAMADA_1 = {
     "bp": ("BP de negócio", "Gestor da torre"),
     "acesso_canal": ("Canal para pedir acesso ou suporte", "Responsável técnico"),
     "empresa_terceira": ("Empresa terceira do suporte", "Responsável técnico"),
+    "natureza_declarada": ("Tipo declarado", "Responsável técnico"),
 }
 #: Os dados que o modal de registro pergunta: contam em todo sistema, menos
 #: quando não se aplicam (líder em torre sem líder, empresa terceira no suporte interno).
@@ -221,11 +222,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "funcoes": NAO_SE_APLICA if componente else _preenchido(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.
         "onde_roda": (
-            PROPOSTA
-            if p.hospedagem_da_varredura
-            else FALTA
-            if "confirmar" in p.hospedagens
-            else OK
+            PROPOSTA if p.hospedagem_da_varredura else FALTA if "confirmar" in p.hospedagens else OK
         ),
         "responsavel_negocio": (
             NAO_SE_APLICA
@@ -243,6 +240,8 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
             _opcional(p.ferramenta_da_automacao) if p.natureza == "automacao" else NAO_SE_APLICA
         ),
         **_dados_do_registro(p),
+        # O tipo declarado só conta quando a pessoa respondeu "Não sei": aí é pendência.
+        "natureza_declarada": NAO_SE_APLICA,
     } | _marcas_nao_sei(p)
 
 
@@ -250,7 +249,6 @@ def _marcas_nao_sei(p: PaisagemDoAtivo) -> dict[str, str]:
     """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta.
 
     A torre em "Não sei" dispensa o líder e o N2, que não se aplicam até ela ser respondida.
-    O tipo declarado não conta na completude, e a marca dele também não.
     """
     situacoes = {c: NAO_SEI_NO_CAMPO for c in p.nao_sei if c in CAMPOS_DA_CAMADA_1}
     if "torre" in p.nao_sei:
@@ -277,7 +275,12 @@ def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
     """Os aplicáveis, onde roda e os dados do modal de registro que se aplicam."""
     contam = [
         c
-        for c in (*_aplicaveis(p), "onde_roda", *CAMPOS_DO_REGISTRO_NA_COMPLETUDE)
+        for c in (
+            *_aplicaveis(p),
+            "onde_roda",
+            *CAMPOS_DO_REGISTRO_NA_COMPLETUDE,
+            "natureza_declarada",
+        )
         if situacoes[c] != NAO_SE_APLICA
     ]
     return contam

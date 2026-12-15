@@ -53,8 +53,7 @@ CAMPOS_SEM_NAO_SEI = {
     "descricao": "A descrição não aceita “Não sei”: diga em poucas palavras o que ele faz.",
     "situacao": "O status não aceita “Não sei”: escolha um status da lista.",
     "produto": (
-        "O produto digital não aceita “Não sei”: a classificação depende dele. "
-        "Responda sim ou não."
+        "O produto digital não aceita “Não sei”: a classificação depende dele. Responda sim ou não."
     ),
     "owner": "O Owner não aceita “Não sei”: é quem edita a ficha e aprova o selo.",
 }
@@ -122,13 +121,17 @@ def conferir_marcas(marcas: Iterable[str], respondidos: Mapping[str, bool]) -> N
             )
 
 
-def marcas_que_valem(marcas: Iterable[str], *, herda_onde_roda: bool) -> frozenset[str]:
+def marcas_que_valem(
+    marcas: Iterable[str], *, herda_onde_roda: bool, pede_funcoes: bool, pede_empresa: bool
+) -> frozenset[str]:
     """Tira as marcas que outra regra torna sem efeito (torre em Não sei, herança, gravar).
 
     Args:
         marcas: os códigos já conferidos por `conferir_marcas`.
         herda_onde_roda: o ativo roda dentro de outro sistema ou numa plataforma, e herda
             dele onde roda: a herança vence a marca.
+        pede_funcoes: o ativo tem funções de negócio (não é componente técnico).
+        pede_empresa: o suporte é de terceiro, e a empresa terceira se aplica.
     Returns:
         As marcas que ficam gravadas.
     """
@@ -137,6 +140,10 @@ def marcas_que_valem(marcas: Iterable[str], *, herda_onde_roda: bool) -> frozens
         valem -= DISPENSADOS_PELA_TORRE
     if herda_onde_roda:
         valem.discard("onde_roda")
+    if not pede_funcoes:
+        valem.discard("funcoes")
+    if not pede_empresa:
+        valem.discard("empresa_terceira")
     return frozenset(valem)
 
 

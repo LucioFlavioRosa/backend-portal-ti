@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from app.dominio.erros import Falta, RegraViolada
@@ -134,6 +135,46 @@ def suporte_por_terceiro(suporte: str | None) -> bool:
 def texto_dado(valor: str | None) -> bool:
     """Diz se o texto veio preenchido, sem contar os espaços (vazio, em branco, informado)."""
     return bool((valor or "").strip())
+
+
+#: A ordem dos campos no modal de registro: as faltas saem nela (Revisão, 422).
+ORDEM_DO_MODAL = (
+    "respostas_do_registro",
+    "produto",
+    "familia",
+    "natureza_declarada",
+    "fornecedor",
+    "torre",
+    "lider_da_torre",
+    "n2",
+    "owner",
+    "responsavel_tecnico",
+    "bp",
+    "responsavel_negocio",
+    "criticidade",
+    "tolerancia",
+    "funcoes",
+    "modelo_gestao",
+    "empresa_terceira",
+    "acesso_canal",
+    "onde_roda",
+)
+
+
+def na_ordem_do_modal(faltas: Iterable[Falta]) -> list[Falta]:
+    """Põe as faltas na ordem do modal, uma por campo (ordenar, Revisão, 422).
+
+    Returns:
+        A primeira falta de cada campo, na ordem do modal; campo fora dela vai ao fim.
+    """
+    por_campo: dict[str | None, Falta] = {}
+    for falta in faltas:
+        por_campo.setdefault(falta.campo, falta)
+    fim = len(ORDEM_DO_MODAL)
+    return sorted(
+        por_campo.values(),
+        key=lambda f: ORDEM_DO_MODAL.index(f.campo) if f.campo in ORDEM_DO_MODAL else fim,
+    )
 
 
 def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
