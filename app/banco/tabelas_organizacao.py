@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func, select
-from sqlalchemy.dialects.postgresql import ARRAY, CITEXT
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, column_property, mapped_column
 
@@ -86,7 +86,8 @@ class Area(_Editavel, Tabela):
     id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
     )
-    nome: Mapped[str] = mapped_column(CITEXT, unique=True)
+    #: Único sem distinguir caixa (`citext` ou índice em `lower(nome)`, conforme o banco).
+    nome: Mapped[str] = mapped_column(Text)
     sinonimos: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
 
 
@@ -97,7 +98,8 @@ class Pessoa(_Editavel, Tabela):
         PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
     )
     nome: Mapped[str] = mapped_column(Text)
-    email: Mapped[str | None] = mapped_column(CITEXT, unique=True)
+    #: Único sem distinguir caixa (`citext` ou índice em `lower(email)`). Compare em minúsculas.
+    email: Mapped[str | None] = mapped_column(Text)
     usuario_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("usuario.id"), unique=True
     )

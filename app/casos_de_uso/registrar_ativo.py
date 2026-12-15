@@ -67,6 +67,7 @@ from app.dominio.nome_do_ativo import (
     nome_normalizado,
     parece_tecnologia,
 )
+from app.dominio.nomes_parecidos import parecidos_com
 from app.dominio.organizacao import codigo_do_nome
 from app.dominio.perguntas import (
     ContextoDoAtivo,
@@ -186,11 +187,14 @@ def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> Identi
     exigir_tamanho_da_identificacao(dados.nome, dados.descricao)
     normalizado = nome_normalizado(dados.nome)
     igual = nome_em_uso(sessao, dados.nome)
-    parecidos = sessao.execute(
+    outros = sessao.execute(
         select(Ativo.id, Ativo.nome, Torre.nome)
         .outerjoin(Torre, Torre.id == Ativo.torre_id)
-        .where(Ativo.nome.op("%")(dados.nome), Ativo.nome_normalizado != normalizado)
-        .limit(TETO_DE_PARECIDOS)
+        .where(Ativo.nome_normalizado != normalizado)
+    ).all()
+    # Em Python, não no banco: a extensão `pg_trgm` não está em todo servidor.
+    parecidos = parecidos_com(
+        dados.nome, outros, nome_de=lambda linha: linha[1], teto=TETO_DE_PARECIDOS
     )
     tecnologias = () if igual else _parece_tecnologia(sessao, dados.nome)
 

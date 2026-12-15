@@ -43,7 +43,10 @@ def achar(sessao: Session, informada: PessoaNova) -> UUID | None:
     """
     sessao.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(chave(informada), 0))))
     if informada.email:
-        return sessao.scalar(select(Pessoa.id).where(Pessoa.email == informada.email))
+        # Em minúsculas: o e-mail é único sem distinguir caixa, por `citext` ou por índice.
+        return sessao.scalar(
+            select(Pessoa.id).where(func.lower(Pessoa.email) == func.lower(informada.email))
+        )
     mesmas = sessao.scalars(
         select(Pessoa.id).where(igual_sem_acento(Pessoa.nome, palavras(informada.nome))).limit(2)
     ).all()
@@ -79,7 +82,9 @@ def pessoa_da_conta(sessao: Session, conta: Usuario, autor_id: UUID) -> Pessoa:
     ligada = sessao.scalar(select(Pessoa).where(Pessoa.usuario_id == conta.id))
     if ligada is not None:
         return ligada
-    pelo_email = sessao.scalar(select(Pessoa).where(Pessoa.email == conta.email).with_for_update())
+    pelo_email = sessao.scalar(
+        select(Pessoa).where(func.lower(Pessoa.email) == func.lower(conta.email)).with_for_update()
+    )
     if pelo_email is not None:
         if pelo_email.usuario_id not in (None, conta.id):
             raise Conflito(CONTA_DE_OUTRA_PESSOA)

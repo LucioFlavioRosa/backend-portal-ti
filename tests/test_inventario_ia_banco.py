@@ -251,6 +251,7 @@ CARGA = (
 )
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_troca_as_linhas_de_carga(sessao):
     for tabela in CARGA:
         assert _pode(sessao, tabela, "INSERT") and _pode(sessao, tabela, "DELETE"), tabela
@@ -271,6 +272,7 @@ def test_o_registro_da_importacao_e_a_governanca_nao_se_apagam(sessao):
         assert not _pode(sessao, tabela, "DELETE"), tabela
 
 
+@pytest.mark.papeis_do_banco
 def test_da_importacao_so_muda_o_estado(sessao):
     """O arquivo, o hash e quem enviou ficam como entraram (auditoria, IA-V9)."""
     for coluna in ("status", "ativa", "tipo_arquivo", "erros", "processado_em"):
@@ -279,6 +281,7 @@ def test_da_importacao_so_muda_o_estado(sessao):
         assert not _pode_mudar(sessao, "ia_importacao", coluna), coluna
 
 
+@pytest.mark.papeis_do_banco
 def test_a_governanca_muda_sem_trocar_de_chave(sessao):
     assert _pode_mudar(sessao, "ia_agente_governanca", "responsavel_email")
     assert _pode_mudar(sessao, "ia_agente_governanca", "versao")
@@ -303,6 +306,7 @@ def test_nenhuma_visao_mostra_as_instrucoes(sessao):
     assert ("ia_item", "tem_instrucoes") in colunas
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_nao_le_as_sequences_do_inventario(sessao):
     """A identidade só precisa de `usage`; `select` deixaria ler o valor da sequence."""
     for sequence in ("ia_agente_evento_id_seq", "ia_consumo_agente_id_seq"):
@@ -312,12 +316,14 @@ def test_a_aplicacao_nao_le_as_sequences_do_inventario(sessao):
         )
 
 
+@pytest.mark.papeis_do_banco
 def test_o_historico_da_governanca_so_cresce(sessao):
     assert _pode(sessao, "ia_agente_evento", "INSERT")
     assert not _pode(sessao, "ia_agente_evento", "UPDATE")
     assert not _pode(sessao, "ia_agente_evento", "DELETE")
 
 
+@pytest.mark.papeis_do_banco
 def test_as_visoes_sao_so_leitura(sessao):
     for visao in ("ia_inventario_atual", "ia_consumo_item", "ia_item"):
         assert _pode(sessao, visao, "SELECT"), visao
@@ -357,6 +363,7 @@ def test_classificacao_repetida_nao_repete_o_item(carregado):
     )
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_nao_le_a_coluna_das_instrucoes(sessao):
     """IA-D3 no banco: a leitura é por coluna e `instrucoes` fica de fora."""
     sql = "select has_column_privilege('painel_app', :t, :c, 'SELECT')"

@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from tests.test_e2e_postgres import URL
 
+pytestmark = pytest.mark.papeis_do_banco
+
 CONTA = "painel_teste_restrito"
 SENHA = "somente-para-teste-local"
 SUFIXO_DE_TRILHA = "_auditoria"

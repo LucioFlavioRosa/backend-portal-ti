@@ -15,6 +15,7 @@ from tests.test_e2e_postgres import URL
 
 RAIZ = Path(__file__).resolve().parents[1]
 MIGRATIONS = RAIZ / "app/banco/migrations"
+MIGRATIONS_DA_AEGEA = RAIZ / "app/banco/migrations_aegea"
 _0049 = (MIGRATIONS / "0049_sem_o_nome_da_consultoria.sql").read_text("utf-8")
 PALAVRA = re.compile("peers", re.IGNORECASE)
 
@@ -33,7 +34,8 @@ def conexao():
 def _arquivos_de_codigo():
     for caminho in sorted((RAIZ / "app").rglob("*")):
         if caminho.is_file() and caminho.suffix in {".py", ".sql", ".json", ".txt", ".md"}:
-            if MIGRATIONS not in caminho.parents:
+            # Migration aplicada é histórico: não se edita, nem as cópias da Aegea.
+            if MIGRATIONS not in caminho.parents and MIGRATIONS_DA_AEGEA not in caminho.parents:
                 yield caminho
 
 

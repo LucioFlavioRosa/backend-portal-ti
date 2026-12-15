@@ -191,7 +191,13 @@ def _segredo_de_sessao_fraco(c: Configuracao) -> Achado | None:
 
 
 def _sso_sem_porta(c: Configuracao) -> Achado | None:
-    """Sem tenant e client id não há para onde mandar ninguém."""
+    """Sem tenant e client id não há para onde mandar ninguém.
+
+    AVISO, E NÃO RECUSA. Não deixa controle nenhum aberto: sem client id o SSO fica
+    desligado (`configuracao.py`) e login e callback respondem 503 com a explicação — nada
+    entra. Recusar a subida só impediria publicar o portal enquanto o App Registration
+    do cliente não existe, que é o caso da primeira subida na Aegea.
+    """
     if c.auth_mock or (c.entra_tenant_id and c.entra_client_id):
         return None
     return Achado(
@@ -389,7 +395,6 @@ GRAVES: tuple[Verificacao, ...] = (
     _diretorio_de_mentira,
     _origem_impropria,
     _segredo_de_sessao_fraco,
-    _sso_sem_porta,
     _sso_sem_identidade,
     _segredo_de_cliente_presente,
     _sem_limite_de_taxa,
@@ -404,6 +409,7 @@ GRAVES: tuple[Verificacao, ...] = (
 
 #: AS QUE SÓ AVISAM. A aplicação sobe; o log registra.
 AVISOS: tuple[Verificacao, ...] = (
+    _sso_sem_porta,
     _proxy_nao_declarado,
     _sem_hsts,
     _docs_marcados_como_publicos,

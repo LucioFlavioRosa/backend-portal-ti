@@ -880,6 +880,7 @@ def test_sem_sessao_e_401(cliente, csrf, area):
     assert cliente.get(f"/api/ativos/{a['id']}/selo").status_code == 401
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_nao_apaga_nem_altera_os_fatos(sessao):
     for tabela in ("selo_aprovacao", "selo_quebra", "divergencia_resolvida"):
         for direito in ("DELETE", "UPDATE"):

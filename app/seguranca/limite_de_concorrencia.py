@@ -29,7 +29,8 @@ ARQUIVOS_SIMULTANEOS = 8
 #: quem só lê a vaga de baixar (auditoria de segurança de 25/11/2026).
 DOWNLOADS_SIMULTANEOS = 8
 
-_SONDA = re.compile(r"^/api/saude$")
+#: `/api/health` é o caminho das sondas do AKS da Aegea; `/api/saude`, o do Container Apps.
+_SONDA = re.compile(r"^/api/(saude|health)$")
 _ARQUIVOS = re.compile(
     r"^/api/(ativos/[^/]+/(evidencias(/[^/]+)?|documentacao/arquivo)|importacoes-da-varredura(/[^/]+/aplicacao)?"
     r"|inventario-ia/importacoes(/[^/]+/confirmacao)?)$"

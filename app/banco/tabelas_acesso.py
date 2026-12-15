@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, SmallInteger, Text, func
-from sqlalchemy.dialects.postgresql import CITEXT, INET
+from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -77,8 +77,9 @@ class Usuario(Tabela):
         PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     entra_object_id: Mapped[str] = mapped_column(Text, unique=True)
-    #: CITEXT: o Entra ID pode devolver a claim com outra caixa.
-    email: Mapped[str] = mapped_column(CITEXT, unique=True)
+    #: Único sem distinguir caixa (o Entra ID pode devolver a claim com outra): `citext` no
+    #: banco dos demais ambientes, índice em `lower(email)` no da Aegea. Compare em minúsculas.
+    email: Mapped[str] = mapped_column(Text)
     nome: Mapped[str] = mapped_column(Text)
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     provisionado_em: Mapped[datetime] = mapped_column(

@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 
 from app.dominio.identidade import UsuarioAtual
@@ -88,6 +89,7 @@ def test_regra_do_encerramento():
     assert not saiu.sessao_encerrada(int((agora + timedelta(seconds=1)).timestamp() * 1000))
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_encerra_a_propria_sessao(sessao_restrita):
     """Sair grava `sessoes_validas_desde` (0037); a conta restrita precisa poder."""
     _, alvo = _dois_usuarios(sessao_restrita)

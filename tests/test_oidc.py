@@ -275,3 +275,121 @@ def test_vai_a_assercao_da_identidade_e_nunca_um_segredo(entra, monkeypatch):
     assert credencial["client_assertion_type"] == (
         "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
     )
+
+
+# -- as duas formas de credencial federada ------------------------------------
+
+
+class _Resposta:
+    def __init__(self, status_code, corpo):
+        self.status_code = status_code
+        self._corpo = corpo
+
+    def json(self):
+        return self._corpo
+
+
+RECUSA_DA_PROVA = {
+    "error": "invalid_client",
+    "error_codes": [700213],
+    "error_description": "AADSTS700213: segredo-que-nao-deve-vazar",
+}
+
+
+@pytest.fixture
+def service_account(tmp_path, monkeypatch):
+    """O token que o AKS projeta no pod."""
+    arquivo = tmp_path / "token"
+    arquivo.write_text("token-do-service-account\n", encoding="utf-8")
+    monkeypatch.setenv("AZURE_FEDERATED_TOKEN_FILE", str(arquivo))
+    return arquivo
+
+
+def _post_que_aceita(aceita, enviadas):
+    def post_falso(url, data=None, timeout=None):  # noqa: ANN001
+        enviadas.append(data["client_assertion"])
+        if data["client_assertion"] == aceita:
+            return _Resposta(200, {"id_token": "token-cru"})
+        return _Resposta(400, RECUSA_DA_PROVA)
+
+    return post_falso
+
+
+def test_credencial_do_tipo_managed_identity_entra_na_primeira(entra, service_account, monkeypatch):
+    enviadas = []
+    monkeypatch.setattr(
+        "app.seguranca.oidc.httpx.post", _post_que_aceita("assercao-de-teste", enviadas)
+    )
+
+    assert entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v") == "token-cru"
+    assert enviadas == ["assercao-de-teste"]
+
+
+def test_credencial_do_tipo_kubernetes_entra_com_o_token_do_service_account(
+    entra, service_account, monkeypatch
+):
+    """A identidade é recusada como prova, e o token do ServiceAccount é aceito."""
+    enviadas = []
+    monkeypatch.setattr(
+        "app.seguranca.oidc.httpx.post", _post_que_aceita("token-do-service-account", enviadas)
+    )
+
+    assert entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v") == "token-cru"
+    assert enviadas == ["assercao-de-teste", "token-do-service-account"]
+
+
+def test_depois_de_aceita_a_prova_que_funcionou_vai_primeiro(entra, service_account, monkeypatch):
+    enviadas = []
+    monkeypatch.setattr(
+        "app.seguranca.oidc.httpx.post", _post_que_aceita("token-do-service-account", enviadas)
+    )
+    entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v")
+    enviadas.clear()
+
+    entra.trocar_codigo(codigo="c2", redirect_uri="r", verificador="v")
+
+    assert enviadas == ["token-do-service-account"]
+
+
+def test_as_duas_recusadas_dizem_o_codigo_sem_a_descricao(entra, service_account, monkeypatch):
+    monkeypatch.setattr("app.seguranca.oidc.httpx.post", _post_que_aceita("nenhuma", []))
+
+    with pytest.raises(FalhaNoLogin) as erro:
+        entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v")
+
+    assert "AADSTS700213" in str(erro.value)
+    assert "invalid_client" in str(erro.value)
+    assert "segredo-que-nao-deve-vazar" not in str(erro.value)
+
+
+def test_recusa_do_codigo_nao_tenta_a_outra_prova(entra, service_account, monkeypatch):
+    """`invalid_grant` é o código (vencido, já usado): a prova estava certa."""
+    enviadas = []
+
+    def post_falso(url, data=None, timeout=None):  # noqa: ANN001
+        enviadas.append(data["client_assertion"])
+        return _Resposta(400, {"error": "invalid_grant", "error_codes": [54005]})
+
+    monkeypatch.setattr("app.seguranca.oidc.httpx.post", post_falso)
+
+    with pytest.raises(FalhaNoLogin, match="AADSTS54005"):
+        entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v")
+    assert enviadas == ["assercao-de-teste"]
+
+
+def test_sem_token_da_identidade_vai_direto_ao_do_service_account(
+    entra, service_account, monkeypatch
+):
+    from azure.core.exceptions import ClientAuthenticationError
+
+    def sem_identidade():
+        raise ClientAuthenticationError("sem identidade")
+
+    monkeypatch.setattr("app.seguranca.identidade_azure.token_para_troca", sem_identidade)
+    enviadas = []
+    monkeypatch.setattr(
+        "app.seguranca.oidc.httpx.post", _post_que_aceita("token-do-service-account", enviadas)
+    )
+
+    assert entra.trocar_codigo(codigo="c", redirect_uri="r", verificador="v") == "token-cru"
+    assert enviadas == ["token-do-service-account"]

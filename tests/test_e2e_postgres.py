@@ -15,7 +15,12 @@ SERVIDOR = os.environ.get(
     "postgresql+psycopg2://postgres:postgres@localhost:5434/painel_tecnologia",
 )
 BANCO_DE_TESTE = "painel_tecnologia_teste"
-MIGRATIONS = Path(__file__).resolve().parents[1] / "app/banco/migrations"
+#: `MIGRATIONS_DE_TESTE=migrations_aegea` roda a suíte no banco que a Aegea monta.
+MIGRATIONS = (
+    Path(__file__).resolve().parents[1]
+    / "app/banco"
+    / os.environ.get("MIGRATIONS_DE_TESTE", "migrations")
+)
 
 
 def aplicar_migrations(engine) -> None:

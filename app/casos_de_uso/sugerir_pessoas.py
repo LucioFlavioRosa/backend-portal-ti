@@ -6,7 +6,7 @@ e-mail) aparece uma vez, como pessoa cadastrada.
 
 from __future__ import annotations
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import contem_todas
@@ -37,7 +37,7 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
         .where(
             conta_em_vigor(),
             Papel.ativo.is_(True),
-            ~exists().where(Pessoa.email == Usuario.email),
+            ~exists().where(func.lower(Pessoa.email) == func.lower(Usuario.email)),
             contem_todas([Usuario.nome, Usuario.email], termos),
         )
         .order_by(Usuario.nome)

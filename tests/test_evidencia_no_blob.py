@@ -204,6 +204,7 @@ def test_sem_armazenamento_configurado_e_503_em_portugues(cliente, sessao, ficha
     assert "armazenamento" in r.json()["detalhe"]
 
 
+@pytest.mark.papeis_do_banco
 def test_os_direitos_de_evidencia_sao_os_do_modelo(sessao):
     """MODELO §9. A API ainda não tem rota de apagar; o direito já vem como o modelo pede."""
     for direito in ("SELECT", "INSERT", "UPDATE", "DELETE"):

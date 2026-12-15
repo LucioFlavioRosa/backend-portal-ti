@@ -67,6 +67,7 @@ APROVADOR = "aprovador"
 
 MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/saude"): PUBLICO,
+    ("GET", "/api/health"): PUBLICO,
     ("GET", "/api/auth/login"): PUBLICO,
     ("GET", "/api/auth/callback"): PUBLICO,
     # Sem sessão, só apaga o cookie: não há o que proteger.

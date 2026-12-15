@@ -44,6 +44,9 @@ entrypoint = "main:app"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "papeis_do_banco: papéis restritos do banco, só nas migrations dos demais ambientes (pulado com MIGRATIONS_DE_TESTE=migrations_aegea)",
+]
 # Avisos que nascem dentro do `starlette.testclient`, um por um pela mensagem.
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",

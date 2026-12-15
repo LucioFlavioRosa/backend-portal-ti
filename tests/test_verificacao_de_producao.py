@@ -54,12 +54,21 @@ def producao(**ajustes) -> Configuracao:
 # -- como o cliente do SSO prova quem é ----------------------------------------
 
 
-def test_sem_tenant_nao_sobe():
-    """Sem a porta, não há para onde mandar ninguém."""
-    with pytest.raises(ConfiguracaoInsegura) as erro:
-        conferir(producao(entra_tenant_id=None))
+def test_sem_tenant_sobe_com_aviso():
+    """Sem a porta ninguém entra, mas nada fica aberto: o SSO desliga e o login dá 503.
 
-    assert "ENTRA_TENANT_ID" in str(erro.value)
+    Sobe para o portal poder ser publicado antes de o App Registration existir.
+    """
+    avisos = conferir(producao(entra_tenant_id=None))
+
+    assert any("ENTRA_TENANT_ID" in a.campo for a in avisos)
+
+
+def test_sem_client_id_desliga_o_sso_em_vez_de_recusar():
+    configuracao = producao(entra_client_id=None)
+
+    assert any("ENTRA_CLIENT_ID" in a.campo for a in conferir(configuracao))
+    assert configuracao.sso_ligado is False
 
 
 def test_sem_identidade_gerenciada_nao_sobe():

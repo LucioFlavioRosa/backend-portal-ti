@@ -46,8 +46,27 @@ from app.seguranca.protecao_http import CabecalhosDeSegurancaMiddleware, LimiteD
 from app.seguranca.verificacao_de_producao import conferir
 
 
+def _preparar_o_banco(configuracao) -> None:  # noqa: ANN001
+    """Migrations e segredo de sessão antes de atender (ver `app/banco/migrar.py`).
+
+    Falhar aqui derruba a subida de propósito: API de pé com o banco atrás do código
+    responderia 500 em toda tela, e a sonda a daria como saudável.
+    """
+    if not configuracao.migrar_ao_subir:
+        return
+    from app.banco.migrar import aplicar_migrations, obter_segredo_de_sessao, pasta_das_migrations
+    from app.banco.sessao import obter_engine
+
+    engine = obter_engine()
+    aplicar_migrations(engine, pasta_das_migrations(configuracao.ambiente))
+    # Um SESSAO_SECRETA explícito vence o guardado no banco.
+    if "sessao_secreta" not in configuracao.model_fields_set:
+        configuracao.sessao_secreta = obter_segredo_de_sessao(engine)
+
+
 def criar_app() -> FastAPI:
     configuracao = obter_configuracao()
+    _preparar_o_banco(configuracao)
     conferir(configuracao)
 
     docs = configuracao.docs_publicos and not configuracao.producao
@@ -118,7 +137,9 @@ def criar_app() -> FastAPI:
     app.include_router(detalhes_da_varredura.rotas)
     app.include_router(importacao_da_varredura.rotas)
 
+    # Dois caminhos, a mesma sonda: `/api/health` é o que o `app.yaml` da Aegea consulta.
     @app.get("/api/saude", tags=["plataforma"])
+    @app.get("/api/health", tags=["plataforma"], include_in_schema=False)
     def saude() -> dict[str, str]:
         return {"situacao": "ok", "ambiente": configuracao.ambiente}
 

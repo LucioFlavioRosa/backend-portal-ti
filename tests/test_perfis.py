@@ -294,6 +294,7 @@ def test_na_janela_quem_tinha_papel_antigo_le_com_um_papel_ativo(sessao):
     assert (papel.codigo, papel.ativo, papel.le_inventario) == ("comum", True, True)
 
 
+@pytest.mark.papeis_do_banco
 def test_na_janela_o_grupo_pelo_codigo_antigo_nao_prende_ninguem_sem_acesso(sessao):
     """A função antiga (0036) não acha a Leitura ativa e não concede nada; a nova, no
     login seguinte, ainda vê a conta como nunca concedida e dá a Comum."""

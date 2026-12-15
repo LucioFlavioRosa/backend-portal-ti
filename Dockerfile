@@ -54,7 +54,11 @@ FROM python:3.13-slim AS aplicacao
 # com montagem de volume, isso alcança arquivo do host. O usuário sem shell
 # (`--no-create-home`, `/usr/sbin/nologin`) reduz o que dá para fazer depois de
 # entrar.
-RUN useradd --system --no-create-home --shell /usr/sbin/nologin painel
+#
+# UID FIXO E NUMÉRICO NO `USER`. O AKS da Aegea roda com `runAsNonRoot`, e o kubelet só
+# aceita a imagem se puder PROVAR que o usuário não é root — com um nome (`painel`), ele
+# não consegue sem ler o /etc/passwd da imagem, e recusa o pod.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin painel
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq5 curl \
@@ -70,7 +74,7 @@ ENV PYTHONPATH=/aplicacao \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-USER painel
+USER 10001
 EXPOSE 8000
 
 # `/api/saude` não é isenta do limite de taxa — e não precisa ser: o balde é por

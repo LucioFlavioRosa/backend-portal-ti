@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import re
 import secrets
 import time
@@ -46,6 +47,8 @@ VALIDADE_DA_DESCOBERTA = 3600
 #: e pedir mais do que se usa é o caminho para alguém negar o consentimento
 #: inteiro.
 ESCOPOS = "openid profile email"
+
+logger = logging.getLogger(__name__)
 
 #: A nuvem pública da Microsoft.
 #:
@@ -73,6 +76,23 @@ def _parece_guid(valor: str) -> bool:
 
 class FalhaNoLogin(Exception):
     """Qualquer problema no fluxo OIDC. Vira 401, sem detalhar ao cliente."""
+
+
+TIPO_DA_ASSERCAO = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+
+#: Os erros em que o Entra recusou QUEM somos, e não o código: com eles vale a outra prova.
+ERROS_DE_PROVA_DO_CLIENTE = frozenset({"invalid_client", "unauthorized_client"})
+
+
+def _codigo_do_erro(resposta) -> tuple[str, str]:  # noqa: ANN001
+    """`error` e os `error_codes` da recusa, sem a descrição."""
+    try:
+        corpo = resposta.json()
+    except ValueError:
+        return "sem_corpo", "?"
+    erro = str(corpo.get("error") or "desconhecido")
+    codigos = ",".join(str(c) for c in corpo.get("error_codes") or []) or "?"
+    return erro, codigos
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +145,8 @@ class ClienteEntraId:
         self.client_id = client_id
         self.autoridade = autoridade.rstrip("/")
         self.tempo_limite = tempo_limite
+        #: A asserção que o Entra aceitou da última vez: as próximas trocas vão direto a ela.
+        self._prova_que_funcionou: str | None = None
         self._descoberta: dict | None = None
         self._descoberta_em: float = 0.0
         self._chaves: PyJWKClient | None = None
@@ -144,9 +166,7 @@ class ClienteEntraId:
         from app.seguranca.identidade_azure import token_para_troca
 
         return {
-            "client_assertion_type": (
-                "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-            ),
+            "client_assertion_type": TIPO_DA_ASSERCAO,
             "client_assertion": token_para_troca(),
         }
 
@@ -194,34 +214,71 @@ class ClienteEntraId:
         }
         return f"{self.descoberta()['authorization_endpoint']}?{urlencode(parametros)}"
 
+    def _provas_do_cliente(self):  # noqa: ANN202
+        """As asserções possíveis, a que já funcionou primeiro.
+
+        DUAS, PORQUE A CREDENCIAL FEDERADA DO APP REGISTRATION PODE SER DE DOIS TIPOS, e
+        quem a cria é a infra da Aegea. "Managed Identity" confia no token da identidade
+        gerenciada; "Kubernetes" confia no token do ServiceAccount, que o AKS projeta no pod.
+        Tentar as duas faz o login funcionar com qualquer uma, sem combinar antes.
+        """
+        from azure.core.exceptions import ClientAuthenticationError
+
+        from app.seguranca.identidade_azure import token_do_service_account
+
+        def da_identidade() -> str | None:
+            try:
+                return self._credencial_do_cliente()["client_assertion"]
+            except ClientAuthenticationError as erro:
+                logger.warning("SSO sem o token da identidade gerenciada: %s", erro)
+                return None
+
+        provas = {"identidade": da_identidade, "service_account": token_do_service_account}
+        ordem = sorted(provas, key=lambda nome: nome != self._prova_que_funcionou)
+        for nome in ordem:
+            assercao = provas[nome]()
+            if assercao:
+                yield nome, assercao
+
     def trocar_codigo(self, *, codigo: str, redirect_uri: str, verificador: str) -> str:
         """Troca o `code` pelo `id_token`. Devolve o token cru, ainda não validado."""
-        try:
-            resposta = httpx.post(
-                self.descoberta()["token_endpoint"],
-                data=self._credencial_do_cliente()
-                | {
-                    "client_id": self.client_id,
-                    "grant_type": "authorization_code",
-                    "code": codigo,
-                    "redirect_uri": redirect_uri,
-                    "code_verifier": verificador,
-                    "scope": ESCOPOS,
-                },
-                timeout=self.tempo_limite,
-            )
-        except httpx.HTTPError as erro:
-            raise FalhaNoLogin(f"Endpoint de token indisponível: {erro}") from erro
+        pedido = {
+            "client_id": self.client_id,
+            "grant_type": "authorization_code",
+            "code": codigo,
+            "redirect_uri": redirect_uri,
+            "code_verifier": verificador,
+            "scope": ESCOPOS,
+        }
+        recusa = "nenhuma prova de cliente disponível"
+        for nome, assercao in self._provas_do_cliente():
+            try:
+                resposta = httpx.post(
+                    self.descoberta()["token_endpoint"],
+                    data=pedido
+                    | {"client_assertion_type": TIPO_DA_ASSERCAO, "client_assertion": assercao},
+                    timeout=self.tempo_limite,
+                )
+            except httpx.HTTPError as erro:
+                raise FalhaNoLogin(f"Endpoint de token indisponível: {erro}") from erro
 
-        if resposta.status_code != 200:
-            # O corpo traz `error_description`, útil no log e perigoso na tela:
-            # ele às vezes ecoa o que foi enviado.
-            raise FalhaNoLogin(f"Troca de código recusada: {resposta.status_code}")
+            if resposta.status_code == 200:
+                self._prova_que_funcionou = nome
+                token = resposta.json().get("id_token")
+                if not token:
+                    raise FalhaNoLogin("Resposta de token sem `id_token`.")
+                return token
 
-        token = resposta.json().get("id_token")
-        if not token:
-            raise FalhaNoLogin("Resposta de token sem `id_token`.")
-        return token
+            # Só o código do erro vai para o log: o `error_description` às vezes ecoa o que
+            # foi enviado. O código basta para achar a causa (AADSTS700213 = sujeito errado).
+            erro, codigos = _codigo_do_erro(resposta)
+            recusa = f"{resposta.status_code} {erro} AADSTS{codigos} com a prova '{nome}'"
+            # Recusa da PROVA tenta a outra: o código não foi gasto, porque o Entra recusa o
+            # cliente antes de olhar o código. Qualquer outra recusa é definitiva.
+            if erro not in ERROS_DE_PROVA_DO_CLIENTE:
+                break
+            logger.warning("Troca de código recusada: %s", recusa)
+        raise FalhaNoLogin(f"Troca de código recusada: {recusa}")
 
     def validar(self, id_token: str, *, nonce: str) -> Identidade:
         """Confere assinatura, emissor, destinatário, prazo e `nonce`."""

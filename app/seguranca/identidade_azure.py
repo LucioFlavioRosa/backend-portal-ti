@@ -84,6 +84,23 @@ def credencial():
     return DefaultAzureCredential()
 
 
+def token_do_service_account() -> str | None:
+    """O token que o AKS projeta no pod (Workload Identity), ou `None` fora do AKS.
+
+    É a outra prova possível para o SSO: um App Registration cuja credencial federada é do
+    tipo Kubernetes confia no ServiceAccount, e não na identidade gerenciada. Lido a cada uso
+    porque o kubelet o renova no mesmo arquivo.
+    """
+    caminho = os.environ.get("AZURE_FEDERATED_TOKEN_FILE")
+    if not caminho:
+        return None
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            return arquivo.read().strip() or None
+    except OSError:
+        return None
+
+
 def _e_workload_identity() -> bool:
     """O pod recebeu uma identidade do Kubernetes (AKS Workload Identity).
 

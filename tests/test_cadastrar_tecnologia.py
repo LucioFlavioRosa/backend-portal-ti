@@ -551,6 +551,7 @@ def test_ativo_desativado_nao_conta_como_uso(cliente, csrf, area):
     assert cliente.get(f"/api/tecnologias/{t['id']}").json()["n_ativos"] == 0
 
 
+@pytest.mark.papeis_do_banco
 def test_a_aplicacao_so_apaga_a_ligacao(sessao):
     """A suíte roda como superusuário: sem isto, a falta do direito só apareceria implantado."""
 

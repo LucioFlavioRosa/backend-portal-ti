@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -88,7 +88,9 @@ def provisionar(
         # identidade estável, e trocá-lo em silêncio entregaria a conta de uma
         # pessoa a outra que apenas tenha o mesmo e-mail. Acontece de verdade em
         # desenvolvimento, alternando entre `AUTH_MOCK` e o SSO real.
-        conflito = sessao.scalar(select(Usuario).where(Usuario.email == email))
+        conflito = sessao.scalar(
+            select(Usuario).where(func.lower(Usuario.email) == func.lower(email))
+        )
         if conflito is not None:
             raise NaoAutorizado(_EMAIL_DE_OUTRA_CONTA, sobre_o_pedido=True)
 
@@ -175,7 +177,10 @@ def pre_cadastrar(sessao: Session, *, entra_object_id: str, email: str, nome: st
     existente = sessao.scalar(select(Usuario).where(Usuario.entra_object_id == entra_object_id))
     if existente is not None:
         return existente.id
-    if sessao.scalar(select(Usuario.id).where(Usuario.email == email)) is not None:
+    existente_com_o_email = sessao.scalar(
+        select(Usuario.id).where(func.lower(Usuario.email) == func.lower(email))
+    )
+    if existente_com_o_email is not None:
         raise Conflito(_EMAIL_DE_OUTRA_CONTA)
     registro = Usuario(entra_object_id=entra_object_id, email=email, nome=nome)
     try:
@@ -216,7 +221,7 @@ def _ligar_a_pessoa(sessao: Session, usuario: Usuario) -> None:
         return
     sessao.execute(
         update(Pessoa)
-        .where(Pessoa.email == usuario.email, Pessoa.usuario_id.is_(None))
+        .where(func.lower(Pessoa.email) == func.lower(usuario.email), Pessoa.usuario_id.is_(None))
         .values(usuario_id=usuario.id)
         .execution_options(synchronize_session=False)
     )

@@ -672,7 +672,7 @@ def _exigir_torre(sessao: Session, torre_id: str) -> None:
 def _usuario_do_email(sessao: Session, email: str | None) -> UUID | None:
     if email is None:
         return None
-    return sessao.scalar(select(Usuario.id).where(Usuario.email == email))
+    return sessao.scalar(select(Usuario.id).where(func.lower(Usuario.email) == func.lower(email)))
 
 
 def _torre_saida(
