@@ -523,10 +523,6 @@ def _editar_e_montar[D: (FuncoesEdicao, HospedagemEdicao)](
     return reaplicar_e_montar(sessao, a, autor)
 
 
-def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
-    return _editar_e_montar(sessao, id, dados, autor, trocar_funcoes)
-
-
 def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: UsuarioAtual) -> None:
     """Troca as funções de negócio do ativo já travado (capability, Para que serve, "Não sei")."""
     desejadas = set(dados.funcoes)
@@ -543,13 +539,6 @@ def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: Usuar
     a.funcoes_confirmadas = True
     carimbar(a)
     sessao.flush()
-
-
-def editar_hospedagem(
-    sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
-) -> Ficha:
-    return _editar_e_montar(sessao, id, dados, autor, trocar_hospedagem)
-
 
 
 def trocar_hospedagem(
@@ -580,6 +569,16 @@ def trocar_hospedagem(
     a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)
     sessao.flush()
+
+
+def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+    return _editar_e_montar(sessao, id, dados, autor, trocar_funcoes)
+
+
+def editar_hospedagem(
+    sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
+) -> Ficha:
+    return _editar_e_montar(sessao, id, dados, autor, trocar_hospedagem)
 
 
 def desativar(
