@@ -210,15 +210,15 @@ def _quem(requisicao: Request) -> dict[str, object]:
     }
 
 
-def _campo_e_faltas(erro: RegraViolada) -> dict[str, object]:
-    """Diz o campo da regra violada e, com mais de uma falta, todas elas (422, destaque, C.2).
+def _campo_e_faltas(erro: RegraViolada | NaoAutorizado) -> dict[str, object]:
+    """Diz o campo da recusa e, com mais de uma falta, todas elas (422, 403, destaque, C.2).
 
     Sem campo, nada entra: o corpo fica `{detalhe, referencia}`, como antes.
     """
     extra: dict[str, object] = {}
     if erro.campo:
         extra["campo"] = erro.campo
-    if len(erro.faltas) > 1:
+    if len(getattr(erro, "faltas", ())) > 1:
         extra["faltas"] = [{"campo": f.campo, "detalhe": f.detalhe} for f in erro.faltas]
     return extra
 
@@ -265,7 +265,11 @@ def registrar_tratadores(app: FastAPI) -> None:
             content={
                 **(erro.dados if isinstance(erro, Conflito) else {}),
                 "detalhe": publica,
-                **(_campo_e_faltas(erro) if isinstance(erro, RegraViolada) else {}),
+                **(
+                    _campo_e_faltas(erro)
+                    if isinstance(erro, RegraViolada | NaoAutorizado)
+                    else {}
+                ),
                 "referencia": referencia,
             },
         )

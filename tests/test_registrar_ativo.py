@@ -699,3 +699,53 @@ def test_nome_de_ativo_em_uso_continua_mandando_abrir_a_ficha(cliente, sessao):
 
     assert de_novo.status_code == 409
     assert de_novo.json()["detalhe"] == JA_EXISTE
+
+
+# -- FN-1: a gestão em "Não sei" vai à fila e o técnico é obrigatório (CA-305, CA-307) ---
+
+
+def test_ca305_gestao_em_nao_sei_registra_o_ativo_na_fila(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    r = cliente.post(
+        "/api/ativos", json=apoio.corpo_do_registro(modelo_gestao="ns"), headers=csrf
+    )
+    assert r.status_code == 201, r.text
+    a = sessao.get(Ativo, r.json()["id"])
+    assert (a.modelo_gestao, a.gestao_confirmada) == (None, False)
+    ficha = cliente.get(f"/api/ativos/{a.id}").json()
+    assert ficha["na_fila"] is True
+    assert ficha["motivo_da_fila"] == "modelo de gestão a definir"
+
+
+def test_ca305_gestao_sem_resposta_e_falta_e_a_triagem_nao_sei_conta_como_nao(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    sem = cliente.post(
+        "/api/ativos", json=apoio.corpo_do_registro(modelo_gestao=None), headers=csrf
+    )
+    assert sem.status_code == 422, sem.text
+    assert sem.json()["campo"] == "modelo_gestao"
+    # D15, P1: "não sei" na triagem é resposta e conta como "não"; não falta nem fica pendente.
+    r = cliente.post(
+        "/api/ativos",
+        json=apoio.corpo_do_registro(triagem=["nao_sei", "nao_sei", "nao_sei", "nao_sei"]),
+        headers=csrf,
+    )
+    assert r.status_code == 201, r.text
+    assert not [p for p in r.json()["pendencias"] if p["chave"].startswith("triagem")]
+
+
+def test_ca307_tecnico_e_obrigatorio_ou_nao_sei(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro()
+    corpo.pop("responsavel_tecnico_id")
+    sem = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert sem.status_code == 422, sem.text
+    assert sem.json()["campo"] == "responsavel_tecnico"
+    assert sem.json()["detalhe"] == "Escolha o responsável técnico ou marque Não sei."
+
+    r = cliente.post(
+        "/api/ativos", json={**corpo, "campos_nao_sei": ["responsavel_tecnico"]}, headers=csrf
+    )
+    assert r.status_code == 201, r.text
+    [tecnico] = [p for p in r.json()["pendencias"] if p["chave"] == "responsavel_tecnico"]
+    assert tecnico["texto"] == "Não sei: Responsável técnico"

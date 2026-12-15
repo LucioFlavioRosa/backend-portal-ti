@@ -152,6 +152,17 @@ def estrutura_do_registro(sessao=None, *, nova_torre: bool = True) -> dict:
 ONDE_RODA_DOS_TESTES = ["ot"]
 
 
+def _tecnico_do_registro(sessao, ajustes: dict) -> dict:
+    """Um responsável técnico com e-mail, quando o ajuste não diz o técnico nem o "Não sei"."""
+    diz = {"responsavel_tecnico_id", "responsavel_tecnico_informado"} & set(ajustes)
+    if diz or "responsavel_tecnico" in ajustes.get("campos_nao_sei", ()):
+        return {}
+    sessao = sessao or _sessao_do_cliente()
+    if sessao is None:
+        return {}
+    return {"responsavel_tecnico_id": str(pessoa(sessao).id)}
+
+
 def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
     """O corpo de um registro válido. `_area_id` sobra de quando o registro levava quem usa.
 
@@ -177,12 +188,17 @@ def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
         "situacao": "em-uso",
         "triagem": ["sim", "nao", "nao_sei", "nao"],
         "familia": "Família de teste",
+        # FN-1: o registro exige estes, com o valor ou com "Não sei" (CA-303, CA-307).
+        "natureza_declarada": "produto_mercado",
+        "criticidade": "Alta",
+        "tolerancia": _TOLERANCIA_DA_CRITICIDADE["Alta"],
         "acesso_canal": "servicenow",
         "bp_nao_se_aplica": "bp_n2_id" not in ajustes,
         "responsavel_negocio_nao_se_aplica": not (
             {"responsavel_negocio_id", "responsavel_negocio_informado"} & set(ajustes)
         ),
         **estrutura_do_registro(_sessao, nova_torre="torre_id" not in ajustes),
+        **_tecnico_do_registro(_sessao, ajustes),
         **ajustes,
     }
     respostas = dict(corpo["respostas_do_registro"] or {})
@@ -265,6 +281,8 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
     a.owner_id = a.owner_id or pessoa(sessao).id
     a.bp_nao_se_aplica = a.bp_nao_se_aplica or a.bp_n2_id is None
     a.acesso_canal = a.acesso_canal or "servicenow"
+    # Preenchido aqui, o campo deixa de ser "Não sei": o valor e a marca não convivem.
+    a.campos_nao_sei = []
     da_torre = sessao.scalars(select(LiderDaTorre).where(LiderDaTorre.torre_id == a.torre_id))
     a.lider_da_torre_id = a.lider_da_torre_id or next((x.id for x in da_torre), None)
     confirmar = sessao.get(AtivoHospedagem, (a.id, "confirmar"))

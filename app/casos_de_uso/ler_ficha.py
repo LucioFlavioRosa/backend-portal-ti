@@ -39,6 +39,8 @@ from app.configuracao import obter_configuracao
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
+    FALTA,
+    NAO_SEI_NO_CAMPO,
     PaisagemDoAtivo,
     campos_em_falta,
     completude,
@@ -167,6 +169,11 @@ def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtiv
     return DocumentacaoDoAtivo(atual=versoes[0] if versoes else None, anteriores=versoes[1:])
 
 
+#: A pendência de quem respondeu "Não sei", no campo e na pergunta (§6.1 do passo 1 da FN).
+PREFIXO_DO_NAO_SEI = "Não sei"
+_PREFIXO_DA_PENDENCIA = {FALTA: "Falta", NAO_SEI_NO_CAMPO: PREFIXO_DO_NAO_SEI}
+
+
 def esta_na_fila(a: Ativo) -> bool:
     return (
         a.tipo == "sistema"
@@ -208,6 +215,7 @@ def dados_do_registro_na_completude(
         "acesso_canal": a.acesso_canal,
         "suporte": suporte,
         "empresa_terceira": empresa_terceira,
+        "nao_sei": frozenset(a.campos_nao_sei or ()),
     }
 
 
@@ -640,10 +648,14 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     )
     situacoes = situacao_dos_campos(paisagem)
     pendencias = [
-        Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
+        Pendencia(
+            tipo="campo",
+            chave=chave,
+            texto=f"{_PREFIXO_DA_PENDENCIA[situacoes[chave]]}: {CAMPOS_DA_CAMADA_1[chave][0]}",
+        )
         for chave in campos_em_falta(paisagem)
     ]
-    # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
+    # "Não sei" não conta como respondida: fica pendente como "Não sei" (§6.3, FN-1).
     respondidas = respondidas_da_ficha({p: r.valor for p, r in confirmadas.items()}, calculadas)
     # Em branco no filho, a resposta do pai conta: a pendência fica só se nenhum respondeu.
     respondidas |= respondidas_da_ficha(
@@ -658,7 +670,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             texto=(
                 f"{PENDENCIA_DA_VARREDURA}: {p.texto}"
                 if p.id in respostas and respostas[p.id].origem == ORIGEM_DA_VARREDURA
-                else f"A confirmar: {p.texto}"
+                else f"{PREFIXO_DO_NAO_SEI}: {p.texto}"
                 if p.id in respostas and respostas[p.id].nao_sei
                 else p.texto
             ),

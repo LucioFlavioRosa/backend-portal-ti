@@ -30,6 +30,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     para_editar,
     quebrar_selo,
     quebrar_selo_dos_dependentes,
+    tirar_nao_sei_dos_respondidos,
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
@@ -89,6 +90,28 @@ CAMPOS_DE_RESPONSABILIDADE = (
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
+}
+#: O campo que a recusa de pessoa aponta: o nome da API sem o `_id` (C.2).
+CAMPO_DA_PESSOA = {
+    "responsavel_tecnico_id": "responsavel_tecnico",
+    "responsavel_negocio_id": "responsavel_negocio",
+    "owner_id": "owner",
+}
+#: O código do "Não sei" que cada campo da paisagem responde: com valor, a marca sai.
+NAO_SEI_DO_CAMPO = {
+    "familia": "familia",
+    "natureza_declarada": "natureza_declarada",
+    "torre_id": "torre",
+    "lider_da_torre_id": "lider_da_torre",
+    "n2_id": "n2",
+    "responsavel_tecnico_id": "responsavel_tecnico",
+    "bp_n2_id": "bp",
+    "bp_nao_se_aplica": "bp",
+    "responsavel_negocio_id": "responsavel_negocio",
+    "responsavel_negocio_nao_se_aplica": "responsavel_negocio",
+    "criticidade": "criticidade",
+    "tolerancia": "tolerancia",
+    "acesso_canal": "acesso_canal",
 }
 #: Texto livre do registro (protótipo HTML): vazio grava nulo.
 TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
@@ -198,7 +221,9 @@ def editar_paisagem[T](
     enviados |= informados
     if a_cadastrar and not e_superusuario(autor):
         # O owner escolhe quem já existe; criar a pessoa (organização, global) não é dele.
-        raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA)
+        raise NaoAutorizado(
+            SO_O_SUPERUSUARIO_CADASTRA_PESSOA, campo=CAMPO_DA_PESSOA[next(iter(a_cadastrar))]
+        )
     if a_cadastrar:
         # A mesma pessoa nos dois campos é um cadastro só.
         por_chave: dict[str, UUID] = {}
@@ -236,6 +261,9 @@ def editar_paisagem[T](
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
     _aplicar_dados_do_registro(a, dados, enviados)
+    tirar_nao_sei_dos_respondidos(
+        a, [NAO_SEI_DO_CAMPO[c] for c in enviados if c in NAO_SEI_DO_CAMPO and getattr(a, c)]
+    )
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -264,12 +292,15 @@ def _responsaveis_informados(
         informada = getattr(dados, campo_informado)
         if campo_informado not in dados.model_fields_set or informada is None:
             continue
+        campo = CAMPO_DA_PESSOA[campo_do_id]
         if campo_do_id in dados.model_fields_set:
-            raise RegraViolada("Informe o responsável pela lista ou pelo nome, não pelos dois.")
+            raise RegraViolada(
+                "Informe o responsável pela lista ou pelo nome, não pelos dois.", campo=campo
+            )
         # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
         # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
         if not (informada.email or "").strip():
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
+            raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
         pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
         if pessoa_id is None:
             a_cadastrar[campo_do_id] = informada
@@ -327,9 +358,9 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
             continue
         escolhida = sessao.get(Pessoa, pessoa_id)
         if escolhida is None:
-            raise RegraViolada("Escolha uma pessoa cadastrada.")
+            raise RegraViolada("Escolha uma pessoa cadastrada.", campo=CAMPO_DA_PESSOA[campo])
         if not escolhida.email and pessoa_id != getattr(a, campo):
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
+            raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=CAMPO_DA_PESSOA[campo])
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
@@ -375,10 +406,15 @@ def _conferir_dados_do_registro(
         bp = sessao.get(N2, dados.bp_n2_id)
         grupo = sessao.get(Torre, bp.torre_id) if bp else None
         if grupo is None or not grupo.business_partners:
-            raise RegraViolada("Escolha o BP de negócio entre os Business Partners cadastrados.")
+            raise RegraViolada(
+                "Escolha o BP de negócio entre os Business Partners cadastrados.", campo="bp"
+            )
     for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
         if escolha in enviados and marca in enviados:
-            conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+            try:
+                conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+            except RegraViolada as erro:
+                raise RegraViolada(str(erro), campo=NAO_SEI_DO_CAMPO[marca]) from erro
 
 
 #: A escolha e a marca "não se aplica" que a exclui. Enviar uma limpa a outra; as duas juntas,
@@ -428,11 +464,17 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
-    edicao_de_ativo.conferir_funcoes(sessao, desejadas, exige_uma=a.natureza != "componente")
+    # A lista vazia passa quando a pessoa já respondeu "Não sei" nas funções.
+    nao_sei = "funcoes" in (a.campos_nao_sei or ())
+    edicao_de_ativo.conferir_funcoes(
+        sessao, desejadas, exige_uma=a.natureza != "componente" and not nao_sei
+    )
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Funções de negócio alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
+    if desejadas:
+        tirar_nao_sei_dos_respondidos(a, ["funcoes"])
     # Sem a caixa "Confirmo as funções" (§6.1 do refinamento): quem salva confirma.
     a.funcoes_confirmadas = True
     carimbar(a)
@@ -463,6 +505,8 @@ def editar_hospedagem(
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
     # Sem a caixa "Confirmo onde ele roda" (§6.1 do refinamento): quem salva confirma.
     a.hospedagem_confirmada = desejadas != {"confirmar"}
+    if a.hospedagem_confirmada:
+        tirar_nao_sei_dos_respondidos(a, ["onde_roda"])
     # Salvar onde roda é confirmar ou corrigir a sugestão da varredura: ela deixa de ser sugestão.
     a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)

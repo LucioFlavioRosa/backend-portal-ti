@@ -44,6 +44,7 @@ from app.dominio.classificacao import (
     PERGUNTAS_DE_PRODUTO,
     SITUACOES_DO_REGISTRO,
     VALORES_DAS_RESPOSTAS,
+    Classificacao,
     RespostasDoRegistro,
     camada_de,
     classificar,
@@ -61,6 +62,7 @@ from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
+from app.dominio.nao_sei import CAMPOS_COM_NAO_SEI, GESTAO_NAO_SEI, gestao_respondida
 from app.dominio.nome_do_ativo import (
     conferir_identificacao,
     exigir_tamanho_da_identificacao,
@@ -223,6 +225,23 @@ def _pai(sessao: Session, respostas: RespostasDoRegistro) -> Ativo | None:
         return None
 
 
+def classificacao_prevista(
+    sessao: Session, respostas_brutas: dict
+) -> tuple[Classificacao, RespostasDoRegistro, Ativo | None]:
+    """Calcula a classificação das respostas da régua sem gravar (natureza prevista, prévia).
+
+    Returns:
+        A classificação, as respostas lidas e o sistema principal escolhido (ou nulo).
+    Raises:
+        RegraViolada: resposta fora da lista.
+    """
+    conferir_respostas(respostas_brutas)
+    r = respostas_do_json(respostas_brutas)
+    pai = _pai(sessao, r)
+    c = classificar(r, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    return c, r, pai
+
+
 def avaliar_funil(
     sessao: Session,
     respostas_brutas: dict,
@@ -256,10 +275,7 @@ def _contexto_previsto(
     criticidade = "Alta" if dados.triagem[:1] == ["sim"] else None
     if dados.respostas_do_registro is None:
         return ContextoDoAtivo(profundidade=profundidade, criticidade=criticidade)
-    conferir_respostas(dados.respostas_do_registro)
-    r = respostas_do_json(dados.respostas_do_registro)
-    pai = _pai(sessao, r)
-    c = classificar(r, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    c, r, pai = classificacao_prevista(sessao, dados.respostas_do_registro)
     plataforma = None
     if dados.ferramenta_id and pede_ferramenta(c.natureza, r.quem):
         plataforma = sessao.get(Ativo, dados.ferramenta_id)
@@ -274,7 +290,7 @@ def _contexto_previsto(
     return ContextoDoAtivo(
         natureza=c.natureza,
         profundidade=profundidade,
-        gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
+        gestao=gestao_fixa(c.natureza) or gestao_respondida(dados.modelo_gestao),
         subtipo=c.subtipo,
         produto_digital=e_produto_digital(c.natureza, dados.produto),
         quem=r.quem,
@@ -330,7 +346,11 @@ def _codigo_livre(sessao: Session, nome: str) -> str:
 
 
 def _hospedagens_iniciais(
-    sessao: Session, r: RespostasDoRegistro, natureza: str | None, gestao: str, pai: Ativo | None
+    sessao: Session,
+    r: RespostasDoRegistro,
+    natureza: str | None,
+    gestao: str | None,
+    pai: Ativo | None,
 ) -> list[str]:
     """Só propostas: quem confirma é a pessoa, na Camada 1."""
     # Tudo o que roda dentro de outro sistema herda dele: módulo, extensão, parte de uma
@@ -373,7 +393,8 @@ class ClassificacaoCalculada:
     confirmar: str | None
     subtipo: str | None
     parte_de_id: UUID | None
-    gestao: str
+    #: Nulo só com a gestão em "Não sei" no registro: o ativo nasce na fila (D16).
+    gestao: str | None
     produto_digital: bool
     profundidade: str
     camada: str
@@ -385,7 +406,18 @@ def calcular_classificacao(
     produto: dict,
     modelo_gestao: str | None,
     triagem: list[str],
+    *,
+    aceita_gestao_nao_sei: bool = False,
 ) -> ClassificacaoCalculada:
+    """Calcula a classificação que o servidor grava (natureza, gestão, profundidade, camada).
+
+    Args:
+        modelo_gestao: o código escolhido, ou `ns` ("Não sei").
+        aceita_gestao_nao_sei: o registro aceita a gestão em "Não sei", que deixa o ativo na
+            fila; a conclusão da fila e a reclassificação, não.
+    Raises:
+        RegraViolada: resposta fora da lista, régua incompleta, gestão ou produto sem resposta.
+    """
     conferir_respostas(respostas_brutas)
     conferir_produto(produto)
     # A natureza é recalculada aqui: o que o front calculou não vale.
@@ -399,8 +431,9 @@ def calcular_classificacao(
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
     codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
     gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
-    if gestao is None:
-        raise RegraViolada("Escolha o modelo de gestão.")
+    em_nao_sei = aceita_gestao_nao_sei and codigo_da_gestao == GESTAO_NAO_SEI
+    if gestao is None and not em_nao_sei:
+        raise RegraViolada("Escolha o modelo de gestão.", campo="modelo_gestao")
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
         raise RegraViolada("Responda se ele é gerido como produto digital.")
     profundidade = profundidade_da_triagem(triagem)
@@ -417,7 +450,7 @@ def calcular_classificacao(
         confirmar=c.confirmar,
         subtipo=c.subtipo,
         parte_de_id=UUID(c.parte_de) if c.parte_de else None,
-        gestao=gestao.codigo,
+        gestao=gestao.codigo if gestao else None,
         produto_digital=e_produto_digital(c.natureza, produto),
         profundidade=profundidade,
         camada=camada,
@@ -648,9 +681,13 @@ def registrar[T](
         dados.produto,
         dados.modelo_gestao,
         dados.triagem,
+        aceita_gestao_nao_sei=True,
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
-    conferir_funcoes(sessao, funcoes, exige_uma=c.natureza != "componente")
+    nao_sei = set(dados.campos_nao_sei)
+    conferir_funcoes(
+        sessao, funcoes, exige_uma=c.natureza != "componente" and "funcoes" not in nao_sei
+    )
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
@@ -664,7 +701,7 @@ def registrar[T](
             "Se estiver errado, corrija na ficha da plataforma."
         )
     quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, c.natureza)
-    gestao = sessao.get(ModeloGestao, calc.gestao)
+    gestao = sessao.get(ModeloGestao, calc.gestao) if calc.gestao else None
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
     ativo = Ativo(
@@ -686,22 +723,29 @@ def registrar[T](
         parte_de_id=calc.parte_de_id,
         produto_digital=calc.produto_digital,
         respostas_do_registro=calc.respostas,
-        modelo_gestao=gestao.codigo,
-        gestao_confirmada=True,
+        # A gestão em "Não sei" fica sem código: o ativo nasce na fila (D16).
+        modelo_gestao=gestao.codigo if gestao else None,
+        gestao_confirmada=gestao is not None,
         profundidade=profundidade,
         classificacao_origem="registro",
         # Quem registra e escolhe as caixas do mapa está declarando: nascem confirmadas.
         funcoes_confirmadas=bool(funcoes),
         hospedagem_confirmada=bool(hospedagens),
+        campos_nao_sei=[x for x in CAMPOS_COM_NAO_SEI if x in nao_sei],
         versao=1,
         criado_por=autor.id,
     )
     _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
+    # Quem disse "Não sei" em onde roda fica sem resposta: a proposta não ocupa o lugar.
+    sem_proposta = ["confirmar"] if "onde_roda" in nao_sei else None
     onde_roda = (
         sorted(hospedagens)
         or _hospedagens_de(sessao, plataforma)
-        or _hospedagens_iniciais(sessao, respostas, c.natureza, gestao.codigo, pai)
+        or sem_proposta
+        or _hospedagens_iniciais(
+            sessao, respostas, c.natureza, gestao.codigo if gestao else None, pai
+        )
     )
     if plataforma is not None:
         sessao.add(
@@ -727,6 +771,6 @@ def registrar[T](
             vigente=True,
         )
     )
-    _anotar_registro(sessao, ativo, autor, calc, gestao.rotulo)
+    _anotar_registro(sessao, ativo, autor, calc, gestao.rotulo if gestao else "gestão a definir")
     sessao.flush()
     return depois(sessao, ativo, autor)

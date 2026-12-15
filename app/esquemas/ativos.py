@@ -241,6 +241,32 @@ class RegistroDeAtivo(BaseModel):
         'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
         "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
     )
+    campos_nao_sei: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            'Os campos em que a pessoa respondeu "Não sei", sem valor junto: `familia`, '
+            "`natureza_declarada`, `fornecedor`, `torre`, `lider_da_torre`, `n2`, "
+            "`responsavel_tecnico`, `bp`, `responsavel_negocio`, `criticidade`, `tolerancia`, "
+            "`funcoes`, `empresa_terceira`, `acesso_canal` e `onde_roda`. A gestão em "
+            '"Não sei" vai em `modelo_gestao = "ns"` e manda o ativo à fila.'
+        ),
+    )
+
+
+class FaltaSaida(BaseModel):
+    """Um dado obrigatório que falta no registro (falta, pendência do envio, Revisão)."""
+
+    campo: str = Field(description="O campo da API, que a tela liga ao passo e ao rótulo.")
+    detalhe: str = Field(description="A frase para a pessoa, que diz o que fazer.")
+
+
+class FaltasDoRegistro(BaseModel):
+    """Lista o que falta para enviar o registro (pré-checagem, Revisão, faltas, obrigatórios)."""
+
+    faltas: list[FaltaSaida] = Field(
+        description="Todas as faltas, na ordem do modal; vazia quando o envio passa."
+    )
 
 
 class DivergenciasDoRegistroEntrada(BaseModel):

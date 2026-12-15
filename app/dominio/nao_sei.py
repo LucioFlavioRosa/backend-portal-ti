@@ -113,6 +113,15 @@ def marcas_que_valem(marcas: Iterable[str], *, herda_onde_roda: bool) -> frozens
     return frozenset(valem)
 
 
+def gestao_respondida(codigo: str | None) -> str | None:
+    """Dá o modelo de gestão respondido, sem o "Não sei" (gestão, fila, D16).
+
+    Returns:
+        O código escolhido; nulo sem resposta ou com `ns`.
+    """
+    return None if codigo == GESTAO_NAO_SEI else codigo
+
+
 def sem_as_respondidas(marcas: Iterable[str], respondidos: Iterable[str]) -> list[str]:
     """Tira a marca dos campos que acabaram de ser respondidos (responder tira o Não sei).
 

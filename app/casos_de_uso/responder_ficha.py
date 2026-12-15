@@ -156,9 +156,12 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
     }
     fonte = fonte_dos_derivados(sessao, a)
     # A criticidade é campo do ativo: a proposta da triagem só ocupa o lugar vazio (§4.1).
+    # O "Não sei" de uma pessoa não é lugar vazio: a proposta não o substitui.
     criticidade = criticidade_derivada(
         fonte.triagem, fonte.origens, a.criticidade, a.criticidade_origem
     )
+    if "criticidade" in (a.campos_nao_sei or ()):
+        criticidade = (a.criticidade, a.criticidade_origem)
     if criticidade != (a.criticidade, a.criticidade_origem):
         a.criticidade, a.criticidade_origem = criticidade
     plano = aplicar(

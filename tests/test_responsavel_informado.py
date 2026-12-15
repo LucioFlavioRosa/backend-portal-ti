@@ -137,3 +137,40 @@ def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, 
     r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=existente)
     assert r.status_code == 200, r.text
     assert r.json()["paisagem"]["responsavel_negocio_nome"] == ja.nome
+
+
+# -- CA-301: o erro de pessoa diz o campo, no técnico e no negócio (C.2) ------------------
+
+import pytest  # noqa: E402
+
+from tests.test_registro_unico import _dono_comum  # noqa: E402
+
+_PESSOA_NOVA = {"nome": "Pessoa Nova", "email": "pessoa.nova.ca301@exemplo.invalid"}
+
+
+@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
+@pytest.mark.parametrize(
+    ("caso", "valor", "status"),
+    [
+        ("nome-sem-email", {"_informado": {"nome": "Fulano", "email": None}}, 422),
+        ("pessoa-nao-cadastrada", {"_id": "00000000-0000-0000-0000-0000000000ff"}, 422),
+    ],
+)
+def test_ca301_erro_de_pessoa_sai_com_o_campo_certo(cliente, sessao, campo, caso, valor, status):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    [(sufixo, dado)] = valor.items()
+    corpo = apoio.corpo_do_registro(**{f"{campo}{sufixo}": dado})
+    # O outro campo fica certo: o erro tem de apontar só para este.
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == status, r.text
+    assert r.json()["campo"] == campo
+
+
+@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
+def test_ca301_403_de_pessoa_nova_sai_com_o_campo_certo(cliente, sessao, campo):
+    dono = _dono_comum(cliente, sessao)
+    corpo = apoio.corpo_do_registro(**{f"{campo}_informado": dict(_PESSOA_NOVA)})
+    corpo["owner_id"] = None
+    r = cliente.post("/api/ativos", json=corpo, headers=dono)
+    assert r.status_code == 403, r.text
+    assert r.json()["campo"] == campo

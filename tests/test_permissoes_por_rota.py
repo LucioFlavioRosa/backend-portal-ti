@@ -114,6 +114,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,
     ("POST", "/api/registro/divergencias"): REGISTRA,
+    # CA-310: a pré-checagem das faltas, como o envio.
+    ("POST", "/api/registro/faltas"): REGISTRA,
     ("GET", "/api/registro/limites"): REGISTRA,
     ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",

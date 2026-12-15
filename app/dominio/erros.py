@@ -99,9 +99,13 @@ class NaoAutorizado(ErroDeDominio):
 
     PUBLICA = "Você não tem permissão para esta operação."
 
-    def __init__(self, mensagem: str, *, sobre_o_pedido: bool = False) -> None:
+    def __init__(
+        self, mensagem: str, *, sobre_o_pedido: bool = False, campo: str | None = None
+    ) -> None:
         super().__init__(mensagem)
         self.sobre_o_pedido = sobre_o_pedido
+        #: O campo da API que pediu o que a pessoa não pode, para a tela destacar.
+        self.campo = campo
 
     def publica(self, *, externo: bool) -> str:
         if self.sobre_o_pedido or not externo:
