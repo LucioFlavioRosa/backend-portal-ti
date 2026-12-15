@@ -54,25 +54,64 @@ def test_email_de_pessoa_ja_cadastrada_usa_o_cadastro(cliente, sessao, ficha):
     assert _quantas(sessao, email=conta.email) == 1
 
 
-def test_nome_sem_email_e_recusado_e_nao_cria_pessoa(cliente, sessao, ficha):
-    """Refinamento de campos, PR 8 (substitui o nome livre do PR #30): o responsável é uma
-    pessoa com e-mail. Vale para nome novo, para quem já existe sem e-mail e para homônimos."""
+def test_d20_rev_nome_sem_email_cria_a_pessoa_e_o_mesmo_nome_a_reaproveita(cliente, sessao, ficha):
+    """D20-rev: o responsável digitado só pelo nome entra no cadastro sem e-mail; digitar de
+    novo o mesmo nome (sem acento nem caixa) acha essa pessoa, e uma com e-mail não conta."""
     marca = apoio.sufixo()
-    sessao.add(Pessoa(nome=f"Ana Lima {marca}", versao=1))
+    com_email = Pessoa(nome=f"Ana Lima {marca}", email=f"ana.{marca}@exemplo.invalid", versao=1)
+    sessao.add(com_email)
     sessao.flush()
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    for nome in (f"Fulana Digitada {marca}", f"ana lima {marca}"):
-        r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado={"nome": nome})
-        assert r.status_code == 422, r.text
-        assert "e-mail" in r.json()["detalhe"]
-    assert _quantas(sessao, nome=f"Fulana Digitada {marca}") == 0
+    nome = f"Fulana Digitada {marca}"
+    r = _paisagem(cliente, plataforma, ficha, responsavel_tecnico_informado={"nome": nome})
+    assert r.status_code == 200, r.text
+    criada = sessao.scalars(select(Pessoa).where(Pessoa.nome == nome)).one()
+    assert criada.email is None
+    assert criada.criado_por is not None
+    assert r.json()["paisagem"]["responsavel_tecnico_id"] == str(criada.id)
+    outra = _paisagem(
+        cliente, plataforma, r.json(), responsavel_negocio_informado={"nome": nome.upper()}
+    )
+    assert outra.status_code == 200, outra.text
+    assert outra.json()["paisagem"]["responsavel_negocio_id"] == str(criada.id)
+    assert _quantas(sessao, nome=nome) == 1
+    # O mesmo nome de quem tem e-mail não é a mesma pessoa: cria uma sem e-mail.
+    homonima = _paisagem(
+        cliente, plataforma, outra.json(), responsavel_tecnico_informado={"nome": com_email.nome}
+    )
+    assert homonima.status_code == 200, homonima.text
+    assert _quantas(sessao, nome=com_email.nome) == 2
+    assert homonima.json()["paisagem"]["responsavel_tecnico_id"] != str(com_email.id)
+
+
+def test_d20_rev_o_mesmo_email_reaproveita_a_pessoa_sem_duplicar(cliente, sessao, ficha):
+    plataforma = apoio.entra_com_papel(cliente, sessao)
+    s = apoio.sufixo()
+    email = f"nova.{s}@exemplo.invalid"
+    r = _paisagem(
+        cliente,
+        plataforma,
+        ficha,
+        responsavel_tecnico_informado={"nome": f"Nova {s}", "email": email},
+    )
+    assert r.status_code == 200, r.text
+    assert _quantas(sessao, email=email) == 1
+    de_novo = _paisagem(
+        cliente,
+        plataforma,
+        r.json(),
+        responsavel_negocio_informado={"nome": "Outro Nome", "email": email.upper()},
+    )
+    assert de_novo.status_code == 200, de_novo.text
+    assert _quantas(sessao, email=email) == 1
+    p = de_novo.json()["paisagem"]
+    assert p["responsavel_negocio_id"] == p["responsavel_tecnico_id"]
 
 
 def test_o_mesmo_responsavel_novo_nos_dois_campos_cadastra_uma_pessoa(cliente, sessao, ficha):
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    # D20: a pessoa vem da lista: uma conta do portal ainda sem cadastro de pessoa.
-    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
-    nome, email = conta.nome, conta.email
+    s = apoio.sufixo()
+    nome, email = f"Mesma Pessoa {s}", f"mesma.{s}@exemplo.invalid"
     r = _paisagem(
         cliente,
         plataforma,
@@ -118,22 +157,21 @@ def test_quem_nao_e_owner_deste_ativo_nao_cria_pessoa(cliente, sessao, ficha):
     assert _quantas(sessao, nome=nome) == 0
 
 
-def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, ficha):
-    """Escolher para o ativo é do owner; cadastrar a pessoa (organização) é do superusuário."""
+def test_d20_rev_o_owner_tambem_cadastra_a_pessoa_nova_pelo_nome(cliente, sessao, ficha):
+    """D20-rev: o responsável digitado vale para todo perfil que edita, não só o superusuário."""
     u = apoio.usuario_com_papel(sessao, "owner", irrestrito=False)
     dono = apoio.pessoa(sessao, usuario=u)
     plataforma = apoio.entra_com_papel(cliente, sessao)
     atual = _paisagem(cliente, plataforma, ficha, owner_id=str(dono.id)).json()
 
     csrf = apoio.entra(cliente, u)
-    # D20: a pessoa vem da lista: uma conta do portal ainda sem cadastro de pessoa.
-    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
-    nome = conta.nome
-    nova = {"nome": nome, "email": conta.email}
+    nome = f"Nova {apoio.sufixo()}"
+    nova = {"nome": nome, "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
     r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=nova)
-    assert r.status_code == 403, r.text
-    assert "só um superusuário cadastra pessoa nova" in r.json()["detalhe"]
-    assert _quantas(sessao, nome=nome) == 0
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["responsavel_negocio_nome"] == nome
+    assert _quantas(sessao, nome=nome) == 1
+    atual = r.json()
 
     ja = apoio.pessoa(sessao)
     existente = {"nome": ja.nome, "email": ja.email}
@@ -150,30 +188,76 @@ from tests.test_registro_unico import _dono_comum  # noqa: E402
 
 
 @pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
-@pytest.mark.parametrize(
-    ("caso", "valor", "status"),
-    [
-        ("nome-sem-email", {"_informado": {"nome": "Fulano", "email": None}}, 422),
-        ("pessoa-nao-cadastrada", {"_id": "00000000-0000-0000-0000-0000000000ff"}, 422),
-    ],
-)
-def test_ca301_erro_de_pessoa_sai_com_o_campo_certo(cliente, sessao, campo, caso, valor, status):
+def test_ca301_pessoa_que_nao_existe_sai_com_o_campo_certo(cliente, sessao, campo):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    [(sufixo, dado)] = valor.items()
-    corpo = apoio.corpo_do_registro(**{f"{campo}{sufixo}": dado})
+    corpo = apoio.corpo_do_registro(**{f"{campo}_id": "00000000-0000-0000-0000-0000000000ff"})
     # O outro campo fica certo: o erro tem de apontar só para este.
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
-    assert r.status_code == status, r.text
+    assert r.status_code == 422, r.text
     assert r.json()["campo"] == campo
 
 
 @pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
-def test_ca301_403_de_pessoa_nova_sai_com_o_campo_certo(cliente, sessao, campo):
+@pytest.mark.parametrize("rota", ["/api/registro/faltas", "/api/ativos"])
+def test_d20_rev_email_invalido_e_422_com_o_campo_na_pre_checagem_e_no_envio(
+    cliente, sessao, campo, rota
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    digitada = {"nome": "Fulano", "email": "sem-arroba"}
+    corpo = apoio.corpo_do_registro(**{f"{campo}_informado": digitada})
+    antes = _quantas(sessao)
+    r = cliente.post(rota, json=corpo, headers=csrf)
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == f"{campo}_informado.email"
+    assert _quantas(sessao) == antes
+
+
+@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
+def test_d20_rev_perfil_owner_registra_com_pessoa_digitada_e_a_pessoa_entra_no_cadastro(
+    cliente, sessao, campo
+):
     dono = _dono_comum(cliente, sessao)
-    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
-    nova = {"nome": conta.nome, "email": conta.email}
+    s = apoio.sufixo()
+    nova = {"nome": f"Digitada {s}", "email": f"digitada.{s}@exemplo.invalid"}
     corpo = apoio.corpo_do_registro(**{f"{campo}_informado": nova})
     corpo["owner_id"] = None
+    previa = cliente.post("/api/registro/faltas", json=corpo, headers=dono)
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["faltas"] == []
+    assert _quantas(sessao, email=nova["email"]) == 0
     r = cliente.post("/api/ativos", json=corpo, headers=dono)
-    assert r.status_code == 403, r.text
-    assert r.json()["campo"] == campo
+    assert r.status_code == 201, r.text
+    assert _quantas(sessao, email=nova["email"]) == 1
+
+
+@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
+def test_d20_rev_pre_checagem_e_envio_concordam_com_nome_sem_email_e_nao_gravam_na_previa(
+    cliente, sessao, campo
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    nome = f"Sem Email {apoio.sufixo()}"
+    corpo = apoio.corpo_do_registro(**{f"{campo}_informado": {"nome": nome}})
+    previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
+    assert (previa.status_code, previa.json()["faltas"]) == (200, [])
+    assert _quantas(sessao, nome=nome) == 0
+    envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert envio.status_code == 201, envio.text
+    assert _quantas(sessao, nome=nome) == 1
+
+
+def test_d20_rev_owner_e_bp_digitados_continuam_so_da_lista(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    digitada = {"nome": "Fulano de Tal", "email": f"fulano.{apoio.sufixo()}@exemplo.invalid"}
+    casos = {
+        "owner": {"owner_informado": digitada},
+        "bp": {"bp_n2_id": "digitado-a-mao", "bp_nao_se_aplica": False},
+    }
+    for campo, ajuste in casos.items():
+        corpo = apoio.corpo_do_registro(**ajuste)
+        previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
+        envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
+        assert envio.status_code == 422, (campo, envio.text)
+        assert previa.status_code == 200, (campo, previa.text)
+        assert previa.json()["faltas"], (campo, previa.text)
+        assert previa.json()["faltas"][0]["detalhe"] == envio.json()["detalhe"], campo
+    assert _quantas(sessao, email=digitada["email"]) == 0

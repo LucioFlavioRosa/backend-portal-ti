@@ -121,7 +121,7 @@ paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o
 
 | Campo | Grava como | Erros |
 |---|---|---|
-| `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem; pessoa nova por quem não é superusuário é 403 |
+| `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem. `responsavel_negocio_informado` e `responsavel_tecnico_informado` (nome, e-mail opcional) valem para todo perfil e cadastram a pessoa se ela não existe (D20-rev); e-mail de formato inválido é 422 com `campo` |
 | `respostas_da_ficha: [{pergunta_id, valor?, nao_sei?, complemento?}]` | `PUT /api/ativos/{id}/respostas/{pergunta_id}` com `versao = 0`, em ordem de `pergunta_id` | os da resposta: pergunta que não existe 404, restrita 403, dispensada ou fora das opções 422. Pergunta repetida 422 "A mesma pergunta foi respondida duas vezes…"; a `a3` 422, porque a plataforma vem em `ferramenta_id` (RU-P8) |
 | `familia`, `natureza_declarada`, `lider_da_torre_id`, `owner_id`, `owner_informado`, `responsavel_tecnico_id`, `responsavel_tecnico_informado`, `bp_n2_id`, `bp_nao_se_aplica`, `responsavel_negocio_nao_se_aplica`, `acesso_canal`, `acesso_outro_canal`, `tecnologias_texto` (Rodada AL) | `PATCH /api/ativos/{id}/paisagem` | os da paisagem. O registro novo exige os dados da REGRAS §1.1 e recusa a falta com 422, antes de gravar |
 | `ligacoes: [{sentido, destino_id? \| destino_externo?, meio?, frequencia?, mantido_por?, situacao?, observacao?, dados?}]` e `sem_dados` | `PUT /api/ativos/{id}/dependencias`, ligação `tipo = dados`: `envia` faz do ativo novo a origem, `recebe` o destino; com sistema externo, o ativo novo é a origem e o `sentido` vai em `sentido_externo` | os das dependências (ativo que não existe é 422, RU-P4). Até 50 ligações (RU-P2); ligação com ativo do inventário sem `recebe` nem `envia` é 422 "Diga se ele recebe dados do outro sistema ou envia dados para ele." |
@@ -143,8 +143,9 @@ em "Não sei" vai em `modelo_gestao = "ns"`: o ativo nasce na fila, sem gestão 
 **O 422 diz o campo (FN-1, C.2).** A recusa com campo sai `{detalhe, campo, referencia}`; o
 registro com mais de uma falta sai também `faltas: [{campo, detalhe}]`, todas na ordem do
 modal, e `detalhe`/`campo` são os da primeira. Os campos são os nomes da API sem `_id`
-(`familia`, `torre`, `owner`, `responsavel_tecnico`, `modelo_gestao`, `campos_nao_sei`…). O 403
-de pessoa nova por quem não é superusuário também traz `campo`. Recusa sem campo segue
+(`familia`, `torre`, `owner`, `responsavel_tecnico`, `modelo_gestao`, `campos_nao_sei`…). O
+e-mail inválido do responsável digitado sai com `campo = responsavel_tecnico_informado.email`
+(ou `responsavel_negocio_informado.email`), na pré-checagem e no envio. Recusa sem campo segue
 `{detalhe, referencia}`.
 
 `documentacao_link` (DOC-1, 13/12/2026, P103): o link da documentação, só com a i10 = "Sim"

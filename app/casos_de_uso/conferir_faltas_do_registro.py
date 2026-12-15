@@ -9,13 +9,12 @@ from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
+from app.casos_de_uso import achar_ou_cadastrar_pessoa
 from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
 from app.casos_de_uso.editar_paisagem import (
     CAMPO_DA_PESSOA,
     LISTA_OU_NOME,
     RESPONSAVEL_INFORMADO,
-    SO_O_SUPERUSUARIO_CADASTRA_PESSOA,
-    achar_pessoa_informada,
     conferir_bp,
     conferir_pessoa_escolhida,
 )
@@ -36,7 +35,7 @@ from app.dominio.dados_do_registro import (
     faltas_do_registro,
     na_ordem_do_modal,
 )
-from app.dominio.erros import Falta, NaoAutorizado, RegraViolada
+from app.dominio.erros import Falta, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import e_superusuario
 from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
@@ -84,14 +83,13 @@ def _falta_de(conferir: Callable[[], object]) -> list[Falta]:
     return []
 
 
-def _conferir_responsavel(
-    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual, campo_do_id: str
-) -> None:
+def _conferir_responsavel(sessao: Session, dados: RegistroDeAtivo, campo_do_id: str) -> None:
     """Confere o responsável do corpo como a paisagem confere, sem cadastrar ninguém.
 
+    A pessoa digitada (nome, e-mail opcional) passa: o envio a acha ou cadastra.
+
     Raises:
-        RegraViolada: id e nome juntos, pessoa fora da lista, sem e-mail ou que não existe.
-        NaoAutorizado: pessoa ainda sem cadastro, por quem não é superusuário.
+        RegraViolada: id e nome juntos, pessoa que não existe, ou nome repetido sem e-mail.
     """
     campo = CAMPO_DA_PESSOA[campo_do_id]
     pessoa_id = getattr(dados, campo_do_id)
@@ -99,10 +97,9 @@ def _conferir_responsavel(
     if pessoa_id is not None and informada is not None:
         raise RegraViolada(LISTA_OU_NOME, campo=campo)
     if informada is not None:
-        if achar_pessoa_informada(sessao, informada, campo) is None and not e_superusuario(autor):
-            raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA, campo=campo)
+        achar_ou_cadastrar_pessoa.achar(sessao, informada, campo)
     elif pessoa_id is not None:
-        conferir_pessoa_escolhida(sessao, pessoa_id, campo)
+        conferir_pessoa_escolhida(sessao, pessoa_id, campo, exige_email=False)
 
 
 def _faltas_dos_valores(
@@ -116,7 +113,7 @@ def _faltas_dos_valores(
         )
     )
     for campo_do_id in RESPONSAVEL_INFORMADO:
-        faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, autor, c))
+        faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
     if dados.bp_n2_id is not None:
         faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
     faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
@@ -134,7 +131,6 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
     Returns:
         As faltas na ordem do modal, uma por campo; vazia quando o envio passa.
     Raises:
-        NaoAutorizado: pessoa nova por quem não é superusuário.
         RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
             régua fora da lista.
     """
@@ -189,8 +185,7 @@ def conferir_faltas(
     """Diz o que falta para enviar o registro, sem gravar (pré-checagem, Revisão, faltas).
 
     Raises:
-        NaoAutorizado: a pessoa não registra ativo novo, ou pessoa nova por quem não é
-            superusuário.
+        NaoAutorizado: a pessoa não registra ativo novo.
         RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
             régua fora da lista.
     """

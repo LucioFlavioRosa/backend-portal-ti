@@ -50,7 +50,6 @@ def cenario():
         c.execute(text("delete from ativo where id in (:a, :b)"), dois)
         c.execute(text("delete from pessoa where nome like :m"), {"m": f"%{marca}%"})
         c.execute(text("delete from usuario where id = :u"), {"u": ids[0]})
-        c.execute(text("delete from usuario where email like :e"), {"e": f"%{marca.lower()}%"})
 
 
 def _email(nome: str) -> str:
@@ -120,11 +119,6 @@ def test_dois_salvamentos_com_o_mesmo_nome_novo_cadastram_uma_pessoa(cenario):
     usuario_id, a, b, marca = cenario
     nome = f"Pessoa Nova {marca}"
     desfecho: dict[str, object] = {}
-    # D20: a pessoa nova vem do diretório (uma conta do portal), nunca de um nome digitado.
-    with Session(bind=_engine) as s:
-        conta = apoio.usuario_com_papel(s, "comum", irrestrito=False)
-        conta.email = _email(nome)
-        s.commit()
 
     primeiro = Session(bind=_engine, expire_on_commit=False)
     _salvar(primeiro, usuario_id, a, nome)

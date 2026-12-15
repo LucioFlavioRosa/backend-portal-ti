@@ -87,12 +87,13 @@ def _corpos(sessao) -> dict[str, dict]:  # noqa: F811
             "produto": {},
         },
         "gestao-desconhecida": {**base, "modelo_gestao": "nao-existe"},
-        # Valores que o envio recusa também saem na pré-checagem (CA-310, D20).
-        "tecnico-sem-email": {
+        # D20-rev: o responsável digitado, com ou sem e-mail, passa nas duas vias; o e-mail
+        # inválido nem chega aqui (422 de formato, `test_d20_rev_email_invalido...`).
+        "tecnico-so-o-nome": {
             **_sem(base, "responsavel_tecnico_id"),
-            "responsavel_tecnico_informado": {"nome": "Fulano de Tal", "email": None},
+            "responsavel_tecnico_informado": {"nome": f"Fulano {apoio.sufixo()}", "email": None},
         },
-        "tecnico-fora-da-lista": {
+        "tecnico-digitado-com-email": {
             **_sem(base, "responsavel_tecnico_id"),
             "responsavel_tecnico_informado": {
                 "nome": "Fulano de Tal",
@@ -141,8 +142,8 @@ FALTAS_ESPERADAS = {
     "regua-incompleta": ["respostas_do_registro", "familia"],
     "sem-produto": ["produto"],
     "gestao-desconhecida": ["modelo_gestao"],
-    "tecnico-sem-email": ["responsavel_tecnico"],
-    "tecnico-fora-da-lista": ["responsavel_tecnico"],
+    "tecnico-so-o-nome": [],
+    "tecnico-digitado-com-email": [],
     "pessoa-inexistente": ["responsavel_negocio"],
     "bp-invalido": ["bp"],
     "gestao-e-produto": ["produto", "modelo_gestao"],
@@ -188,13 +189,8 @@ def test_ca310_ca302_a_pre_checagem_da_as_mesmas_faltas_do_envio_e_nao_grava(
 def _corpos_do_perfil_owner(sessao) -> dict[str, dict]:  # noqa: F811
     """Corpos que só o perfil Owner (não o superusuário) vê recusados."""
     base = apoio.corpo_do_registro(_sessao=sessao)
-    nova = {"nome": "Pessoa Nova", "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
     return {
         "owner-de-outra-pessoa": {**base, "owner_id": str(apoio.pessoa(sessao).id)},
-        "pessoa-nova": {
-            **_sem(base, "responsavel_tecnico_id"),
-            "responsavel_tecnico_informado": nova,
-        },
         "bloco-da-ficha-repetido": {
             **base,
             "respostas_da_ficha": [
@@ -205,9 +201,7 @@ def _corpos_do_perfil_owner(sessao) -> dict[str, dict]:  # noqa: F811
     }
 
 
-@pytest.mark.parametrize(
-    "caso", ["owner-de-outra-pessoa", "pessoa-nova", "bloco-da-ficha-repetido"]
-)
+@pytest.mark.parametrize("caso", ["owner-de-outra-pessoa", "bloco-da-ficha-repetido"])
 def test_ca310_o_perfil_owner_tem_a_mesma_recusa_na_pre_checagem_e_no_envio(
     cliente,  # noqa: F811
     sessao,  # noqa: F811
@@ -408,28 +402,7 @@ def test_ca308_responder_a_empresa_terceira_tira_a_marca(cliente, sessao):  # no
     assert "empresa_terceira" not in {p["chave"] for p in r.json()["pendencias"]}
 
 
-# -- Codex, FN-1: D20, CA-308, Q3 e CA-309 ------------------------------------------------
-
-
-@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
-def test_d20_nem_o_superusuario_registra_pessoa_por_nome_e_email_fora_da_lista(
-    cliente,  # noqa: F811
-    sessao,  # noqa: F811
-    campo,
-):
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    digitada = {"nome": "Fulano de Tal", "email": f"fulano.{apoio.sufixo()}@exemplo.invalid"}
-    corpo = {
-        **_sem(apoio.corpo_do_registro(), f"{campo}_id"),
-        f"{campo}_informado": digitada,
-        "responsavel_negocio_nao_se_aplica": campo != "responsavel_negocio",
-    }
-    for rota in ("/api/registro/faltas", "/api/ativos"):
-        r = cliente.post(rota, json=corpo, headers=csrf)
-        erro = r.json()["faltas"][0] if rota.endswith("faltas") else r.json()
-        assert erro["campo"] == campo, r.text
-        assert "não é de ninguém do cadastro" in erro["detalhe"]
-    assert r.status_code == 422
+# -- Codex, FN-1: CA-308, Q3 e CA-309 -----------------------------------------------------
 
 
 def test_ca308_tipo_declarado_em_nao_sei_e_pendencia_e_bloqueia_o_selo(cliente, sessao):  # noqa: F811

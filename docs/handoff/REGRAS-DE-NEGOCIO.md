@@ -71,9 +71,9 @@ não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 | Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre ou marque Não sei." |
 | N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre ou marque Não sei." |
 | Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106). Não aceita "Não sei" (D6) | "Escolha o Owner do ativo." |
-| Responsável técnico | sempre (D14, FN-1: substitui a regra da AL-2, em que era opcional); uma pessoa da lista ou do diretório, com e-mail | "Escolha o responsável técnico ou marque Não sei." |
+| Responsável técnico | sempre (D14, FN-1: substitui a regra da AL-2, em que era opcional); uma pessoa da lista, ou digitada pelo nome com e-mail opcional (D20-rev, 15/12/2026): a digitada entra no cadastro de pessoas, reaproveitando quem tem o mesmo e-mail ou, sem e-mail, o mesmo nome sem e-mail | "Escolha o responsável técnico ou marque Não sei." |
 | BP de negócio | um N2 do grupo dos Business Partners, "não se aplica" ou "Não sei": os três se excluem | "Escolha o BP de negócio, marque que não se aplica ou marque Não sei." |
-| Responsável de negócio | uma pessoa, "não se aplica" ou "Não sei": os três se excluem | "Escolha o responsável de negócio, marque que não se aplica ou marque Não sei." |
+| Responsável de negócio | uma pessoa (da lista ou digitada, como o técnico: D20-rev), "não se aplica" ou "Não sei": os três se excluem | "Escolha o responsável de negócio, marque que não se aplica ou marque Não sei." |
 | Criticidade e tolerância à parada | sempre (FN-1). Com "Não sei" na criticidade, a proposta da triagem não ocupa o lugar | "Escolha a criticidade ou marque Não sei." / "Escolha a tolerância à parada ou marque Não sei." |
 | Funções de negócio | fora do componente técnico | "Escolha ao menos uma função de negócio no Mapa de Capabilities ou marque Não sei." |
 | Modelo de gestão | fora do componente técnico. `modelo_gestao = "ns"` é o "Não sei": o ativo nasce na fila de classificação, sem gestão (D16) | "Escolha o modelo de gestão ou marque Não sei." |
@@ -89,7 +89,7 @@ dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu
 Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
 (pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
 vierem no corpo (a P94 perdeu o objeto). Toda recusa de pessoa diz o campo
-(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o 403 de pessoa nova (C.2). O link de acesso continua opcional. O tipo
+(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. O tipo
 declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
 não mudam a classificação nem o Catálogo.
 
