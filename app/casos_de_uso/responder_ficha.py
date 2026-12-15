@@ -83,6 +83,12 @@ def responder(
 PERGUNTA_DO_SUPORTE = "o2"
 
 
+def _tirar_nao_sei_da_empresa(a: Ativo, pergunta_id: str, complemento: str | None) -> None:
+    """Tira o "Não sei" da empresa terceira quando o complemento da o2 a informa (suporte)."""
+    if pergunta_id == PERGUNTA_DO_SUPORTE and (complemento or "").strip():
+        tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
+
+
 def gravar_resposta(
     sessao: Session, a: Ativo, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> None:
@@ -147,9 +153,7 @@ def gravar_resposta(
                 versao=1,
             )
         )
-    if pergunta_id == PERGUNTA_DO_SUPORTE and (complemento or "").strip():
-        # A empresa terceira vive no complemento da o2: com ela, a marca "Não sei" sai.
-        tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
+    _tirar_nao_sei_da_empresa(a, pergunta_id, complemento)
     sessao.flush()
     ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
 

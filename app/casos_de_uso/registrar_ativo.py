@@ -63,7 +63,12 @@ from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
-from app.dominio.nao_sei import CAMPOS_COM_NAO_SEI, GESTAO_NAO_SEI, gestao_respondida
+from app.dominio.nao_sei import (
+    GESTAO_NAO_SEI,
+    exige_funcao,
+    gestao_respondida,
+    na_ordem_da_lista,
+)
 from app.dominio.nome_do_ativo import (
     conferir_identificacao,
     exigir_tamanho_da_identificacao,
@@ -346,6 +351,24 @@ def _codigo_livre(sessao: Session, nome: str) -> str:
     return f"{base}-{numero}"
 
 
+def _onde_roda_sem_resposta(
+    sessao: Session,
+    r: RespostasDoRegistro,
+    natureza: str | None,
+    gestao: str | None,
+    pai: Ativo | None,
+    *,
+    nao_sei: bool,
+) -> list[str]:
+    """Dá onde roda o ativo que não respondeu: a proposta, ou "a confirmar" (hospedagem, Não sei).
+
+    Quem disse "Não sei" fica sem resposta: a proposta não ocupa o lugar dela.
+    """
+    if nao_sei:
+        return ["confirmar"]
+    return _hospedagens_iniciais(sessao, r, natureza, gestao, pai)
+
+
 def _hospedagens_iniciais(
     sessao: Session,
     r: RespostasDoRegistro,
@@ -396,6 +419,8 @@ class ClassificacaoCalculada:
     parte_de_id: UUID | None
     #: Nulo só com a gestão em "Não sei" no registro: o ativo nasce na fila (D16).
     gestao: str | None
+    #: O nome da gestão para o histórico; "gestão a definir" com a gestão em "Não sei".
+    rotulo_da_gestao: str
     produto_digital: bool
     profundidade: str
     camada: str
@@ -403,6 +428,24 @@ class ClassificacaoCalculada:
 
 #: O campo da régua de classificação nas recusas que apontam o campo (C.2).
 CAMPO_DA_REGUA = "respostas_do_registro"
+
+
+def _gestao_escolhida(
+    sessao: Session, codigo: str | None, *, aceita_nao_sei: bool
+) -> ModeloGestao | None:
+    """Acha o modelo de gestão escolhido, ou aceita o "Não sei" do registro (gestão, fila).
+
+    Returns:
+        O modelo de gestão; nulo só com o "Não sei" aceito.
+    Raises:
+        RegraViolada: gestão sem resposta ou fora da lista, com o campo `modelo_gestao`.
+    """
+    gestao = sessao.get(ModeloGestao, codigo) if codigo else None
+    if gestao is not None or (aceita_nao_sei and codigo == GESTAO_NAO_SEI):
+        return gestao
+    # Só o registro oferece o "Não sei"; a fila e a reclassificação pedem a gestão.
+    frase = FALTA_GESTAO if aceita_nao_sei else "Escolha o modelo de gestão."
+    raise RegraViolada(frase, campo="modelo_gestao")
 
 
 def calcular_classificacao(
@@ -436,13 +479,9 @@ def calcular_classificacao(
     if c.falta:
         raise RegraViolada(c.falta, campo=CAMPO_DA_REGUA)
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
-    codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
-    gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
-    em_nao_sei = aceita_gestao_nao_sei and codigo_da_gestao == GESTAO_NAO_SEI
-    if gestao is None and not em_nao_sei:
-        # Só o registro oferece o "Não sei"; a fila e a reclassificação pedem a gestão.
-        frase = FALTA_GESTAO if aceita_gestao_nao_sei else "Escolha o modelo de gestão."
-        raise RegraViolada(frase, campo="modelo_gestao")
+    gestao = _gestao_escolhida(
+        sessao, gestao_fixa(c.natureza) or modelo_gestao, aceita_nao_sei=aceita_gestao_nao_sei
+    )
     if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
         raise RegraViolada("Responda se ele é gerido como produto digital.", campo="produto")
     profundidade = profundidade_da_triagem(triagem)
@@ -460,6 +499,7 @@ def calcular_classificacao(
         subtipo=c.subtipo,
         parte_de_id=UUID(c.parte_de) if c.parte_de else None,
         gestao=gestao.codigo if gestao else None,
+        rotulo_da_gestao=gestao.rotulo if gestao else "gestão a definir",
         produto_digital=e_produto_digital(c.natureza, produto),
         profundidade=profundidade,
         camada=camada,
@@ -694,9 +734,7 @@ def registrar[T](
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
     nao_sei = set(dados.campos_nao_sei)
-    conferir_funcoes(
-        sessao, funcoes, exige_uma=c.natureza != "componente" and "funcoes" not in nao_sei
-    )
+    conferir_funcoes(sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei))
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
@@ -710,7 +748,6 @@ def registrar[T](
             "Se estiver errado, corrija na ficha da plataforma."
         )
     quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, c.natureza)
-    gestao = sessao.get(ModeloGestao, calc.gestao) if calc.gestao else None
     profundidade = calc.profundidade
     marcar_autor_na_sessao(sessao, autor.id)
     ativo = Ativo(
@@ -733,27 +770,24 @@ def registrar[T](
         produto_digital=calc.produto_digital,
         respostas_do_registro=calc.respostas,
         # A gestão em "Não sei" fica sem código: o ativo nasce na fila (D16).
-        modelo_gestao=gestao.codigo if gestao else None,
-        gestao_confirmada=gestao is not None,
+        modelo_gestao=calc.gestao,
+        gestao_confirmada=calc.gestao is not None,
         profundidade=profundidade,
         classificacao_origem="registro",
         # Quem registra e escolhe as caixas do mapa está declarando: nascem confirmadas.
         funcoes_confirmadas=bool(funcoes),
         hospedagem_confirmada=bool(hospedagens),
-        campos_nao_sei=[x for x in CAMPOS_COM_NAO_SEI if x in nao_sei],
+        campos_nao_sei=na_ordem_da_lista(nao_sei),
         versao=1,
         criado_por=autor.id,
     )
     _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
-    # Quem disse "Não sei" em onde roda fica sem resposta: a proposta não ocupa o lugar.
-    sem_proposta = ["confirmar"] if "onde_roda" in nao_sei else None
     onde_roda = (
         sorted(hospedagens)
         or _hospedagens_de(sessao, plataforma)
-        or sem_proposta
-        or _hospedagens_iniciais(
-            sessao, respostas, c.natureza, gestao.codigo if gestao else None, pai
+        or _onde_roda_sem_resposta(
+            sessao, respostas, c.natureza, calc.gestao, pai, nao_sei="onde_roda" in nao_sei
         )
     )
     if plataforma is not None:
@@ -780,6 +814,6 @@ def registrar[T](
             vigente=True,
         )
     )
-    _anotar_registro(sessao, ativo, autor, calc, gestao.rotulo if gestao else "gestão a definir")
+    _anotar_registro(sessao, ativo, autor, calc, calc.rotulo_da_gestao)
     sessao.flush()
     return depois(sessao, ativo, autor)

@@ -42,6 +42,7 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.limites_de_entrada import CMDB_MAXIMO, DESCRICAO_MAXIMA, exigir_ate
 from app.dominio.links import e_link_http, link_com_credenciais
+from app.dominio.nao_sei import codigo_do_campo, exige_funcao
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.esquemas.ativos import (
@@ -97,22 +98,6 @@ CAMPO_DA_PESSOA = {
     "responsavel_negocio_id": "responsavel_negocio",
     "owner_id": "owner",
 }
-#: O código do "Não sei" que cada campo da paisagem responde: com valor, a marca sai.
-NAO_SEI_DO_CAMPO = {
-    "familia": "familia",
-    "natureza_declarada": "natureza_declarada",
-    "torre_id": "torre",
-    "lider_da_torre_id": "lider_da_torre",
-    "n2_id": "n2",
-    "responsavel_tecnico_id": "responsavel_tecnico",
-    "bp_n2_id": "bp",
-    "bp_nao_se_aplica": "bp",
-    "responsavel_negocio_id": "responsavel_negocio",
-    "responsavel_negocio_nao_se_aplica": "responsavel_negocio",
-    "criticidade": "criticidade",
-    "tolerancia": "tolerancia",
-    "acesso_canal": "acesso_canal",
-}
 #: Texto livre do registro (protótipo HTML): vazio grava nulo.
 TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
 CAMPOS_DE_CLASSIFICACAO = frozenset(
@@ -137,6 +122,13 @@ MOTIVO_DA_QUEBRA = {
     "bp_nao_se_aplica": "BP de negócio alterado",
     "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
 }
+
+
+def _nao_sei_respondidos(a: Ativo, enviados: set[str]) -> list[str]:
+    """Lista os códigos "Não sei" dos campos enviados que ficaram com valor (marca, resposta)."""
+    return [
+        codigo for campo in enviados if (codigo := codigo_do_campo(campo)) and getattr(a, campo)
+    ]
 
 
 def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: str) -> None:  # noqa: ANN001
@@ -261,9 +253,7 @@ def editar_paisagem[T](
         a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
     _aplicar_responsabilidade(sessao, a, dados, enviados)
     _aplicar_dados_do_registro(a, dados, enviados)
-    tirar_nao_sei_dos_respondidos(
-        a, [NAO_SEI_DO_CAMPO[c] for c in enviados if c in NAO_SEI_DO_CAMPO and getattr(a, c)]
-    )
+    tirar_nao_sei_dos_respondidos(a, _nao_sei_respondidos(a, enviados))
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -414,7 +404,7 @@ def _conferir_dados_do_registro(
             try:
                 conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
             except RegraViolada as erro:
-                raise RegraViolada(str(erro), campo=NAO_SEI_DO_CAMPO[marca]) from erro
+                raise RegraViolada(str(erro), campo=codigo_do_campo(marca)) from erro
 
 
 #: A escolha e a marca "não se aplica" que a exclui. Enviar uma limpa a outra; as duas juntas,
@@ -464,10 +454,8 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
-    # A lista vazia passa quando a pessoa já respondeu "Não sei" nas funções.
-    nao_sei = "funcoes" in (a.campos_nao_sei or ())
     edicao_de_ativo.conferir_funcoes(
-        sessao, desejadas, exige_uma=a.natureza != "componente" and not nao_sei
+        sessao, desejadas, exige_uma=exige_funcao(a.natureza, a.campos_nao_sei or ())
     )
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:

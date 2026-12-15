@@ -66,6 +66,33 @@ GESTAO_NAO_SEI = "ns"
 CAMPO_DAS_MARCAS = "campos_nao_sei"
 
 
+def codigo_do_campo(campo_da_api: str) -> str | None:
+    """Dá o código do "Não sei" que um campo da API responde (marca, paisagem, resposta).
+
+    O código é o nome do campo sem `_id`, sem `_nao_se_aplica` e sem o `_n2` do BP:
+    `torre_id` responde `torre`, `bp_nao_se_aplica` responde `bp`.
+
+    Returns:
+        O código da lista fechada, ou nulo quando o campo não tem "Não sei".
+    """
+    codigo = campo_da_api.removesuffix("_id").removesuffix("_nao_se_aplica").removesuffix("_n2")
+    return codigo if codigo in CAMPOS_COM_NAO_SEI else None
+
+
+def na_ordem_da_lista(marcas: Iterable[str]) -> list[str]:
+    """Põe as marcas "Não sei" na ordem da lista fechada (gravação, ordem do modal)."""
+    pedidas = set(marcas)
+    return [codigo for codigo in CAMPOS_COM_NAO_SEI if codigo in pedidas]
+
+
+def exige_funcao(natureza: str | None, marcas: Iterable[str]) -> bool:
+    """Diz se o ativo precisa de ao menos uma função de negócio (funções, capability, obrigatória).
+
+    O componente técnico não tem funções, e o "Não sei" nas funções aceita a lista vazia.
+    """
+    return natureza != "componente" and "funcoes" not in set(marcas)
+
+
 def conferir_marcas(marcas: Iterable[str], respondidos: Mapping[str, bool]) -> None:
     """Confere as marcas "Não sei" do pedido (lista fechada, repetição, valor junto).
 
