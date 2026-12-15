@@ -30,6 +30,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     para_editar,
     quebrar_selo,
     quebrar_selo_dos_dependentes,
+    tirar_nao_sei_dos_respondidos,
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
@@ -41,8 +42,10 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
 from app.dominio.limites_de_entrada import CMDB_MAXIMO, DESCRICAO_MAXIMA, exigir_ate
 from app.dominio.links import e_link_http, link_com_credenciais
+from app.dominio.nao_sei import codigo_do_campo, exige_funcao
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
+from app.dominio.tabela_de_rotulos import rotulos_por_codigo
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -57,13 +60,10 @@ RESPONSAVEL_SEM_EMAIL = (
     "Quem dá suporte"
     " ou no fornecedor."
 )
-SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
-    "Esta pessoa ainda não está cadastrada, e só um superusuário cadastra pessoa nova. "
-    "Escolha uma pessoa da lista ou peça o cadastro a um superusuário."
-)
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
+LISTA_OU_NOME = "Informe o responsável pela lista ou pelo nome, não pelos dois."
 SO_O_SUPERUSUARIO_TROCA_O_OWNER = (
     "Só um superusuário troca o Owner do ativo. Peça a um superusuário."
 )
@@ -84,36 +84,52 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "bp_nao_se_aplica",
     "responsavel_negocio_nao_se_aplica",
 )
-#: O responsável também pode vir por nome; o caso de uso o troca pelo id. O Owner, não: vem
-#: só da lista de Owners.
+#: O responsável técnico e o de negócio também podem vir digitados (nome, e-mail opcional), por
+#: qualquer perfil que edite: o caso de uso acha ou cadastra a pessoa e grava o id (D20-rev).
+#: O Owner, o líder, o N2 e o BP não: vêm só da lista.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
+}
+#: O campo que a recusa de pessoa aponta: o nome da API sem o `_id` (C.2).
+CAMPO_DA_PESSOA = {
+    "responsavel_tecnico_id": "responsavel_tecnico",
+    "responsavel_negocio_id": "responsavel_negocio",
+    "owner_id": "owner",
 }
 #: Texto livre do registro (protótipo HTML): vazio grava nulo.
 TEXTOS_DO_REGISTRO = ("familia", "acesso_outro_canal", "tecnologias_texto")
 CAMPOS_DE_CLASSIFICACAO = frozenset(
     {"natureza", "modelo_gestao", "profundidade", "pai_id", "triagem", "camada_arquitetura"}
 )
-MOTIVO_DA_QUEBRA = {
-    "descricao": "O que faz alterado",
-    "situacao": "Situação alterada",
-    "cmdb_codigo": "Código na CMDB alterado",
-    "acesso_suporte_url": "Como pedir acesso ou suporte alterado",
-    "criticidade": "Criticidade alterada",
-    "tolerancia": "Tolerância à parada alterada",
-    "torre_id": "Torre alterada",
-    "n2_id": "N2 da torre alterado",
-    "responsavel_tecnico_id": "Responsável técnico alterado",
-    "responsavel_negocio_id": "Responsável de negócio alterado",
-    "familia": "Família do produto alterada",
-    "lider_da_torre_id": "Líder da torre alterado",
-    "owner_id": "Owner alterado",
-    "bp_n2_id": "BP de negócio alterado",
-    "acesso_canal": "Como pedir acesso alterado",
-    "bp_nao_se_aplica": "BP de negócio alterado",
-    "responsavel_negocio_nao_se_aplica": "Responsável de negócio alterado",
-}
+MOTIVO_DA_QUEBRA = rotulos_por_codigo(
+    """
+descricao | O que faz alterado
+situacao | Situação alterada
+cmdb_codigo | Código na CMDB alterado
+acesso_suporte_url | Como pedir acesso ou suporte alterado
+criticidade | Criticidade alterada
+tolerancia | Tolerância à parada alterada
+torre_id | Torre alterada
+n2_id | N2 da torre alterado
+responsavel_tecnico_id | Responsável técnico alterado
+responsavel_negocio_id | Responsável de negócio alterado
+familia | Família do produto alterada
+lider_da_torre_id | Líder da torre alterado
+owner_id | Owner alterado
+bp_n2_id | BP de negócio alterado
+acesso_canal | Como pedir acesso alterado
+bp_nao_se_aplica | BP de negócio alterado
+responsavel_negocio_nao_se_aplica | Responsável de negócio alterado
+    """
+)
+
+
+def _nao_sei_respondidos(a: Ativo, enviados: set[str]) -> list[str]:
+    """Lista os códigos "Não sei" dos campos enviados que ficaram com valor (marca, resposta)."""
+    return [
+        codigo for campo in enviados if (codigo := codigo_do_campo(campo)) and getattr(a, campo)
+    ]
 
 
 def _exigir_no_dicionario(sessao: Session, tabela, codigo: str | None, frase: str) -> None:  # noqa: ANN001
@@ -176,7 +192,7 @@ def editar_paisagem[T](
     Raises:
         Conflito: versão desatualizada.
         NaoAutorizado: sem permissão de editar a ficha, troca do Owner por quem não é
-            superusuário, ou pessoa nova como responsável por quem não é superusuário.
+            superusuário.
         RegraViolada: campo desconhecido, valor fora do dicionário, Owner fora da lista ou
             informado por nome.
     """
@@ -196,9 +212,6 @@ def editar_paisagem[T](
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
     enviados |= informados
-    if a_cadastrar and not e_superusuario(autor):
-        # O owner escolhe quem já existe; criar a pessoa (organização, global) não é dele.
-        raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA)
     if a_cadastrar:
         # A mesma pessoa nos dois campos é um cadastro só.
         por_chave: dict[str, UUID] = {}
@@ -218,24 +231,27 @@ def editar_paisagem[T](
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
 
-    if "descricao" in enviados:
-        a.descricao = (dados.descricao or "").strip()
-    for campo in ("situacao", "cmdb_codigo"):
-        if campo in enviados:
-            setattr(a, campo, getattr(dados, campo))
-    if "acesso_suporte_url" in enviados:
-        a.acesso_suporte_url = (dados.acesso_suporte_url or "").strip() or None
-    # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
-    if "criticidade" in enviados and (
-        dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
-    ):
-        a.criticidade = dados.criticidade
-        a.criticidade_origem = "Plataforma" if dados.criticidade else None
-    if "tolerancia" in enviados and dados.tolerancia != a.tolerancia:
-        a.tolerancia = dados.tolerancia
-        a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
-    _aplicar_responsabilidade(sessao, a, dados, enviados)
-    _aplicar_dados_do_registro(a, dados, enviados)
+    # Sem autoflush: o banco recusa valor e marca juntos, e a marca só sai depois de o valor entrar.
+    with sessao.no_autoflush:
+        if "descricao" in enviados:
+            a.descricao = (dados.descricao or "").strip()
+        for campo in ("situacao", "cmdb_codigo"):
+            if campo in enviados:
+                setattr(a, campo, getattr(dados, campo))
+        if "acesso_suporte_url" in enviados:
+            a.acesso_suporte_url = (dados.acesso_suporte_url or "").strip() or None
+        # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
+        if "criticidade" in enviados and (
+            dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
+        ):
+            a.criticidade = dados.criticidade
+            a.criticidade_origem = "Plataforma" if dados.criticidade else None
+        if "tolerancia" in enviados and dados.tolerancia != a.tolerancia:
+            a.tolerancia = dados.tolerancia
+            a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
+        _aplicar_responsabilidade(sessao, a, dados, enviados)
+        _aplicar_dados_do_registro(a, dados, enviados)
+        tirar_nao_sei_dos_respondidos(a, _nao_sei_respondidos(a, enviados))
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -253,6 +269,45 @@ def editar_paisagem[T](
     return depois(sessao, a, autor)
 
 
+def conferir_pessoa_escolhida(
+    sessao: Session,
+    pessoa_id: UUID,
+    campo: str,
+    *,
+    atual: UUID | None = None,
+    exige_email: bool = True,
+) -> None:
+    """Confere a pessoa escolhida da lista: cadastrada e, quando o campo pede, com e-mail.
+
+    Args:
+        campo: o campo da API, para a recusa apontar.
+        atual: quem já está no campo; reenviado igual, passa mesmo sem e-mail.
+        exige_email: o Owner precisa de e-mail; o responsável técnico e o de negócio não
+            (a pessoa digitada só pelo nome entra no cadastro sem e-mail).
+    Raises:
+        RegraViolada: pessoa que não existe, ou sem e-mail onde ele é exigido.
+    """
+    escolhida = sessao.get(Pessoa, pessoa_id)
+    if escolhida is None:
+        raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
+    if exige_email and not escolhida.email and pessoa_id != atual:
+        raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
+
+
+def conferir_bp(sessao: Session, bp_n2_id: str) -> None:
+    """Confere o BP de negócio: um N2 do grupo dos Business Partners (BP, parceiro, negócio).
+
+    Raises:
+        RegraViolada: N2 que não existe ou fora do grupo dos Business Partners.
+    """
+    bp = sessao.get(N2, bp_n2_id)
+    grupo = sessao.get(Torre, bp.torre_id) if bp else None
+    if grupo is None or not grupo.business_partners:
+        raise RegraViolada(
+            "Escolha o BP de negócio entre os Business Partners cadastrados.", campo="bp"
+        )
+
+
 def _responsaveis_informados(
     sessao: Session, dados: PaisagemEdicao
 ) -> tuple[PaisagemEdicao, dict[str, PessoaNova]]:
@@ -264,13 +319,10 @@ def _responsaveis_informados(
         informada = getattr(dados, campo_informado)
         if campo_informado not in dados.model_fields_set or informada is None:
             continue
+        campo = CAMPO_DA_PESSOA[campo_do_id]
         if campo_do_id in dados.model_fields_set:
-            raise RegraViolada("Informe o responsável pela lista ou pelo nome, não pelos dois.")
-        # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
-        # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
-        if not (informada.email or "").strip():
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
-        pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
+            raise RegraViolada(LISTA_OU_NOME, campo=campo)
+        pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada, campo)
         if pessoa_id is None:
             a_cadastrar[campo_do_id] = informada
         else:
@@ -325,11 +377,13 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         pessoa_id = getattr(dados, campo)
         if pessoa_id is None or campo not in enviados:
             continue
-        escolhida = sessao.get(Pessoa, pessoa_id)
-        if escolhida is None:
-            raise RegraViolada("Escolha uma pessoa cadastrada.")
-        if not escolhida.email and pessoa_id != getattr(a, campo):
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL)
+        conferir_pessoa_escolhida(
+            sessao,
+            pessoa_id,
+            CAMPO_DA_PESSOA[campo],
+            atual=getattr(a, campo),
+            exige_email=campo == "owner_id",
+        )
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
@@ -372,13 +426,13 @@ def _conferir_dados_do_registro(
         if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
-        bp = sessao.get(N2, dados.bp_n2_id)
-        grupo = sessao.get(Torre, bp.torre_id) if bp else None
-        if grupo is None or not grupo.business_partners:
-            raise RegraViolada("Escolha o BP de negócio entre os Business Partners cadastrados.")
+        conferir_bp(sessao, dados.bp_n2_id)
     for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
         if escolha in enviados and marca in enviados:
-            conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+            try:
+                conferir_nao_se_aplica(getattr(dados, escolha), getattr(dados, marca), frase)
+            except RegraViolada as erro:
+                raise RegraViolada(str(erro), campo=codigo_do_campo(marca)) from erro
 
 
 #: A escolha e a marca "não se aplica" que a exclui. Enviar uma limpa a outra; as duas juntas,
@@ -428,11 +482,15 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
 def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
     a = para_editar(sessao, id, autor, dados.versao)
     desejadas = set(dados.funcoes)
-    edicao_de_ativo.conferir_funcoes(sessao, desejadas, exige_uma=a.natureza != "componente")
+    edicao_de_ativo.conferir_funcoes(
+        sessao, desejadas, exige_uma=exige_funcao(a.natureza, a.campos_nao_sei or ())
+    )
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Funções de negócio alteradas"], autor.id)
     _trocar_filhos(sessao, AtivoFuncao, AtivoFuncao.funcao_id, a, desejadas)
+    if desejadas:
+        tirar_nao_sei_dos_respondidos(a, ["funcoes"])
     # Sem a caixa "Confirmo as funções" (§6.1 do refinamento): quem salva confirma.
     a.funcoes_confirmadas = True
     carimbar(a)
@@ -463,6 +521,8 @@ def editar_hospedagem(
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
     # Sem a caixa "Confirmo onde ele roda" (§6.1 do refinamento): quem salva confirma.
     a.hospedagem_confirmada = desejadas != {"confirmar"}
+    if a.hospedagem_confirmada:
+        tirar_nao_sei_dos_respondidos(a, ["onde_roda"])
     # Salvar onde roda é confirmar ou corrigir a sugestão da varredura: ela deixa de ser sugestão.
     a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)

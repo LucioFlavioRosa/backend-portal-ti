@@ -1,0 +1,198 @@
+"""A pré-checagem do registro: o que falta para enviar, pela mesma regra do envio, sem gravar."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from uuid import UUID, uuid4
+
+from sqlalchemy import exists, select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_organizacao import N2, LiderDaTorre
+from app.casos_de_uso import achar_ou_cadastrar_pessoa
+from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
+from app.casos_de_uso.editar_paisagem import (
+    CAMPO_DA_PESSOA,
+    LISTA_OU_NOME,
+    RESPONSAVEL_INFORMADO,
+    conferir_bp,
+    conferir_pessoa_escolhida,
+)
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
+from app.casos_de_uso.registrar_ativo import (
+    classificacao_prevista,
+    conferir_onde_roda_do_registro,
+    conferir_owner_de_quem_registra,
+    exigir_pode_registrar,
+    faltas_da_classificacao,
+    herda_onde_roda,
+    marcas_do_corpo,
+    suporte_do_corpo,
+)
+from app.dominio.classificacao import gestao_fixa
+from app.dominio.dados_do_registro import (
+    RegistroParaConferir,
+    faltas_do_registro,
+    na_ordem_do_modal,
+)
+from app.dominio.erros import Falta, RegraViolada
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.politica import e_superusuario
+from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
+from app.esquemas.ativos import FaltaSaida, FaltasDoRegistro, RegistroDeAtivo
+
+
+def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
+    return sessao.scalar(select(exists().where(condicao))) or False
+
+
+def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
+    """Confere os blocos da ficha do registro antes de gravar (respostas, integrações, ligações).
+
+    Args:
+        ativo_id: o id que o ativo novo vai receber; as pontas das ligações apontam para ele.
+        dados: o corpo do registro; só `respostas_da_ficha`, `ligacoes` e `sem_dados` contam.
+    Returns:
+        As pontas de cada ligação, na ordem do corpo.
+    Raises:
+        RegraViolada: pergunta repetida ou fora do registro, integrações demais, "não troca
+            dados" com integração, ou ligação com ativo do inventário sem sentido.
+    """
+    conferir_corpo(
+        perguntas=[r.pergunta_id for r in dados.respostas_da_ficha],
+        total_de_ligacoes=len(dados.ligacoes),
+        sem_dados=dados.sem_dados,
+    )
+    return [
+        pontas_da_ligacao(
+            ativo_id,
+            sentido=x.sentido,
+            destino_id=x.destino_id,
+            destino_externo=x.destino_externo,
+        )
+        for x in dados.ligacoes
+    ]
+
+
+def _falta_de(conferir: Callable[[], object]) -> list[Falta]:
+    """Roda uma conferência e devolve a recusa dela como falta (coletar, sem parar)."""
+    try:
+        conferir()
+    except RegraViolada as erro:
+        return [Falta(campo=erro.campo, detalhe=str(erro))]
+    return []
+
+
+def _conferir_responsavel(sessao: Session, dados: RegistroDeAtivo, campo_do_id: str) -> None:
+    """Confere o responsável do corpo como a paisagem confere, sem cadastrar ninguém.
+
+    A pessoa digitada (nome, e-mail opcional) passa: o envio a acha ou cadastra.
+
+    Raises:
+        RegraViolada: id e nome juntos, pessoa que não existe, ou nome repetido sem e-mail.
+    """
+    campo = CAMPO_DA_PESSOA[campo_do_id]
+    pessoa_id = getattr(dados, campo_do_id)
+    informada = getattr(dados, RESPONSAVEL_INFORMADO[campo_do_id])
+    if pessoa_id is not None and informada is not None:
+        raise RegraViolada(LISTA_OU_NOME, campo=campo)
+    if informada is not None:
+        achar_ou_cadastrar_pessoa.achar(sessao, informada, campo)
+    elif pessoa_id is not None:
+        conferir_pessoa_escolhida(sessao, pessoa_id, campo, exige_email=False)
+
+
+def _faltas_dos_valores(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> list[Falta]:
+    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner)."""
+    faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
+    faltas += _falta_de(
+        lambda: exigir_owner_escolhido(
+            sessao, dados.owner_id, dados.owner_informado, nulo_vale=True
+        )
+    )
+    for campo_do_id in RESPONSAVEL_INFORMADO:
+        faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
+    if dados.bp_n2_id is not None:
+        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
+    faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
+    faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
+    return faltas
+
+
+def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> list[Falta]:
+    """Lista todas as faltas do corpo do registro, sem gravar (faltas, obrigatórios, Revisão).
+
+    O envio (`registrar_completo`) e a pré-checagem chamam esta função antes de qualquer
+    escrita: as duas dão as mesmas faltas para o mesmo corpo. Quem tem o perfil Owner é o
+    Owner do ativo novo, e por isso o Owner nunca falta para ele.
+
+    Returns:
+        As faltas na ordem do modal, uma por campo; vazia quando o envio passa.
+    Raises:
+        RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
+            régua fora da lista.
+    """
+    conferir_blocos_da_ficha(uuid4(), dados)
+    c, _r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
+    suporte = suporte_do_corpo(dados)
+    torre = dados.torre_id
+    do_modal = faltas_do_registro(
+        RegistroParaConferir(
+            familia=dados.familia,
+            natureza_declarada=dados.natureza_declarada,
+            fornecedor=dados.respostas_do_registro.get("fornecedor"),
+            torre_id=torre,
+            lider_da_torre_id=dados.lider_da_torre_id,
+            torre_tem_lider=_existe(sessao, (LiderDaTorre.torre_id == torre) & LiderDaTorre.ativo),
+            n2_id=dados.n2_id,
+            torre_tem_n2=_existe(sessao, N2.torre_id == torre),
+            owner=bool(dados.owner_id or dados.owner_informado or not e_superusuario(autor)),
+            tecnico=bool(dados.responsavel_tecnico_id or dados.responsavel_tecnico_informado),
+            bp_n2_id=dados.bp_n2_id,
+            bp_nao_se_aplica=dados.bp_nao_se_aplica,
+            negocio=bool(dados.responsavel_negocio_id or dados.responsavel_negocio_informado),
+            negocio_nao_se_aplica=dados.responsavel_negocio_nao_se_aplica,
+            criticidade=dados.criticidade,
+            tolerancia=dados.tolerancia,
+            funcoes=bool(dados.funcoes),
+            pede_funcoes=c.natureza != "componente",
+            gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
+            acesso_canal=dados.acesso_canal,
+            onde_roda=bool(dados.hospedagens) or herda_onde_roda(dados),
+            suporte=None if suporte is None or suporte.nao_sei else suporte.valor,
+            empresa_terceira=suporte.complemento if suporte else None,
+            nao_sei=nao_sei,
+        )
+    )
+    da_classificacao = faltas_da_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        aceita_gestao_nao_sei=True,
+    )
+    return na_ordem_do_modal(
+        [*da_classificacao, *do_modal, *_faltas_dos_valores(sessao, dados, autor)]
+    )
+
+
+def conferir_faltas(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> FaltasDoRegistro:
+    """Diz o que falta para enviar o registro, sem gravar (pré-checagem, Revisão, faltas).
+
+    Raises:
+        NaoAutorizado: a pessoa não registra ativo novo.
+        RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
+            régua fora da lista.
+    """
+    exigir_pode_registrar(autor)
+    return FaltasDoRegistro(
+        faltas=[
+            FaltaSaida(campo=f.campo, detalhe=f.detalhe)
+            for f in faltas_do_corpo(sessao, dados, autor)
+        ]
+    )

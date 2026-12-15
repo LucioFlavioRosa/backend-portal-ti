@@ -151,7 +151,8 @@ def test_nao_sei_fica_como_a_confirmar_nas_pendencias(cliente, sessao):  # noqa:
     assert r.status_code == 200, r.text
     d = r.json()
     textos = {p["chave"]: p["texto"] for p in d["pendencias"]}
-    assert textos[pedida["chave"]] == f"A confirmar: {pedida['texto']}"
+    # FN-1 (CA-308): a pendência do "Não sei" diz "Não sei:", não "A confirmar:".
+    assert textos[pedida["chave"]] == f"Não sei: {pedida['texto']}"
     assert d["completude"] == f["completude"], "Não sei vale zero"
 
 

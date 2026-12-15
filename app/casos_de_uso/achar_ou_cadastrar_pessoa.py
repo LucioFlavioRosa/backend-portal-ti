@@ -31,11 +31,19 @@ def chave(informada: PessoaNova) -> str:
     return "pessoa-nome:" + " ".join(palavras(informada.nome))
 
 
-def achar(sessao: Session, informada: PessoaNova) -> UUID | None:
-    """Pelo e-mail, quando veio; senão pelo nome, sem acento nem caixa.
+def achar(sessao: Session, informada: PessoaNova, campo: str | None = None) -> UUID | None:
+    """Acha a pessoa digitada (responsável, cadastro de pessoas, e-mail, nome).
 
-    Dois cadastros com o mesmo nome não dizem qual é: quem preenche escolhe na lista,
-    onde o e-mail os separa.
+    Pelo e-mail, quando veio, sem diferenciar caixa. Sem e-mail, só entre as pessoas sem
+    e-mail, pelo nome sem acento nem caixa: quem tem e-mail é outra pessoa, de mesmo nome.
+
+    Dois cadastros sem e-mail com o mesmo nome não dizem qual é: quem preenche escolhe na
+    lista, ou digita o e-mail.
+
+    Args:
+        campo: o campo da API que a recusa de nome repetido aponta.
+    Raises:
+        RegraViolada: mais de uma pessoa sem e-mail com o mesmo nome.
 
     A trava pela chave vale até o fim da transação: dois salvamentos com a mesma pessoa
     nova não a acham ao mesmo tempo, e o segundo usa a que o primeiro cadastrou. Ela vem
@@ -45,11 +53,15 @@ def achar(sessao: Session, informada: PessoaNova) -> UUID | None:
     if informada.email:
         return sessao.scalar(select(Pessoa.id).where(Pessoa.email == informada.email))
     mesmas = sessao.scalars(
-        select(Pessoa.id).where(igual_sem_acento(Pessoa.nome, palavras(informada.nome))).limit(2)
+        select(Pessoa.id)
+        .where(Pessoa.email.is_(None), igual_sem_acento(Pessoa.nome, palavras(informada.nome)))
+        .limit(2)
     ).all()
     if len(mesmas) > 1:
         raise RegraViolada(
-            f"Há mais de uma pessoa chamada {informada.nome}: escolha na lista, pelo e-mail."
+            f"Há mais de uma pessoa sem e-mail chamada {informada.nome}: "
+            "escolha na lista ou informe o e-mail.",
+            campo=campo,
         )
     return mesmas[0] if mesmas else None
 

@@ -364,6 +364,23 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; outro valor é recusado, também pela rota | `test_manter_dependencias.py` (`tipos_substituidos`) |
 | CA-250 | Com `substituir` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
 
+### 3.20 "Não sei" nos campos e todas as faltas do registro (FN-1)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-300 | A `RegraViolada` com campo sai `{detalhe, campo}`; com mais de uma falta, também `faltas[]`; sem campo, o corpo de antes | `test_erros_com_campo.py` |
+| CA-301 | Os erros de pessoa (pessoa não cadastrada, e-mail inválido do responsável digitado, D20-rev) dizem `responsavel_tecnico` ou `responsavel_negocio` | `test_responsavel_informado.py` |
+| CA-302 | O registro devolve todas as faltas, na ordem do modal, e a marca tira o campo da lista | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-303 | Todo código da lista aceita "Não sei"; valor e marca juntos, código desconhecido ou repetido são 422 com o campo; a marca grava na ordem da lista e a ficha mostra `nao_sei` | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-304 | Nome, descrição, status, produto e Owner recusam "Não sei" (D6) | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-305 | Gestão `ns` registra o ativo na fila; sem gestão é 422 `modelo_gestao`; "não sei" na triagem conta como "não" | `test_nao_sei_nos_campos.py`, `test_registrar_ativo.py` |
+| CA-306 | A torre em "Não sei" dispensa líder e N2 e conta uma pendência | `test_completude.py`, `test_faltas_do_registro.py` |
+| CA-307 | O técnico é obrigatório, ou "Não sei" | `test_nao_sei_nos_campos.py`, `test_registrar_ativo.py` |
+| CA-308 | A completude dá peso 0 ao `nao_sei`; as pendências dizem "Não sei: …", no campo e na pergunta; o selo conta o mesmo número; responder tira a marca | `test_completude.py`, `test_faltas_do_registro.py` |
+| CA-309 | `ativo.campos_nao_sei` bate com o ORM e o banco recusa código de fora e repetido | `test_schema_bate_com_migration.py`, `test_faltas_do_registro.py` |
+| CA-310 | `POST /api/registro/faltas` devolve o que o envio recusaria, sem gravar; permissão igual à do registro | `test_faltas_do_registro.py`, `test_permissoes_por_rota.py` |
+| CA-311 | `/identificacao`, `/funil` e `/profundidade` passam sem edição | os testes delas |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

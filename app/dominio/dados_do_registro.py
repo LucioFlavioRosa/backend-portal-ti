@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import Falta, RegraViolada
 from app.dominio.perguntas import OPCOES_DO_REGISTRO, SUPORTE_INTERNO
 
 FAMILIA_MINIMA = 2
@@ -14,17 +15,27 @@ TECNOLOGIAS_MAXIMO = 2000
 #: Como pedir acesso ou suporte: pelo ServiceNow (com o código na CMDB) ou por outro canal.
 CANAIS_DE_ACESSO = frozenset({"servicenow", "outros"})
 
-FALTA_FAMILIA = "Informe a família do produto."
-FALTA_FORNECEDOR = "Informe o fornecedor."
-FALTA_TORRE = "Escolha a torre."
-FALTA_LIDER = "Escolha o líder da torre."
-FALTA_N2 = "Escolha o N2 da torre."
-FALTA_OWNER = "Escolha o owner do ativo."
-FALTA_BP = "Escolha o BP de negócio ou marque que não se aplica."
-FALTA_NEGOCIO = "Escolha o responsável de negócio ou marque que não se aplica."
-FALTA_ACESSO = "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal."
-FALTA_ONDE_RODA = "Diga onde ele roda."
-FALTA_EMPRESA = "Informe qual empresa terceira dá suporte."
+OU_NAO_SEI = " ou marque Não sei."
+FALTA_FAMILIA = "Informe a família do produto" + OU_NAO_SEI
+FALTA_NATUREZA_DECLARADA = "Escolha o tipo declarado" + OU_NAO_SEI
+FALTA_FORNECEDOR = "Informe o fornecedor" + OU_NAO_SEI
+FALTA_TORRE = "Escolha a torre" + OU_NAO_SEI
+FALTA_LIDER = "Escolha o líder da torre" + OU_NAO_SEI
+FALTA_N2 = "Escolha o N2 da torre" + OU_NAO_SEI
+#: D6: o Owner não aceita "Não sei".
+FALTA_OWNER = "Escolha o Owner do ativo."
+FALTA_TECNICO = "Escolha o responsável técnico" + OU_NAO_SEI
+FALTA_BP = "Escolha o BP de negócio, marque que não se aplica" + OU_NAO_SEI
+FALTA_NEGOCIO = "Escolha o responsável de negócio, marque que não se aplica" + OU_NAO_SEI
+FALTA_CRITICIDADE = "Escolha a criticidade" + OU_NAO_SEI
+FALTA_TOLERANCIA = "Escolha a tolerância à parada" + OU_NAO_SEI
+FALTA_FUNCOES = "Escolha ao menos uma função de negócio no Mapa de Capabilities" + OU_NAO_SEI
+FALTA_GESTAO = "Escolha o modelo de gestão" + OU_NAO_SEI
+FALTA_ACESSO = (
+    "Diga como pedir acesso ou suporte, pelo ServiceNow ou por outro canal," + OU_NAO_SEI
+)
+FALTA_ONDE_RODA = "Diga onde ele roda" + OU_NAO_SEI
+FALTA_EMPRESA = "Informe qual empresa terceira dá suporte" + OU_NAO_SEI
 
 
 def conferir_textos(
@@ -36,7 +47,7 @@ def conferir_textos(
 ) -> None:
     """Confere formato e tamanho dos dados do registro (família, canal de acesso, tecnologias).
 
-    Só confere o que veio preenchido: o vazio é falta, e quem cobra a falta é `falta_no_registro`.
+    Só confere o que veio preenchido: o vazio é falta, e quem cobra a falta é `faltas_do_registro`.
 
     Raises:
         RegraViolada: texto curto ou longo demais, ou canal fora da lista.
@@ -78,6 +89,7 @@ class RegistroParaConferir:
     """
 
     familia: str | None
+    natureza_declarada: str | None
     fornecedor: str | None
     torre_id: str | None
     lider_da_torre_id: object | None
@@ -87,16 +99,28 @@ class RegistroParaConferir:
     #: A torre escolhida tem algum N2.
     torre_tem_n2: bool
     owner: bool
+    #: O responsável técnico veio, pela lista ou pelo e-mail do diretório.
+    tecnico: bool
     bp_n2_id: str | None
     bp_nao_se_aplica: bool
     negocio: bool
     negocio_nao_se_aplica: bool
+    criticidade: str | None
+    tolerancia: str | None
+    #: Veio ao menos uma função de negócio.
+    funcoes: bool
+    #: As funções se aplicam: o componente técnico não as tem.
+    pede_funcoes: bool
+    #: O modelo de gestão que vale: o fixo da natureza, o escolhido, ou `ns` ("Não sei").
+    gestao: str | None
     acesso_canal: str | None
     #: Onde roda veio no registro, ou é herdado do sistema principal ou da plataforma.
     onde_roda: bool
     #: A resposta da o2 e o complemento (a empresa terceira); nulos quando não vieram.
     suporte: str | None
     empresa_terceira: str | None
+    #: As marcas "Não sei" que valem (`nao_sei.marcas_que_valem`).
+    nao_sei: frozenset[str] = field(default_factory=frozenset)
 
 
 def suporte_por_terceiro(suporte: str | None) -> bool:
@@ -108,26 +132,84 @@ def suporte_por_terceiro(suporte: str | None) -> bool:
     return suporte in OPCOES_DO_REGISTRO["o2"] and suporte != SUPORTE_INTERNO
 
 
-def falta_no_registro(r: RegistroParaConferir) -> str | None:
-    """Diz o primeiro dado obrigatório que falta no registro novo (exigência, obrigatório, falta).
+def texto_dado(valor: str | None) -> bool:
+    """Diz se o texto veio preenchido, sem contar os espaços (vazio, em branco, informado)."""
+    return bool((valor or "").strip())
 
-    A ordem é a do modal: Identificação, Responsáveis, Suporte e Tecnologia.
+
+#: A ordem dos campos no modal de registro: as faltas saem nela (Revisão, 422).
+ORDEM_DO_MODAL = (
+    "respostas_do_registro",
+    "produto",
+    "familia",
+    "natureza_declarada",
+    "fornecedor",
+    "torre",
+    "lider_da_torre",
+    "n2",
+    "owner",
+    "responsavel_tecnico",
+    "bp",
+    "responsavel_negocio",
+    "criticidade",
+    "tolerancia",
+    "funcoes",
+    "modelo_gestao",
+    "empresa_terceira",
+    "acesso_canal",
+    "onde_roda",
+)
+
+
+def na_ordem_do_modal(faltas: Iterable[Falta]) -> list[Falta]:
+    """Põe as faltas na ordem do modal, uma por campo (ordenar, Revisão, 422).
 
     Returns:
-        A frase para quem registra, ou nulo quando nada falta.
+        A primeira falta de cada campo, na ordem do modal; campo fora dela vai ao fim.
+    """
+    por_campo: dict[str | None, Falta] = {}
+    for falta in faltas:
+        por_campo.setdefault(falta.campo, falta)
+    fim = len(ORDEM_DO_MODAL)
+    return sorted(
+        por_campo.values(),
+        key=lambda f: ORDEM_DO_MODAL.index(f.campo) if f.campo in ORDEM_DO_MODAL else fim,
+    )
+
+
+def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
+    """Lista todos os dados obrigatórios que faltam no registro (faltas, pendências, Revisão).
+
+    A ordem é a do modal: Identificação, Responsáveis, Criticidade, Funções, Suporte e
+    Tecnologia. Cada campo da lista do "Não sei" vale respondido com o valor ou com a marca;
+    o Owner só com o valor; a gestão aceita o `ns`, que manda o ativo à fila. A
+    pré-checagem da Revisão e o envio chamam esta mesma regra.
+
+    Returns:
+        As faltas, cada uma com o campo da API e a frase; vazia quando nada falta.
     """
     terceiro = suporte_por_terceiro(r.suporte)
-    respondido = (
-        (bool((r.familia or "").strip()), FALTA_FAMILIA),
-        (bool((r.fornecedor or "").strip()), FALTA_FORNECEDOR),
-        (bool(r.torre_id), FALTA_TORRE),
-        (not r.torre_tem_lider or r.lider_da_torre_id is not None, FALTA_LIDER),
-        (not r.torre_tem_n2 or bool(r.n2_id), FALTA_N2),
-        (r.owner, FALTA_OWNER),
-        (bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
-        (r.negocio or r.negocio_nao_se_aplica, FALTA_NEGOCIO),
-        (not terceiro or bool((r.empresa_terceira or "").strip()), FALTA_EMPRESA),
-        (bool(r.acesso_canal), FALTA_ACESSO),
-        (r.onde_roda, FALTA_ONDE_RODA),
+    respondidos = (
+        ("familia", texto_dado(r.familia), FALTA_FAMILIA),
+        ("natureza_declarada", bool(r.natureza_declarada), FALTA_NATUREZA_DECLARADA),
+        ("fornecedor", texto_dado(r.fornecedor), FALTA_FORNECEDOR),
+        ("torre", bool(r.torre_id), FALTA_TORRE),
+        ("lider_da_torre", not r.torre_tem_lider or r.lider_da_torre_id is not None, FALTA_LIDER),
+        ("n2", not r.torre_tem_n2 or bool(r.n2_id), FALTA_N2),
+        ("owner", r.owner, FALTA_OWNER),
+        ("responsavel_tecnico", r.tecnico, FALTA_TECNICO),
+        ("bp", bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
+        ("responsavel_negocio", r.negocio or r.negocio_nao_se_aplica, FALTA_NEGOCIO),
+        ("criticidade", bool(r.criticidade), FALTA_CRITICIDADE),
+        ("tolerancia", bool(r.tolerancia), FALTA_TOLERANCIA),
+        ("funcoes", not r.pede_funcoes or r.funcoes, FALTA_FUNCOES),
+        ("modelo_gestao", bool(r.gestao), FALTA_GESTAO),
+        ("empresa_terceira", not terceiro or texto_dado(r.empresa_terceira), FALTA_EMPRESA),
+        ("acesso_canal", bool(r.acesso_canal), FALTA_ACESSO),
+        ("onde_roda", r.onde_roda, FALTA_ONDE_RODA),
     )
-    return next((frase for ok, frase in respondido if not ok), None)
+    return [
+        Falta(campo, frase)
+        for campo, ok, frase in respondidos
+        if not ok and campo not in r.nao_sei
+    ]

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, Resposta
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.edicao_de_ativo import quebrar_selo
+from app.casos_de_uso.edicao_de_ativo import quebrar_selo, tirar_nao_sei_dos_respondidos
 from app.casos_de_uso.ler_ficha import (
     alvo_da_edicao,
     buscar_ativo,
@@ -22,6 +22,7 @@ from app.casos_de_uso.ler_ficha import (
     pergunta_que_vale,
 )
 from app.dominio.completude import respondida
+from app.dominio.dados_do_registro import suporte_por_terceiro, texto_dado
 from app.dominio.derivados import (
     RespostaGravada,
     aplicar,
@@ -77,6 +78,22 @@ def responder(
     exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
     gravar_resposta(sessao, a, pergunta_id, dados, autor)
     return montar_ficha(sessao, a, autor)
+
+
+#: A pergunta de quem dá suporte, cujo complemento é a empresa terceira.
+PERGUNTA_DO_SUPORTE = "o2"
+
+
+def _tirar_nao_sei_da_empresa(
+    a: Ativo, pergunta_id: str, valor: str | None, complemento: str | None
+) -> None:
+    """Tira o "Não sei" da empresa terceira quando a o2 a responde ou a dispensa (suporte).
+
+    O complemento da o2 é a empresa; a o2 que não é de terceiro faz a empresa não se aplicar.
+    """
+    respondida = texto_dado(complemento) or not suporte_por_terceiro(valor)
+    if pergunta_id == PERGUNTA_DO_SUPORTE and respondida:
+        tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
 
 
 def gravar_resposta(
@@ -143,6 +160,7 @@ def gravar_resposta(
                 versao=1,
             )
         )
+    _tirar_nao_sei_da_empresa(a, pergunta_id, valor, complemento)
     sessao.flush()
     ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
 
@@ -156,9 +174,12 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
     }
     fonte = fonte_dos_derivados(sessao, a)
     # A criticidade é campo do ativo: a proposta da triagem só ocupa o lugar vazio (§4.1).
+    # O "Não sei" de uma pessoa não é lugar vazio: a proposta não o substitui.
     criticidade = criticidade_derivada(
         fonte.triagem, fonte.origens, a.criticidade, a.criticidade_origem
     )
+    if "criticidade" in (a.campos_nao_sei or ()):
+        criticidade = (a.criticidade, a.criticidade_origem)
     if criticidade != (a.criticidade, a.criticidade_origem):
         a.criticidade, a.criticidade_origem = criticidade
     plano = aplicar(

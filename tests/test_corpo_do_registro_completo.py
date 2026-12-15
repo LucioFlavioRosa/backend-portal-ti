@@ -22,7 +22,8 @@ def test_ca203_o_corpo_de_hoje_nao_traz_bloco_novo():
     assert r.respostas_da_ficha == []
     assert r.ligacoes == []
     assert r.sem_dados is False
-    assert not (r.model_fields_set & CAMPOS_DA_PAISAGEM)
+    # FN-1: a criticidade e a tolerância passaram a obrigatórias no registro (CA-303).
+    assert not (r.model_fields_set & CAMPOS_DA_PAISAGEM - {"criticidade", "tolerancia"})
 
 
 def test_ca201_os_blocos_novos_sao_lidos():

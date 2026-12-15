@@ -29,6 +29,7 @@ from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
     anexar_evidencia,
+    conferir_faltas_do_registro,
     ler_ficha,
     ler_telas,
     prever_divergencias_do_registro,
@@ -46,6 +47,7 @@ from app.esquemas.ativos import (
     DocumentacaoDoAtivo,
     DocumentacaoLinkEntrada,
     EvidenciaSaida,
+    FaltasDoRegistro,
     Ficha,
     FuncoesEdicao,
     FunilEntrada,
@@ -131,6 +133,17 @@ _publicar_previa_do_registro(
     list[DivergenciaSaida],
     "Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito).",
 )
+
+
+@rotas.post("/registro/faltas")
+def conferir_faltas(
+    sessao: SessaoDoPedido, usuario: QuemRegistra, dados: RegistroDeAtivo
+) -> FaltasDoRegistro:
+    """Lista o que falta para enviar o registro, pela regra do envio (Revisão, pré-checagem).
+
+    O corpo é o mesmo de `POST /api/ativos`, e nada é gravado.
+    """
+    return conferir_faltas_do_registro.conferir_faltas(sessao, dados, usuario)
 
 
 @rotas.get("/registro/limites")

@@ -12,7 +12,8 @@ sua dúvida em `08-duvidas.md`.
 - **Fluxo de validação** ("A validar", e-mail ao owner e ao líder da torre, aprovação do registro).
 - **Rascunho persistido** (salvar e retomar depois, em servidor ou no navegador).
 - **Registro de ativo com situação diferente de `em-uso`.**
-- **Cadastro de pessoa nova por quem não é superusuário.**
+- **Cadastro de pessoa nova por quem não é superusuário**, fora do responsável técnico e do de
+  negócio digitados (revisto na D20-rev, 15/12/2026: esses dois aceitam nome e e-mail opcional).
 - **Mudar** `confirmar`, `reclass`, a ficha, o editor da ficha, o selo, a fila de classificação, as
   pré-checagens do registro, o Inventário de Agentes de IA.
 - **Importação de ativos em lote** (a importação existente não muda).

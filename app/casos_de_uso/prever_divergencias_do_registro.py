@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.banco.tabelas_vocabulario import Criticidade, ModeloGestao, ToleranciaParada
 from app.casos_de_uso.consultar_qualidade import saida_das_divergencias
 from app.dominio.divergencias import FatosDaFicha, divergencias
+from app.dominio.nao_sei import gestao_respondida
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.esquemas.ativos import DivergenciasDoRegistroEntrada, LigacaoDoRegistro
 from app.esquemas.qualidade import DivergenciaSaida
@@ -35,6 +36,7 @@ def prever_divergencias(
     o2 = next(
         (r for r in dados.respostas_da_ficha if r.pergunta_id == "o2" and not r.nao_sei), None
     )
+    gestao = gestao_respondida(dados.modelo_gestao)
     achadas = divergencias(
         FatosDaFicha(
             triagem=tuple(t or _SEM_RESPOSTA for t in dados.triagem),
@@ -42,8 +44,9 @@ def prever_divergencias(
             faixa_da_criticidade=criticidade.faixa if criticidade else None,
             tolerancia=tolerancia.codigo if tolerancia else None,
             horas_da_tolerancia=tolerancia.horas if tolerancia else None,
-            gestao=dados.modelo_gestao,
-            gestao_confirmada=bool(dados.modelo_gestao),
+            # A gestão em "Não sei" (D16) é como a sem resposta: nada a comparar.
+            gestao=gestao,
+            gestao_confirmada=bool(gestao),
             rotulos_de_gestao={g.codigo: g.rotulo for g in sessao.scalars(select(ModeloGestao))},
             hospedagens=tuple(dados.hospedagens),
             hospedagem_confirmada=bool(dados.hospedagens),

@@ -14,6 +14,7 @@ from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso import provisionar_usuario
+from app.dominio.dados_do_registro import FALTA_OWNER
 from app.dominio.identidade import BANDEIRAS
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from tests import apoio_de_ativos as apoio
@@ -291,7 +292,8 @@ def test_o_login_nao_cadastra_pessoa_de_quem_nao_pode_ser_owner(sessao):
 def test_ca280_quem_tem_o_perfil_owner_registra_em_nome_proprio_e_edita(cliente, sessao):
     quem = apoio.usuario_com_papel(sessao, "owner")
     h = apoio.entra(cliente, quem)
-    corpo = apoio.corpo_do_registro()
+    # FN-1 (D14): sem técnico, só com "Não sei"; quem registra não vira técnico.
+    corpo = apoio.corpo_do_registro(campos_nao_sei=["responsavel_tecnico"])
     corpo.pop("owner_id")
 
     r = cliente.post("/api/ativos", json=corpo, headers=h)
@@ -367,7 +369,8 @@ def test_ca280_o_superusuario_escolhe_da_lista_e_sem_owner_e_422(cliente, sessao
     sem.pop("owner_id")
     r = cliente.post("/api/ativos", json=sem, headers=h)
     assert r.status_code == 422, r.text
-    assert "Escolha o owner do ativo." in r.json()["detalhe"]
+    assert r.json()["detalhe"] == FALTA_OWNER
+    assert r.json()["campo"] == "owner"
     assert sessao.scalar(select(func.count()).select_from(Ativo)) == antes
 
 

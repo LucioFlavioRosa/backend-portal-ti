@@ -54,6 +54,8 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
     assert s.pop("acesso_suporte") == "opcional"
     assert s.pop("empresa_terceira") == "na"
+    # O tipo declarado só conta com "Não sei" (CA-308).
+    assert s.pop("natureza_declarada") == "na"
     # "Quem usa" saiu das regras: não se aplica a nenhum ativo.
     assert "area" not in s
     assert set(s.values()) == {"ok"}
@@ -188,3 +190,83 @@ def test_o_total_de_campos_aplicaveis_cai_em_um_sem_tecnologias(com_tecnologias,
     campos = campos_aplicaveis_da_camada_1(ctx, com_tecnologias=com_tecnologias)
     assert len(campos) == total
     assert ("tecnologias" in campos) is com_tecnologias
+
+
+# -- FN-1: o "Não sei" dos campos na completude (CA-306, CA-308) --------------------------
+
+#: O código do "Não sei" e o que o deixa sem valor na COMPLETA (o mesmo nome na completude).
+SEM_VALOR_NA_COMPLETUDE = {
+    "familia": {"familia": None},
+    "fornecedor": {"fornecedor": None},
+    # A torre dispensa o líder e o N2: tem o teste dela, CA-306.
+    "lider_da_torre": {"lider_da_torre": None},
+    "n2": {"n2": None},
+    "responsavel_tecnico": {"responsavel_tecnico": None},
+    "bp": {"bp": None},
+    "responsavel_negocio": {"responsavel_negocio": None},
+    "criticidade": {"criticidade": None},
+    "tolerancia": {"tolerancia": None},
+    "funcoes": {"tem_funcoes": False},
+    "acesso_canal": {"acesso_canal": None},
+    "onde_roda": {"hospedagens": ("confirmar",)},
+}
+
+
+@pytest.mark.parametrize("codigo", list(SEM_VALOR_NA_COMPLETUDE))
+def test_ca308_campo_marcado_tem_o_estado_nao_sei_peso_zero_e_conta_uma_pendencia(codigo):
+    sem_valor = replace(COMPLETA, **SEM_VALOR_NA_COMPLETUDE[codigo])
+    marcado = replace(sem_valor, nao_sei=frozenset({codigo}))
+
+    assert campo(marcado, codigo) == "nao_sei"
+    assert campos_em_falta(marcado) == [codigo]
+    assert completude(marcado, obrigatorias=(), respondidas=()) == pytest.approx(
+        completude(sem_valor, obrigatorias=(), respondidas=())
+    )
+
+
+def test_ca308_empresa_terceira_marcada_fica_em_nao_sei():
+    terceiro = replace(COMPLETA, suporte="Fornecedor do produto", empresa_terceira=None)
+    marcado = replace(terceiro, nao_sei=frozenset({"empresa_terceira"}))
+    assert campo(marcado, "empresa_terceira") == "nao_sei"
+    assert campos_em_falta(marcado) == ["empresa_terceira"]
+
+
+def test_ca308_a_marca_vence_a_proposta_da_triagem():
+    proposta = replace(COMPLETA, criticidade="Alta", criticidade_origem="derivada")
+    assert campo(replace(proposta, nao_sei=frozenset({"criticidade"})), "criticidade") == (
+        "nao_sei"
+    )
+
+
+def test_ca306_torre_em_nao_sei_dispensa_lider_e_n2_e_conta_uma_pendencia():
+    p = replace(
+        COMPLETA,
+        torre=None,
+        lider_da_torre=None,
+        torre_tem_lider=False,
+        n2=None,
+        nao_sei=frozenset({"torre"}),
+    )
+    assert (campo(p, "lider_da_torre"), campo(p, "n2")) == ("na", "na")
+    assert campos_em_falta(p) == ["torre"]
+    # O líder e o N2 saem da conta; a torre fica, com peso 0.
+    assert completude(p, obrigatorias=(), respondidas=()) == pytest.approx(
+        (CONTADOS - 3) / (CONTADOS - 2)
+    )
+
+
+def test_ca308_sem_marca_nada_muda_para_o_ativo_de_hoje():
+    vazio = replace(COMPLETA, familia=None, torre=None, n2=None)
+    assert vazio.nao_sei == frozenset()
+    assert campos_em_falta(vazio) == ["n2", "familia", "torre"]
+
+
+def test_ca308_tipo_declarado_marcado_e_pendencia_e_sem_marca_nao_conta():
+    """O tipo declarado não entra na completude, a não ser em "Não sei": aí é pendência."""
+    sem_marca = COMPLETA
+    marcado = replace(sem_marca, nao_sei=frozenset({"natureza_declarada"}))
+    assert campo(sem_marca, "natureza_declarada") == "na"
+    assert campos_em_falta(sem_marca) == []
+    assert campo(marcado, "natureza_declarada") == "nao_sei"
+    assert campos_em_falta(marcado) == ["natureza_declarada"]
+    assert completude(marcado, obrigatorias=(), respondidas=()) < 1

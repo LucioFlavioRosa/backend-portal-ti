@@ -6,6 +6,7 @@ reclassificado e aprovado."""
 from sqlalchemy import delete
 
 from app.banco.tabelas_ativos import AtivoFuncao
+from app.dominio.dados_do_registro import FALTA_FUNCOES
 from tests import apoio_de_ativos as apoio
 from tests.test_reclassificacao import (  # noqa: F401
     MERCADO,
@@ -93,4 +94,4 @@ def test_natureza_nao_sabida_tambem_exige_funcao(cliente, csrf, area):
         headers=csrf,
     )
     assert r.status_code == 422
-    assert r.json()["detalhe"] == FALTA_FUNCAO
+    assert r.json()["detalhe"] == FALTA_FUNCOES

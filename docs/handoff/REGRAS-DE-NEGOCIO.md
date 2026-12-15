@@ -54,24 +54,32 @@ frase da sua edição na ficha.
 
 ### 1.1 O que o registro novo exige além da classificação (Rodada AL, AL-2)
 
-O `POST /api/ativos` recusa com 422 o registro sem algum destes dados, na ordem do
-modal, com a frase do primeiro que falta (`dominio/dados_do_registro.falta_no_registro`).
+O `POST /api/ativos` recusa com 422 o registro sem algum destes dados e devolve **todas** as
+faltas, na ordem do modal, cada uma com o campo da API (`dominio/dados_do_registro.faltas_do_registro`,
+FN-1): `{detalhe, campo}` da primeira e, com mais de uma, `faltas: [{campo, detalhe}]`.
+`POST /api/registro/faltas` devolve as mesmas faltas para o mesmo corpo, sem gravar. Cada dado
+da lista do "Não sei" (§6.4) vale respondido com o valor **ou** com a marca "Não sei".
 A exigência vale só para o registro pela rota: os ativos que já existem e os da carga
 não são cobrados aqui, e a falta deles aparece na completude (§5.3).
 
 | Dado | Regra | Frase |
 |---|---|---|
-| Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto." |
-| Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor." |
-| Torre | sempre (substitui a P14, que deixava a torre opcional) | "Escolha a torre." |
-| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre." |
-| N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre." |
-| Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106) | "Escolha o owner do ativo." |
-| BP de negócio | um N2 do grupo dos Business Partners, ou "não se aplica" | "Escolha o BP de negócio ou marque que não se aplica." |
-| Responsável de negócio | uma pessoa, ou "não se aplica" | "Escolha o responsável de negócio ou marque que não se aplica." |
-| Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte." |
-| Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte: pelo ServiceNow ou por outro canal." |
-| Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422 | "Diga onde ele roda." |
+| Família do produto | sempre; 2 a 200 caracteres | "Informe a família do produto ou marque Não sei." |
+| Tipo declarado | sempre (FN-1: antes só a tela exigia) | "Escolha o tipo declarado ou marque Não sei." |
+| Fornecedor | sempre (`respostas_do_registro.fornecedor`) | "Informe o fornecedor ou marque Não sei." |
+| Torre | sempre (substitui a P14, que deixava a torre opcional). A torre em "Não sei" dispensa o líder e o N2 (D7) | "Escolha a torre ou marque Não sei." |
+| Líder da torre | quando a torre tem líder cadastrado, mesmo um só (a tela preenche o único; o servidor não escolhe); o líder de outra torre, ou um que já foi substituído, → 422. Torre sem líder cadastrado não pede (P101). Cada torre tem **um** líder, uma pessoa do cadastro, que a edição da torre define e que substitui o anterior: o anterior sai de vigor sem ser apagado, os ativos dele passam ao novo e o histórico guarda o nome de antes (CA-284). A torre que já tinha mais de um líder fica com todos até alguém escolher: o sistema não escolhe e nada se perde, a tela pede a escolha e o `relatorio_de_lideres` a lista; a troca de líder resolve. A torre com líder substituído no histórico de algum ativo não se apaga (desativa-se) | "Escolha o líder da torre ou marque Não sei." |
+| N2 da torre | quando a torre tem N2 | "Escolha o N2 da torre ou marque Não sei." |
+| Owner | sempre. Quem tem o perfil Owner é o Owner (abaixo); o superusuário escolhe uma pessoa da lista de Owners (`GET /api/pessoas/owners`: contas em vigor com o perfil Owner ou Superusuário). Fora da lista → 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um superusuário."; por nome e e-mail (`owner_informado`) → 422 (P106). Não aceita "Não sei" (D6) | "Escolha o Owner do ativo." |
+| Responsável técnico | sempre (D14, FN-1: substitui a regra da AL-2, em que era opcional); uma pessoa da lista, ou digitada pelo nome com e-mail opcional (D20-rev, 15/12/2026): a digitada entra no cadastro de pessoas, reaproveitando quem tem o mesmo e-mail ou, sem e-mail, o mesmo nome sem e-mail | "Escolha o responsável técnico ou marque Não sei." |
+| BP de negócio | um N2 do grupo dos Business Partners, "não se aplica" ou "Não sei": os três se excluem | "Escolha o BP de negócio, marque que não se aplica ou marque Não sei." |
+| Responsável de negócio | uma pessoa (da lista ou digitada, como o técnico: D20-rev), "não se aplica" ou "Não sei": os três se excluem | "Escolha o responsável de negócio, marque que não se aplica ou marque Não sei." |
+| Criticidade e tolerância à parada | sempre (FN-1). Com "Não sei" na criticidade, a proposta da triagem não ocupa o lugar | "Escolha a criticidade ou marque Não sei." / "Escolha a tolerância à parada ou marque Não sei." |
+| Funções de negócio | fora do componente técnico | "Escolha ao menos uma função de negócio no Mapa de Capabilities ou marque Não sei." |
+| Modelo de gestão | fora do componente técnico. `modelo_gestao = "ns"` é o "Não sei": o ativo nasce na fila de classificação, sem gestão (D16) | "Escolha o modelo de gestão ou marque Não sei." |
+| Empresa terceira | quando a o2 é uma das opções do registro que não é "Equipe interna da Aegea"; vai no complemento da o2 | "Informe qual empresa terceira dá suporte ou marque Não sei." |
+| Canal de acesso | `servicenow` ou `outros`; o texto do outro canal é opcional, como no protótipo | "Diga como pedir acesso ou suporte, pelo ServiceNow ou por outro canal, ou marque Não sei." |
+| Onde roda | quando não é herdado do sistema principal (`dentro` = sim) ou da plataforma (`ferramenta_id`, que, quando não vale, já é 422); "a confirmar" não é resposta e é 422. A herança vence a marca "Não sei" | "Diga onde ele roda ou marque Não sei." |
 
 Escolher e marcar "não se aplica" ao mesmo tempo → 422. Registra só quem tem o perfil
 Owner ou é superusuário (bandeira `registra_ativo`); o comum recebe 403. Quem tem o perfil
@@ -80,7 +88,8 @@ dele, cadastrada ou ligada pelo e-mail se ainda não houver; `owner_id` omitido 
 dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu próprio nome.
 Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
 (pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
-vierem no corpo (a P94 perdeu o objeto). O link de acesso continua opcional. O tipo
+vierem no corpo (a P94 perdeu o objeto). Toda recusa de pessoa diz o campo
+(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. O tipo
 declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
 não mudam a classificação nem o Catálogo.
 
@@ -475,7 +484,11 @@ completude = ( Σ dos campos aplicáveis da §5.1 (com onde roda e os dados do m
 
 Ativo que não é `sistema` vale 1. **Respondida** significa valor não vazio e que não
 é **"Não sei"** (refinamento de campos, PR 5, §6.3): "Não sei" vale 0 e continua nas
-pendências com o texto "A confirmar: <pergunta>". Na triagem, "não sei" segue
+pendências com o texto "Não sei: <pergunta>" (FN-1; antes, "A confirmar: …"). O campo
+marcado "Não sei" (§6.4) tem o estado `nao_sei`, pesa 0 e entra nas pendências como
+"Não sei: <campo>"; a marca vence o vazio e a proposta. A torre em "Não sei" deixa o líder e
+o N2 em "não se aplica": conta uma pendência só (D7). O tipo declarado não conta na
+completude, com ou sem marca. Na triagem, "não sei" segue
 contando como "não" (§4). Pergunta restrita ou retirada não entra na conta. As
 obrigatórias são as do registro (§5.2), e a opcional não conta (decisão do dono do produto de 11/12/2026, PENDENCIAS P89).
 
@@ -579,6 +592,24 @@ Onde roda e tecnologias de base, que são da Camada 1, ficam para o PR 5 (P30).
 - [ ] Nenhum ativo da carga ganha derivado de triagem com origem `padrao`.
 - [ ] Mudar a resposta derivada a torna `declarada`; reaplicar os derivados não a altera.
 - [ ] SaaS → `i11`, `i4`, `i5` preenchidas; mudar onde roda para Azure apaga os derivados intactos.
+
+### 6.4 "Não sei" é resposta declarada (FN-1, D2)
+
+"Não sei" é o que uma pessoa respondeu, não a falta de resposta. Nas perguntas do catálogo,
+fica em `resposta.nao_sei`. Nos campos do registro que não são pergunta, fica em
+`ativo.campos_nao_sei` (0053), com quem e quando na trilha. A lista fechada: `familia`,
+`natureza_declarada`, `fornecedor`, `torre`, `lider_da_torre`, `n2`, `responsavel_tecnico`,
+`bp`, `responsavel_negocio`, `criticidade`, `tolerancia`, `funcoes`, `empresa_terceira`,
+`acesso_canal` e `onde_roda` (`dominio/nao_sei.py`). Nome, descrição, status, produto digital e
+Owner não aceitam "Não sei" (D6): 422 com o campo. Código fora da lista ou repetido é 422, e o
+banco também recusa. O campo nunca guarda o valor e a marca juntos: os dois no mesmo pedido
+são 422; responder o campo depois tira a marca (`PATCH /paisagem`, `PUT /funcoes`,
+`PUT /hospedagem`); marcar "Não sei" num campo com valor, na edição, tira o valor, que fica na
+trilha (Q3, FN-2). Nenhum ativo de antes recebe marca. O código `confirmar` de onde roda e da
+situação continua sendo "ninguém respondeu" e não vira "Não sei".
+
+O "Não sei" da gestão vai em `modelo_gestao = "ns"`, como o da régua: manda o ativo à fila
+(D16). Na triagem, "não sei" segue contando como "não" (§4, D15).
 
 ---
 
@@ -918,7 +949,8 @@ quando:
 | campo aplicável em falta, pergunta obrigatória sem resposta ou em "Não sei" (refinamento de campos, PR 5, §6.4) | "Bloqueado: N perguntas obrigatórias pendentes" (com N = 1: "Bloqueado: 1 pergunta obrigatória pendente") |
 
 O bloqueio de campo em falta usa as mesmas pendências da completude (§5.3): os dados do
-modal de registro entram nele (Rodada AL). Um ativo que já existe sem família, líder,
+modal de registro entram nele (Rodada AL). O campo em "Não sei" (§6.4) conta como pendência,
+igual ao campo em falta: o número de pendências do bloqueio é o mesmo (FN-1). Um ativo que já existe sem família, líder,
 owner, BP, canal de acesso ou empresa terceira não é aprovado até ter esses dados. O
 selo já aprovado não se quebra por isso: a quebra vem só de edição (§12.2). Mudar um dado do
 modal que já tinha valor (família, líder, owner, BP, canal de acesso) quebra o selo. A marca

@@ -15,6 +15,7 @@ from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.nao_sei import sem_as_respondidas
 from app.dominio.politica import exigir_edicao_da_ficha
 
 
@@ -39,10 +40,23 @@ def conferir_funcoes(sessao: Session, ids: Collection[str], *, exige_uma: bool) 
         RegraViolada: lista vazia quando `exige_uma`, ou função que não está no mapa.
     """
     if exige_uma and not ids:
-        raise RegraViolada(FALTA_FUNCAO)
+        raise RegraViolada(FALTA_FUNCAO, campo="funcoes")
     pedidas = set(ids)
     if set(sessao.scalars(select(Funcao.id).where(Funcao.id.in_(pedidas)))) != pedidas:
-        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.")
+        raise RegraViolada("Escolha funções de negócio do Mapa de Capabilities.", campo="funcoes")
+
+
+def tirar_nao_sei_dos_respondidos(a: Ativo, respondidos: Iterable[str]) -> None:
+    """Tira a marca "Não sei" dos campos que acabaram de receber valor (responder, desmarcar).
+
+    O campo nunca guarda o valor e a marca juntos; a trilha grava a mudança da coluna.
+
+    Args:
+        respondidos: os códigos de `dominio.nao_sei.CAMPOS_COM_NAO_SEI` que ganharam valor.
+    """
+    ficam = sem_as_respondidas(a.campos_nao_sei or (), respondidos)
+    if ficam != list(a.campos_nao_sei or ()):
+        a.campos_nao_sei = ficam
 
 
 def carimbar(a: Ativo) -> None:
