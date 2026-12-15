@@ -142,7 +142,8 @@ def test_responsavel_precisa_de_email(cliente, sessao):
         headers=csrf,
     )
     assert r.status_code == 422
-    com_email = cliente.patch(
+    # D20: nem o superusuário grava pessoa por nome e e-mail digitados (lista ou diretório).
+    digitada = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
         json={
             "versao": a["versao"],
@@ -150,6 +151,17 @@ def test_responsavel_precisa_de_email(cliente, sessao):
                 "nome": "Pessoa Nova",
                 "email": "pessoa.nova@exemplo.invalid",
             },
+        },
+        headers=csrf,
+    )
+    assert digitada.status_code == 422, digitada.text
+    assert digitada.json()["campo"] == "responsavel_tecnico"
+    da_lista = apoio.pessoa(sessao)
+    com_email = cliente.patch(
+        f"/api/ativos/{a['id']}/paisagem",
+        json={
+            "versao": a["versao"],
+            "responsavel_tecnico_informado": {"nome": da_lista.nome, "email": da_lista.email},
         },
         headers=csrf,
     )
