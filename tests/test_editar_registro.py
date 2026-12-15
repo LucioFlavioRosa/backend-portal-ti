@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
+from app.banco.tabelas_organizacao import Pessoa
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -344,3 +345,50 @@ def test_ca347_a_pre_checagem_em_edicao_nao_grava_e_aceita_a_marca(cliente, sess
     assert a.familia == "Família de teste"
     assert a.campos_nao_sei == []
     assert a.versao == ficha["versao"]
+
+def _pessoas_chamadas(sessao, nome: str) -> list[Pessoa]:  # noqa: F811
+    sessao.expire_all()
+    return list(sessao.scalars(select(Pessoa).where(Pessoa.nome == nome)))
+
+
+def test_d20_rev_a_edicao_aceita_o_tecnico_digitado_sem_email_e_o_cadastra_uma_vez(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {"responsavel_tecnico_informado": {"nome": "Tecnica Digitada da Edicao"}}
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    assert previa.status_code == 200, previa.text
+    assert _pessoas_chamadas(sessao, "Tecnica Digitada da Edicao") == []
+
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 200, r.text
+    pessoas = _pessoas_chamadas(sessao, "Tecnica Digitada da Edicao")
+    assert len(pessoas) == 1 and pessoas[0].email is None
+    assert _ativo(sessao, ficha).responsavel_tecnico_id == pessoas[0].id
+    segunda = _put(cliente, csrf, r.json(), **corpo)
+    assert segunda.status_code == 200, segunda.text
+    assert len(_pessoas_chamadas(sessao, "Tecnica Digitada da Edicao")) == 1
+
+
+def test_d20_rev_a_edicao_recusa_id_e_nome_juntos_no_responsavel_de_negocio(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    pessoa = sessao.scalars(select(Pessoa).limit(1)).first()
+
+    r = _put(
+        cliente,
+        csrf,
+        ficha,
+        responsavel_negocio_id=str(pessoa.id),
+        responsavel_negocio_informado={"nome": "Outra Pessoa"},
+    )
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "responsavel_negocio"
