@@ -17,11 +17,11 @@ from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
 from app.casos_de_uso.editar_paisagem import (
     ATIVO_DESCONTINUADO_NAO_VOLTA,
     CAMPOS_DE_CLASSIFICACAO,
-    editar_funcoes,
-    editar_hospedagem,
     editar_paisagem,
     exigir_quem_edita_a_paisagem,
     reaplicar_e_montar,
+    trocar_funcoes,
+    trocar_hospedagem,
 )
 from app.casos_de_uso.ler_ficha import buscar_ativo, de_quem_herda
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
@@ -427,25 +427,23 @@ def _gravar_blocos(
     sessao.flush()
     if "funcoes" in dados.model_fields_set or "funcoes" in plano.marcas:
         funcoes = [] if "funcoes" in plano.marcas else list(dados.funcoes)
-        editar_funcoes(
+        trocar_funcoes(
             sessao,
-            a.id,
+            a,
             FuncoesEdicao(versao=a.versao, funcoes=funcoes, funcoes_confirmadas=True),
             autor,
-            depois=_o_ativo,
         )
         a.funcoes_confirmadas = bool(funcoes)
     if "onde_roda" in plano.marcas or "hospedagens" in dados.model_fields_set:
         hospedagens = ["confirmar"] if "onde_roda" in plano.marcas else list(dados.hospedagens)
         if hospedagens:
-            editar_hospedagem(
+            trocar_hospedagem(
                 sessao,
-                a.id,
+                a,
                 HospedagemEdicao(
                     versao=a.versao, hospedagens=hospedagens, hospedagem_confirmada=True
                 ),
                 autor,
-                depois=_o_ativo,
             )
     for pergunta_id, resposta in _respostas_a_gravar(sessao, a, plano):
         valor = None if resposta.nao_sei else resposta.valor

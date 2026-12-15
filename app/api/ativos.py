@@ -71,6 +71,7 @@ from app.esquemas.qualidade import DivergenciaSaida
 rotas = APIRouter(prefix="/api", tags=["ativos"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
+_SEM_USO_NO_FRONT = "Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."
 
 
 def _publicar_previa_do_registro(
@@ -226,47 +227,77 @@ def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoH
     return ler_ficha.historico(sessao, id, usuario)
 
 
-@rotas.put("/ativos/{id}/registro")
-def editar_o_registro(
-    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: RegistroEdicao
-) -> Ficha:
-    """Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).
+def _publicar_edicao_do_registro(
+    metodo: str,
+    caminho: str,
+    caso_de_uso: Callable[..., object],
+    saida: object,
+    descricao: str,
+) -> None:
+    """Publica a rota de edição do registro de um ativo (gravar ou pré-checar, modal em edição).
 
-    O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui
-    o valor. As faltas do registro voltam todas, com o campo, como em `POST /registro/faltas`.
+    Quem edita o ativo a chama; o corpo é o `RegistroEdicao`, e o nome do caso de uso vira o
+    nome da rota.
+
+    Args:
+        metodo: `PUT` para gravar, `POST` para só conferir as faltas.
+        caminho: o trecho depois de `/ativos/{id}/registro`.
+        caso_de_uso: função `(sessao, id, dados, usuario)`.
+        saida: o tipo da resposta, que vira o response_model.
+        descricao: a descrição da rota no contrato.
     """
-    return editar_registro.editar_registro(sessao, id, dados, usuario)
+
+    def edicao_do_registro(sessao, usuario, id, dados):
+        return caso_de_uso(sessao, id, dados, usuario)
+
+    edicao_do_registro.__annotations__ = {
+        "sessao": SessaoDoPedido,
+        "usuario": UsuarioLogado,
+        "id": UUID,
+        "dados": RegistroEdicao,
+        "return": saida,
+    }
+    edicao_do_registro.__name__ = edicao_do_registro.__qualname__ = caso_de_uso.__name__
+    edicao_do_registro.__doc__ = descricao
+    rotas.add_api_route(f"/ativos/{{id}}/registro{caminho}", edicao_do_registro, methods=[metodo])
 
 
-@rotas.post("/ativos/{id}/registro/faltas")
-def conferir_faltas_da_edicao(
-    sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: RegistroEdicao
-) -> FaltasDoRegistro:
-    """Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição)."""
-    return editar_registro.conferir_faltas_da_edicao(sessao, id, dados, usuario)
+_publicar_edicao_do_registro(
+    "PUT",
+    "",
+    editar_registro.editar_registro,
+    Ficha,
+    "Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).\n\n"
+    'O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui '
+    "o valor. As faltas do registro voltam todas, com o campo, como em `POST /registro/faltas`.",
+)
+_publicar_edicao_do_registro(
+    "POST",
+    "/faltas",
+    editar_registro.conferir_faltas_da_edicao,
+    FaltasDoRegistro,
+    "Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição).",
+)
 
 
-@rotas.patch("/ativos/{id}/paisagem")
+@rotas.patch("/ativos/{id}/paisagem", description=_SEM_USO_NO_FRONT)
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao
 ) -> Ficha:
-    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_paisagem(sessao, id, dados, usuario)
 
 
-@rotas.put("/ativos/{id}/funcoes")
+@rotas.put("/ativos/{id}/funcoes", description=_SEM_USO_NO_FRONT)
 def editar_funcoes(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: FuncoesEdicao
 ) -> Ficha:
-    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_funcoes(sessao, id, dados, usuario)
 
 
-@rotas.put("/ativos/{id}/hospedagem")
+@rotas.put("/ativos/{id}/hospedagem", description=_SEM_USO_NO_FRONT)
 def editar_hospedagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: HospedagemEdicao
 ) -> Ficha:
-    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_hospedagem(sessao, id, dados, usuario)
 
 
@@ -288,7 +319,7 @@ def _sem_armazenamento(erro: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
 
 
-@rotas.put("/ativos/{id}/respostas/{pergunta_id}")
+@rotas.put("/ativos/{id}/respostas/{pergunta_id}", description=_SEM_USO_NO_FRONT)
 def responder(
     sessao: SessaoDoPedido,
     usuario: UsuarioLogado,
@@ -296,11 +327,14 @@ def responder(
     pergunta_id: str,
     dados: RespostaEdicao,
 ) -> Ficha:
-    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return responder_ficha.responder(sessao, id, pergunta_id, dados, usuario)
 
 
-@rotas.post("/ativos/{id}/evidencias", status_code=status.HTTP_201_CREATED)
+@rotas.post(
+    "/ativos/{id}/evidencias",
+    status_code=status.HTTP_201_CREATED,
+    description=_SEM_USO_NO_FRONT,
+)
 def anexar(
     sessao: SessaoDoPedido,
     usuario: UsuarioLogado,
@@ -308,7 +342,6 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
-    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     try:
         evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, _recebido(arquivo), usuario)
     except blob.ArmazenamentoDesligado as erro:

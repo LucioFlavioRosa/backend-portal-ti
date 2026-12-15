@@ -9,6 +9,7 @@ from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_organizacao import Pessoa
 from app.casos_de_uso.relatorio_de_pessoas import relatorio
 from app.comandos import relatorio_de_pessoas as comando
+from app.comandos import relatorio_em_csv
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -66,7 +67,7 @@ def test_ca337_o_comando_so_le(monkeypatch, capsys):
             feito.append("commit")
 
     linha = comando.LinhaDoRelatorio("Ana e Bia", None, "SCAE", "responsável técnico", "x")
-    monkeypatch.setattr(comando, "obter_fabrica_de_sessao", lambda: _Sessao)
+    monkeypatch.setattr(relatorio_em_csv, "obter_fabrica_de_sessao", lambda: _Sessao)
     monkeypatch.setattr(comando, "relatorio", lambda _s: [linha])
     comando.main([])
     saida = capsys.readouterr().out.splitlines()

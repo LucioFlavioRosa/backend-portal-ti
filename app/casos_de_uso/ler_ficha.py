@@ -798,7 +798,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ],
         camadas=camadas,
         pendencias=pendencias,
-        campos_nao_sei=list(a.campos_nao_sei or ()),
+        campos_nao_sei=list(a.campos_nao_sei),
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         # Superusuário ou o Owner deste ativo alteram tudo nele; os outros só leem.
         permissoes=PermissoesDaFicha(
