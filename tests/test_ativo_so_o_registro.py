@@ -79,15 +79,15 @@ def test_ca4_o_que_se_pede_e_o_do_modal_em_qualquer_profundidade(profundidade, c
         natureza="desenvolvida", profundidade=profundidade, criticidade=criticidade
     )
 
-    assert _ids(obrigatorias(CATALOGO, ctx)) == {"d1", "o2", "i10", "s4"}
-    assert _ids(opcionais(CATALOGO, ctx)) == {"o3", "i8"}
+    assert _ids(obrigatorias(CATALOGO, ctx)) == {"d1", "o2", "s4"}
+    assert _ids(opcionais(CATALOGO, ctx)) == {"o3", "i8", "i10"}
 
 
 def test_ca4_a_dispensa_continua_valendo():
     ctx = ContextoDoAtivo(natureza="componente", profundidade="profunda", criticidade="Alta")
 
-    assert _ids(obrigatorias(CATALOGO, ctx)) == {"d1", "o2", "i10"}
-    assert _ids(opcionais(CATALOGO, ctx)) == {"o3"}
+    assert _ids(obrigatorias(CATALOGO, ctx)) == {"d1", "o2"}
+    assert _ids(opcionais(CATALOGO, ctx)) == {"o3", "i10"}
 
 
 #: Triagens que dão cada profundidade (§6.2), da Básica à Profunda.
@@ -137,7 +137,7 @@ def test_ca2_o_registro_completo_nao_deixa_pergunta_pendente(
     assert _pendentes(_relida(cliente, f)) == set()
 
 
-@pytest.mark.parametrize("falta", ["o2", "i10", "s4"])
+@pytest.mark.parametrize("falta", ["o2", "s4"])
 def test_ca2_sem_a_obrigatoria_do_modal_a_pendencia_aparece(cliente, sessao, falta):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     f = apoio.registrar(
@@ -149,6 +149,20 @@ def test_ca2_sem_a_obrigatoria_do_modal_a_pendencia_aparece(cliente, sessao, fal
 
     assert falta in _pendentes(f)
     assert falta in _pendentes(_relida(cliente, f))
+
+
+def test_p113_sem_a_documentacao_nao_ha_pendencia(cliente, sessao):  # noqa: F811
+    """A i10 é opcional do registro (P113): sem ela, a ficha fica sem pendência."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    f = apoio.registrar(
+        cliente,
+        csrf,
+        respostas_da_ficha=[r for r in RESPOSTAS_DO_MODAL if r["pergunta_id"] != "i10"],
+        sem_dados=True,
+    )
+
+    assert _pendentes(f) == set()
+    assert _pendentes(_relida(cliente, f)) == set()
 
 
 def test_ca3_tecnologias_de_base_ficam_fora_da_completude(cliente, sessao):  # noqa: F811

@@ -173,13 +173,8 @@ def _abertas(
     return abertas(achadas, resolvidas)
 
 
-def divergencias_abertas(
-    sessao: Session,
-    a: Ativo,
-    triagem: Triagem | None,
-    respostas: Mapping[str, str | None],
-    hospedagens: Sequence[str],
-) -> list[DivergenciaSaida]:
+def saida_das_divergencias(lista: Sequence[Divergencia]) -> list[DivergenciaSaida]:
+    """Converte as divergências do domínio no contrato da API (saída, opções de correção, patch)."""
     return [
         DivergenciaSaida(
             id=d.id,
@@ -193,8 +188,18 @@ def divergencias_abertas(
                 for o in d.opcoes
             ],
         )
-        for d in _abertas(sessao, a, triagem, respostas, hospedagens)
+        for d in lista
     ]
+
+
+def divergencias_abertas(
+    sessao: Session,
+    a: Ativo,
+    triagem: Triagem | None,
+    respostas: Mapping[str, str | None],
+    hospedagens: Sequence[str],
+) -> list[DivergenciaSaida]:
+    return saida_das_divergencias(_abertas(sessao, a, triagem, respostas, hospedagens))
 
 
 def _excecoes_mais_recentes(sessao: Session, a: Ativo) -> list[FatoDatado]:

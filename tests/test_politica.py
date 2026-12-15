@@ -7,7 +7,10 @@ import pytest
 from app.dominio.erros import NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Papel, UsuarioAtual
 from app.dominio.politica import (
+    PENDENCIAS_DE_TODOS,
+    PENDENCIAS_PROPRIAS,
     AlvoDaEdicao,
+    alcance_das_pendencias,
     e_owner_do_ativo,
     e_superusuario,
     exigir_aprovar_selo,
@@ -88,3 +91,11 @@ def test_ca279_so_o_owner_do_ativo_e_o_superusuario_aprovam_o_selo(papel):
     assert not pode_aprovar_selo(sem_perfil, alvo)
     with pytest.raises(NaoAutorizado, match="Só o Owner deste ativo, ou um superusuário, aprova"):
         exigir_aprovar_selo(pessoa(papel), alvo)
+
+
+def test_p115_o_alcance_das_pendencias_vem_do_perfil():
+    assert alcance_das_pendencias(pessoa(SUPERUSUARIO)) == PENDENCIAS_DE_TODOS
+    assert alcance_das_pendencias(pessoa(OWNER)) == PENDENCIAS_PROPRIAS
+    assert alcance_das_pendencias(pessoa(COMUM)) is None
+    assert alcance_das_pendencias(pessoa(None)) is None
+    assert alcance_das_pendencias(pessoa(OWNER, ativa=False)) is None

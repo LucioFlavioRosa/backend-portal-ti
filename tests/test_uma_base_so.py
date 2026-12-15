@@ -822,8 +822,9 @@ def test_toda_tela_pede_sessao(cliente, rota):
     assert cliente.get(rota).status_code == 401
 
 
-@pytest.mark.parametrize("rota", TELAS)
+@pytest.mark.parametrize("rota", [t for t in TELAS if t != "/api/inicio"])
 def test_quem_so_le_ve_todas_as_telas(cliente, sessao, rota):
+    """Menos o painel de pendências, que é do Owner e do superusuário (P115)."""
     apoio.entra_com_papel(cliente, sessao, "comum")
     assert cliente.get(rota).status_code == 200
 

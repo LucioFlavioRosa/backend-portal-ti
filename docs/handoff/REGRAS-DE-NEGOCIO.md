@@ -346,10 +346,10 @@ qualquer profundidade e criticidade (`dominio/perguntas.PERGUNTAS_DO_REGISTRO`):
 |---|---|
 | d1 (com quais sistemas troca dados) | obrigatória; respondida pelas ligações de dados ou por "não troca dados" |
 | o2 (quem sustenta) | obrigatória |
-| i10 (documentação) | obrigatória |
 | s4 (como as pessoas entram) | obrigatória |
 | o3 (vencimento do contrato) | opcional |
 | i8 (contingência) | opcional |
+| i10 (documentação) | opcional (PENDENCIAS P113): o levantamento das documentações fica para a onda 2 |
 
 Todas as outras são `retirada` (migration 0042), e um teste falha se uma pergunta com
 destino `ficha` ficar fora dessa lista sem exceção aprovada. Esta regra substitui a do nível
@@ -443,7 +443,7 @@ quando dispensada.
 Contagem esperada (só perguntas sem natureza):
 
 - [ ] As gerais da ficha são as seis do registro, em qualquer profundidade (eram 9 e 22 no refinamento de campos).
-- [ ] Toda profundidade, e a ficha sem profundidade, pede d1, o2, i10 e s4, salvo dispensa; o3 e i8 são opcionais.
+- [ ] Toda profundidade, e a ficha sem profundidade, pede d1, o2 e s4, salvo dispensa; o3, i8 e i10 são opcionais.
 - [ ] Ativo só em SaaS não pede tecnologias de base; módulo usa as do sistema principal.
 - [ ] As 24 combinações de natureza × profundidade devolvem uma ficha válida.
 
