@@ -789,7 +789,7 @@ def _anotar_registro(
     """Grava no histórico o ativo registrado (evento do registro; nascido desativado, a baixa)."""
     c = calc.c
     rotulo_da_natureza = (
-        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "natureza a confirmar"
+        sessao.get(Natureza, c.natureza).rotulo if c.natureza else "na fila de classificação"
     )
     sessao.add(
         AtivoEvento(

@@ -106,8 +106,8 @@ def test_selo_bloqueia_com_pendencias():
         "na_fila": False,
         "divergencias_abertas": 0,
     }
-    assert bloqueio(**comum, pendentes=3) == "Bloqueado: 3 perguntas obrigatórias pendentes"
-    assert bloqueio(**comum, pendentes=1) == "Bloqueado: 1 pergunta obrigatória pendente"
+    assert bloqueio(**comum, pendentes=3) == "Bloqueado: 3 pendências"  # CA-334
+    assert bloqueio(**comum, pendentes=1) == "Bloqueado: 1 pendência"
     assert bloqueio(**comum, pendentes=0) is None
 
 
@@ -160,7 +160,7 @@ def test_selo_nao_aprova_com_pendencias(cliente, sessao):  # noqa: F811
     f, csrf = _registrar(cliente, sessao, triagem=["nao", "sim", "sim", "nao"])
     r = cliente.post(f"/api/ativos/{f['id']}/selo", headers=csrf)
     assert r.status_code == 409
-    assert "perguntas obrigatórias pendentes" in r.json()["detalhe"]
+    assert "Bloqueado: " in r.json()["detalhe"] and "pendências" in r.json()["detalhe"]
 
 
 def test_preencher_o_vazio_nao_derruba_o_selo_e_mudar_derruba(cliente, sessao):  # noqa: F811

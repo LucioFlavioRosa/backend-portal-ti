@@ -102,7 +102,7 @@ def regra_de_tecnologia(natureza: str | None, hospedagens: Sequence[str]) -> Reg
     if natureza == "extensao":
         return RegraDeTecnologia(True, "Extensão · fim de suporte próprio")
     if "confirmar" in hospedagens:
-        return RegraDeTecnologia(True, "Hospedagem a confirmar · vale até marcar “SaaS”")
+        return RegraDeTecnologia(True, "Onde roda sem resposta · vale até marcar “SaaS”")
     return RegraDeTecnologia(
         True, "Instalado na Aegea · banco, sistema operacional e versão com fim de suporte"
     )

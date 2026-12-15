@@ -181,7 +181,7 @@ def classificar(r: RespostasDoRegistro, *, pai_e_desenvolvida: bool = False) -> 
     if not r.campo:
         return Classificacao(falta="Responda se ele conversa com equipamentos de campo.")
     if r.campo == "ns":
-        return Classificacao(confirmar="conexão com campo a confirmar")
+        return Classificacao(confirmar="se conversa com equipamentos de campo")
     if r.campo in CAMPO_DE_OPERACAO:
         return Classificacao(natureza="automacao_to", porque="conexão com equipamentos de campo")
 

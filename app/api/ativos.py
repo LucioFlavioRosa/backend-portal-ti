@@ -30,6 +30,7 @@ from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
     anexar_evidencia,
     conferir_faltas_do_registro,
+    editar_registro,
     ler_ficha,
     ler_telas,
     prever_divergencias_do_registro,
@@ -61,6 +62,7 @@ from app.esquemas.ativos import (
     ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
+    RegistroEdicao,
     RespostaEdicao,
 )
 from app.esquemas.leituras import AtivoDaBase
@@ -224,6 +226,61 @@ def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoH
     return ler_ficha.historico(sessao, id, usuario)
 
 
+def _publicar_edicao_do_registro(
+    metodo: str,
+    caminho: str,
+    caso_de_uso: Callable[..., object],
+    saida: object,
+    descricao: str,
+) -> None:
+    """Publica a rota de edição do registro de um ativo (gravar ou pré-checar, modal em edição).
+
+    Quem edita o ativo a chama; o corpo é o `RegistroEdicao`, e o nome do caso de uso vira o
+    nome da rota.
+
+    Args:
+        metodo: `PUT` para gravar, `POST` para só conferir as faltas.
+        caminho: o trecho depois de `/ativos/{id}/registro`.
+        caso_de_uso: função `(sessao, id, dados, usuario)`.
+        saida: o tipo da resposta, que vira o response_model.
+        descricao: a descrição da rota no contrato.
+    """
+
+    def edicao_do_registro(sessao, usuario, id, dados):
+        return caso_de_uso(sessao, id, dados, usuario)
+
+    edicao_do_registro.__annotations__ = {
+        "sessao": SessaoDoPedido,
+        "usuario": UsuarioLogado,
+        "id": UUID,
+        "dados": RegistroEdicao,
+        "return": saida,
+    }
+    edicao_do_registro.__name__ = edicao_do_registro.__qualname__ = caso_de_uso.__name__
+    edicao_do_registro.__doc__ = descricao
+    rotas.add_api_route(f"/ativos/{{id}}/registro{caminho}", edicao_do_registro, methods=[metodo])
+
+
+_publicar_edicao_do_registro(
+    "PUT",
+    "",
+    editar_registro.editar_registro,
+    Ficha,
+    "Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).\n\n"
+    'O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui '
+    "o valor. As faltas do registro voltam todas, com o campo, como em `POST /registro/faltas`.",
+)
+_publicar_edicao_do_registro(
+    "POST",
+    "/faltas",
+    editar_registro.conferir_faltas_da_edicao,
+    FaltasDoRegistro,
+    "Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição).",
+)
+
+
+# Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro` (paisagem, funções,
+# onde roda, respostas e evidências).
 @rotas.patch("/ativos/{id}/paisagem")
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao

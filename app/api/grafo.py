@@ -40,6 +40,7 @@ def ler(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> DependenciasSaida:
 def salvar(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: DependenciasEdicao
 ) -> Ficha:
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return manter_dependencias.salvar(sessao, id, dados, usuario)
 
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from app.dominio.classificacao import SITUACOES_DO_REGISTRO
 from app.dominio.erros import Falta, RegraViolada
+from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.perguntas import OPCOES_DO_REGISTRO, SUPORTE_INTERNO
 
 FAMILIA_MINIMA = 2
@@ -16,6 +18,8 @@ TECNOLOGIAS_MAXIMO = 2000
 CANAIS_DE_ACESSO = frozenset({"servicenow", "outros"})
 
 OU_NAO_SEI = " ou marque Não sei."
+FALTA_DESCRICAO = f"Descreva o que ele faz, com ao menos {DESCRICAO_MINIMA} caracteres."
+FALTA_SITUACAO = "Escolha o status do ativo na lista: ele ainda está sem resposta."
 FALTA_FAMILIA = "Informe a família do produto" + OU_NAO_SEI
 FALTA_NATUREZA_DECLARADA = "Escolha o tipo declarado" + OU_NAO_SEI
 FALTA_FORNECEDOR = "Informe o fornecedor" + OU_NAO_SEI
@@ -141,6 +145,8 @@ def texto_dado(valor: str | None) -> bool:
 ORDEM_DO_MODAL = (
     "respostas_do_registro",
     "produto",
+    "descricao",
+    "situacao",
     "familia",
     "natureza_declarada",
     "fornecedor",
@@ -175,6 +181,26 @@ def na_ordem_do_modal(faltas: Iterable[Falta]) -> list[Falta]:
         por_campo.values(),
         key=lambda f: ORDEM_DO_MODAL.index(f.campo) if f.campo in ORDEM_DO_MODAL else fim,
     )
+
+
+def faltas_da_identificacao(descricao: str | None, situacao: str | None) -> list[Falta]:
+    """Lista as faltas da descrição e do status de um ativo que já existe (edição, estado final).
+
+    O registro novo confere os dois na identificação; na edição eles valem pelo que fica
+    gravado. O status `confirmar` (a carga ainda sem resposta) não é um status do registro.
+
+    Args:
+        descricao: a descrição como fica depois da edição.
+        situacao: o status como fica depois da edição.
+    Returns:
+        As faltas, cada uma com o campo da API; vazia quando os dois estão respondidos.
+    """
+    faltas = []
+    if len((descricao or "").strip()) < DESCRICAO_MINIMA:
+        faltas.append(Falta("descricao", FALTA_DESCRICAO))
+    if situacao not in SITUACOES_DO_REGISTRO:
+        faltas.append(Falta("situacao", FALTA_SITUACAO))
+    return faltas
 
 
 def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:

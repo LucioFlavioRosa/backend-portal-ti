@@ -104,10 +104,10 @@ CAMPOS_DE_CLASSIFICACAO = frozenset(
 )
 MOTIVO_DA_QUEBRA = rotulos_por_codigo(
     """
-descricao | O que faz alterado
-situacao | Situação alterada
+descricao | Descrição alterada
+situacao | Status alterado
 cmdb_codigo | Código na CMDB alterado
-acesso_suporte_url | Como pedir acesso ou suporte alterado
+acesso_suporte_url | Link para pedir acesso ou suporte alterado
 criticidade | Criticidade alterada
 tolerancia | Tolerância à parada alterada
 torre_id | Torre alterada
@@ -118,7 +118,7 @@ familia | Família do produto alterada
 lider_da_torre_id | Líder da torre alterado
 owner_id | Owner alterado
 bp_n2_id | BP de negócio alterado
-acesso_canal | Como pedir acesso alterado
+acesso_canal | Como pedir acesso ou suporte alterado
 bp_nao_se_aplica | BP de negócio alterado
 responsavel_negocio_nao_se_aplica | Responsável de negócio alterado
     """
@@ -364,7 +364,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         if dados.situacao == "desativado":
             raise RegraViolada("Use a desativação para descontinuar um ativo.")
         if dados.situacao is None or sessao.get(SituacaoAtivo, dados.situacao) is None:
-            raise RegraViolada("Escolha uma situação da lista.")
+            raise RegraViolada("Escolha um status da lista.")
     _exigir_no_dicionario(
         sessao, Criticidade, dados.criticidade, "Escolha uma criticidade da lista."
     )
@@ -479,8 +479,21 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
 
 
-def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+def _editar_e_montar[D: (FuncoesEdicao, HospedagemEdicao)](
+    sessao: Session,
+    id: UUID,
+    dados: D,
+    autor: UsuarioAtual,
+    trocar: Callable[[Session, Ativo, D, UsuarioAtual], None],
+) -> Ficha:
+    """Trava o ativo, confere a versão, aplica `trocar` e devolve a ficha (editar, gravar)."""
     a = para_editar(sessao, id, autor, dados.versao)
+    trocar(sessao, a, dados, autor)
+    return reaplicar_e_montar(sessao, a, autor)
+
+
+def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: UsuarioAtual) -> None:
+    """Troca as funções de negócio do ativo já travado (capability, Para que serve, "Não sei")."""
     desejadas = set(dados.funcoes)
     edicao_de_ativo.conferir_funcoes(
         sessao, desejadas, exige_uma=exige_funcao(a.natureza, a.campos_nao_sei or ())
@@ -495,14 +508,12 @@ def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: Usuar
     a.funcoes_confirmadas = True
     carimbar(a)
     sessao.flush()
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
 
 
-def editar_hospedagem(
-    sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
-) -> Ficha:
-    a = para_editar(sessao, id, autor, dados.versao)
+def trocar_hospedagem(
+    sessao: Session, a: Ativo, dados: HospedagemEdicao, autor: UsuarioAtual
+) -> None:
+    """Troca onde o ativo já travado roda (hospedagem, Azure, data center, "Sem resposta")."""
     desejadas = set(dados.hospedagens)
     # "A confirmar" é a ausência de resposta: não convive com uma resposta.
     if len(desejadas) > 1:
@@ -527,8 +538,16 @@ def editar_hospedagem(
     a.hospedagem_varredura_fonte = a.hospedagem_varredura_em = None
     carimbar(a)
     sessao.flush()
-    reaplicar_derivados(sessao, a)
-    return montar_ficha(sessao, a, autor)
+
+
+def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+    return _editar_e_montar(sessao, id, dados, autor, trocar_funcoes)
+
+
+def editar_hospedagem(
+    sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
+) -> Ficha:
+    return _editar_e_montar(sessao, id, dados, autor, trocar_hospedagem)
 
 
 def desativar(
