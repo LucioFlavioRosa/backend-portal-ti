@@ -35,6 +35,7 @@ from app.casos_de_uso import (
     consultar_varredura,
 )
 from app.casos_de_uso.consultar_dependencias import dependencias_do_ativo
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
@@ -45,6 +46,7 @@ from app.dominio.completude import (
     PaisagemDoAtivo,
     campos_em_falta,
     completude,
+    nome_do_campo,
     respondidas_da_ficha,
     situacao_dos_campos,
 )
@@ -74,6 +76,7 @@ from app.dominio.perguntas import (
 )
 from app.dominio.politica import AlvoDaEdicao, pode_editar_ficha
 from app.dominio.relogio import RelogioDoSistema
+from app.dominio.torre_dos_bps import TorreDosBps
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.dominio.varredura import PENDENCIA as PENDENCIA_DA_VARREDURA
 from app.esquemas.ativos import (
@@ -203,8 +206,13 @@ def motivo_da_fila(a: Ativo) -> str | None:
     return falta_saber(respostas_do_json(a.respostas_do_registro)) or "sem natureza"
 
 
-def dados_do_registro_na_completude(
-    a: Ativo, *, torre_tem_lider: bool, suporte: str | None, empresa_terceira: str | None
+def dados_do_registro_na_completude(  # noqa: PLR0913
+    a: Ativo,
+    *,
+    torre_tem_lider: bool,
+    suporte: str | None,
+    empresa_terceira: str | None,
+    torre_dos_bps: TorreDosBps,
 ) -> dict:
     """Monta os dados do modal de registro que a completude confere (família, owner, BP, canal).
 
@@ -212,6 +220,8 @@ def dados_do_registro_na_completude(
         torre_tem_lider: a torre do ativo tem algum líder cadastrado.
         suporte: a resposta da o2 (quem dá suporte).
         empresa_terceira: o complemento da o2.
+        torre_dos_bps: a marca de agora; o BP de negócio que ela não sustenta conta como sem
+            resposta, e na própria torre dos BPs ele não se aplica.
     Returns:
         Os campos de `PaisagemDoAtivo` que vêm desses dados.
     """
@@ -222,13 +232,14 @@ def dados_do_registro_na_completude(
         "lider_da_torre": str(a.lider_da_torre_id) if a.lider_da_torre_id else None,
         "torre_tem_lider": torre_tem_lider,
         "owner_do_registro": str(a.owner_id) if a.owner_id else None,
-        "bp": a.bp_n2_id,
+        "bp": torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id),
         "bp_nao_se_aplica": a.bp_nao_se_aplica,
         "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,
         "acesso_canal": a.acesso_canal,
         "suporte": suporte,
         "empresa_terceira": empresa_terceira,
         "nao_sei": frozenset(a.campos_nao_sei or ()),
+        "torre_dos_bps": torre_dos_bps.e_a_torre(a.torre_id),
     }
 
 
@@ -250,11 +261,16 @@ def campos_com_varios_nomes(**nomes: str | None) -> list[str]:
     return [campo for campo, nome in nomes.items() if parece_varias_pessoas(nome)]
 
 
-def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
-    """Os dados do protótipo HTML na paisagem, com o nome de quem é escolhido (owner, líder, BP)."""
+def _dados_do_registro(sessao: Session, a: Ativo, torre_dos_bps: TorreDosBps) -> dict:
+    """Os dados do protótipo HTML na paisagem, com o nome de quem é escolhido (owner, líder, BP).
+
+    O BP de negócio sai só enquanto vale (item da torre marcada, em ativo de outra torre): o
+    valor gravado que deixou de valer volta como sem resposta.
+    """
     lider = sessao.get(LiderDaTorre, a.lider_da_torre_id) if a.lider_da_torre_id else None
     owner = _pessoa(sessao, a.owner_id)
-    bp = sessao.get(N2, a.bp_n2_id) if a.bp_n2_id else None
+    bp_id = torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id)
+    bp = sessao.get(N2, bp_id) if bp_id else None
     return {
         "familia": a.familia,
         "natureza_declarada": a.natureza_declarada,
@@ -262,7 +278,7 @@ def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
         "lider_da_torre_nome": lider.nome_atual if lider else None,
         "owner_id": a.owner_id,
         "owner_nome": owner.nome if owner else None,
-        "bp_n2_id": a.bp_n2_id,
+        "bp_n2_id": bp_id,
         "bp_nome": bp.nome if bp else None,
         "bp_nao_se_aplica": a.bp_nao_se_aplica,
         "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,
@@ -466,6 +482,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     edita = pode_editar_ficha(usuario, alvo)
     do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
+    torre_dos_bps = ler_torre_dos_bps(sessao)
     paisagem = PaisagemDoAtivo(
         natureza=a.natureza,
         gestao=a.modelo_gestao,
@@ -495,6 +512,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             torre_tem_lider=_torre_tem_lider(sessao, a.torre_id),
             suporte=_valor(confirmadas.get("o2")),
             empresa_terceira=getattr(confirmadas.get("o2"), "complemento", None),
+            torre_dos_bps=torre_dos_bps,
         ),
     )
     pai = de_quem_herda(sessao, a)
@@ -664,7 +682,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
 
     tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
     negocio = _pessoa(sessao, a.responsavel_negocio_id)
-    registro = _dados_do_registro(sessao, a)
+    registro = _dados_do_registro(sessao, a, torre_dos_bps)
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
     # O herdado entra como a resposta do pai, igual à base.
@@ -681,7 +699,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         Pendencia(
             tipo="campo",
             chave=chave,
-            texto=f"{_PREFIXO_DA_PENDENCIA[situacoes[chave]]}: {CAMPOS_DA_CAMADA_1[chave][0]}",
+            texto=f"{_PREFIXO_DA_PENDENCIA[situacoes[chave]]}: {nome_do_campo(chave, paisagem)}",
             campo=campo_da_api_da_pendencia(chave),
         )
         for chave in campos_em_falta(paisagem)
@@ -790,7 +808,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         camada_1=[
             CampoDaCamada1(
                 chave=chave,
-                nome=CAMPOS_DA_CAMADA_1[chave][0],
+                nome=nome_do_campo(chave, paisagem),
                 situacao=situacao,
                 quem_responde=CAMPOS_DA_CAMADA_1[chave][1],
             )

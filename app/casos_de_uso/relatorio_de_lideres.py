@@ -40,7 +40,7 @@ def relatorio(sessao: Session) -> list[LinhaDoRelatorio]:
         select(Torre.id, Torre.nome, LiderDaTorre.nome_atual, LiderDaTorre.pessoa_id, Pessoa.email)
         .join(LiderDaTorre, LiderDaTorre.torre_id == Torre.id)
         .outerjoin(Pessoa, Pessoa.id == LiderDaTorre.pessoa_id)
-        .where(~Torre.business_partners, LiderDaTorre.ativo)
+        .where(LiderDaTorre.ativo)
         .order_by(Torre.nome, LiderDaTorre.ordem, LiderDaTorre.nome)
     )
     por_torre: dict[str, list] = defaultdict(list)

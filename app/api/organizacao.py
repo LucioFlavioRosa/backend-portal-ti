@@ -11,7 +11,7 @@ from app.api.dependencias import QuemRegistra, exigir_bandeira
 from app.api.parametros import Busca
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import listar_owners as listar_owners_caso
-from app.casos_de_uso import manter_organizacao
+from app.casos_de_uso import manter_organizacao, torre_dos_bps
 from app.casos_de_uso import sugerir_pessoas as sugerir_pessoas_caso
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.organizacao import (
@@ -35,6 +35,7 @@ from app.esquemas.organizacao import (
     TorreEdicao,
     TorreNova,
     TorreSaida,
+    TrocaDaTorreDosBps,
 )
 
 rotas = APIRouter(prefix="/api", tags=["organização"])
@@ -87,6 +88,17 @@ def editar_torre(
     return manter_organizacao.editar_torre(sessao, id, dados)
 
 
+@rotas.get("/organizacao/torres/{id}/troca-da-torre-dos-bps")
+def previa_da_troca_da_torre_dos_bps(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, id: str
+) -> TrocaDaTorreDosBps:
+    """Diz quantos ativos ficam sem o BP de negócio e qual torre tem a marca hoje (prévia).
+
+    Não grava nada; torre que não existe é 404.
+    """
+    return torre_dos_bps.previa_da_troca(sessao, id)
+
+
 @rotas.put("/organizacao/torres/{id}/lider")
 def definir_lider_unico_da_torre(
     sessao: SessaoDoPedido, usuario: QuemMantem, id: str, dados: LiderUnicoDaTorre
@@ -94,7 +106,7 @@ def definir_lider_unico_da_torre(
     """Define o líder único da torre entre as pessoas, ou o tira com `pessoa_id` nulo.
 
     Versão da torre desatualizada, ou tirar o líder de algum ativo, é 409; pessoa fora do
-    cadastro ou o grupo dos BPs é 422.
+    cadastro é 422.
     """
     return manter_organizacao.definir_lider_unico_da_torre(sessao, id, dados, usuario)
 
@@ -170,6 +182,7 @@ def remover_lider_da_torre(sessao: SessaoDoPedido, _usuario: QuemMantem, id: UUI
 def cadastrar_business_partner(
     sessao: SessaoDoPedido, usuario: QuemMantem, dados: BusinessPartnerNovo
 ) -> N2Saida:
+    """Cadastra um BP na torre marcada como dos BPs; sem torre marcada é 409."""
     return manter_organizacao.cadastrar_business_partner(sessao, dados, usuario)
 
 

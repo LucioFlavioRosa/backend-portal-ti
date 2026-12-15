@@ -105,6 +105,7 @@ CAMPOS_DA_CAMADA_1 = {
     "empresa_terceira": ("Empresa terceira do suporte", "Responsável técnico"),
     "natureza_declarada": ("Tipo declarado", "Responsável técnico"),
 }
+NOME_DO_N2_NA_TORRE_DOS_BPS = "BP da torre e Responsável do BP"
 #: Os dados que o modal de registro pergunta: contam em todo sistema, menos
 #: quando não se aplicam (líder em torre sem líder, empresa terceira no suporte interno).
 CAMPOS_DO_REGISTRO_NA_COMPLETUDE = (
@@ -169,6 +170,20 @@ class PaisagemDoAtivo:
     empresa_terceira: str | None = None
     #: Os campos em que a pessoa respondeu "Não sei" (`ativo.campos_nao_sei`).
     nao_sei: frozenset[str] = frozenset()
+    #: A torre do ativo é a dos BPs: o BP toma o lugar do N2; o BP de negócio não se aplica.
+    torre_dos_bps: bool = False
+
+
+def nome_do_campo(chave: str, p: PaisagemDoAtivo) -> str:
+    """Dá o nome de gente do campo da Camada 1; na torre dos BPs o N2 vira BP (rótulo, texto).
+
+    Args:
+        chave: o código do campo em `CAMPOS_DA_CAMADA_1`.
+        p: a paisagem do ativo, que diz se a torre é a dos BPs.
+    """
+    if chave == "n2" and p.torre_dos_bps:
+        return NOME_DO_N2_NA_TORRE_DOS_BPS
+    return CAMPOS_DA_CAMADA_1[chave][0]
 
 
 def _aplicaveis(p: PaisagemDoAtivo) -> tuple[str, ...]:
@@ -249,10 +264,13 @@ def _marcas_nao_sei(p: PaisagemDoAtivo) -> dict[str, str]:
     """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta.
 
     A torre em "Não sei" dispensa o líder e o N2, que não se aplicam até ela ser respondida.
+    Na torre dos BPs o BP de negócio não se aplica, nem com a marca.
     """
     situacoes = {c: NAO_SEI_NO_CAMPO for c in p.nao_sei if c in CAMPOS_DA_CAMADA_1}
     if "torre" in p.nao_sei:
         situacoes |= dict.fromkeys(DISPENSADOS_PELA_TORRE, NAO_SE_APLICA)
+    if p.torre_dos_bps:
+        situacoes.pop("bp", None)
     return situacoes
 
 
@@ -265,7 +283,7 @@ def _dados_do_registro(p: PaisagemDoAtivo) -> dict[str, str]:
         "torre": _preenchido(p.torre),
         "lider_da_torre": _preenchido(p.lider_da_torre) if p.torre_tem_lider else NAO_SE_APLICA,
         "owner": _preenchido(p.owner_do_registro),
-        "bp": _preenchido(p.bp or p.bp_nao_se_aplica),
+        "bp": NAO_SE_APLICA if p.torre_dos_bps else _preenchido(p.bp or p.bp_nao_se_aplica),
         "acesso_canal": _preenchido(p.acesso_canal),
         "empresa_terceira": _preenchido(p.empresa_terceira) if terceiro else NAO_SE_APLICA,
     }

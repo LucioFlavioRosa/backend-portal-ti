@@ -105,6 +105,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     # O líder único da torre, uma pessoa do cadastro (CA-284).
     ("PUT", "/api/organizacao/torres/{id}/lider"): "administra_dicionarios",
     ("POST", "/api/organizacao/business-partners"): "administra_dicionarios",
+    # A prévia da troca da torre dos BPs (CA-359): quem marca a torre é quem vê o impacto.
+    ("GET", "/api/organizacao/torres/{id}/troca-da-torre-dos-bps"): "administra_dicionarios",
     **{
         (metodo, f"/api/organizacao/{caixa}/{{id}}{sufixo}"): "administra_dicionarios"
         for caixa in ("torres", "n2", "lideres")

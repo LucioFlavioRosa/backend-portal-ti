@@ -51,6 +51,8 @@ class TorreNova(BaseModel):
 class TorreEdicao(TorreNova):
     ativo: bool
     versao: int
+    #: Marca a torre como a dos BPs (a marca sai de quem a tinha) ou a tira; sem ele, não muda.
+    business_partners: bool | None = None
 
 
 class N2Novo(BaseModel):
@@ -153,6 +155,22 @@ class TorreSaida(_DoBanco):
     n2: list[N2Saida] = []
     #: O líder da torre (0 ou 1 depois de `PUT /torres/{id}/lider`); o ativo o escolhe.
     lideres: list[LiderDaTorreSaida] = []
+
+
+class TorreMarcada(BaseModel):
+    """A torre que tem a marca de torre dos BPs hoje."""
+
+    id: str
+    nome: str
+
+
+class TrocaDaTorreDosBps(BaseModel):
+    """O que a troca da marca afeta, para a tela pedir confirmação (prévia)."""
+
+    #: Ativos de outras torres cujo BP de negócio passa a ficar sem resposta.
+    ativos_afetados: int
+    #: A torre marcada hoje; nula quando nenhuma tem a marca.
+    torre_atual: TorreMarcada | None
 
 
 class SugestaoDePessoa(BaseModel):

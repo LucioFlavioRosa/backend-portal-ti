@@ -36,6 +36,7 @@ from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
 from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.dados_do_registro import conferir_nao_se_aplica, conferir_textos
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -46,6 +47,7 @@ from app.dominio.nao_sei import codigo_do_campo, exige_funcao
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.dominio.tabela_de_rotulos import rotulos_por_codigo
+from app.dominio.torre_dos_bps import BP_DE_NEGOCIO_NAO_SE_APLICA_AQUI, BP_FORA_DA_TORRE_DOS_BPS
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -294,18 +296,20 @@ def conferir_pessoa_escolhida(
         raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
 
 
-def conferir_bp(sessao: Session, bp_n2_id: str) -> None:
-    """Confere o BP de negócio: um N2 do grupo dos Business Partners (BP, parceiro, negócio).
+def conferir_bp(sessao: Session, bp_n2_id: str, torre_id: str | None) -> None:
+    """Confere o BP de negócio: um item da torre dos BPs, em ativo de outra torre (BP, parceiro).
 
+    Args:
+        torre_id: a torre em que o ativo fica depois da edição.
     Raises:
-        RegraViolada: N2 que não existe ou fora do grupo dos Business Partners.
+        RegraViolada: item que não é da torre marcada (ou nenhuma torre marcada), ou ativo da
+            própria torre dos BPs, que usa o BP no lugar do N2.
     """
-    bp = sessao.get(N2, bp_n2_id)
-    grupo = sessao.get(Torre, bp.torre_id) if bp else None
-    if grupo is None or not grupo.business_partners:
-        raise RegraViolada(
-            "Escolha o BP de negócio entre os Business Partners cadastrados.", campo="bp"
-        )
+    torre_dos_bps = ler_torre_dos_bps(sessao)
+    if torre_dos_bps.e_a_torre(torre_id):
+        raise RegraViolada(BP_DE_NEGOCIO_NAO_SE_APLICA_AQUI, campo="bp")
+    if bp_n2_id not in torre_dos_bps.itens:
+        raise RegraViolada(BP_FORA_DA_TORRE_DOS_BPS, campo="bp")
 
 
 def _responsaveis_informados(
@@ -388,7 +392,9 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         if n2 is None or n2.torre_id != torre:
-            raise RegraViolada("Escolha um N2 da torre deste ativo.")
+            raise RegraViolada(
+                ler_torre_dos_bps(sessao).frase_do_item(torre), campo="n2"
+            )
 
 
 def _aplicar_responsabilidade(
@@ -426,7 +432,7 @@ def _conferir_dados_do_registro(
         if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
-        conferir_bp(sessao, dados.bp_n2_id)
+        conferir_bp(sessao, dados.bp_n2_id, torre)
     for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
         if escolha in enviados and marca in enviados:
             try:

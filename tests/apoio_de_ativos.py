@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_organizacao import N2, Area, LiderDaTorre, Pessoa, Torre
@@ -87,6 +87,15 @@ def n2(sessao, torre_id: str) -> N2:
     s = sufixo()
     registro = N2(id=f"{torre_id}-{s}", torre_id=torre_id, nome=f"N2 {s}", versao=1)
     sessao.add(registro)
+    sessao.flush()
+    return registro
+
+
+def torre_dos_bps(sessao) -> Torre:
+    """Uma torre nova marcada como torre dos BPs: a marca sai de quem a tinha (BP, marca)."""
+    sessao.execute(update(Torre).where(Torre.business_partners).values(business_partners=False))
+    registro = torre(sessao)
+    registro.business_partners = True
     sessao.flush()
     return registro
 

@@ -292,9 +292,21 @@ Uma pessoa que lidera a torre, cadastrada na estrutura (`lider_da_torre`). A tor
 mais de um, e o ativo registra qual deles responde por ele. Não dá permissão.
 _Evite_: gestor da torre (é o papel de acesso), líder da TI (é a caixa do topo do organograma)
 
+**Torre dos BPs**:
+A torre cadastrada que o superusuário marca como a dos Business Partners (`torre.business_partners`).
+Só uma por vez: marcar outra tira a marca da que a tinha, sem migrar dado. Os itens dela (`n2`) são
+lidos como BPs, não como N2. Ela pode ter líder (na Aegea, o líder da TI) e recebe ativos: neles o
+BP toma o lugar do N2, gravado em `ativo.n2_id`, e o BP de negócio não se aplica.
+_Evite_: grupo dos Business Partners (era a torre criada sozinha, que não existe mais)
+
+**BP**:
+Um item da torre dos BPs. É o mesmo registro que o N2 é nas outras torres, lido com outro nome.
+Cadastra-se em "Cadastrar BP" (`POST /api/organizacao/business-partners`).
+
 **BP de negócio**:
-O Business Partner que atende a área do ativo: um N2 do grupo dos Business Partners. Pode não
-se aplicar, e a ficha marca isso.
+O BP que atende a área de um ativo de outra torre: um item da torre dos BPs (`ativo.bp_n2_id`).
+Pode não se aplicar, e a ficha marca isso. Se a torre dos BPs muda, o valor gravado fica e é lido
+como sem resposta, até alguém completar.
 
 **Owner do ativo**:
 O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do ativo
