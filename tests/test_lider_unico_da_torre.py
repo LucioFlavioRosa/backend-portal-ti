@@ -121,18 +121,14 @@ def test_ca284_pessoa_ou_torre_que_nao_existe(cliente, sessao):
     assert _definir(cliente, csrf, "torre-que-nao-existe", None, 1).status_code == 404
 
 
-def test_ca284_o_grupo_dos_business_partners_nao_tem_lider(cliente, sessao):
+def test_ca356_a_torre_dos_bps_tem_lider_como_as_outras(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
-    r = cliente.post(
-        "/api/organizacao/business-partners",
-        json={"nome": f"Negócio {apoio.sufixo()}", "owner": None},
-        headers=csrf,
-    )
-    grupo = _torre_na_organizacao(cliente, r.json()["torre_id"])
+    grupo = apoio.torre_dos_bps(sessao)
 
-    r = _definir(cliente, csrf, grupo["id"], apoio.pessoa(sessao).id, grupo["versao"])
+    r = _definir(cliente, csrf, grupo.id, apoio.pessoa(sessao).id, grupo.versao)
 
-    assert r.status_code == 422
+    assert r.status_code == 200, r.text
+    assert len(r.json()["lideres"]) == 1
 
 
 def test_ca284_so_quem_mantem_a_estrutura_define_o_lider(cliente, sessao):

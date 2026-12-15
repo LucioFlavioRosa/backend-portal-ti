@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import Text, cast, delete, func, or_, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,11 +14,13 @@ from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
 from app.banco.tabelas_organizacao import N2, LiderDaTi, LiderDaTorre, Pessoa, Torre
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
 from app.dominio.politica import e_superusuario
+from app.dominio.torre_dos_bps import FALTA_A_TORRE_DOS_BPS
 from app.esquemas.organizacao import (
     BusinessPartnerNovo,
     LiderDaTorreEdicao,
@@ -46,8 +47,12 @@ TETO_DA_BUSCA = 50
 ORDEM_DA_TORRE = (Torre.business_partners, Torre.ordem, Torre.nome)
 ORDEM_DO_N2 = (N2.ordem, N2.nome)
 ORDEM_DO_LIDER = (LiderDaTorre.ordem, LiderDaTorre.nome)
+#: O título da torre dos BPs na árvore do Tech for Business.
 GRUPO_DE_BPS = "Business Partners"
-_GRUPO_FIXO = "O grupo dos Business Partners é fixo: edite, mova ou remova cada BP."
+_TORRE_DOS_BPS_FICA_POR_ULTIMO = (
+    "A torre dos BPs fica por último e não se move. Tire a marca dela para movê-la."
+)
+_TRAVA_DA_MARCA = "torre_dos_bps"
 
 _TORRE_REPETIDA = "Já existe uma torre com este nome. Use outro nome ou edite a existente."
 _N2_REPETIDO = "Já existe um N2 com este nome nesta torre. Use outro nome ou edite o existente."
@@ -155,13 +160,22 @@ def cadastrar_torre(sessao: Session, dados: TorreNova, autor: UsuarioAtual) -> T
 
 
 def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
+    """Edita o nome, o status e a marca de torre dos BPs, com versão otimista (renomear, marcar).
+
+    Marcar a torre tira a marca de quem a tinha; os ativos e os itens não mudam de valor.
+
+    Args:
+        dados: `business_partners` nulo deixa a marca como está.
+    Raises:
+        Conflito: versão desatualizada, ou nome em uso.
+    """
     registro = _para_editar(sessao, Torre, id, dados.versao)
-    if registro.business_partners and dados.nome != registro.nome:
-        raise RegraViolada(_GRUPO_FIXO)
 
     def mudanca() -> None:
         registro.nome = dados.nome
         registro.ativo = dados.ativo
+        if dados.business_partners is not None:
+            _marcar_como_torre_dos_bps(sessao, registro, dados.business_partners)
         _carimbar(registro)
 
     alterar(sessao, registro, mudanca, ao_colidir=_TORRE_REPETIDA)
@@ -178,12 +192,42 @@ def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
     )
 
 
+def travar_a_marca(sessao: Session) -> None:
+    """Trava, até o fim da transação, quem lê ou troca a marca da torre dos BPs (serializar).
+
+    Cadastrar BP e trocar a marca usam a mesma trava: o BP nunca entra na torre que acabou de
+    perder a marca.
+    """
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DA_MARCA))))
+
+
+def _marcar_como_torre_dos_bps(sessao: Session, registro: Torre, marcar: bool) -> None:
+    """Põe ou tira a marca da torre; marcar tira a marca da torre que a tinha (uma só, sem migrar).
+
+    Uma trava de transação serializa duas trocas ao mesmo tempo: o índice único de `torre` só
+    deixaria uma passar, com a frase errada. A torre que perde a marca também ganha versão: quem
+    a tinha aberta vê o 409 e recarrega.
+    """
+    if registro.business_partners == marcar:
+        return
+    travar_a_marca(sessao)
+    if marcar:
+        for anterior in sessao.scalars(
+            select(Torre).where(Torre.business_partners, Torre.id != registro.id).with_for_update()
+        ):
+            anterior.business_partners = False
+            _carimbar(anterior)
+        # O índice único confere a cada comando: a marca antiga sai antes de a nova entrar.
+        sessao.flush()
+    registro.business_partners = marcar
+
+
 def mover_torre(sessao: Session, id: str, movimento: Movimento) -> OrganizacaoSaida:
     alvo = sessao.get(Torre, id)
     if alvo is None:
         raise NaoEncontrado("Torre não encontrada.")
     if alvo.business_partners:
-        raise RegraViolada(_GRUPO_FIXO)
+        raise RegraViolada(_TORRE_DOS_BPS_FICA_POR_ULTIMO)
     _trocar_com_a_vizinha(sessao, Torre, ~Torre.business_partners, ORDEM_DA_TORRE, id, movimento)
     return consultar(sessao)
 
@@ -192,8 +236,6 @@ def remover_torre(sessao: Session, id: str) -> None:
     registro = sessao.get(Torre, id, with_for_update=True)
     if registro is None:
         raise NaoEncontrado("Torre não encontrada.")
-    if registro.business_partners:
-        raise RegraViolada(_GRUPO_FIXO)
     # A mesma trava da concessão de acesso (0019): o escopo não tem chave estrangeira,
     # e só ela impede contar zero acessos enquanto alguém concede um.
     sessao.execute(select(func.pg_advisory_xact_lock(func.chave_da_torre(id))))
@@ -238,25 +280,17 @@ def cadastrar_n2(sessao: Session, dados: N2Novo, autor: UsuarioAtual) -> N2Saida
 def cadastrar_business_partner(
     sessao: Session, dados: BusinessPartnerNovo, autor: UsuarioAtual
 ) -> N2Saida:
-    """O primeiro BP cria o grupo. Dois ao mesmo tempo: o índice único deixa um grupo só."""
-    sessao.execute(
-        insert(Torre)
-        .values(
-            id=codigo_do_nome(GRUPO_DE_BPS),
-            nome=GRUPO_DE_BPS,
-            ativo=True,
-            ordem=0,
-            business_partners=True,
-            versao=1,
-            criado_por=autor.id,
-        )
-        .on_conflict_do_nothing()
-    )
-    grupo = sessao.scalar(select(Torre.id).where(Torre.business_partners))
+    """Cadastra um BP na torre marcada como dos BPs (novo BP, parceiro de negócio, item).
+
+    O BP é um item da torre, o mesmo registro que o N2 é nas outras.
+
+    Raises:
+        Conflito: nenhuma torre está marcada como dos BPs, ou o nome já está na torre.
+    """
+    travar_a_marca(sessao)
+    grupo = ler_torre_dos_bps(sessao).torre_id
     if grupo is None:
-        raise Conflito(
-            f"Já existe uma torre chamada {GRUPO_DE_BPS}. Renomeie-a para criar o grupo dos BPs."
-        )
+        raise Conflito(FALTA_A_TORRE_DOS_BPS)
     return cadastrar_n2(sessao, N2Novo(torre_id=grupo, nome=dados.nome, owner=dados.owner), autor)
 
 
@@ -269,7 +303,7 @@ def mover_n2(sessao: Session, id: str, movimento: Movimento) -> OrganizacaoSaida
 
 
 def remover_n2(sessao: Session, id: str) -> None:
-    # O BP de negócio também é um N2 (o do grupo dos Business Partners).
+    # O BP de negócio também é um N2 (um item da torre dos BPs).
     _remover_se_nenhum_ativo_usa(
         sessao,
         N2,
@@ -401,7 +435,6 @@ def _lider_em_vigor(lider: LiderDaTorre) -> LiderDaTorre:
     if not lider.ativo:
         raise RegraViolada(_LIDER_SUBSTITUIDO)
     return lider
-_BPS_SEM_LIDER = "O grupo dos Business Partners não tem líder: cada BP tem o seu owner."
 
 
 def definir_lider_unico_da_torre(
@@ -412,15 +445,13 @@ def definir_lider_unico_da_torre(
     O líder da pessoa ganha uma linha nova, ou volta a de quando ela já foi líder ali. Os
     líderes anteriores saem de vigor sem ser apagados, para o histórico dizer o nome de
     antes, e os ativos deles passam ao novo, cada um com a versão seguinte e a troca na
-    trilha. Com `pessoa_id` nulo, a torre fica sem líder.
+    trilha. Com `pessoa_id` nulo, a torre fica sem líder. Vale para a torre dos BPs também.
 
     Raises:
         Conflito: versão da torre desatualizada, ou tirar o líder que algum ativo usa.
-        RegraViolada: pessoa fora do cadastro, ou o grupo dos Business Partners.
+        RegraViolada: pessoa fora do cadastro.
     """
     torre = _para_editar(sessao, Torre, torre_id, dados.versao)
-    if torre.business_partners:
-        raise RegraViolada(_BPS_SEM_LIDER)
     atuais = list(
         sessao.scalars(
             _em_vigor(select(LiderDaTorre))

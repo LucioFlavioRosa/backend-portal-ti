@@ -229,7 +229,9 @@ class RegistroDeAtivo(BaseModel):
     responsavel_tecnico_informado: PessoaNova | None = _opcional(
         "O responsável técnico digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
-    bp_n2_id: str | None = _opcional("O BP de negócio: um N2 do grupo dos Business Partners.")
+    bp_n2_id: str | None = _opcional(
+        "O BP de negócio: um item da torre dos BPs. Não se aplica ao ativo dessa torre."
+    )
     bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
     responsavel_negocio_nao_se_aplica: bool = Field(
         default=False, description="O responsável de negócio não se aplica."
@@ -453,7 +455,7 @@ class PaisagemSaida(BaseModel):
     lider_da_torre_nome: str | None = None
     owner_id: UUID | None = None
     owner_nome: str | None = None
-    #: O BP de negócio: um N2 do grupo dos Business Partners.
+    #: O BP de negócio: um item da torre dos BPs (não se aplica ao ativo da própria torre dos BPs).
     bp_n2_id: str | None = None
     bp_nome: str | None = None
     bp_nao_se_aplica: bool = False
