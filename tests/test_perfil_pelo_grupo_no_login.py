@@ -63,8 +63,6 @@ class _GraphFalsa:
 
         return _Todos()
 
-    def grupos_de(self, oid, candidatos):  # noqa: ANN001
-        return self.membros_dos_grupos(candidatos).de(oid)
 
 
 @pytest.fixture

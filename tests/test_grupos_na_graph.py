@@ -65,9 +65,13 @@ def _leitor() -> DiretorioEntra:
     return DiretorioEntra(tenant_id="tenant", client_id="cliente")
 
 
+def _grupos(leitor: DiretorioEntra, oid: str, candidatos) -> tuple[str, ...]:  # noqa: ANN001
+    return leitor.membros_dos_grupos(candidatos).de(oid)
+
+
 def test_ca291_le_os_membros_de_cada_grupo_so_com_groupmember_read_all(graph):
     pedidos, _, _ = graph
-    assert _leitor().grupos_de("oid-1", CANDIDATOS) == ("g-owner", "g-comum")
+    assert _grupos(_leitor(), "oid-1", CANDIDATOS) == ("g-owner", "g-comum")
     assert [url for url, _ in pedidos["grupos"]] == [_url(g) for g in CANDIDATOS]
     assert all(autorizacao == "Bearer token-da-graph" for _, autorizacao in pedidos["grupos"])
     assert pedidos["token"][0]["grant_type"] == "client_credentials"
@@ -77,27 +81,27 @@ def test_ca291_le_os_membros_de_cada_grupo_so_com_groupmember_read_all(graph):
 def test_ca291_uma_leitura_por_grupo_na_janela_nunca_uma_por_pedido(graph):
     pedidos, _, relogio = graph
     leitor = _leitor()
-    leitor.grupos_de("oid-1", CANDIDATOS)
+    _grupos(leitor, "oid-1", CANDIDATOS)
     relogio["agora"] += 299
-    assert leitor.grupos_de("oid-2", CANDIDATOS) == ("g-owner",)
-    assert leitor.grupos_de("oid-3", CANDIDATOS) == ("g-comum",)
+    assert _grupos(leitor, "oid-2", CANDIDATOS) == ("g-owner",)
+    assert _grupos(leitor, "oid-3", CANDIDATOS) == ("g-comum",)
     assert len(pedidos["grupos"]) == 3
     relogio["agora"] += 2
-    leitor.grupos_de("oid-1", CANDIDATOS)
+    _grupos(leitor, "oid-1", CANDIDATOS)
     assert len(pedidos["grupos"]) == 6
 
 
 def test_ca291_quem_saiu_ou_foi_apagado_do_entra_nao_esta_em_grupo_nenhum(graph):
-    assert _leitor().grupos_de("oid-apagado", CANDIDATOS) == ()
+    assert _grupos(_leitor(), "oid-apagado", CANDIDATOS) == ()
 
 
 def test_o_oid_e_o_grupo_se_comparam_sem_diferenca_de_caixa(graph):
-    assert _leitor().grupos_de("Oid-1", ("G-OWNER", "g-comum")) == ("g-owner", "g-comum")
+    assert _grupos(_leitor(), "Oid-1", ("G-OWNER", "g-comum")) == ("g-owner", "g-comum")
 
 
 def test_sem_grupos_para_perguntar_nao_chama_a_graph(graph):
     pedidos, _, _ = graph
-    assert _leitor().grupos_de("oid-1", ()) == ()
+    assert _grupos(_leitor(), "oid-1", ()) == ()
     assert pedidos["grupos"] == [] and pedidos["token"] == []
 
 
@@ -109,7 +113,7 @@ def test_ca296_recusa_ou_resposta_estranha_vira_indisponivel(graph, resposta):
     _, paginas, _ = graph
     paginas["g-owner"] = resposta
     with pytest.raises(DiretorioIndisponivel):
-        _leitor().grupos_de("oid-1", CANDIDATOS)
+        _grupos(_leitor(), "oid-1", CANDIDATOS)
 
 
 def test_ca296_falha_de_rede_vira_indisponivel(graph, monkeypatch):
@@ -118,19 +122,19 @@ def test_ca296_falha_de_rede_vira_indisponivel(graph, monkeypatch):
 
     monkeypatch.setattr(diretorio_entra.httpx, "get", sem_rede)
     with pytest.raises(DiretorioIndisponivel):
-        _leitor().grupos_de("oid-1", CANDIDATOS)
+        _grupos(_leitor(), "oid-1", CANDIDATOS)
 
 
 def test_a_falha_de_um_grupo_nao_rele_o_outro_que_ainda_vale(graph):
     pedidos, paginas, relogio = graph
     leitor = _leitor()
-    leitor.grupos_de("oid-1", ("g-owner",))
+    _grupos(leitor, "oid-1", ("g-owner",))
     paginas["g-comum"] = _Resposta(503, {})
     with pytest.raises(DiretorioIndisponivel):
-        leitor.grupos_de("oid-1", ("g-owner", "g-comum"))
+        _grupos(leitor, "oid-1", ("g-owner", "g-comum"))
     paginas["g-comum"] = _membros("oid-1")
     relogio["agora"] += 31  # passa a janela curta da falha
-    assert leitor.grupos_de("oid-1", ("g-owner", "g-comum")) == ("g-owner", "g-comum")
+    assert _grupos(leitor, "oid-1", ("g-owner", "g-comum")) == ("g-owner", "g-comum")
     assert [u for u, _ in pedidos["grupos"]].count(_url("g-owner")) == 1
 
 
@@ -141,7 +145,7 @@ def test_membro_sem_id_valido_torna_a_lista_inteira_indisponivel(graph, membro):
     _, paginas, _ = graph
     paginas["g-owner"] = _Resposta(200, {"value": [{"id": "oid-1"}, membro]})
     with pytest.raises(DiretorioIndisponivel):
-        _leitor().grupos_de("oid-1", CANDIDATOS)
+        _grupos(_leitor(), "oid-1", CANDIDATOS)
 
 
 def test_falha_numa_pagina_seguinte_torna_a_lista_inteira_indisponivel(graph):
@@ -159,10 +163,10 @@ def test_falha_numa_pagina_seguinte_torna_a_lista_inteira_indisponivel(graph):
     diretorio_entra.httpx.get = get
     leitor = _leitor()
     with pytest.raises(DiretorioIndisponivel):
-        leitor.grupos_de("oid-1", ("g-owner",))
+        _grupos(leitor, "oid-1", ("g-owner",))
     # A metade lida não vira lista: nada ficou guardado como se fosse o grupo inteiro.
     with pytest.raises(DiretorioIndisponivel):
-        leitor.grupos_de("oid-1", ("g-owner",))
+        _grupos(leitor, "oid-1", ("g-owner",))
 
 
 def test_a_falha_fica_guardada_por_30_segundos_sem_chamar_a_graph_de_novo(graph):
@@ -171,11 +175,11 @@ def test_a_falha_fica_guardada_por_30_segundos_sem_chamar_a_graph_de_novo(graph)
     leitor = _leitor()
     for _ in range(3):
         with pytest.raises(DiretorioIndisponivel):
-            leitor.grupos_de("oid-1", ("g-owner",))
+            _grupos(leitor, "oid-1", ("g-owner",))
     assert len(pedidos["grupos"]) == 1
     relogio["agora"] += 31
     paginas["g-owner"] = _membros("oid-1")
-    assert leitor.grupos_de("oid-1", ("g-owner",)) == ("g-owner",)
+    assert _grupos(leitor, "oid-1", ("g-owner",)) == ("g-owner",)
     assert len(pedidos["grupos"]) == 2
 
 
@@ -207,13 +211,13 @@ def test_a_leitura_de_um_grupo_nao_trava_a_de_outro_e_o_mesmo_grupo_e_lido_uma_v
     diretorio_entra.httpx.get = get
     leitor = _leitor()
     leitores_do_owner = [
-        threading.Thread(target=leitor.grupos_de, args=("oid-1", ("g-owner",))) for _ in range(3)
+        threading.Thread(target=_grupos, args=(leitor, "oid-1", ("g-owner",))) for _ in range(3)
     ]
     for t in leitores_do_owner:
         t.start()
     assert owner_comecou.wait(5)
     # Com a leitura do Owner parada no meio, o Comum é lido.
-    assert leitor.grupos_de("oid-1", ("g-comum",)) == ("g-comum",)
+    assert _grupos(leitor, "oid-1", ("g-comum",)) == ("g-comum",)
     solta_o_owner.set()
     for t in leitores_do_owner:
         t.join(5)

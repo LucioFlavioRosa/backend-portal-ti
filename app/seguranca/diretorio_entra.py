@@ -80,8 +80,6 @@ class LeitorDeGrupos(Protocol):
 
     def membros_dos_grupos(self, candidatos: Sequence[str]) -> MembrosDosGrupos: ...
 
-    def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]: ...
-
 
 @dataclass(frozen=True, slots=True)
 class _ListaGuardada:
@@ -140,25 +138,12 @@ class DiretorioEntra:
             self._lista_em = time.monotonic()
             return self._lista
 
-    def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]:
-        """Diz em quais dos grupos a conta está (membros do grupo, perfil pelo grupo, Graph).
-
-        Lê os membros de cada candidato, com subgrupos, e guarda a lista de cada grupo por
-        `VALIDADE_DA_LISTA`: uma leitura por grupo na janela, nunca uma por pedido. Quem foi
-        apagado do Entra não está em grupo nenhum. Ids comparados sem diferença de caixa.
-
-        Args:
-            oid: o `oid` da conta no Entra.
-            candidatos: os ids dos grupos dos perfis.
-        Returns:
-            Os candidatos de que a conta é membro, em minúsculas, na ordem dos candidatos.
-        Raises:
-            DiretorioIndisponivel: a Graph recusou, não respondeu ou respondeu fora do formato.
-        """
-        return self.membros_dos_grupos(candidatos).de(oid)
-
     def membros_dos_grupos(self, candidatos: Sequence[str]) -> MembrosDosGrupos:
         """Lê os membros dos grupos dos perfis, guardados por grupo (Graph, cache, 5 minutos).
+
+        Lê os membros de cada candidato, com subgrupos (`transitiveMembers`): uma leitura por
+        grupo a cada `VALIDADE_DA_LISTA`, nunca uma por pedido. Quem foi apagado do Entra não
+        está em grupo nenhum. Ids comparados sem diferença de caixa.
 
         Cada grupo tem a sua trava: a leitura de um não espera a de outro, e quem pede o
         mesmo grupo junto espera a mesma leitura. Membro sem `id` válido ou página que falha
