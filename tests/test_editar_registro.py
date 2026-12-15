@@ -232,9 +232,9 @@ def test_ca345_uma_edicao_e_uma_versao_e_a_trilha_diz_cada_coluna(cliente, sessa
     a = _ativo(sessao, ficha)
     assert a.versao == ficha["versao"] + 1
     linhas = sessao.scalars(
-        select(AtivoAuditoria).where(
-            AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.tabela == "ativo"
-        )
+        select(AtivoAuditoria)
+        .where(AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.tabela == "ativo")
+        .order_by(AtivoAuditoria.id)
     ).all()
     autores = {x.usuario_id for x in linhas if x.campo in {"familia", "criticidade"}}
     assert len(autores) == 1 and None not in autores
@@ -278,9 +278,9 @@ def test_ca346_nao_sei_substitui_o_valor_e_o_antigo_fica_na_trilha(cliente, sess
     antigos = {
         x.campo: x.valor_anterior
         for x in sessao.scalars(
-            select(AtivoAuditoria).where(
-                AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.tabela == "ativo"
-            )
+            select(AtivoAuditoria)
+            .where(AtivoAuditoria.ativo_id == ficha["id"], AtivoAuditoria.tabela == "ativo")
+            .order_by(AtivoAuditoria.id)
         )
     }
     assert antigos["familia"] == "Família de teste"
@@ -322,9 +322,7 @@ def test_ca346_nao_sei_no_fornecedor_e_na_empresa_terceira_tira_o_valor(cliente,
     assert r.status_code == 200, r.text
     nova = r.json()
     assert "fornecedor" not in nova["classificacao"]["respostas_do_registro"]
-    o2 = next(
-        p for c in nova["camadas"] for p in c["perguntas"] if p["id"] == "o2"
-    )
+    o2 = next(p for c in nova["camadas"] for p in c["perguntas"] if p["id"] == "o2")
     assert o2["resposta"] == "Fornecedor do produto"
     assert not o2["complemento"]
     assert set(nova["campos_nao_sei"]) == {"fornecedor", "empresa_terceira"}
@@ -345,6 +343,7 @@ def test_ca347_a_pre_checagem_em_edicao_nao_grava_e_aceita_a_marca(cliente, sess
     assert a.familia == "Família de teste"
     assert a.campos_nao_sei == []
     assert a.versao == ficha["versao"]
+
 
 def _pessoas_chamadas(sessao, nome: str) -> list[Pessoa]:  # noqa: F811
     sessao.expire_all()
