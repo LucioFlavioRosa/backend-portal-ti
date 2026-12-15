@@ -192,6 +192,15 @@ def editar_torre(sessao: Session, id: str, dados: TorreEdicao) -> TorreSaida:
     )
 
 
+def travar_a_marca(sessao: Session) -> None:
+    """Trava, até o fim da transação, quem lê ou troca a marca da torre dos BPs (serializar).
+
+    Cadastrar BP e trocar a marca usam a mesma trava: o BP nunca entra na torre que acabou de
+    perder a marca.
+    """
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DA_MARCA))))
+
+
 def _marcar_como_torre_dos_bps(sessao: Session, registro: Torre, marcar: bool) -> None:
     """Põe ou tira a marca da torre; marcar tira a marca da torre que a tinha (uma só, sem migrar).
 
@@ -201,8 +210,8 @@ def _marcar_como_torre_dos_bps(sessao: Session, registro: Torre, marcar: bool) -
     """
     if registro.business_partners == marcar:
         return
+    travar_a_marca(sessao)
     if marcar:
-        sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DA_MARCA))))
         for anterior in sessao.scalars(
             select(Torre).where(Torre.business_partners, Torre.id != registro.id).with_for_update()
         ):
@@ -278,6 +287,7 @@ def cadastrar_business_partner(
     Raises:
         Conflito: nenhuma torre está marcada como dos BPs, ou o nome já está na torre.
     """
+    travar_a_marca(sessao)
     grupo = ler_torre_dos_bps(sessao).torre_id
     if grupo is None:
         raise Conflito(FALTA_A_TORRE_DOS_BPS)

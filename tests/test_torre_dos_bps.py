@@ -143,13 +143,20 @@ def test_ca355_qualquer_torre_recebe_a_marca_e_so_uma_por_vez(cliente, adm):
 def test_ca355_versao_desatualizada_e_409_e_a_marca_nao_muda(cliente, adm):
     a, b = _torre(cliente, adm), _torre(cliente, adm)
     _marcar(cliente, adm, a["id"])
+    editada = cliente.put(
+        f"/api/organizacao/torres/{b['id']}",
+        json={"nome": f"Outro nome {apoio.sufixo()}", "ativo": True, "versao": b["versao"]},
+        headers=adm,
+    )
+    assert editada.status_code == 200, editada.text
     r = cliente.put(
         f"/api/organizacao/torres/{b['id']}",
-        json={"nome": b["nome"], "ativo": True, "versao": 99, "business_partners": True},
+        json={"nome": b["nome"], "ativo": True, "versao": b["versao"], "business_partners": True},
         headers=adm,
     )
     assert r.status_code == 409
     assert _torres(cliente)[a["id"]]["business_partners"] is True
+    assert _torres(cliente)[b["id"]]["business_partners"] is False
 
 
 def test_ca355_editar_sem_dizer_a_marca_nao_a_muda(cliente, adm):
@@ -396,8 +403,10 @@ def test_ca358_marcar_outra_torre_nao_mexe_no_n2_gravado_dos_ativos(cliente, ses
     torre, lider, item = _torre_com_lider_e_item(cliente, sessao, adm)
     ficha = _ativo_em(cliente, adm, torre["id"], item["id"], lider)
 
-    _marcar(cliente, adm, torre["id"])
-    _marcar(cliente, adm, _torre(cliente, adm)["id"])
+    outra = _torre(cliente, adm)
+    assert _marcar(cliente, adm, torre["id"]).status_code == 200
+    assert _marcar(cliente, adm, outra["id"]).status_code == 200
+    assert [i for i, t in _torres(cliente).items() if t["business_partners"]] == [outra["id"]]
 
     sessao.expire_all()
     assert sessao.get(Ativo, ficha["id"]).n2_id == item["id"]
@@ -453,16 +462,24 @@ def test_ca358_o_bp_de_negocio_sem_resposta_pede_a_escolha_no_registro_editado(
     assert [f["campo"] for f in r.json()["faltas"]] == ["bp"]
 
 
+def _pendencias_na_base(sessao, ativo_id) -> int:
+    """As pendências do ativo na base do inventário, lidas pela mesma função da base."""
+    from app.casos_de_uso import base_do_inventario
+
+    sessao.flush()
+    return next(a.pendencias for a in base_do_inventario.carregar(sessao) if str(a.id) == ativo_id)
+
+
 def test_ca358_a_base_do_inventario_conta_a_pendencia_do_bp_de_negocio(cliente, sessao, adm):
     antiga = _torre(cliente, adm)
     bp = _item(cliente, adm, antiga["id"])
     _marcar(cliente, adm, antiga["id"])
     ficha = apoio.registrar(cliente, adm, bp_n2_id=bp["id"], bp_nao_se_aplica=False)
-    antes = _ficha(cliente, ficha["id"])["completude"]
+    antes = _pendencias_na_base(sessao, ficha["id"])
 
-    _marcar(cliente, adm, _torre(cliente, adm)["id"])
+    assert _marcar(cliente, adm, _torre(cliente, adm)["id"]).status_code == 200
 
-    assert _ficha(cliente, ficha["id"])["completude"] < antes
+    assert _pendencias_na_base(sessao, ficha["id"]) == antes + 1
 
 
 # -- CA-359: a prévia da troca ----------------------------------------------------------
@@ -519,6 +536,21 @@ def test_ca359_na_torre_que_ja_tem_a_marca_a_previa_e_a_de_tirar_a_marca(cliente
     }
 
 
+def test_ca359_a_previa_da_troca_nao_conta_os_ativos_da_torre_de_destino(cliente, sessao, adm):
+    antiga = _torre(cliente, adm)
+    bp = _item(cliente, adm, antiga["id"])
+    _marcar(cliente, adm, antiga["id"])
+    destino, lider, item = _torre_com_lider_e_item(cliente, sessao, adm)
+    # Um ativo do destino com BP de negócio gravado: na torre dos BPs ele não se aplica.
+    ficha = _ativo_em(cliente, adm, destino["id"], item["id"], lider)
+    sessao.get(Ativo, ficha["id"]).bp_n2_id = bp["id"]
+    sessao.flush()
+
+    r = cliente.get(TROCA.format(destino["id"]), headers=adm)
+
+    assert r.json()["ativos_afetados"] == 0
+
+
 def test_ca359_a_previa_nao_grava_nada(cliente, sessao, adm):
     antiga = _torre(cliente, adm)
     _marcar(cliente, adm, antiga["id"])
@@ -559,6 +591,35 @@ def test_ca360_sem_torre_marcada_cadastrar_bp_e_409_e_manda_marcar_uma(cliente, 
     assert r.status_code == 409
     assert "torre dos BPs" in r.json()["detalhe"] and "Marque" in r.json()["detalhe"]
     assert not any(t["business_partners"] for t in _torres(cliente).values())
+
+
+def test_ca360_cadastrar_bp_e_trocar_a_marca_usam_a_mesma_trava_de_transacao(cliente, sessao, adm):
+    """Sem a trava, o BP entraria na torre que acabou de perder a marca (P135 cobre a corrida)."""
+    from sqlalchemy import event
+
+    a, b = _torre(cliente, adm), _torre(cliente, adm)
+    _marcar(cliente, adm, a["id"])
+    consultas: list[str] = []
+    conexao = sessao.connection()
+
+    def anotar(_c, _cursor, statement, *_):
+        consultas.append(statement)
+
+    event.listen(conexao, "before_cursor_execute", anotar)
+    try:
+        cliente.post(
+            "/api/organizacao/business-partners", json={"nome": "BP A", "owner": None}, headers=adm
+        )
+        com_trava_do_cadastro = [c for c in consultas if "pg_advisory_xact_lock" in c]
+        consultas.clear()
+        _marcar(cliente, adm, b["id"])
+        com_trava_da_troca = [c for c in consultas if "pg_advisory_xact_lock" in c]
+        consultas.clear()
+        _marcar(cliente, adm, b["id"], False)
+        com_trava_ao_tirar = [c for c in consultas if "pg_advisory_xact_lock" in c]
+    finally:
+        event.remove(conexao, "before_cursor_execute", anotar)
+    assert com_trava_do_cadastro and com_trava_da_troca and com_trava_ao_tirar
 
 
 def test_ca360_nome_repetido_na_torre_marcada_e_409(cliente, adm):

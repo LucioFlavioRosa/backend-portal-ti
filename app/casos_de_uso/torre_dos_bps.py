@@ -53,6 +53,7 @@ def previa_da_troca(sessao: Session, torre_id: str) -> TrocaDaTorreDosBps:
         select(func.count(Ativo.id)).where(
             Ativo.bp_n2_id.in_(itens_da_atual),
             Ativo.torre_id.is_distinct_from(atual.id),
+            Ativo.torre_id.is_distinct_from(torre_id),
             Ativo.situacao != "desativado",
         )
     )
