@@ -437,7 +437,8 @@ def test_owner_nao_ve_nem_grava_pergunta_restrita(cliente, csrf, sessao):
 def test_ca280_quem_registra_nao_vira_responsavel_tecnico_nem_owner(cliente, sessao):
     su = apoio.usuario_com_papel(sessao, "superusuario")
     h = apoio.entra(cliente, su)
-    a = apoio.registrar(cliente, h)
+    # FN-1 (D14): sem técnico, só com "Não sei"; quem registra não vira técnico.
+    a = apoio.registrar(cliente, h, campos_nao_sei=["responsavel_tecnico"])
     gravado = sessao.get(Ativo, a["id"])
     assert gravado.responsavel_tecnico_id is None
     assert sessao.get(Pessoa, gravado.owner_id).usuario_id != su.id
@@ -470,7 +471,7 @@ def test_trocar_responsavel_fica_no_historico_com_quem_quando_antes_e_depois(cli
     su.nome = "Quem Trocou"
     sessao.flush()
     h = apoio.entra(cliente, su)
-    a = apoio.registrar(cliente, h)
+    a = apoio.registrar(cliente, h, campos_nao_sei=["responsavel_tecnico"])
     antes = str(sessao.get(Ativo, a["id"]).responsavel_tecnico_id)
     nova = apoio.pessoa(sessao)
     r = cliente.patch(

@@ -59,8 +59,8 @@ escrita sempre confere no servidor; se a permissão não puder ser calculada, ne
 | GET | `/api/auth/login` | público | começa o OIDC |
 | GET | `/api/auth/callback` | público | volta do Entra e cria a sessão. Recusa vira 303 para `/?erro=<código>` (abaixo) |
 | POST | `/api/auth/logout` | público | encerra. Sem sessão responde 204; com sessão, confere o CSRF e invalida no servidor todo cookie da pessoa emitido até agora (`usuario.sessoes_validas_desde`, 0037) |
-| GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id}` |
-| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional. No `PUT /api/acessos/{id}`, mais de 50 `torres` é 422 "Escolha até 50 torres." (P78). **OWN-1:** `GET /api/acessos/papeis` traz o perfil `owner` ("Owner", 0047) e o `PUT` o aceita em `papel`; dar um perfil com `edita_ficha_propria` (Owner ou Superusuário) liga a conta a uma pessoa (a do mesmo e-mail, sem diferença de caixa, ou uma nova), para ela entrar na lista de Owners; e-mail numa pessoa ligada a outra conta é 409. O login (`GET /api/auth/callback`) faz o mesmo para a conta em vigor que pode ser Owner, e com o e-mail de outra conta segue sem pessoa |
+| GET | `/api/eu` | logado | `{id, nome, email, papel: {codigo, nome} ou null, bandeiras: {<bandeira>: bool}, escopo: {irrestrito, torres}, externo, acesso_expira_em, csrf, pessoa_id, perfis_pelo_entra}` |
+| GET/PUT/PATCH | `/api/acessos…` | `administra_acessos` | como no back-reputacional. **GRP (`PERFIS_PELO_ENTRA=true`, PERFIS-E-PERMISSOES.md §8):** cada linha de `GET /api/acessos` traz `pode_editar_perfil` (sempre verdadeiro com o modo desligado; falso ligado), e o `PUT /api/acessos/{id}` que muda, dá ou tira o perfil é 409 "O perfil vem do grupo do Entra: peça a mudança a quem administra o Entra."; escopo e `PATCH .../situacao` seguem. O callback (`GET /api/auth/callback`) aplica o perfil do maior grupo do token a cada login, e sem grupo recusa com `sem_grupo_do_portal`. Quando o perfil muda, o cookie anterior da conta é 401. No `PUT /api/acessos/{id}`, mais de 50 `torres` é 422 "Escolha até 50 torres." (P78). **OWN-1:** `GET /api/acessos/papeis` traz o perfil `owner` ("Owner", 0047) e o `PUT` o aceita em `papel`; dar um perfil com `edita_ficha_propria` (Owner ou Superusuário) liga a conta a uma pessoa (a do mesmo e-mail, sem diferença de caixa, ou uma nova), para ela entrar na lista de Owners; e-mail numa pessoa ligada a outra conta é 409. O login (`GET /api/auth/callback`) faz o mesmo para a conta em vigor que pode ser Owner, e com o e-mail de outra conta segue sem pessoa |
 | GET | `/api/acessos/sugestoes-de-owner` | `administra_acessos` | **OWN-1 (P106):** "Quem pode virar Owner". `[{usuario_id, nome, email, perfil, ativos: [{id, nome, como}]}]`: contas ativas e com o acesso em vigor (sem `acesso_expira_em` passado) cuja pessoa é responsável técnica, de negócio ou está no campo Owner de algum ativo e que não têm perfil ativo com `edita_ficha_propria` (nem Owner nem Superusuário). Cada conta aparece uma vez. `perfil` é o código do perfil de hoje (nulo sem perfil). `como` é `owner_sem_perfil`, `tecnico` ou `negocio`; um ativo aparece uma vez por conta, com o primeiro nessa ordem. Vale automaticamente (decisão de 13/12/2026): dar o perfil Owner, ou o login que liga a conta à pessoa do mesmo e-mail, já faz a conta editar os ativos `owner_sem_perfil`; "Tornar Owner destes ativos" serve aos `tecnico` e `negocio`. Contas por nome; ativos por nome. Outro perfil: 403 "Seu perfil não administra acessos." |
 | PUT | `/api/acessos/{id}/ativos-do-owner` | `administra_acessos` | **OWN-1:** `{ativo_ids: [uuid]}` (1 a 500; repetidos contam uma vez) → 204. Grava em cada ativo `owner_id` = a pessoa ligada à conta (a do mesmo e-mail, ou uma nova), sobe a `versao` e grava o evento `owner_atribuido` ("<pessoa> passou a ser o Owner do ativo, por <quem>."); o ativo que já é dela fica como está, sem evento. Trocar um Owner que existia quebra o selo ("Owner alterado"). Conta inexistente: 404 "Usuário não encontrado."; ativo inexistente: 404 "Registro não encontrado." e nada grava; conta desativada, com o acesso vencido ou sem perfil ativo Owner/Superusuário: 422 "Esta conta ainda não tem o perfil Owner. Dê o perfil Owner antes de torná-la Owner de ativos.". Sem versão otimista (decisão de 13/12/2026): os superusuários são poucos, e cada troca fica no histórico |
 | GET | `/api/acessos/diretorio?q=` | `administra_acessos` | membros do grupo do Entra ID que ainda não entram no portal: `[{oid, nome, email, pessoa_id, usuario_id, tem_acesso}]`. 503 com a frase se o grupo não estiver configurado (`ENTRA_GRUPO_ID`) ou a Graph não responder |
@@ -84,6 +84,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | `email_em_conflito` | o e-mail já está ligado a outro identificador do provedor |
 | `conta_desativada` | a conta foi desativada |
 | `acesso_nao_liberado` | a conta não tem papel |
+| `sem_grupo_do_portal` | `PERFIS_PELO_ENTRA` ligado e o token não trouxe nenhum dos três grupos (ou trouxe grupos demais, sem a lista); a frase manda pedir ao TI |
 | `acesso_expirado` | o prazo do acesso venceu |
 
 ## Vocabulário
@@ -107,7 +108,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. O grupo dos BPs não se remove (422): sem BPs, some do organograma. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
 | GET | `/api/pessoas/owners` | owner | **OWN-1 (P106):** a lista de Owners do registro e da troca do Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas, com o acesso em vigor e perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome; `email` é o da conta. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
-| GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia |
+| GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia Cada sugestão traz `parece_varias_pessoas` (FN-2, C.3): o nome parece de mais de uma pessoa, e a tela avisa sem bloquear |
 
 ## Registro (o assistente de 6 passos)
 
@@ -121,13 +122,32 @@ paisagem da Camada 1, as respostas das camadas 2 a 5 e as ligações de dados: o
 
 | Campo | Grava como | Erros |
 |---|---|---|
-| `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem; pessoa nova por quem não é superusuário é 403 |
+| `n2_id`, `criticidade`, `tolerancia`, `cmdb_codigo`, `acesso_suporte_url`, `responsavel_negocio_id`, `responsavel_negocio_informado` | `PATCH /api/ativos/{id}/paisagem` | os da paisagem. `responsavel_negocio_informado` e `responsavel_tecnico_informado` (nome, e-mail opcional) valem para todo perfil e cadastram a pessoa se ela não existe (D20-rev); e-mail de formato inválido é 422 com `campo` |
 | `respostas_da_ficha: [{pergunta_id, valor?, nao_sei?, complemento?}]` | `PUT /api/ativos/{id}/respostas/{pergunta_id}` com `versao = 0`, em ordem de `pergunta_id` | os da resposta: pergunta que não existe 404, restrita 403, dispensada ou fora das opções 422. Pergunta repetida 422 "A mesma pergunta foi respondida duas vezes…"; a `a3` 422, porque a plataforma vem em `ferramenta_id` (RU-P8) |
 | `familia`, `natureza_declarada`, `lider_da_torre_id`, `owner_id`, `owner_informado`, `responsavel_tecnico_id`, `responsavel_tecnico_informado`, `bp_n2_id`, `bp_nao_se_aplica`, `responsavel_negocio_nao_se_aplica`, `acesso_canal`, `acesso_outro_canal`, `tecnologias_texto` (Rodada AL) | `PATCH /api/ativos/{id}/paisagem` | os da paisagem. O registro novo exige os dados da REGRAS §1.1 e recusa a falta com 422, antes de gravar |
 | `ligacoes: [{sentido, destino_id? \| destino_externo?, meio?, frequencia?, mantido_por?, situacao?, observacao?, dados?}]` e `sem_dados` | `PUT /api/ativos/{id}/dependencias`, ligação `tipo = dados`: `envia` faz do ativo novo a origem, `recebe` o destino; com sistema externo, o ativo novo é a origem e o `sentido` vai em `sentido_externo` | os das dependências (ativo que não existe é 422, RU-P4). Até 50 ligações (RU-P2); ligação com ativo do inventário sem `recebe` nem `envia` é 422 "Diga se ele recebe dados do outro sistema ou envia dados para ele." |
 
 Tudo numa transação: qualquer recusa desfaz o ativo inteiro, a pessoa nova inclusive. Sem os
 blocos, a resposta é a de antes.
+
+**"Não sei" nos campos (FN-1, REGRAS §6.4).** `campos_nao_sei: [código]` (até 20) diz os
+campos que a pessoa respondeu com "Não sei", da lista fechada `familia`, `natureza_declarada`,
+`fornecedor`, `torre`, `lider_da_torre`, `n2`, `responsavel_tecnico`, `bp`,
+`responsavel_negocio`, `criticidade`, `tolerancia`, `funcoes`, `empresa_terceira`,
+`acesso_canal`, `onde_roda`. Grava em `ativo.campos_nao_sei`, na ordem da lista; a ficha
+mostra o campo com o estado `nao_sei` e a pendência "Não sei: <campo>". Código fora da lista,
+repetido, ou de `nome`, `descricao`, `situacao`, `produto` e `owner` (D6) → 422 com o campo;
+o valor e a marca do mesmo campo → 422 "Informe X ou marque Não sei, não os dois.". A gestão
+em "Não sei" vai em `modelo_gestao = "ns"`: o ativo nasce na fila, sem gestão (D16). O técnico
+é obrigatório, ou "Não sei" (D14).
+
+**O 422 diz o campo (FN-1, C.2).** A recusa com campo sai `{detalhe, campo, referencia}`; o
+registro com mais de uma falta sai também `faltas: [{campo, detalhe}]`, todas na ordem do
+modal, e `detalhe`/`campo` são os da primeira. Os campos são os nomes da API sem `_id`
+(`familia`, `torre`, `owner`, `responsavel_tecnico`, `modelo_gestao`, `campos_nao_sei`…). O
+e-mail inválido do responsável digitado sai com `campo = responsavel_tecnico_informado.email`
+(ou `responsavel_negocio_informado.email`), na pré-checagem e no envio. Recusa sem campo segue
+`{detalhe, referencia}`.
 
 `documentacao_link` (DOC-1, 13/12/2026, P103): o link da documentação, só com a i10 = "Sim"
 em `respostas_da_ficha`. Grava a versão 1 (`link`) da documentação no mesmo savepoint. Com a
@@ -141,6 +161,7 @@ registro: sobe depois, por `POST /api/ativos/{id}/documentacao/arquivo` com `ver
 | POST | `/api/registro/identificacao` | owner | `{nome, descricao, instancia_propria}` → `{ok, bloqueio?, avisos: {duplicado_parecido: [{id,nome,torre}], parece_tecnologia: [nomes]}}`. Nome acima de 200 ou descrição acima de 4000 caracteres é 422, com a mesma frase do `POST /api/ativos`. Nome de ativo descontinuado vem em `bloqueio` com a frase própria (abaixo) |
 | POST | `/api/registro/funil` | owner | `{respostas_do_registro}` → `{possiveis: [natureza], total: 8, natureza?, porque?, descartadas_pela_ultima?: {pergunta, valor, naturezas}, falta?, confirmar?, desconhecidas: [texto], pede_produto_digital}`. `desconhecidas` lista todas as respostas "Não sei", na ordem da tela; `confirmar` é só a primeira pela regra (README de refinamento de campos, B4) |
 | POST | `/api/registro/profundidade` | owner | `{triagem: [4], respostas_do_registro?, modelo_gestao?, hospedagens?, ferramenta_id?}` → `{profundidade, perguntas_previstas: {camada_1, intermediaria, profunda}, tempo_estimado, meses_do_selo, campos_da_camada_1, perguntas_obrigatorias}`. Os dois últimos são contados para o contexto mandado (README de refinamento de campos, PR 4): "Ficha intermediária: 6 campos e 5 perguntas". Desde a P89, `perguntas_previstas.intermediaria` e `.profunda` trazem o mesmo número (as perguntas da ficha, iguais em toda profundidade) e `meses_do_selo` é sempre 12; os campos ficam no contrato até a rodada 2 | |
+| POST | `/api/registro/faltas` | owner | **FN-1:** o mesmo corpo do `POST /api/ativos` → `{faltas: [{campo, detalhe}]}`, vazia quando nada falta. Calcula com a mesma função do envio (`faltas_do_corpo`), sem gravar: o que ela devolve é o que o envio recusaria. Os erros de marca (código fora da lista, D6, valor e marca juntos) são 422, iguais aos do envio. A régua incompleta (`respostas_do_registro`) e o produto digital sem resposta (`produto`) entram na lista antes dos dados; a gestão desconhecida, como `modelo_gestao`. Nome, descrição, status e triagem seguem com o erro único e a `/identificacao` |
 | POST | `/api/registro/divergencias` | owner | **P114 (14/12/2026):** a prévia das divergências na revisão do registro. `{triagem: [4, nula = sem resposta], criticidade?, tolerancia?, modelo_gestao?, hospedagens?, respostas_da_ficha?, ligacoes?, sem_dados?}`, com os nomes e formatos do `POST /api/ativos` → a mesma lista `divergencias` da ficha (`{id, camada, titulo, descricao, fontes, assinatura, opcoes_de_correcao}`), calculada pela mesma regra (§8) sobre o que o registro grava: gestão e hospedagem respondidas contam como confirmadas, a o2 é a única resposta lida, e os sistemas que trocam dados são os distintos das `ligacoes` (zero com `sem_dados`). Não entram a varredura, o uso medido nem a hospedagem herdada do sistema principal |
 | GET | `/api/registro/limites` | owner | **F54:** `{tamanho_maximo_da_evidencia, tamanho_maximo_da_planilha}`, em bytes, os mesmos da ficha (`BLOB_TAMANHO_MAXIMO` e `BLOB_TAMANHO_MAXIMO_DA_PLANILHA`): o registro confere o arquivo da documentação antes de enviar |
 | POST | `/api/ativos` | owner | **conclui o registro.** Quem tem o perfil Owner vira o Owner do ativo; o superusuário escolhe o Owner (abaixo, OWN-1). Nome acima de 200 ou descrição acima de 4000 caracteres é 422 ("O nome pode ter até 200 caracteres.", "O que ele faz pode ter até 4000 caracteres."). Nome repetido é 409: "Já existe um ativo com este nome. Abra a ficha existente…" ou, se o ativo do nome foi descontinuado, "Este nome é de um ativo descontinuado, que não volta a ficar ativo. Diferencie o nome do novo (ex.: unidade, ambiente ou ano)." O 409 traz `ativo_existente: {id, nome}`, para a tela ligar à ficha (rodada de correções) O corpo e a resposta estão abaixo |
@@ -263,6 +284,8 @@ perfil Owner a um superusuário.".
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição | **Refinamento de campos (PR 2):** pergunta retirada é 422 ("saiu da ficha"); restrita para quem não é superusuário é 403; `numero` (o5) aceita só inteiro, com ou sem separador de milhar, e grava o número limpo (422 com texto); `sim_nao` aceita só as opções da pergunta; `complemento` só nas que têm `rotulo_do_complemento` (senão 422) e só fica gravado com "Sim". `{valor, nao_sei, versao, complemento?}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
 | PUT | `/api/ativos/{id}/funcoes` | edição | funções de negócio e `funcoes_confirmadas`; fora do componente, lista vazia é 422 |
 | PUT | `/api/ativos/{id}/hospedagem` | edição | lista de hospedagens e `hospedagem_confirmada` |
+| PUT | `/api/ativos/{id}/registro` | edição | FN-2 (D5): a edição pelo registro numa transação e numa `versao` (a ficha volta com a versão seguinte). Corpo: `versao` e só os campos enviados, os de `PATCH /paisagem` mais `fornecedor` (fecha a P102), `funcoes`, `hospedagens`, `respostas_da_ficha`, `ligacoes`, `sem_dados` e `campos_nao_sei`. O "Não sei" substitui o valor (o antigo fica na trilha) e responder tira a marca; valor e marca juntos é 422 com o `campo`. O nome é 422 ("não muda por aqui"); `respostas_do_registro`, `modelo_gestao`, `produto` e `triagem` são 422 "A classificação muda pela reclassificação."; `situacao = desativado` é 422 (D11). As faltas do registro depois da edição voltam todas em `faltas: [{campo, detalhe}]`, pela mesma regra de `POST /api/registro/faltas`. 409 com a frase de versão desatualizada; só o superusuário troca o Owner |
+| POST | `/api/ativos/{id}/registro/faltas` | edição | a pré-checagem em modo edição: o mesmo corpo do `PUT`, as mesmas faltas, sem gravar |
 | POST | `/api/ativos/{id}/desativacao` | edição | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). **Descontinuar é definitivo** (P23): `PATCH .../paisagem` com outra situação num ativo descontinuado é 422 |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo (a reclassificação com justificativa tem `texto` = `<frase> Justificativa: <justificativa>`, REGRAS §10, F60): `[{tipo, texto, campo, valor_anterior, valor_novo, valor_anterior_nome, valor_novo_nome, por, ocorrido_em}]`. As respostas de pergunta restrita só aparecem para os papéis de `restrita_a` (refinamento de campos, PR 2). **CA-288:** nos campos do ativo que guardam id (`torre_id`, `n2_id`, `bp_n2_id`, `lider_da_torre_id`, `owner_id`, `responsavel_tecnico_id`, `responsavel_negocio_id`), `valor_anterior_nome` e `valor_novo_nome` trazem o nome da torre, do N2, do líder ou da pessoa; nulos nos demais campos e quando o id não existe mais |
 | POST | `/api/ativos/{id}/evidencias` | edição | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui. **DOC-1:** `pergunta_id = i10` é 422 'A documentação se envia por "Atualizar documentação", que guarda as versões.' (o arquivo da i10 entra por `POST .../documentacao/arquivo`) |
@@ -492,13 +515,58 @@ própria requisição (IA-D1): o envio responde 201 com a importação no estado
 | Método | Caminho | Corpo ou parâmetros | Resposta |
 |---|---|---|---|
 | GET | `/importacoes/tipos` | — | os nove tipos, na ordem da detecção: `tipo_arquivo`, `nome`, `descricao`, `extensoes`, `assinatura` (vazia no HTML), `situacao` (`carregado`, `carregado_com_aviso`, `nao_enviado`, `desatualizado`) e `importacao_ativa` |
-| POST | `/importacoes` | `multipart/form-data`: `arquivo`, `data_referencia` (opcional; sem ela, a data `AAAA-MM-DD` do nome ou a do envio) e `tipo_arquivo` (opcional; diferente do detectado rejeita) | 201 com a importação: `concluido`, `aguardando_confirmacao`, `rejeitado` (com `motivo_rejeicao` e `mensagem`) ou `falhou`. 409 com outra do mesmo tipo em andamento; 422 vazio ou acima de 50 MB (IA-V17); 503 sem armazenamento |
+| POST | `/importacoes` | `multipart/form-data`: `arquivo`, `data_referencia` (opcional; sem ela, a data `AAAA-MM-DD` do nome ou a do envio) e `tipo_arquivo` (opcional; diferente do detectado rejeita) | 201 com a importação: `concluido`, `aguardando_confirmacao`, `rejeitado` (com `motivo_rejeicao` e `mensagem`) ou `falhou`. 409 com outra do mesmo tipo em andamento; 422 vazio, acima de 50 MB (IA-V17) ou com extensão que não é `.csv`, `.html` ou `.htm`; 503 sem armazenamento |
 | GET | `/importacoes` | `tipo_arquivo`, `status`, `pagina`, `tamanho` (1 a 100, padrão 10) | `{itens, total, pagina, tamanho}`, da mais recente para a mais antiga |
 | GET | `/importacoes/{id}` | — | a importação: estado, contagens, `avisos` (`codigo`, `mensagem`, `linhas`, `exige_confirmacao`), até 100 `erros` (`linha`, `motivo`, nunca o conteúdo), `sha256`, `nome_arquivo`, `tamanho_bytes`, `data_referencia`, `enviado_por` (nome da conta), `enviado_em` |
-| POST | `/importacoes/{id}/confirmacao` | — | relê o original do Blob e importa; 409 fora de `aguardando_confirmacao` |
+| POST | `/importacoes/{id}/confirmacao` | — | relê o original do Blob e importa; volta a `aguardando_confirmacao` se surgiu aviso que a pessoa não viu; 409 fora de `aguardando_confirmacao` |
 | POST | `/importacoes/{id}/cancelamento` | — | `cancelado`; 409 fora de `aguardando_confirmacao` |
 | POST | `/importacoes/{id}/ativacao` | — | a importação concluída volta a ser a ativa do tipo; 409 se já for a ativa, se não estiver concluída ou se a retenção apagou as linhas (IA-P20) |
 
 Motivos de rejeição: `tipo_nao_reconhecido`, `tipo_divergente`, `arquivo_vazio`,
 `muitas_linhas_rejeitadas`, `bloco_json_ausente` e `arquivo_ilegivel` (aspas sem fechar, com a
 linha e a coluna na mensagem, IA-D18).
+
+### Painel (IA-4)
+
+Sob `/api/inventario-ia`, para quem tem `le_inventario`. Os números saem das importações ativas,
+pelas consultas de `app/banco/consultas_do_inventario_ia.sql`, com os limites da configuração
+(`inventario_ia_consumo_alto`, `inventario_ia_dias_parado`) passados à visão `ia_item` na
+transação. Sem o inventário ativo, os indicadores vêm nulos e as listas vazias (IA-P28); `fontes`
+diz a situação de cada tipo.
+
+| Método | Caminho | Parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/painel` | — | `{data_referencia, indicadores, graficos, fontes}`: os onze gráficos do contrato; as linhas clicáveis (plataformas, funil, categorias, lacunas, capacidades, empresas) trazem `filtro`, os parâmetros de `GET /itens` que contam a mesma barra. Indicador de um arquivo sem importação ativa vem nulo |
+| GET | `/painel/temas/{tema}` | `origem`, `classificacao`, `adocao` ou `consumo` | o tema, com o discriminador `tema`; `recentes` e `mais_sessoes` são os oito itens mais recentes ou com mais sessões. Outro valor: 422 (IA-V3) |
+| GET | `/consumo/detalhe` | `tipo` (`dia`, `modelo`, `recurso`) e `valor` | `ambientes` do dia, ou os dez `agentes` do modelo ou recurso, com `chave_item` para abrir a ficha. Dia fora de `AAAA-MM-DD`: 422 |
+
+### Itens e alertas (IA-5)
+
+Sob `/api/inventario-ia`, para quem tem `le_inventario`. Sem o inventário ativo, a lista, as opções
+e a exportação vêm vazias, os alertas com total 0 e a ficha é 404 (IA-P30).
+
+| Método | Caminho | Parâmetros | Resposta |
+|---|---|---|---|
+| GET | `/itens` | os filtros do contrato (`q`, `tipo`, `origem` com vírgula, `plataforma`, `status`, `empresa`, `uso`, `consumo`, `alerta`, `lacuna`, `capacidade`, `categoria`, `recorte`, `mes`), `ordenar` (padrão `total_sessoes`), `direcao` (padrão `desc`, `asc` para `nome`), `pagina` (1 a 100.000), `tamanho` (1 a 100) | `{itens, total, pagina, tamanho}`; nulos no fim nas duas direções, nome e chave desempatam; página além da última vem vazia com o total do filtro. `q` acha o trecho como texto (`%` e `_` não são curinga); `mes` é `AAAA-MM` com mês de 01 a 12. Sem e-mail: a lista mostra a empresa (IA-D9). Valor fora do contrato: 422 |
+| GET | `/itens/filtros` | — | opções com total: `tipos`, `plataformas`, `status`, `empresas`, `categorias` e `alertas` (com `rotulo`) |
+| GET | `/itens/exportacao` | os mesmos filtros e ordem, sem página | CSV com `;`, UTF-8 com BOM, `attachment` com a data de Brasília no nome; colunas chave, tipo, nome, plataforma, status, empresa, último uso, usuários ativos, créditos faturados e alertas, sem o e-mail (IA-V7). Texto que, sem os espaços do começo, começa com `=`, `+`, `-`, `@` ou `|` sai com apóstrofo |
+| GET | `/itens/{chave}` | — | a ficha: dados do item, `responsavel_email` e `responsavel_origem`, `capacidades` (com `tem_instrucoes`, nunca o texto), `classificacao`, `alertas` e `historico` (do mais recente); 404 sem o item |
+| GET | `/alertas` | — | as oito regras na ordem de severidade, com `nome`, `severidade`, `regra` (limites da configuração no texto) e `total` |
+
+### Governança (IA-6)
+
+Sob `/api/inventario-ia`, para quem tem `governa_agentes_ia`. Cada ação devolve a ficha atualizada,
+com `versao` (a da governança do item; 0 sem registro). O item tem de abrir na ficha: sem ele, ou
+sem inventário ativo, 404.
+
+| Método | Caminho | Corpo | Resposta |
+|---|---|---|---|
+| PUT | `/itens/{chave}/responsavel` | `{email, observacao?, versao}`; observação até 500 caracteres | 200 com a ficha; grava a governança e o evento `responsavel_definido`, mesmo que o e-mail seja o mesmo. Versão desatualizada: 409. E-mail inválido: 422 |
+| POST | `/itens/{chave}/revisoes` | `{observacao?}`, opcional; sem versão (IA-V6) | 201 com a ficha e o evento `revisao_solicitada`; só registra (IA-D10). Item sem responsável: 409 que orienta a atribuir um (CA-21) |
+| PUT | `/itens/{chave}/desativacao` | `{marcado, observacao?, versao}` | 200 com a ficha; `desativacao_marcada` ou `desativacao_desfeita`. Repetir o valor gravado não grava nem cria evento. Versão desatualizada: 409 |
+
+## FN-2: rotas sem uso no front
+
+Depois da FN-2F, a ficha edita pelo `PUT /api/ativos/{id}/registro`. Estas rotas ficam, sem uso no front, por uma versão (D13, P123): `PATCH /paisagem`, `PUT /funcoes`, `PUT /hospedagem`, `PUT /respostas/{pergunta_id}`, `PUT /tecnologias`, `PUT /dependencias` e `POST /evidencias`. `PUT /uso` continua em uso (D10). Elas saem numa etapa própria, depois do e2e.
+
+A ficha (`GET /api/ativos/{id}`) devolve `campos_nao_sei` e, em cada pendência, o `campo` da API que a tela abre (`descricao`, `cmdb_codigo`, `acesso_suporte_url` e `tecnologias_texto` para as chaves `o_que_faz`, `cmdb`, `acesso_suporte` e `tecnologias`; nas perguntas, o id dela). O passo do modal é da tela, como em `POST /api/registro/faltas`.

@@ -115,11 +115,16 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,
     ("POST", "/api/registro/divergencias"): REGISTRA,
+    # CA-310: a pré-checagem das faltas, como o envio.
+    ("POST", "/api/registro/faltas"): REGISTRA,
     ("GET", "/api/registro/limites"): REGISTRA,
     ("POST", "/api/ativos"): REGISTRA,
     ("GET", "/api/ativos"): "le_inventario",
     ("GET", "/api/ativos/{id}"): "le_inventario",
     ("PATCH", "/api/ativos/{id}/paisagem"): EDICAO,
+    # CA-340 a CA-347: a edição pelo registro e a pré-checagem dela.
+    ("PUT", "/api/ativos/{id}/registro"): EDICAO,
+    ("POST", "/api/ativos/{id}/registro/faltas"): EDICAO,
     ("PUT", "/api/ativos/{id}/respostas/{pergunta_id}"): EDICAO,
     ("PUT", "/api/ativos/{id}/funcoes"): EDICAO,
     ("PUT", "/api/ativos/{id}/hospedagem"): EDICAO,
@@ -170,6 +175,17 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/inventario-ia/importacoes/tipos"): "importa_agentes_ia",
     ("POST", "/api/inventario-ia/importacoes"): "importa_agentes_ia",
     ("GET", "/api/inventario-ia/importacoes"): "importa_agentes_ia",
+    ("GET", "/api/inventario-ia/painel"): "le_inventario",
+    ("GET", "/api/inventario-ia/painel/temas/{tema}"): "le_inventario",
+    ("GET", "/api/inventario-ia/consumo/detalhe"): "le_inventario",
+    ("GET", "/api/inventario-ia/itens"): "le_inventario",
+    ("GET", "/api/inventario-ia/itens/filtros"): "le_inventario",
+    ("GET", "/api/inventario-ia/itens/exportacao"): "le_inventario",
+    ("GET", "/api/inventario-ia/itens/{chave}"): "le_inventario",
+    ("GET", "/api/inventario-ia/alertas"): "le_inventario",
+    ("PUT", "/api/inventario-ia/itens/{chave}/responsavel"): "governa_agentes_ia",
+    ("POST", "/api/inventario-ia/itens/{chave}/revisoes"): "governa_agentes_ia",
+    ("PUT", "/api/inventario-ia/itens/{chave}/desativacao"): "governa_agentes_ia",
     ("GET", "/api/inventario-ia/importacoes/{iid}"): "importa_agentes_ia",
     ("POST", "/api/inventario-ia/importacoes/{iid}/confirmacao"): "importa_agentes_ia",
     ("POST", "/api/inventario-ia/importacoes/{iid}/cancelamento"): "importa_agentes_ia",
@@ -355,6 +371,8 @@ CASOS = [
 #: corpo, e um 422 de corpo esconderia o 403.
 ROTAS_DO_ATIVO = {
     "paisagem": ("PATCH", "paisagem"),
+    "registro": ("PUT", "registro"),
+    "faltas_da_edicao": ("POST", "registro/faltas"),
     "responsaveis": ("PATCH", "paisagem"),
     "respostas": ("PUT", "respostas/{q}"),
     "funcoes": ("PUT", "funcoes"),
@@ -408,6 +426,8 @@ def _corpo(rota: str, versao: int, quem: str) -> dict | None:
     item = [{"alvo": "resposta", "ref": "s4"}]
     return {
         "paisagem": {"versao": versao, "descricao": "Descrição pela matriz de permissões"},
+        "registro": {"versao": versao, "descricao": "Descrição pela matriz de permissões"},
+        "faltas_da_edicao": {"versao": versao},
         "responsaveis": {"versao": versao, "responsavel_negocio_id": None},
         "respostas": {"valor": None, "nao_sei": False, "versao": 0},
         "funcoes": {"versao": versao, "funcoes": ["P001"], "funcoes_confirmadas": True},

@@ -56,7 +56,10 @@ def test_registro_sem_funcao_e_recusado(cliente, csrf, area, sem_funcao):
         del corpo["funcoes"]
     r = cliente.post("/api/ativos", json=corpo, headers=csrf)
     assert r.status_code == 422
-    assert r.json()["detalhe"] == "Escolha ao menos uma função de negócio no Mapa de Capabilities."
+    # FN-1: o registro oferece o "Não sei" na falta (CA-302).
+    assert r.json()["detalhe"] == (
+        "Escolha ao menos uma função de negócio no Mapa de Capabilities ou marque Não sei."
+    )
 
 
 def test_componente_registra_sem_funcao(cliente, csrf, area):

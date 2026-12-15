@@ -71,7 +71,7 @@ def criar_app() -> FastAPI:
 
     docs = configuracao.docs_publicos and not configuracao.producao
     app = FastAPI(
-        title="Portal de TI · Mapa de Tecnologia",
+        title="Portal de Tecnologia · Mapa de Tecnologia",
         version="0.1.0",
         docs_url="/api/docs" if docs else None,
         redoc_url=None,

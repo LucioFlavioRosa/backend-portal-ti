@@ -478,3 +478,26 @@ def test_toda_funcao_com_search_path_fixo_termina_em_pg_temp(sessao_restrita):
     assert configs
     erradas = [nome for nome, c in configs if not c.replace(" ", "").endswith(",pg_temp")]
     assert erradas == []
+
+
+def test_a_aplicacao_grava_a_governanca_do_inventario_de_ia(sessao_restrita):
+    """Responsável, desativação e histórico do item gravam com os grants da 0040 (IA-6)."""
+    from types import SimpleNamespace
+
+    from app.casos_de_uso import governar_inventario_ia as governar
+
+    autor = SimpleNamespace(id=_dois_usuarios(sessao_restrita)[0])
+    chave = f"T_{uuid4().hex[:8]}"
+    atual = governar._travar(sessao_restrita, chave, 0)
+    governar._gravar(sessao_restrita, chave, atual, autor, responsavel_email="r@exemplo.invalid")
+    governar._registrar(sessao_restrita, chave, "responsavel_definido", autor)
+    atual = governar._travar(sessao_restrita, chave, 1)
+    governar._gravar(sessao_restrita, chave, atual, autor, marcado_desativacao=True)
+    versao = sessao_restrita.scalar(
+        text("select versao from ia_agente_governanca where chave_item = :c"), {"c": chave}
+    )
+    assert versao == 2
+    with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
+        sessao_restrita.execute(
+            text("delete from ia_agente_evento where chave_item = :c"), {"c": chave}
+        )

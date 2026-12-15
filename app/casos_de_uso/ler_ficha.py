@@ -39,6 +39,9 @@ from app.configuracao import obter_configuracao
 from app.dominio.classificacao import falta_saber, respostas_do_json
 from app.dominio.completude import (
     CAMPOS_DA_CAMADA_1,
+    FALTA,
+    NAO_SEI,
+    NAO_SEI_NO_CAMPO,
     PaisagemDoAtivo,
     campos_em_falta,
     completude,
@@ -52,6 +55,7 @@ from app.dominio.erros import NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
 from app.dominio.links import sem_credenciais
+from app.dominio.nome_de_pessoa import parece_varias_pessoas
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     ContextoDoAtivo,
@@ -167,6 +171,22 @@ def documentacao_do_ativo(sessao: Session, ativo_id: UUID) -> DocumentacaoDoAtiv
     return DocumentacaoDoAtivo(atual=versoes[0] if versoes else None, anteriores=versoes[1:])
 
 
+#: O começo do texto da pendência, pelo estado do campo; a pergunta em "Não sei" usa o mesmo.
+_PREFIXO_DA_PENDENCIA = {FALTA: "Falta", NAO_SEI_NO_CAMPO: NAO_SEI}
+#: As chaves da Camada 1 que a API chama de outro jeito; as demais têm o mesmo nome.
+_CAMPO_DA_API_DA_CHAVE = {
+    "o_que_faz": "descricao",
+    "cmdb": "cmdb_codigo",
+    "acesso_suporte": "acesso_suporte_url",
+    "tecnologias": "tecnologias_texto",
+}
+
+
+def campo_da_api_da_pendencia(chave: str) -> str:
+    """Dá o campo da API de uma pendência de campo (campo, passo, abrir o campo certo)."""
+    return _CAMPO_DA_API_DA_CHAVE.get(chave, chave)
+
+
 def esta_na_fila(a: Ativo) -> bool:
     return (
         a.tipo == "sistema"
@@ -208,6 +228,7 @@ def dados_do_registro_na_completude(
         "acesso_canal": a.acesso_canal,
         "suporte": suporte,
         "empresa_terceira": empresa_terceira,
+        "nao_sei": frozenset(a.campos_nao_sei or ()),
     }
 
 
@@ -216,6 +237,17 @@ def _torre_tem_lider(sessao: Session, torre_id: str | None) -> bool:
         return False
     em_vigor = exists().where(LiderDaTorre.torre_id == torre_id, LiderDaTorre.ativo)
     return bool(sessao.scalar(select(em_vigor)))
+
+
+def campos_com_varios_nomes(**nomes: str | None) -> list[str]:
+    """Lista os campos de pessoa cujo nome parece de várias pessoas (aviso, C.3, vários nomes).
+
+    Args:
+        nomes: o nome gravado em cada campo de pessoa, pelo código do campo.
+    Returns:
+        Os códigos dos campos a avisar, na ordem recebida.
+    """
+    return [campo for campo, nome in nomes.items() if parece_varias_pessoas(nome)]
 
 
 def _dados_do_registro(sessao: Session, a: Ativo) -> dict:
@@ -255,6 +287,11 @@ def _descontinuado_em(sessao: Session, a: Ativo) -> datetime | None:
 def _valor(r: Resposta | None) -> str | None:
     """Resposta limpa guarda valor vazio: para quem lê, é pergunta sem resposta."""
     return (r.valor or None) if r else None
+
+
+def _nome_de(pessoa: Pessoa | None) -> str | None:
+    """Dá o nome da pessoa, ou nulo sem pessoa (responsável, Owner, aviso)."""
+    return pessoa.nome if pessoa else None
 
 
 def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
@@ -627,6 +664,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
 
     tecnico = _pessoa(sessao, a.responsavel_tecnico_id)
     negocio = _pessoa(sessao, a.responsavel_negocio_id)
+    registro = _dados_do_registro(sessao, a)
     pai = sessao.get(Ativo, a.pai_id) if a.pai_id else None
 
     # O herdado entra como a resposta do pai, igual à base.
@@ -640,10 +678,15 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     )
     situacoes = situacao_dos_campos(paisagem)
     pendencias = [
-        Pendencia(tipo="campo", chave=chave, texto=f"Falta: {CAMPOS_DA_CAMADA_1[chave][0]}")
+        Pendencia(
+            tipo="campo",
+            chave=chave,
+            texto=f"{_PREFIXO_DA_PENDENCIA[situacoes[chave]]}: {CAMPOS_DA_CAMADA_1[chave][0]}",
+            campo=campo_da_api_da_pendencia(chave),
+        )
         for chave in campos_em_falta(paisagem)
     ]
-    # "Não sei" não conta como respondida: fica como "A confirmar" (refinamento de campos, §6.3).
+    # "Não sei" não conta como respondida: fica pendente como "Não sei" (§6.3, FN-1).
     respondidas = respondidas_da_ficha({p: r.valor for p, r in confirmadas.items()}, calculadas)
     # Em branco no filho, a resposta do pai conta: a pendência fica só se nenhum respondeu.
     respondidas |= respondidas_da_ficha(
@@ -658,10 +701,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             texto=(
                 f"{PENDENCIA_DA_VARREDURA}: {p.texto}"
                 if p.id in respostas and respostas[p.id].origem == ORIGEM_DA_VARREDURA
-                else f"A confirmar: {p.texto}"
+                else f"{NAO_SEI}: {p.texto}"
                 if p.id in respostas and respostas[p.id].nao_sei
                 else p.texto
             ),
+            campo=p.id,
         )
         for p in pedidas
         if p.id not in respondidas
@@ -721,6 +765,11 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             responsavel_negocio_id=a.responsavel_negocio_id,
             responsavel_tecnico_nome=tecnico.nome if tecnico else None,
             responsavel_negocio_nome=negocio.nome if negocio else None,
+            parece_varias_pessoas=campos_com_varios_nomes(
+                responsavel_tecnico=_nome_de(tecnico),
+                responsavel_negocio=_nome_de(negocio),
+                owner=registro["owner_nome"],
+            ),
             ferramenta_da_automacao=_valor(ferramenta),
             ferramenta_da_automacao_versao=ferramenta.versao if ferramenta else 0,
             opcoes_da_ferramenta=list(FERRAMENTA_DA_AUTOMACAO.opcoes or ()),
@@ -736,7 +785,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             funcoes=funcoes,
             funcoes_confirmadas=a.funcoes_confirmadas,
             descontinuado_em=_descontinuado_em(sessao, a),
-            **_dados_do_registro(sessao, a),
+            **registro,
         ),
         camada_1=[
             CampoDaCamada1(
@@ -749,6 +798,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ],
         camadas=camadas,
         pendencias=pendencias,
+        campos_nao_sei=list(a.campos_nao_sei),
         completude=completude(paisagem, obrigatorias=ids_pedidas, respondidas=respondidas),
         # Superusuário ou o Owner deste ativo alteram tudo nele; os outros só leem.
         permissoes=PermissoesDaFicha(

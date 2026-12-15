@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
@@ -19,6 +19,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from pydantic_core import to_json
 
 from app.api.dependencias import QuemRegistra, UsuarioLogado, exigir_bandeira
@@ -28,6 +29,8 @@ from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
     anexar_evidencia,
+    conferir_faltas_do_registro,
+    editar_registro,
     ler_ficha,
     ler_telas,
     prever_divergencias_do_registro,
@@ -45,6 +48,7 @@ from app.esquemas.ativos import (
     DocumentacaoDoAtivo,
     DocumentacaoLinkEntrada,
     EvidenciaSaida,
+    FaltasDoRegistro,
     Ficha,
     FuncoesEdicao,
     FunilEntrada,
@@ -58,6 +62,7 @@ from app.esquemas.ativos import (
     ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
+    RegistroEdicao,
     RespostaEdicao,
 )
 from app.esquemas.leituras import AtivoDaBase
@@ -68,11 +73,46 @@ rotas = APIRouter(prefix="/api", tags=["ativos"])
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 
 
-@rotas.post("/registro/identificacao")
-def checar_identificacao(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: IdentificacaoEntrada
-) -> IdentificacaoSaida:
-    return registrar_ativo.checar_identificacao(sessao, dados)
+def _publicar_previa_do_registro(
+    caminho: str,
+    caso_de_uso: Callable[..., object],
+    entrada: type[BaseModel],
+    saida: object,
+    descricao: str | None = None,
+) -> None:
+    """Publica a rota POST de prévia do registro (checagem, prévia, revisão, modal de registro).
+
+    A rota lê o corpo, chama o caso de uso com a sessão e devolve o que ele devolver; só quem
+    registra a chama. O nome do caso de uso vira o nome da rota, e dele saem o operationId e o
+    resumo do contrato.
+
+    Args:
+        caminho: o trecho depois de `/registro/`.
+        caso_de_uso: função `(sessao, dados)` do caso de uso.
+        entrada: o modelo do corpo.
+        saida: o tipo da resposta, que vira o response_model.
+        descricao: a descrição da rota no contrato; sem ela, a rota sai sem descrição.
+    """
+
+    def previa(sessao, _usuario, dados):
+        return caso_de_uso(sessao, dados)
+
+    # O módulo usa `from __future__ import annotations`: anotação escrita na função aninhada
+    # viraria texto que o FastAPI não resolve. Os tipos entram já resolvidos.
+    previa.__annotations__ = {
+        "sessao": SessaoDoPedido,
+        "_usuario": QuemRegistra,
+        "dados": entrada,
+        "return": saida,
+    }
+    previa.__name__ = previa.__qualname__ = caso_de_uso.__name__
+    previa.__doc__ = descricao
+    rotas.add_api_route(f"/registro/{caminho}", previa, methods=["POST"])
+
+
+_publicar_previa_do_registro(
+    "identificacao", registrar_ativo.checar_identificacao, IdentificacaoEntrada, IdentificacaoSaida
+)
 
 
 @rotas.post("/registro/funil")
@@ -85,19 +125,27 @@ def avaliar_funil(
     return FunilSaida.model_validate(resultado)
 
 
-@rotas.post("/registro/profundidade")
-def prever_profundidade(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: ProfundidadeEntrada
-) -> ProfundidadeSaida:
-    return registrar_ativo.prever_profundidade(sessao, dados)
+_publicar_previa_do_registro(
+    "profundidade", registrar_ativo.prever_profundidade, ProfundidadeEntrada, ProfundidadeSaida
+)
+_publicar_previa_do_registro(
+    "divergencias",
+    prever_divergencias_do_registro.prever_divergencias,
+    DivergenciasDoRegistroEntrada,
+    list[DivergenciaSaida],
+    "Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito).",
+)
 
 
-@rotas.post("/registro/divergencias")
-def prever_divergencias(
-    sessao: SessaoDoPedido, _usuario: QuemRegistra, dados: DivergenciasDoRegistroEntrada
-) -> list[DivergenciaSaida]:
-    """Mostra na revisão do registro as divergências que a ficha vai abrir (prévia, conflito)."""
-    return prever_divergencias_do_registro.prever_divergencias(sessao, dados)
+@rotas.post("/registro/faltas")
+def conferir_faltas(
+    sessao: SessaoDoPedido, usuario: QuemRegistra, dados: RegistroDeAtivo
+) -> FaltasDoRegistro:
+    """Lista o que falta para enviar o registro, pela regra do envio (Revisão, pré-checagem).
+
+    O corpo é o mesmo de `POST /api/ativos`, e nada é gravado.
+    """
+    return conferir_faltas_do_registro.conferir_faltas(sessao, dados, usuario)
 
 
 @rotas.get("/registro/limites")
@@ -178,6 +226,61 @@ def historico(sessao: SessaoDoPedido, usuario: QuemLe, id: UUID) -> list[ItemDoH
     return ler_ficha.historico(sessao, id, usuario)
 
 
+def _publicar_edicao_do_registro(
+    metodo: str,
+    caminho: str,
+    caso_de_uso: Callable[..., object],
+    saida: object,
+    descricao: str,
+) -> None:
+    """Publica a rota de edição do registro de um ativo (gravar ou pré-checar, modal em edição).
+
+    Quem edita o ativo a chama; o corpo é o `RegistroEdicao`, e o nome do caso de uso vira o
+    nome da rota.
+
+    Args:
+        metodo: `PUT` para gravar, `POST` para só conferir as faltas.
+        caminho: o trecho depois de `/ativos/{id}/registro`.
+        caso_de_uso: função `(sessao, id, dados, usuario)`.
+        saida: o tipo da resposta, que vira o response_model.
+        descricao: a descrição da rota no contrato.
+    """
+
+    def edicao_do_registro(sessao, usuario, id, dados):
+        return caso_de_uso(sessao, id, dados, usuario)
+
+    edicao_do_registro.__annotations__ = {
+        "sessao": SessaoDoPedido,
+        "usuario": UsuarioLogado,
+        "id": UUID,
+        "dados": RegistroEdicao,
+        "return": saida,
+    }
+    edicao_do_registro.__name__ = edicao_do_registro.__qualname__ = caso_de_uso.__name__
+    edicao_do_registro.__doc__ = descricao
+    rotas.add_api_route(f"/ativos/{{id}}/registro{caminho}", edicao_do_registro, methods=[metodo])
+
+
+_publicar_edicao_do_registro(
+    "PUT",
+    "",
+    editar_registro.editar_registro,
+    Ficha,
+    "Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).\n\n"
+    'O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui '
+    "o valor. As faltas do registro voltam todas, com o campo, como em `POST /registro/faltas`.",
+)
+_publicar_edicao_do_registro(
+    "POST",
+    "/faltas",
+    editar_registro.conferir_faltas_da_edicao,
+    FaltasDoRegistro,
+    "Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição).",
+)
+
+
+# Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro` (paisagem, funções,
+# onde roda, respostas e evidências).
 @rotas.patch("/ativos/{id}/paisagem")
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao

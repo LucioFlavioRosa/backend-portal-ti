@@ -22,6 +22,12 @@ STATUS_REVISADO = {
     "substituicao": "Em transição / descontinuação",
     "desativado": "Desativado",
 }
+#: O que a 0054 (rótulos de onde roda e "Sem resposta", FN-2) troca em relação ao protótipo.
+HOSPEDAGEM_REVISADA = {
+    "azure": "Assinatura Azure da Aegea",
+    "onprem": "Data center próprio",
+    "confirmar": "Sem resposta",
+}
 #: Funções que a 0043 renomeia, e o bloco que ela acrescenta, com 12 funções.
 FUNCOES_REVISADAS = {
     "P034": "Retenção e fidelização",
@@ -101,7 +107,11 @@ def test_hospedagens():
         (linha.codigo, linha.rotulo, linha.subtitulo)
         for linha in linhas("select * from hospedagem order by ordem")
     ] == [
-        (c["id"], c["nome"], None if c["id"] in HOSPEDAGEM_SEM_SUBTITULO else c["sub"])
+        (
+            c["id"],
+            HOSPEDAGEM_REVISADA.get(c["id"], c["nome"]),
+            None if c["id"] in HOSPEDAGEM_SEM_SUBTITULO else c["sub"],
+        )
         for c in VOCABULARIOS["HOSTS"]
     ]
     pendencias = [
@@ -111,7 +121,9 @@ def test_hospedagens():
 
 
 def test_situacoes():
-    assert por_codigo("situacao_ativo") == VOCABULARIOS["STATUS_LABEL"] | STATUS_REVISADO
+    assert por_codigo("situacao_ativo") == (
+        VOCABULARIOS["STATUS_LABEL"] | STATUS_REVISADO | {"confirmar": "Sem resposta"}
+    )
     assert por_codigo("situacao_ativo", "conta_na_base") == {
         "implementacao": True, "em-uso": True, "substituicao": True,
         "desativado": False, "confirmar": False,

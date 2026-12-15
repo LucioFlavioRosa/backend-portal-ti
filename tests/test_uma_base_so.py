@@ -791,7 +791,8 @@ def test_risco_por_tecnologia_traz_radar_criticidade_e_excecao(cliente, csrf, ar
     assert (linha["status"], linha["radar"]) == ("sem", t["radar"])
     por_id = {x["id"]: x for x in linha["ativos"]}
     assert (por_id[a["id"]]["criticidade"], por_id[a["id"]]["com_excecao"]) == ("Alta", False)
-    assert (por_id[b["id"]]["criticidade"], por_id[b["id"]]["com_excecao"]) == (None, True)
+    # FN-1: o registro exige a criticidade; o corpo dos testes traz Média.
+    assert (por_id[b["id"]]["criticidade"], por_id[b["id"]]["com_excecao"]) == ("Média", True)
 
 
 def _indicador(cliente, rotulo):

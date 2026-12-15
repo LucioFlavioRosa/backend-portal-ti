@@ -203,7 +203,7 @@ class RegistroDeAtivo(BaseModel):
         "O responsável de negócio, entre as pessoas cadastradas."
     )
     responsavel_negocio_informado: PessoaNova | None = _opcional(
-        "O responsável de negócio por nome e e-mail; pessoa nova só o superusuário cadastra."
+        "O responsável de negócio digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
     respostas_da_ficha: list[RespostaDoRegistro] = Field(
         default_factory=list, description="As respostas das camadas 2 a 5, uma por pergunta."
@@ -227,7 +227,7 @@ class RegistroDeAtivo(BaseModel):
         "a edição da ficha."
     )
     responsavel_tecnico_informado: PessoaNova | None = _opcional(
-        "O responsável técnico por nome e e-mail."
+        "O responsável técnico digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
     bp_n2_id: str | None = _opcional("O BP de negócio: um N2 do grupo dos Business Partners.")
     bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
@@ -240,6 +240,32 @@ class RegistroDeAtivo(BaseModel):
     documentacao_link: str | None = _opcional(
         'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
         "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
+    )
+    campos_nao_sei: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            'Os campos em que a pessoa respondeu "Não sei", sem valor junto: `familia`, '
+            "`natureza_declarada`, `fornecedor`, `torre`, `lider_da_torre`, `n2`, "
+            "`responsavel_tecnico`, `bp`, `responsavel_negocio`, `criticidade`, `tolerancia`, "
+            "`funcoes`, `empresa_terceira`, `acesso_canal` e `onde_roda`. A gestão em "
+            '"Não sei" vai em `modelo_gestao = "ns"` e manda o ativo à fila.'
+        ),
+    )
+
+
+class FaltaSaida(BaseModel):
+    """Um dado obrigatório que falta no registro (falta, pendência do envio, Revisão)."""
+
+    campo: str = Field(description="O campo da API, que a tela liga ao passo e ao rótulo.")
+    detalhe: str = Field(description="A frase para a pessoa, que diz o que fazer.")
+
+
+class FaltasDoRegistro(BaseModel):
+    """Lista o que falta para enviar o registro (pré-checagem, Revisão, faltas, obrigatórios)."""
+
+    faltas: list[FaltaSaida] = Field(
+        description="Todas as faltas, na ordem do modal; vazia quando o envio passa."
     )
 
 
@@ -331,6 +357,23 @@ class HospedagemEdicao(BaseModel):
     hospedagem_confirmada: bool
 
 
+class RegistroEdicao(PaisagemEdicao):
+    """O registro de um ativo que já existe, no corpo do modal em modo edição (PUT, pré-checagem).
+
+    Os campos de `PaisagemEdicao` valem como lá. O nome, a régua, a gestão, o produto digital e
+    a triagem ficam de fora: caem em `model_extra` e o caso de uso os recusa com a frase deles.
+    Só os campos enviados contam; um campo marcado em `campos_nao_sei` perde o valor que tinha.
+    """
+
+    fornecedor: str | None = Field(default=None, max_length=200)
+    funcoes: list[str] = Field(default_factory=list, max_length=200)
+    hospedagens: list[str] = Field(default_factory=list, max_length=10)
+    respostas_da_ficha: list[RespostaDoRegistro] = Field(default_factory=list)
+    ligacoes: list[LigacaoDoRegistro] = Field(default_factory=list)
+    sem_dados: bool = False
+    campos_nao_sei: list[str] = Field(default_factory=list, max_length=20)
+
+
 class VersaoEntrada(BaseModel):
     versao: int
 
@@ -382,6 +425,9 @@ class PaisagemSaida(BaseModel):
     responsavel_negocio_id: UUID | None
     responsavel_tecnico_nome: str | None = None
     responsavel_negocio_nome: str | None = None
+    #: Os campos de pessoa cujo nome parece juntar mais de uma pessoa (`responsavel_tecnico`,
+    #: `responsavel_negocio`, `owner`): a ficha avisa, sem bloquear (C.3).
+    parece_varias_pessoas: list[str] = []
     ferramenta_da_automacao: str | None = None
     #: É uma resposta (`a3`), com a versão dela: grava em `PUT .../respostas/a3`.
     ferramenta_da_automacao_versao: int = 0
@@ -531,6 +577,8 @@ class Pendencia(BaseModel):
     tipo: str
     chave: str
     texto: str
+    #: O campo da API que a tela abre para resolver a pendência (o de `POST /registro/faltas`).
+    campo: str | None = None
 
 
 class LigacaoSaida(BaseModel):
@@ -705,6 +753,8 @@ class Ficha(BaseModel):
     camada_1: list[CampoDaCamada1]
     camadas: list[CamadaDaFichaSaida]
     pendencias: list[Pendencia]
+    #: Os campos em que a pessoa respondeu "Não sei" (a lista fechada de `RegistroDeAtivo`).
+    campos_nao_sei: list[str] = Field(default_factory=list)
     completude: float
     divergencias: list[DivergenciaSaida]
     selo: SeloSaida

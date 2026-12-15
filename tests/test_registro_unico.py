@@ -7,7 +7,7 @@ from sqlalchemy import func, select, text
 
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, Resposta, Triagem
 from app.casos_de_uso import provisionar_usuario, registrar_ativo, registrar_ativo_completo
-from app.casos_de_uso.editar_paisagem import SO_O_SUPERUSUARIO_CADASTRA_PESSOA, editar_paisagem
+from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.registrar_ativo_completo import CAMPOS_DA_PAISAGEM_NO_REGISTRO
 from app.dominio.dependencias import SEM_DADOS_COM_INTEGRACAO
 from app.dominio.derivados import origens_da_triagem
@@ -380,22 +380,19 @@ def test_ca207_ca280_perfil_owner_registra_completo_e_comum_nao(cliente, sessao)
     assert _linhas(sessao) == antes
 
 
-def test_ca207_responsavel_de_negocio_novo_por_quem_nao_e_superusuario_e_403(cliente, sessao):  # noqa: F811
+def test_d20_rev_responsavel_de_negocio_novo_por_quem_nao_e_superusuario_registra(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
     corpo = apoio.corpo_do_registro(
         owner_id=None,
         responsavel_negocio_informado={
             "nome": "Pessoa Nova",
             "email": f"nova{apoio.sufixo()}@exemplo.invalid",
-        }
+        },
     )
-    antes = _linhas(sessao)
 
     r = cliente.post("/api/ativos", json=corpo, headers=dono)
 
-    assert r.status_code == 403, r.text
-    assert r.json()["detalhe"] == SO_O_SUPERUSUARIO_CADASTRA_PESSOA
-    assert _linhas(sessao) == antes
+    assert r.status_code == 201, r.text
 
 
 def test_ca209_nasce_nunca_aprovado_sem_quebra_de_selo_e_com_registrado(cliente, sessao):  # noqa: F811

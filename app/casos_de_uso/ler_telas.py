@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -156,7 +156,7 @@ def _texto_da_base(n: int, base: Sequence[AtivoNaBase], recorte: Recorte) -> str
         fora = sum(1 for a in base if a.situacao == "desativado")
         return (
             f"Base: {n} sistemas ativos · "
-            f"fora: {confirmar} a confirmar, {fora} descontinuados"
+            f"fora: {confirmar} sem resposta, {fora} descontinuados"
         )
     return f"Base: {n} sistemas no filtro · fora da base: {len(base) - n}"
 
@@ -256,7 +256,7 @@ def _onde_roda(lista: Sequence[AtivoNaBase]) -> OndeRodaResumo:
             and "confirmar" not in a.hospedagens
             and not a.hospedagem_da_varredura
         ),
-        # A sugestão da varredura ainda não é informação: conta como a confirmar.
+        # A sugestão da varredura ainda não é informação: conta como sem resposta.
         a_confirmar=sum(
             1 for a in lista if "confirmar" in a.hospedagens or a.hospedagem_da_varredura
         ),
@@ -304,6 +304,26 @@ def owner_do_painel(sessao: Session, usuario: UsuarioAtual) -> frozenset[UUID] |
     return None if alcance == PENDENCIAS_DE_TODOS else pessoas_da_conta(sessao, usuario)
 
 
+def _alcance_do_owner(
+    todos: Sequence[AtivoNaBase], owner: frozenset[UUID] | None
+) -> tuple[Sequence[AtivoNaBase], Callable[[Sinal | None], bool]]:
+    """Recorta o painel de pendências pelo Owner (alcance, carteira, sinais, base inteira).
+
+    Args:
+        todos: a base inteira do inventário.
+        owner: as pessoas do Owner que vê o painel; nulo é a base inteira (superusuário).
+    Returns:
+        Os ativos que o painel conta e o filtro dos sinais: tira o sinal vazio e, para o
+        Owner, os sinais da base inteira.
+    """
+    if owner is None:
+        return todos, lambda s: s is not None
+    return (
+        [a for a in todos if a.owner_id in owner],
+        lambda s: s is not None and s.chave not in _SINAIS_DA_BASE_INTEIRA,
+    )
+
+
 def inicio(
     sessao: Session,
     todos: Sequence[AtivoNaBase],
@@ -316,7 +336,7 @@ def inicio(
         owner: as pessoas do Owner que vê o painel; com elas, tudo se conta só sobre os ativos
             de que ele é Owner, e saem os sinais da base inteira. Nulo é a base inteira.
     """
-    base = todos if owner is None else [a for a in todos if a.owner_id in owner]
+    base, mostra_o_sinal = _alcance_do_owner(todos, owner)
     visiveis = recorte.aplicar(base)
     funcoes = list(sessao.scalars(select(Funcao.id)))
     com_sistema = {f for a in visiveis for f in a.funcoes}
@@ -436,8 +456,8 @@ def inicio(
         sinal(
             "critico_sem_tolerancia",
             critico_sem_tolerancia,
-            "críticos/altos sem tempo limite de parada",
-            "Campo pendente: tempo limite de parada",
+            "críticos/altos sem tolerância à parada",
+            "Campo pendente: tolerância à parada",
         ),
         sinal(
             "sem_criticidade",
@@ -501,9 +521,7 @@ def inicio(
                 sub=f"{onde.a_confirmar} sem “onde roda” informado",
             ),
         ],
-        sinais=[
-            s for s in sinais if s and (owner is None or s.chave not in _SINAIS_DA_BASE_INTEIRA)
-        ],
+        sinais=[s for s in sinais if mostra_o_sinal(s)],
         fichas_a_completar=[
             FichaACompletar(
                 grupo=nome,
@@ -767,7 +785,7 @@ def onde_roda(sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte) -
         resumo=resumo,
         texto=(
             f"{resumo.declarado} declarados pelo responsável, {resumo.proposta} com "
-            f"proposta e {resumo.a_confirmar} a confirmar."
+            f"proposta e {resumo.a_confirmar} sem resposta."
         ),
     )
 

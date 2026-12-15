@@ -64,7 +64,9 @@ def test_na_aegea_os_dados_ficam_no_brasil(cliente, sessao):  # noqa: F811
 
 
 def test_processo_critico_propoe_criticidade_alta(cliente, sessao):  # noqa: F811
-    f, csrf = _registrar(cliente, sessao, triagem=["sim", "sim", "nao", "nao"])
+    # FN-1: o registro pela rota exige a criticidade; a proposta vale para o ativo da carga.
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    f = apoio.registrar_como_carga(sessao, triagem=["sim", "sim", "nao", "nao"])
     assert f["paisagem"]["criticidade"] == "Alta"
     assert f["paisagem"]["criticidade_origem"] == "derivada"
     campo = next(c for c in f["camada_1"] if c["chave"] == "criticidade")

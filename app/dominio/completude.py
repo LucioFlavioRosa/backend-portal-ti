@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from app.dominio.catalogo import regra_de_tecnologia
 from app.dominio.dados_do_registro import suporte_por_terceiro
+from app.dominio.nao_sei import DISPENSADOS_PELA_TORRE
 from app.dominio.perguntas import ContextoDoAtivo
 
 OK = "ok"
@@ -16,9 +17,11 @@ NAO_SE_APLICA = "na"
 #: Fora da completude e sem "Faltando" (refinamento de campos, §6.1): a CMDB, como pedir
 #: acesso, e o que veio do registro, que aparece só para edição.
 OPCIONAL = "opcional"
+#: A pessoa respondeu "Não sei" (`ativo.campos_nao_sei`): pesa 0 e fica pendente, como a falta.
+NAO_SEI_NO_CAMPO = "nao_sei"
 
 #: Proposta vale meio: alguém ainda precisa confirmar.
-_PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0}
+_PESO = {OK: 1.0, PROPOSTA: 0.5, FALTA: 0.0, NAO_SEI_NO_CAMPO: 0.0}
 GESTOES_FORA_DA_TI = frozenset({"fornecedor", "isolada"})
 #: O texto gravado quando a pessoa responde "Não sei" (`dominio.respostas.NAO_SEI`).
 NAO_SEI = "Não sei"
@@ -26,7 +29,7 @@ NAO_SEI = "Não sei"
 
 def respondida(valor: str | None) -> bool:
     """"Não sei" deixa de contar como respondida (refinamento de campos, §6.3): vale 0 e
-    continua nas pendências como "A confirmar"."""
+    continua nas pendências como "Não sei"."""
     return bool(valor) and valor != NAO_SEI
 
 
@@ -34,7 +37,7 @@ def respondidas_da_ficha(
     gravadas: Mapping[str, str | None], calculadas: Mapping[str, str | None]
 ) -> set[str]:
     """As respondidas: o valor gravado, ou o calculado das dependências. O "Não sei" gravado
-    vence o calculado: a pessoa disse que não sabe, e a pergunta segue a confirmar."""
+    vence o calculado: a pessoa disse que não sabe, e a pergunta segue pendente."""
     nao_sei = {p for p, v in gravadas.items() if v == NAO_SEI}
     return {p for p, v in gravadas.items() if respondida(v)} | {
         p for p, t in calculadas.items() if t and p not in nao_sei
@@ -79,11 +82,11 @@ def campos_aplicaveis_da_camada_1(
 
 #: Nome e quem responde cada campo da Camada 1 (`perguntas.json`, `camada_1_campos`).
 CAMPOS_DA_CAMADA_1 = {
-    "o_que_faz": ("O que faz", "Responsável técnico"),
+    "o_que_faz": ("Descrição", "Responsável técnico"),
     "responsavel_tecnico": ("Responsável técnico", "Gestor da torre"),
     "cmdb": ("Código na CMDB", "Responsável técnico"),
-    "acesso_suporte": ("Como pedir acesso ou suporte", "Responsável técnico"),
-    "n2": ("N2 da torre e owner", "Gestor da torre"),
+    "acesso_suporte": ("Link para pedir acesso ou suporte", "Responsável técnico"),
+    "n2": ("N2 da torre e Responsável do N2", "Gestor da torre"),
     "situacao": ("Status", "Responsável técnico"),
     "funcoes": ("Para que serve (funções de negócio)", "Responsável de negócio"),
     "onde_roda": ("Onde roda", "Responsável técnico"),
@@ -98,8 +101,9 @@ CAMPOS_DA_CAMADA_1 = {
     "lider_da_torre": ("Líder da torre", "Gestor da torre"),
     "owner": ("Owner", "Gestor da torre"),
     "bp": ("BP de negócio", "Gestor da torre"),
-    "acesso_canal": ("Canal para pedir acesso ou suporte", "Responsável técnico"),
+    "acesso_canal": ("Como pedir acesso ou suporte", "Responsável técnico"),
     "empresa_terceira": ("Empresa terceira do suporte", "Responsável técnico"),
+    "natureza_declarada": ("Tipo declarado", "Responsável técnico"),
 }
 #: Os dados que o modal de registro pergunta: contam em todo sistema, menos
 #: quando não se aplicam (líder em torre sem líder, empresa terceira no suporte interno).
@@ -163,6 +167,8 @@ class PaisagemDoAtivo:
     #: A resposta da o2 e o complemento dela (a empresa terceira).
     suporte: str | None = None
     empresa_terceira: str | None = None
+    #: Os campos em que a pessoa respondeu "Não sei" (`ativo.campos_nao_sei`).
+    nao_sei: frozenset[str] = frozenset()
 
 
 def _aplicaveis(p: PaisagemDoAtivo) -> tuple[str, ...]:
@@ -216,11 +222,7 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
         "funcoes": NAO_SE_APLICA if componente else _preenchido(p.tem_funcoes),
         # A exceção do que veio do registro: "A confirmar" é pendência.
         "onde_roda": (
-            PROPOSTA
-            if p.hospedagem_da_varredura
-            else FALTA
-            if "confirmar" in p.hospedagens
-            else OK
+            PROPOSTA if p.hospedagem_da_varredura else FALTA if "confirmar" in p.hospedagens else OK
         ),
         "responsavel_negocio": (
             NAO_SE_APLICA
@@ -238,7 +240,20 @@ def situacao_dos_campos(p: PaisagemDoAtivo) -> dict[str, str]:
             _opcional(p.ferramenta_da_automacao) if p.natureza == "automacao" else NAO_SE_APLICA
         ),
         **_dados_do_registro(p),
-    }
+        # O tipo declarado só conta quando a pessoa respondeu "Não sei": aí é pendência.
+        "natureza_declarada": NAO_SE_APLICA,
+    } | _marcas_nao_sei(p)
+
+
+def _marcas_nao_sei(p: PaisagemDoAtivo) -> dict[str, str]:
+    """Dá a situação dos campos marcados "Não sei": a marca vence o vazio e a proposta.
+
+    A torre em "Não sei" dispensa o líder e o N2, que não se aplicam até ela ser respondida.
+    """
+    situacoes = {c: NAO_SEI_NO_CAMPO for c in p.nao_sei if c in CAMPOS_DA_CAMADA_1}
+    if "torre" in p.nao_sei:
+        situacoes |= dict.fromkeys(DISPENSADOS_PELA_TORRE, NAO_SE_APLICA)
+    return situacoes
 
 
 def _dados_do_registro(p: PaisagemDoAtivo) -> dict[str, str]:
@@ -260,7 +275,12 @@ def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
     """Os aplicáveis, onde roda e os dados do modal de registro que se aplicam."""
     contam = [
         c
-        for c in (*_aplicaveis(p), "onde_roda", *CAMPOS_DO_REGISTRO_NA_COMPLETUDE)
+        for c in (
+            *_aplicaveis(p),
+            "onde_roda",
+            *CAMPOS_DO_REGISTRO_NA_COMPLETUDE,
+            "natureza_declarada",
+        )
         if situacoes[c] != NAO_SE_APLICA
     ]
     return contam
@@ -268,7 +288,7 @@ def _contados(p: PaisagemDoAtivo, situacoes: dict[str, str]) -> list[str]:
 
 def campos_em_falta(p: PaisagemDoAtivo) -> list[str]:
     situacoes = situacao_dos_campos(p)
-    return [c for c in _contados(p, situacoes) if situacoes[c] == FALTA]
+    return [c for c in _contados(p, situacoes) if situacoes[c] in (FALTA, NAO_SEI_NO_CAMPO)]
 
 
 def completude(

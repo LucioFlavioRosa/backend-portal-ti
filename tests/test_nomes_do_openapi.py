@@ -18,3 +18,8 @@ JA_REPETIDOS = {
 def test_nenhum_esquema_novo_divide_o_nome_com_outro():
     nomes = set(app.openapi()["components"]["schemas"])
     assert {nome for nome in nomes if nome.startswith("app__")} <= JA_REPETIDOS
+
+
+def test_o_titulo_da_documentacao_da_api_usa_o_nome_do_portal():
+    """O Swagger é uma tela: diz "Portal de Tecnologia", como o cabeçalho do front."""
+    assert app.openapi()["info"]["title"] == "Portal de Tecnologia · Mapa de Tecnologia"

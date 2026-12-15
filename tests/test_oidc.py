@@ -134,6 +134,30 @@ def test_token_valido_vira_identidade(entra, chave):
     assert identidade.nome == "Pessoa da Aegea"
 
 
+def test_ca296_token_sem_a_lista_de_grupos_marca_o_excesso(entra, chave):
+    """Overage: acima de ~200 grupos, o Entra troca `groups` por `_claim_names`."""
+    excesso = token(
+        chave,
+        _claim_names={"groups": "src1"},
+        _claim_sources={"src1": {"endpoint": "https://graph.microsoft.com/v1.0/x"}},
+    )
+    identidade = entra.validar(excesso, nonce="nonce-correto")
+    assert identidade.grupos_em_excesso is True
+    assert identidade.grupos == ()
+
+
+@pytest.mark.parametrize("valor", [True, "true"])
+def test_ca296_hasgroups_tambem_e_excesso(entra, chave, valor):
+    identidade = entra.validar(token(chave, hasgroups=valor), nonce="nonce-correto")
+    assert identidade.grupos_em_excesso is True
+
+
+def test_ca296_token_com_a_lista_de_grupos_nao_e_excesso(entra, chave):
+    identidade = entra.validar(token(chave, groups=["g1"], hasgroups=True), nonce="nonce-correto")
+    assert identidade.grupos_em_excesso is False
+    assert identidade.grupos == ("g1",)
+
+
 def test_assinatura_de_outra_chave_e_recusada(entra):
     """O ataque que a validação existe para impedir.
 

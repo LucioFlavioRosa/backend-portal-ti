@@ -364,6 +364,43 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-249 | Regra sem banco: `dados` recusa infra, para, funções e as marcas; `tudo` aceita; outro valor é recusado, também pela rota | `test_manter_dependencias.py` (`tipos_substituidos`) |
 | CA-250 | Com `substituir` = `dados`: superusuário e responsável técnico gravam; quem só lê e quem está fora do escopo recebem 403; versão velha é 409 e não grava | `test_manter_dependencias.py` |
 
+### 3.20 "Não sei" nos campos e todas as faltas do registro (FN-1)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-300 | A `RegraViolada` com campo sai `{detalhe, campo}`; com mais de uma falta, também `faltas[]`; sem campo, o corpo de antes | `test_erros_com_campo.py` |
+| CA-301 | Os erros de pessoa (pessoa não cadastrada, e-mail inválido do responsável digitado, D20-rev) dizem `responsavel_tecnico` ou `responsavel_negocio` | `test_responsavel_informado.py` |
+| CA-302 | O registro devolve todas as faltas, na ordem do modal, e a marca tira o campo da lista | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-303 | Todo código da lista aceita "Não sei"; valor e marca juntos, código desconhecido ou repetido são 422 com o campo; a marca grava na ordem da lista e a ficha mostra `nao_sei` | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-304 | Nome, descrição, status, produto e Owner recusam "Não sei" (D6) | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
+| CA-305 | Gestão `ns` registra o ativo na fila; sem gestão é 422 `modelo_gestao`; "não sei" na triagem conta como "não" | `test_nao_sei_nos_campos.py`, `test_registrar_ativo.py` |
+| CA-306 | A torre em "Não sei" dispensa líder e N2 e conta uma pendência | `test_completude.py`, `test_faltas_do_registro.py` |
+| CA-307 | O técnico é obrigatório, ou "Não sei" | `test_nao_sei_nos_campos.py`, `test_registrar_ativo.py` |
+| CA-308 | A completude dá peso 0 ao `nao_sei`; as pendências dizem "Não sei: …", no campo e na pergunta; o selo conta o mesmo número; responder tira a marca | `test_completude.py`, `test_faltas_do_registro.py` |
+| CA-309 | `ativo.campos_nao_sei` bate com o ORM e o banco recusa código de fora e repetido | `test_schema_bate_com_migration.py`, `test_faltas_do_registro.py` |
+| CA-310 | `POST /api/registro/faltas` devolve o que o envio recusaria, sem gravar; permissão igual à do registro | `test_faltas_do_registro.py`, `test_permissoes_por_rota.py` |
+| CA-311 | `/identificacao`, `/funil` e `/profundidade` passam sem edição | os testes delas |
+
+### 3.21 Termos e pessoas com vários nomes (FN-2)
+
+| Critério | O que prova | Onde |
+|---|---|---|
+| CA-333 | A 0054 troca os rótulos de `azure`, `onprem` e `confirmar` (onde roda) e de `confirmar` (status); os códigos ficam, nenhuma linha de `ativo` ou `ativo_hospedagem` muda, e rodar duas vezes dá o mesmo | `test_rotulos_de_onde_roda.py` |
+| CA-334 | A completude, a quebra do selo, o bloqueio ("Bloqueado: N pendências") e as mensagens usam os rótulos do CONTEXT; o canal e o link deixam de usar o mesmo rótulo; "a confirmar" não aparece no Início, na fila, no catálogo nem no histórico do registro | `test_termos_do_html.py` |
+| CA-335 | `parece_varias_pessoas`: vírgula, ponto e vírgula, barra ou " e " entre nomes dão verdadeiro; nome simples, falso | `test_nome_de_pessoa.py` |
+| CA-336 | As sugestões de pessoa e a ficha trazem o aviso; a pessoa não é apagada, separada nem ganha e-mail | `test_aviso_de_varias_pessoas.py` |
+| CA-337 | `relatorio_de_pessoas` lista sem e-mail e vários nomes, com os ativos e os campos, numa transação só de leitura | `test_relatorio_de_pessoas.py` |
+| CA-338 | O CONTEXT.md tem os termos da §5 do plano FN e a D12 | revisão do PR |
+| CA-339 | A ficha traz `campos_nao_sei` e, em cada pendência, o `campo` da API que a tela abre (a chave da Camada 1 com outro nome vira `descricao`, `cmdb_codigo`, `acesso_suporte_url` ou `tecnologias_texto`; a pergunta leva o próprio id) | `test_ficha_com_campo_e_nao_sei.py` |
+| CA-340 | `PUT /api/ativos/{id}/registro` grava os passos numa transação e numa versão, devolve a ficha com a versão seguinte, e o fornecedor é editável (P102) | `test_editar_registro.py` |
+| CA-341 | Versão desatualizada é 409 com a frase de `edicao_de_ativo`, e nada é gravado | `test_editar_registro.py` |
+| CA-342 | Recusa em qualquer bloco desfaz tudo; o 422 traz todas as faltas com o `campo`, as mesmas da pré-checagem; marcar "Não sei" nas faltas deixa passar | `test_editar_registro.py` |
+| CA-343 | Nome, régua, gestão, produto, triagem e `desativado` são 422 com a frase que diz o caminho (D3, D4, D11) | `test_editar_registro.py` |
+| CA-344 | Permissão: o Owner do ativo e o superusuário editam; Owner de outro ativo e comum levam 403, na edição e na pré-checagem; só o superusuário troca o Owner | `test_editar_registro.py`, `test_permissoes_por_rota.py` |
+| CA-345 | Uma edição é uma versão, um autor e uma linha da trilha por coluna; o selo quebra com os motivos, sem repetir | `test_editar_registro.py` |
+| CA-346 | O "Não sei" substitui o valor e o antigo fica na trilha (Q3); responder tira a marca; valor e marca juntos é 422 com o campo; fornecedor e empresa terceira em "Não sei" saem | `test_editar_registro.py` |
+| CA-347 | A pré-checagem em edição (`POST /api/ativos/{id}/registro/faltas`) não grava e usa a mesma conferência de marcas | `test_editar_registro.py` |
+
 ## 4. Critério de pronto
 
 Uma etapa está pronta quando:

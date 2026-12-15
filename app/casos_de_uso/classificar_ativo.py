@@ -160,7 +160,7 @@ def _principal(calc: ClassificacaoCalculada) -> Ativo | None:
     return calc.pai if calc.respostas_lidas.dentro == "sim" else None
 
 
-def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "a confirmar") -> str:  # noqa: ANN001
+def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "sem resposta") -> str:  # noqa: ANN001
     return sessao.get(modelo, codigo).rotulo if codigo else sem
 
 
@@ -233,7 +233,7 @@ def _anotar_no_historico(
 def _classificacao_em_texto(sessao: Session, a: Ativo) -> str:
     """Escreve a classificação do ativo em frase (natureza, gestão, profundidade, resumo)."""
     return (
-        f"{_rotulo(sessao, Natureza, a.natureza)} "
+        f"{_rotulo(sessao, Natureza, a.natureza, 'na fila de classificação')} "
         f"· {_rotulo(sessao, ModeloGestao, a.modelo_gestao)} "
         f"· {_rotulo(sessao, Profundidade, a.profundidade)}"
     )

@@ -14,6 +14,7 @@ from app.banco.contas_de_owner import conta_em_vigor
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.banco.tabelas_organizacao import Pessoa
 from app.dominio.busca_por_palavras import palavras
+from app.dominio.nome_de_pessoa import parece_varias_pessoas
 from app.esquemas.organizacao import SugestaoDePessoa
 
 TETO_DAS_SUGESTOES = 20
@@ -43,6 +44,20 @@ def sugerir(sessao: Session, q: str | None) -> list[SugestaoDePessoa]:
         .order_by(Usuario.nome)
         .limit(TETO_DAS_SUGESTOES)
     ).all()
-    saida = [SugestaoDePessoa(nome=n, email=e, origem="pessoa", pessoa_id=i) for i, n, e in pessoas]
-    saida += [SugestaoDePessoa(nome=n, email=e, origem="acesso") for n, e in contas]
+    saida = [
+        SugestaoDePessoa(
+            nome=n,
+            email=e,
+            origem="pessoa",
+            pessoa_id=i,
+            parece_varias_pessoas=parece_varias_pessoas(n),
+        )
+        for i, n, e in pessoas
+    ]
+    saida += [
+        SugestaoDePessoa(
+            nome=n, email=e, origem="acesso", parece_varias_pessoas=parece_varias_pessoas(n)
+        )
+        for n, e in contas
+    ]
     return sorted(saida, key=lambda s: s.nome.lower())[:TETO_DAS_SUGESTOES]

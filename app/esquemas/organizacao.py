@@ -31,6 +31,17 @@ TextoOpcional = Annotated[
 Email = Annotated[str | None, Field(default=None), AfterValidator(_email_valido)]
 
 
+def _email_exigido(valor: str) -> str:
+    limpo = _email_valido(valor)
+    if limpo is None:
+        raise ValueError("Informe um e-mail válido, como nome@empresa.com.br.")
+    return limpo
+
+
+#: E-mail que o pedido tem de trazer (contato, endereço, responsável), com a mesma conferência.
+EmailObrigatorio = Annotated[str, AfterValidator(_email_exigido)]
+
+
 class TorreNova(BaseModel):
     """Cadastra uma torre pelo nome; o líder se define em `PUT /torres/{id}/lider`."""
 
@@ -153,6 +164,8 @@ class SugestaoDePessoa(BaseModel):
     origem: Literal["pessoa", "acesso"]
     #: Só de quem está no cadastro: é o que a ficha grava. A conta vai por nome e e-mail.
     pessoa_id: UUID | None = None
+    #: O nome parece juntar mais de uma pessoa: a tela avisa, sem bloquear (C.3).
+    parece_varias_pessoas: bool = False
 
 
 class PessoaSaida(BaseModel):

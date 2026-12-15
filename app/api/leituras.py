@@ -60,7 +60,7 @@ def conferir_situacao(sessao: Session, situacao: str) -> None:
     if situacao in (BASE_PADRAO, TODAS_AS_SITUACOES):
         return
     if sessao.get(SituacaoAtivo, situacao) is None:
-        raise RegraViolada("Escolha uma situação da lista.")
+        raise RegraViolada("Escolha um status da lista.")
 
 
 def obter_recorte(torre: str = TODAS_AS_TORRES, situacao: str = BASE_PADRAO) -> Recorte:

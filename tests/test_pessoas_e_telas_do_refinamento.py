@@ -125,7 +125,7 @@ def test_substituto_a_confirmar_nao_vale(cliente, sessao):
     assert r.status_code == 422, r.text
 
 
-def test_responsavel_precisa_de_email(cliente, sessao):
+def test_d20_rev_responsavel_digitado_aceita_nome_so_e_pessoa_sem_email_da_lista(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     a = apoio.registrar(cliente, csrf, apoio.area(sessao).id)
     so_nome = cliente.patch(
@@ -133,15 +133,16 @@ def test_responsavel_precisa_de_email(cliente, sessao):
         json={"versao": a["versao"], "responsavel_tecnico_informado": {"nome": "Equipe Externa"}},
         headers=csrf,
     )
-    assert so_nome.status_code == 422
-    assert "e-mail" in so_nome.json()["detalhe"]
+    assert so_nome.status_code == 200, so_nome.text
+    a = so_nome.json()
     sem_email = apoio.pessoa(sessao, email=None)
     r = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
         json={"versao": a["versao"], "responsavel_negocio_id": str(sem_email.id)},
         headers=csrf,
     )
-    assert r.status_code == 422
+    assert r.status_code == 200, r.text
+    a = r.json()
     com_email = cliente.patch(
         f"/api/ativos/{a['id']}/paisagem",
         json={
