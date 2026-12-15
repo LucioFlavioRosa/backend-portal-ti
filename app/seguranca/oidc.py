@@ -85,6 +85,21 @@ class Identidade:
     #: A claim `groups` (o app registra "groups" no token) e se é convidado B2B.
     grupos: tuple[str, ...] = ()
     externo: bool = False
+    #: O token não trouxe `groups` porque a pessoa está em grupos demais (overage): com o
+    #: perfil pelo grupo, o portal não sabe os grupos e não dá perfil.
+    grupos_em_excesso: bool = False
+
+
+def grupos_em_excesso(claims: dict) -> bool:
+    """Diz se o token trocou `groups` por `_claim_names` ou `hasgroups` (overage, sem lista).
+
+    Acima de cerca de 200 grupos, o Entra tira a lista do token. Com `groupMembershipClaims`
+    em `ApplicationGroup`, o token só traz os grupos atribuídos ao aplicativo, e não passa disso.
+    """
+    nomes = claims.get("_claim_names")
+    pela_fonte = isinstance(nomes, dict) and "groups" in nomes
+    # `hasgroups`: o formato do fluxo implícito, que só avisa que há grupos demais.
+    return "groups" not in claims and (pela_fonte or claims.get("hasgroups") in (True, "true"))
 
 
 def grupos_e_externo(claims: dict) -> tuple[tuple[str, ...], bool]:
@@ -276,4 +291,5 @@ class ClienteEntraId:
             nome=str(claims.get("name") or email),
             grupos=grupos,
             externo=externo,
+            grupos_em_excesso=grupos_em_excesso(claims),
         )

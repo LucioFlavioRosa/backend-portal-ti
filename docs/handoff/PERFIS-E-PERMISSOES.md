@@ -126,6 +126,36 @@ caso de uso dá ao corpo do teste; os outros, 403.
 
 Quem entra pela primeira vez sendo **membro do grupo do Entra do portal (`ENTRA_GRUPO_ID`) e não externo** recebe o perfil **Comum**. Convidado B2B e pessoa externa (claim `acct` = 1 ou `#EXT#` no UPN) continuam nascendo sem perfil, à espera de um superusuário. A regra só preenche o vazio: não troca perfil já concedido nem reativa conta desativada, e vale também para quem foi pré-cadastrado sem perfil. Precisa que o app registrado no Entra emita a claim `groups` no `id_token` (item de infraestrutura).
 
+## 8. O perfil pelo grupo do Entra (`PERFIS_PELO_ENTRA`, etapa GRP enxuta)
+
+Desligado (padrão), vale tudo o que está acima. Ligado, **a equipe do Entra e da infraestrutura
+decide quem está em cada grupo; o portal só lê o grupo do token no login**:
+
+- A claim `groups` do `id_token` é comparada com `ENTRA_GRUPO_SUPERUSUARIO_ID`,
+  `ENTRA_GRUPO_OWNER_ID` e `ENTRA_GRUPO_COMUM_ID`. O maior grupo vence: Superusuário, depois
+  Owner, depois Comum. O perfil é gravado na conta (`papel_id`; `papel_concedido_por` nulo
+  quer dizer "veio do grupo") pela função `aplicar_perfil_do_grupo` (0055).
+- Quem não está em nenhum dos três grupos **não tem acesso**: o login é `negado_sem_papel` e a
+  tela diz que a pessoa peça ao TI (código `sem_grupo_do_portal`). O token sem a claim `groups`
+  (overage, `_claim_names` ou `hasgroups`) é tratado igual. O App Registration deve emitir só
+  os grupos atribuídos ao aplicativo (`groupMembershipClaims = ApplicationGroup`); `docs/DEPLOY.md`.
+- Quem está no grupo entra: o login também limpa o prazo (`acesso_expira_em`) e a marca de externo que uma concessão antiga deixou, e o grupo vale como única fonte de acesso.
+- Sair do grupo tira o perfil e **guarda o escopo**: quem volta ao grupo segue restrito às torres de antes. Só a conta que nunca teve perfil entra com o alcance total.
+- Quando o perfil muda no login, as sessões abertas da conta são encerradas (a mesma coluna
+  `sessoes_validas_desde` do logout): o cookie antigo é 401.
+- **Revogação no próximo login.** Quem sai do grupo mantém o perfil até entrar de novo, no
+  máximo a duração da sessão (8 horas). Não há Graph nem releitura.
+- Na tela de Acessos o perfil é só leitura: o `PUT /api/acessos/{id}` que muda, dá ou tira o
+  perfil é 409 "O perfil vem do grupo do Entra: peça a mudança a quem administra o Entra."
+  Escopo e situação (ativar, desativar) seguem como antes.
+- Auditoria: a troca de `papel_id` cai em `usuario_auditoria` (autor nulo, `origem` = quem
+  executou) e o login em `acesso_log`.
+- Com o modo ligado, `SUPERUSUARIO_INICIAL_EMAIL` e o grupo do portal (`ENTRA_GRUPO_ID`) não
+  dão perfil.
+- **Fora do escopo, por decisão do dono do produto (a infraestrutura responde):** classificar
+  convidado ou parceiro, `DOMINIOS_DA_AEGEA`, concessão manual com prazo no modo ligado,
+  proteção do último superusuário e prévia do que o modo faria.
+
 ## 7. Inventário de Agentes de IA
 
 Os três perfis do pacote (`inventario-ia/01-contexto-e-escopo.md`) viram bandeiras, decididas na

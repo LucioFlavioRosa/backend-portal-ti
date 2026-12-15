@@ -118,6 +118,18 @@ class Achado:
     correcao: str
 
 
+def _achado_se(condicao: bool, campo: str, problema: str, correcao: str) -> Achado | None:
+    """Monta o achado de uma verificação simples (achado, controle inexistente) quando vale.
+
+    Args:
+        condicao: verdadeiro quando a configuração tem o defeito.
+        campo: a variável de ambiente que o achado aponta.
+    Returns:
+        O achado, ou None quando a configuração está certa.
+    """
+    return Achado(campo, problema, correcao) if condicao else None
+
+
 #: Uma verificação: recebe a configuração e devolve o achado, ou `None` quando
 #: está tudo certo. Assinatura única para as catorze — é o que permite listá-las
 #: em vez de encadear catorze `if`.
@@ -128,9 +140,8 @@ Verificacao = Callable[[Configuracao], Achado | None]
 
 
 def _autenticacao_de_mentira(c: Configuracao) -> Achado | None:
-    if not c.auth_mock:
-        return None
-    return Achado(
+    return _achado_se(
+        c.auth_mock,
         "AUTH_MOCK",
         "a autenticação de desenvolvimento devolve um usuário fixo: "
         "qualquer pessoa que alcance a URL entra como esse usuário",
@@ -139,13 +150,40 @@ def _autenticacao_de_mentira(c: Configuracao) -> Achado | None:
 
 
 def _diretorio_de_mentira(c: Configuracao) -> Achado | None:
-    if not c.diretorio_mock:
-        return None
-    return Achado(
+    return _achado_se(
+        c.diretorio_mock,
         "DIRETORIO_MOCK",
         "a lista do grupo do Entra é inventada: quem administra concederia acesso a "
         "pessoas que não existem",
         "DIRETORIO_MOCK=false, com ENTRA_GRUPO_ID do grupo do portal",
+    )
+
+
+def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
+    """Barra a subida do perfil pelo grupo com grupo faltando ou repetido entre perfis.
+
+    Dois perfis no mesmo grupo dariam a todos do grupo o maior deles (Comum igual a
+    Superusuário).
+    """
+    if not c.perfis_pelo_entra:
+        return None
+    grupos = (
+        ("ENTRA_GRUPO_SUPERUSUARIO_ID", c.entra_grupo_superusuario_id),
+        ("ENTRA_GRUPO_OWNER_ID", c.entra_grupo_owner_id),
+        ("ENTRA_GRUPO_COMUM_ID", c.entra_grupo_comum_id),
+    )
+    faltam = [nome for nome, valor in grupos if not (valor or "").strip()]
+    ids = [(valor or "").strip().lower() for _, valor in grupos]
+    if faltam:
+        motivo = "falta " + ", ".join(faltam) + ": o perfil desse grupo ninguém recebe"
+    elif len(set(ids)) < len(ids):
+        motivo = "dois perfis estão no mesmo grupo: todos do grupo teriam o maior perfil"
+    else:
+        return None
+    return Achado(
+        "PERFIS_PELO_ENTRA",
+        "o perfil vem dos grupos do Entra, e " + motivo,
+        "três grupos diferentes, um por perfil, ou PERFIS_PELO_ENTRA=false",
     )
 
 
@@ -351,9 +389,8 @@ def _proxy_nao_declarado(c: Configuracao) -> Achado | None:
 
 
 def _sem_hsts(c: Configuracao) -> Achado | None:
-    if c.hsts_ligado:
-        return None
-    return Achado(
+    return _achado_se(
+        not c.hsts_ligado,
         "HSTS_LIGADO",
         "desligado em produção: o navegador aceita voltar a http",
         "HSTS_LIGADO=true depois de confirmar que o HTTPS responde",
@@ -361,9 +398,8 @@ def _sem_hsts(c: Configuracao) -> Achado | None:
 
 
 def _docs_marcados_como_publicos(c: Configuracao) -> Achado | None:
-    if not c.docs_publicos:
-        return None
-    return Achado(
+    return _achado_se(
+        c.docs_publicos,
         "DOCS_PUBLICOS",
         "verdadeiro em produção. As rotas são removidas mesmo assim, "
         "porque `criar_app` também exige ambiente diferente de produção",
@@ -372,9 +408,8 @@ def _docs_marcados_como_publicos(c: Configuracao) -> Achado | None:
 
 
 def _telemetria_desligada(c: Configuracao) -> Achado | None:
-    if c.applicationinsights_connection_string:
-        return None
-    return Achado(
+    return _achado_se(
+        not c.applicationinsights_connection_string,
         "APPLICATIONINSIGHTS_CONNECTION_STRING",
         "vazia: a telemetria não sai do contêiner, e nenhum alerta de "
         "segurança dispara",
@@ -387,6 +422,7 @@ def _telemetria_desligada(c: Configuracao) -> Achado | None:
 GRAVES: tuple[Verificacao, ...] = (
     _autenticacao_de_mentira,
     _diretorio_de_mentira,
+    _perfil_pelo_grupo_sem_grupos,
     _origem_impropria,
     _segredo_de_sessao_fraco,
     _sso_sem_porta,
