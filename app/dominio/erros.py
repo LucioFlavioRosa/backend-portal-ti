@@ -11,6 +11,9 @@ O corte da mensagem é pelo que ela descreve:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import dataclass
+
 
 class ErroDeDominio(Exception):
     """Raiz dos erros previstos. A mensagem completa vai sempre para o log."""
@@ -19,8 +22,45 @@ class ErroDeDominio(Exception):
         return str(self)
 
 
+@dataclass(frozen=True)
+class Falta:
+    """Um dado obrigatório que falta no pedido (falta, pendência do envio, campo a responder).
+
+    Args:
+        campo: o nome do campo na API, que a tela liga ao passo e ao rótulo.
+        detalhe: a frase para a pessoa, que diz o que fazer.
+    """
+
+    campo: str
+    detalhe: str
+
+
 class RegraViolada(ErroDeDominio):
-    """O pedido quebra uma regra. Vira 422."""
+    """O pedido quebra uma regra. Vira 422.
+
+    Args:
+        campo: o campo da API que tem o problema, para a tela destacar; nulo quando a regra
+            é do pedido inteiro.
+        faltas: todas as faltas, na ordem da tela, quando a recusa é por dado que falta.
+    """
+
+    def __init__(
+        self, mensagem: str, *, campo: str | None = None, faltas: Iterable[Falta] = ()
+    ) -> None:
+        super().__init__(mensagem)
+        self.campo = campo
+        self.faltas = tuple(faltas)
+
+    @classmethod
+    def das_faltas(cls, faltas: Iterable[Falta]) -> RegraViolada:
+        """Recusa o pedido pelas faltas, com a primeira no detalhe (todas as faltas, 422).
+
+        Args:
+            faltas: ao menos uma, na ordem da tela.
+        """
+        faltas = tuple(faltas)
+        primeira = faltas[0]
+        return cls(primeira.detalhe, campo=primeira.campo, faltas=faltas)
 
 
 class NaoEncontrado(ErroDeDominio):
