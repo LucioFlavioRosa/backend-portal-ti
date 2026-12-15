@@ -12,6 +12,8 @@ from functools import lru_cache
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.dominio.perfil_pelo_grupo import GruposDosPerfis
+
 #: O requisito de pico. A premissa de uso está no spec, §12.
 PICO_DE_PESSOAS = 200
 REQUISICOES_POR_PESSOA_POR_SEGUNDO = 1 / 3
@@ -61,6 +63,16 @@ class Configuracao(BaseSettings):
     #: superusuário e só se bater com o da tabela `superusuario_inicial`, que o
     #: administrador do banco grava. Também recupera o acesso se todos se perderem.
     superusuario_inicial_email: str | None = None
+
+    #: `PERFIS-E-PERMISSOES.md` §8: o perfil vem do grupo do Entra no token, a cada login, e a
+    #: tela de Acessos só mostra. Quem sai do grupo perde o perfil no próximo login. Desligado,
+    #: tudo como antes. Ligado, `SUPERUSUARIO_INICIAL_EMAIL` e o grupo do portal deixam de dar
+    #: perfil.
+    perfis_pelo_entra: bool = False
+    #: Os grupos de cada perfil: identificadores, não segredos.
+    entra_grupo_superusuario_id: str | None = None
+    entra_grupo_owner_id: str | None = None
+    entra_grupo_comum_id: str | None = None
 
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"
@@ -136,6 +148,15 @@ class Configuracao(BaseSettings):
     inventario_ia_dias_desatualizado: int = 30
     inventario_ia_consumo_alto: Decimal = Decimal("5000")
     inventario_ia_dias_parado: int = 90
+
+    @property
+    def grupos_dos_perfis(self) -> GruposDosPerfis:
+        """Os três grupos do Entra (superusuário, Owner, Comum) como a regra os lê."""
+        return GruposDosPerfis(
+            superusuario=self.entra_grupo_superusuario_id,
+            owner=self.entra_grupo_owner_id,
+            comum=self.entra_grupo_comum_id,
+        )
 
     @property
     def blob_ligado(self) -> bool:

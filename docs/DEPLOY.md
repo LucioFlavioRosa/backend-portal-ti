@@ -93,6 +93,31 @@ Sem o passo 3, as telas dizem que o grupo não está configurado e o resto funci
 passo 2, dizem que não foi possível ler o grupo (a Graph responde 403, que vai para o log).
 `DIRETORIO_MOCK=true` (membros fictícios, só local) impede a subida em produção.
 
+## Perfil pelo grupo do Entra (`PERFIS_PELO_ENTRA`)
+
+Com o modo ligado, **quem está em cada grupo é decisão da infraestrutura / equipe do Entra**; o
+portal só lê o perfil da claim `groups` no login. Antes de ligar:
+
+1. **Migration 0055** aplicada (função `aplicar_perfil_do_grupo`, execução só para `painel_app`).
+2. **Três grupos de segurança diferentes** no Entra, um por perfil, atribuídos ao Enterprise
+   Application do portal. Os *Object IDs* vão em `ENTRA_GRUPO_SUPERUSUARIO_ID`,
+   `ENTRA_GRUPO_OWNER_ID` e `ENTRA_GRUPO_COMUM_ID`. A subida em produção recusa grupo
+   faltando ou repetido.
+3. **App Registration** com `groupMembershipClaims = ApplicationGroup`: o token traz só os
+   grupos atribuídos ao app, e nunca passa do limite de cerca de 200 que o troca por
+   `_claim_names` (overage). Token sem a lista de grupos nega o acesso (`sem_grupo_do_portal`).
+4. **Infra mantém ao menos uma pessoa do TI no grupo Superusuário.** O portal não protege o
+   último superusuário no modo ligado: se o grupo ficar vazio, ninguém administra o portal. A
+   recuperação é pelo Entra, não pela tela.
+5. **A infra decide quem entra em cada grupo.** Quem não está em nenhum não entra no portal.
+   Convidados e parceiros, domínios e prazos ficam por conta da infra (fora do portal).
+6. Ligar `PERFIS_PELO_ENTRA=true`. Cookies emitidos antes de ligar seguem valendo até vencerem
+   (8 horas); o primeiro login depois de ligar aplica o grupo e, se o perfil mudar, derruba os
+   cookies antigos da conta.
+
+**Revogação.** Tirar alguém do grupo vale no próximo login da pessoa, no máximo a duração da
+sessão (8 horas). Para cortar antes, desative a conta na tela de Acessos.
+
 ## Ambiente novo
 
 O banco nasce sem dado de negócio. Antes de registrar ativos, o administrador concede os papéis e cadastra áreas, torres, N2 e pessoas: o registro exige ao menos uma área que usa.

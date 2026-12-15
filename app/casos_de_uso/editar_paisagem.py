@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoFuncao,
@@ -61,17 +60,8 @@ RESPONSAVEL_SEM_EMAIL = (
     "Quem dá suporte"
     " ou no fornecedor."
 )
-SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
-    "Esta pessoa ainda não está cadastrada, e só um superusuário cadastra pessoa nova. "
-    "Escolha uma pessoa da lista ou peça o cadastro a um superusuário."
-)
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
-)
-FORA_DO_CADASTRO = (
-    "Escolha a pessoa na lista: o e-mail informado não é de ninguém do cadastro de pessoas "
-    "nem de uma conta do portal. Quem não está na lista entra pelo diretório, com um "
-    "superusuário."
 )
 LISTA_OU_NOME = "Informe o responsável pela lista ou pelo nome, não pelos dois."
 SO_O_SUPERUSUARIO_TROCA_O_OWNER = (
@@ -94,8 +84,9 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "bp_nao_se_aplica",
     "responsavel_negocio_nao_se_aplica",
 )
-#: O responsável também pode vir por nome; o caso de uso o troca pelo id. O Owner, não: vem
-#: só da lista de Owners.
+#: O responsável técnico e o de negócio também podem vir digitados (nome, e-mail opcional), por
+#: qualquer perfil que edite: o caso de uso acha ou cadastra a pessoa e grava o id (D20-rev).
+#: O Owner, o líder, o N2 e o BP não: vêm só da lista.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
@@ -201,7 +192,7 @@ def editar_paisagem[T](
     Raises:
         Conflito: versão desatualizada.
         NaoAutorizado: sem permissão de editar a ficha, troca do Owner por quem não é
-            superusuário, ou pessoa nova como responsável por quem não é superusuário.
+            superusuário.
         RegraViolada: campo desconhecido, valor fora do dicionário, Owner fora da lista ou
             informado por nome.
     """
@@ -221,11 +212,6 @@ def editar_paisagem[T](
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
     dados, a_cadastrar = _responsaveis_informados(sessao, dados)
     enviados |= informados
-    if a_cadastrar and not e_superusuario(autor):
-        # O owner escolhe quem já existe; criar a pessoa (organização, global) não é dele.
-        raise NaoAutorizado(
-            SO_O_SUPERUSUARIO_CADASTRA_PESSOA, campo=CAMPO_DA_PESSOA[next(iter(a_cadastrar))]
-        )
     if a_cadastrar:
         # A mesma pessoa nos dois campos é um cadastro só.
         por_chave: dict[str, UUID] = {}
@@ -283,49 +269,28 @@ def editar_paisagem[T](
     return depois(sessao, a, autor)
 
 
-def achar_pessoa_informada(sessao: Session, informada: PessoaNova, campo: str) -> UUID | None:
-    """Acha a pessoa informada pelo e-mail no cadastro ou numa conta do portal (lista, diretório).
-
-    Nunca um nome digitado: a pessoa vem do cadastro de pessoas, ou de uma conta do portal,
-    que o campo sugere. Achar não grava nada.
-
-    Args:
-        campo: o campo da API, para a recusa apontar.
-    Returns:
-        O id da pessoa já cadastrada; nulo quando o e-mail é de uma conta ainda sem pessoa.
-    Raises:
-        RegraViolada: sem e-mail, ou e-mail fora do cadastro e das contas.
-    """
-    # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
-    # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
-    if not (informada.email or "").strip():
-        raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
-    pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
-    if pessoa_id is None and not _e_de_uma_conta(sessao, informada.email):
-        raise RegraViolada(FORA_DO_CADASTRO, campo=campo)
-    return pessoa_id
-
-
-def _e_de_uma_conta(sessao: Session, email: str) -> bool:
-    consulta = select(Usuario.id).where(func.lower(Usuario.email) == email.strip().lower())
-    return sessao.scalar(consulta.limit(1)) is not None
-
-
 def conferir_pessoa_escolhida(
-    sessao: Session, pessoa_id: UUID, campo: str, *, atual: UUID | None = None
+    sessao: Session,
+    pessoa_id: UUID,
+    campo: str,
+    *,
+    atual: UUID | None = None,
+    exige_email: bool = True,
 ) -> None:
-    """Confere a pessoa escolhida da lista: cadastrada e com e-mail (responsável, Owner).
+    """Confere a pessoa escolhida da lista: cadastrada e, quando o campo pede, com e-mail.
 
     Args:
         campo: o campo da API, para a recusa apontar.
         atual: quem já está no campo; reenviado igual, passa mesmo sem e-mail.
+        exige_email: o Owner precisa de e-mail; o responsável técnico e o de negócio não
+            (a pessoa digitada só pelo nome entra no cadastro sem e-mail).
     Raises:
-        RegraViolada: pessoa que não existe, ou sem e-mail.
+        RegraViolada: pessoa que não existe, ou sem e-mail onde ele é exigido.
     """
     escolhida = sessao.get(Pessoa, pessoa_id)
     if escolhida is None:
         raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
-    if not escolhida.email and pessoa_id != atual:
+    if exige_email and not escolhida.email and pessoa_id != atual:
         raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
 
 
@@ -357,7 +322,7 @@ def _responsaveis_informados(
         campo = CAMPO_DA_PESSOA[campo_do_id]
         if campo_do_id in dados.model_fields_set:
             raise RegraViolada(LISTA_OU_NOME, campo=campo)
-        pessoa_id = achar_pessoa_informada(sessao, informada, campo)
+        pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada, campo)
         if pessoa_id is None:
             a_cadastrar[campo_do_id] = informada
         else:
@@ -413,7 +378,11 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         if pessoa_id is None or campo not in enviados:
             continue
         conferir_pessoa_escolhida(
-            sessao, pessoa_id, CAMPO_DA_PESSOA[campo], atual=getattr(a, campo)
+            sessao,
+            pessoa_id,
+            CAMPO_DA_PESSOA[campo],
+            atual=getattr(a, campo),
+            exige_email=campo == "owner_id",
         )
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)

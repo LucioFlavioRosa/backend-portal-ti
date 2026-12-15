@@ -72,8 +72,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
     Returns:
         A ficha do ativo novo.
     Raises:
-        NaoAutorizado: a pessoa não registra ativo novo, pergunta restrita ou pessoa nova
-            como responsável por quem não é superusuário.
+        NaoAutorizado: a pessoa não registra ativo novo, ou pergunta restrita.
         NaoEncontrado: pergunta que não existe no catálogo.
         RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
     """

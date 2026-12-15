@@ -369,7 +369,7 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | Critério | O que prova | Onde |
 |---|---|---|
 | CA-300 | A `RegraViolada` com campo sai `{detalhe, campo}`; com mais de uma falta, também `faltas[]`; sem campo, o corpo de antes | `test_erros_com_campo.py` |
-| CA-301 | Os erros de pessoa (nome sem e-mail, pessoa não cadastrada, 403 de pessoa nova) dizem `responsavel_tecnico` ou `responsavel_negocio` | `test_responsavel_informado.py` |
+| CA-301 | Os erros de pessoa (pessoa não cadastrada, e-mail inválido do responsável digitado, D20-rev) dizem `responsavel_tecnico` ou `responsavel_negocio` | `test_responsavel_informado.py` |
 | CA-302 | O registro devolve todas as faltas, na ordem do modal, e a marca tira o campo da lista | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
 | CA-303 | Todo código da lista aceita "Não sei"; valor e marca juntos, código desconhecido ou repetido são 422 com o campo; a marca grava na ordem da lista e a ficha mostra `nao_sei` | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |
 | CA-304 | Nome, descrição, status, produto e Owner recusam "Não sei" (D6) | `test_nao_sei_nos_campos.py`, `test_faltas_do_registro.py` |

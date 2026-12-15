@@ -203,7 +203,7 @@ class RegistroDeAtivo(BaseModel):
         "O responsável de negócio, entre as pessoas cadastradas."
     )
     responsavel_negocio_informado: PessoaNova | None = _opcional(
-        "O responsável de negócio por nome e e-mail; pessoa nova só o superusuário cadastra."
+        "O responsável de negócio digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
     respostas_da_ficha: list[RespostaDoRegistro] = Field(
         default_factory=list, description="As respostas das camadas 2 a 5, uma por pergunta."
@@ -227,7 +227,7 @@ class RegistroDeAtivo(BaseModel):
         "a edição da ficha."
     )
     responsavel_tecnico_informado: PessoaNova | None = _opcional(
-        "O responsável técnico por nome e e-mail."
+        "O responsável técnico digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
     bp_n2_id: str | None = _opcional("O BP de negócio: um N2 do grupo dos Business Partners.")
     bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
