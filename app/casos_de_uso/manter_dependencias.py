@@ -27,6 +27,8 @@ from app.dominio.identidade import UsuarioAtual
 from app.esquemas.ativos import DependenciasEdicao, Ficha, LigacaoEntrada
 
 _FONTE_POR_TIPO = {"dados": "ficha:d1", "infra": "ficha:d2", "para": "ficha:d3"}
+_PADRAO_DO_GRAU = {"para": "para"}
+_PADRAO_DO_FLUXO = {"dados": "negocio"}
 LIGACAO_DECLARADA_AGORA = (
     "Alguém declarou esta mesma ligação enquanto você editava. "
     "Recarregue a página e confira antes de salvar."
@@ -131,8 +133,10 @@ def _aplicar_ligacoes(
                 declarada_no_ativo=a.id,
                 criado_por=autor.id,
             )
-        d.grau = x.grau or ("para" if x.tipo == "para" else None)
-        d.fluxo = x.fluxo or ("negocio" if x.tipo == "dados" else None)
+        # Omitidos, o grau e o fluxo da mesma ligação ficam como estão; a ligação nova pega o
+        # padrão do tipo.
+        d.grau = x.grau or d.grau or _PADRAO_DO_GRAU.get(x.tipo)
+        d.fluxo = x.fluxo or d.fluxo or _PADRAO_DO_FLUXO.get(x.tipo)
         d.meio = x.meio
         d.frequencia = x.frequencia
         d.mantido_por = x.mantido_por

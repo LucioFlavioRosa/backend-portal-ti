@@ -155,6 +155,7 @@ def ligacao_de_dados(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
         destino_id=pontas.destino_id,
         destino_externo=pontas.destino_externo,
         sentido_externo=pontas.sentido_externo,
+        fluxo=x.fluxo,
         meio=x.meio,
         frequencia=x.frequencia,
         mantido_por=x.mantido_por,

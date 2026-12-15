@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.banco.tabelas_acesso import Usuario
-from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
+from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, Dependencia
 from app.banco.tabelas_organizacao import Pessoa
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
@@ -483,3 +483,34 @@ def test_ca348_status_a_confirmar_e_falta_e_um_status_da_lista_resolve(cliente, 
     assert envio.json()["campo"] == "situacao"
     resolvido = _put(cliente, csrf, ficha, situacao="em-uso")
     assert resolvido.status_code == 200, resolvido.text
+
+
+def _fluxo_gravado(sessao, ficha: dict, destino: dict) -> str | None:  # noqa: F811
+    sessao.expire_all()
+    return sessao.scalar(
+        select(Dependencia.fluxo).where(
+            Dependencia.origem_id == ficha["id"], Dependencia.destino_id == destino["id"]
+        )
+    )
+
+
+def test_fluxo_omitido_na_edicao_mantem_o_gravado_e_enviado_troca(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    b = apoio.registrar(cliente, csrf)
+    ficha = apoio.registrar(
+        cliente,
+        csrf,
+        ligacoes=[{"sentido": "envia", "destino_id": b["id"], "dados": "Medições"}],
+    )
+    for d in sessao.scalars(select(Dependencia)):
+        d.fluxo = "logs"
+    sessao.commit()
+    reenvio = {"sentido": "envia", "destino_id": b["id"], "dados": "Medições"}
+
+    r = _put(cliente, csrf, ficha, ligacoes=[reenvio])
+
+    assert r.status_code == 200, r.text
+    assert _fluxo_gravado(sessao, ficha, b) == "logs"
+    r = _put(cliente, csrf, r.json(), ligacoes=[{**reenvio, "fluxo": "identidade"}])
+    assert r.status_code == 200, r.text
+    assert _fluxo_gravado(sessao, ficha, b) == "identidade"
