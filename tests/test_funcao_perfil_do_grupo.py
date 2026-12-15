@@ -110,6 +110,7 @@ def test_perfil_desconhecido_e_recusado_pelo_banco(sessao):
         _aplicar(sessao, alvo, "rei")
 
 
+@pytest.mark.papeis_do_banco
 def test_so_o_painel_app_executa_a_funcao(sessao):
     consulta = text(
         "select has_function_privilege(:r, 'aplicar_perfil_do_grupo(uuid, text)', 'execute')"

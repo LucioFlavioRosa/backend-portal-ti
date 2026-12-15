@@ -500,7 +500,7 @@ def test_ca309_o_banco_recusa_valor_e_marca_juntos_e_lista_de_duas_dimensoes(ses
             sessao.execute(text(sql), {"i": a["id"]})
 
 
-def test_ca309_o_padrao_e_a_lista_vazia_e_a_funcao_nao_e_publica(sessao):  # noqa: F811
+def test_ca309_o_padrao_e_a_lista_vazia(sessao):  # noqa: F811
     padrao = sessao.execute(
         text(
             "select column_default from information_schema.columns "
@@ -516,6 +516,10 @@ def test_ca309_o_padrao_e_a_lista_vazia_e_a_funcao_nao_e_publica(sessao):  # noq
     assert sessao.execute(
         text("select campos_nao_sei from ativo where id = :i"), {"i": a["id"]}
     ).scalar_one() == []
+
+
+@pytest.mark.papeis_do_banco
+def test_ca309_a_funcao_do_check_nao_e_publica(sessao):  # noqa: F811
     publica = sessao.execute(
         text(
             "select has_function_privilege('public', "
