@@ -26,7 +26,7 @@ from app.casos_de_uso.editar_paisagem import (
 from app.casos_de_uso.ler_ficha import buscar_ativo, de_quem_herda
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import marcas_do_corpo
-from app.casos_de_uso.registrar_ativo_completo import _ligacao
+from app.casos_de_uso.registrar_ativo_completo import ligacao_de_dados
 from app.casos_de_uso.responder_ficha import gravar_resposta
 from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro
 from app.dominio.erros import Falta, RegraViolada
@@ -453,7 +453,7 @@ def _gravar_blocos(
         gravar_resposta(sessao, a, pergunta_id, resposta, autor)
         conferir_opcao_do_registro(pergunta_id, valor)
     if {"ligacoes", "sem_dados"} & dados.model_fields_set:
-        ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
+        ligacoes = [ligacao_de_dados(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
         # Só as integrações de dados: a infraestrutura e o que para junto ficam como estão.
         gravar_dependencias(
             sessao,

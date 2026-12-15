@@ -115,7 +115,7 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
             conferir_opcao_do_registro(r.pergunta_id, valor)
         documentar_no_registro(sessao, a.id, link, autor)
         if dados.ligacoes or dados.sem_dados:
-            ligacoes = [_ligacao(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
+            ligacoes = [ligacao_de_dados(p, x) for p, x in zip(pontas, dados.ligacoes, strict=True)]
             dependencias = DependenciasEdicao(
                 versao=a.versao, ligacoes=ligacoes, sem_dados=dados.sem_dados
             )
@@ -148,7 +148,7 @@ def _quem_registra_ja_foi_conferido(
     """A permissão da paisagem do ativo novo: a de quem registra, já conferida no início."""
 
 
-def _ligacao(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
+def ligacao_de_dados(pontas: Pontas, x: LigacaoDoRegistro) -> LigacaoEntrada:
     """A integração do registro na forma de `PUT /dependencias`: sempre uma ligação de dados."""
     return LigacaoEntrada(
         tipo="dados",

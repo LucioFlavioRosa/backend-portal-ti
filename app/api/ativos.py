@@ -250,7 +250,7 @@ def conferir_faltas_da_edicao(
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao
 ) -> Ficha:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_paisagem(sessao, id, dados, usuario)
 
 
@@ -258,7 +258,7 @@ def editar_paisagem(
 def editar_funcoes(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: FuncoesEdicao
 ) -> Ficha:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_funcoes(sessao, id, dados, usuario)
 
 
@@ -266,7 +266,7 @@ def editar_funcoes(
 def editar_hospedagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: HospedagemEdicao
 ) -> Ficha:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return edicao.editar_hospedagem(sessao, id, dados, usuario)
 
 
@@ -296,7 +296,7 @@ def responder(
     pergunta_id: str,
     dados: RespostaEdicao,
 ) -> Ficha:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return responder_ficha.responder(sessao, id, pergunta_id, dados, usuario)
 
 
@@ -308,7 +308,7 @@ def anexar(
     pergunta_id: Annotated[str, Form()],
     arquivo: Annotated[UploadFile, File()],
 ) -> EvidenciaSaida:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     try:
         evidencia = anexar_evidencia.anexar(sessao, id, pergunta_id, _recebido(arquivo), usuario)
     except blob.ArmazenamentoDesligado as erro:

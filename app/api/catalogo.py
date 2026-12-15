@@ -89,7 +89,7 @@ def definir_radar(
 def ligar(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: LigacaoDeTecnologias
 ) -> Ficha:
-    """Sem uso no front depois da FN-2F: a ficha edita por `PUT /api/ativos/{id}/registro` (D13)."""
+    """Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."""
     return manter_catalogo.ligar_ao_ativo(sessao, id, dados, usuario)
 
 
