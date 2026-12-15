@@ -163,13 +163,29 @@ tela de Acessos só mostra o perfil e de qual grupo ele veio.
   e só ela) e ficam guardados no processo por até 5 minutos: uma leitura por grupo, não uma
   por pedido. Quem sai do grupo, ou é apagado do Entra, perde o perfil sem novo login, e a
   troca fica em `usuario_auditoria`, sem autor (CA-291); quem entra num grupo ganha o
-  perfil. Se a Graph cai, vale o último perfil e o caso fica no log (A2, CA-296).
+  perfil. Se a Graph cai, vale o último perfil e o caso fica no log (A2, CA-296); membro
+  sem `id` válido ou página que falha tornam a lista toda indisponível, e a falha fica
+  guardada por 30 segundos. A entrada do cache de autorização não vive mais que a lista de
+  que veio: da saída do grupo à perda do perfil passam no máximo 300 segundos, somadas as
+  duas idades. A Graph é lida antes de abrir a transação do pedido.
 - **Overage:** token sem `groups` e com `_claim_names.groups` (mais de ~200 grupos): os
-  grupos vêm da Graph; com ela fora, vale o último perfil (CA-296).
-- **Quem é convidado vem do token** (`acct` = 1 ou `#EXT#` no UPN; o registro do aplicativo
-  precisa emitir as declarações opcionais `acct` e `upn`, senão o convidado parece interno).
-  O login grava a marca em `usuario.convidado`, que a tela não muda. `usuario.externo`
-  continua sendo o acesso dado pela tela, com prazo.
+  grupos vêm da Graph; com ela fora, vale o último perfil, e a classificação de convidado
+  é gravada mesmo assim (CA-296).
+- **Quem é interno:** só a conta com e-mail de domínio de `DOMINIOS_DA_AEGEA` (obrigatório
+  com o modo ligado) e sem marca de convidado no token (`acct` = 1 ou `#EXT#` no UPN). Todas
+  as outras são convidadas; o que não se sabe nunca vira interno. A regra é uma só, do
+  domínio, e vale no login, na releitura e no `PUT`. O login grava o resultado em
+  `usuario.convidado`, que a aplicação não insere nem muda (só a função da 0052).
+  `usuario.externo` continua sendo o acesso dado pela tela, com prazo.
+- **Conta não classificada** (`convidado` nulo: existia antes do modo e ainda não entrou
+  com ele): o grupo não lhe dá nem tira nada, a releitura deixa o perfil como está e
+  registra no log, e o `PUT` é 409 "A pessoa precisa entrar uma vez para o portal saber se
+  é convidada.". A 0052 já marca como convidada a conta com acesso externo ou `#EXT#` no
+  e-mail; as outras esperam o próximo login.
+- **Quem segue o grupo** (o interno e o convidado parceiro): o grupo decide, seja qual for o
+  `papel_concedido_por`; o perfil dado à mão antes (legado) é trocado, e o prazo e o
+  `externo` saem junto. Só o convidado de domínio que não é parceiro guarda perfil dado à
+  mão, e só com prazo; o legado sem prazo sai.
 - **Externo:** o convidado de domínio de `DOMINIOS_DE_PARCEIROS` segue o grupo, sem prazo
   (A5); se tinha acesso dado pela tela, o grupo passa a mandar. O de outro domínio segue o
   fluxo manual: o superusuário concede Owner ou Comum, com `externo: true` e prazo, pela
@@ -180,17 +196,25 @@ tela de Acessos só mostra o perfil e de qual grupo ele veio.
   (D1); vazia, todo convidado é manual (CA-293).
 - **Tela de Acessos:** mudar o perfil é 409 "O perfil vem do grupo do Entra: peça a mudança
   a quem administra o Entra." (CA-292). Desativar e reativar a conta continuam valendo.
-  `GET /api/acessos` traz `origem_do_perfil` (`grupo` quando o perfil não tem autor de
-  concessão; `portal` quando foi dado pela tela, inclusive o legado), `grupo_do_perfil` e
-  `convidado`; `GET /api/eu` traz `perfis_pelo_entra`. Marcar os ativos do Owner continua
-  igual.
+  `GET /api/acessos` traz `origem_do_perfil` (`grupo` quando a conta segue o grupo e o
+  perfil não tem autor de concessão; `portal` quando foi dado pela tela, inclusive o legado;
+  `sistema` sem autor quando o grupo não decide, como a conta não classificada),
+  `grupo_do_perfil`, `convidado` (nulo: não classificada) e `pode_editar_perfil` (a mesma
+  regra do `PUT`: só o convidado classificado de domínio que não é parceiro);
+  `GET /api/eu` traz `perfis_pelo_entra`. O `PUT` confere a classificação com a conta
+  travada (`for update`). "Quem pode virar Owner" (`GET /api/acessos/sugestoes-de-owner`)
+  traz também, com o modo ligado, quem já tem o perfil Owner e responde por ativos de que
+  ainda não é a Owner. Marcar os ativos do Owner continua igual.
 - **Último superusuário (A3, CA-295):** o grupo nunca rebaixa o último superusuário em
   vigor (conta ativa, perfil ativo, acesso não vencido). O perfil fica, o log registra, e o
-  Histórico da pessoa na tela de Acessos ganha uma linha `perfil_do_grupo_retido` (uma por
-  episódio).
+  Histórico da pessoa na tela de Acessos ganha uma linha `perfil_do_grupo_retido` por
+  episódio: não se repete enquanto o perfil não mudar desde a última retenção. O log avisa
+  a cada vez que o banco mantém o perfil.
 - **Escrita:** pela função `aplicar_perfil_do_grupo` (0052, dona `painel_concessao`, só o
-  `painel_app` executa). Espera o cadeado dos administradores, confere a conta presa, não
-  reativa conta desativada nem mexe no acesso dado pela tela a quem não segue o grupo.
+  `painel_app` executa). Espera o cadeado dos administradores, trava a conta e confere que
+  ela é a mesma sobre a qual a decisão foi tomada (classificação e e-mail); se mudou, não
+  faz nada e devolve `obsoleta`, e a próxima releitura decide de novo. Não reativa conta
+  desativada nem mexe no acesso com prazo dado pela tela a quem não segue o grupo.
 - **IA (A6):** `importa_agentes_ia` e `governa_agentes_ia` continuam com o superusuário.
 - **Mudou a decisão da OWN (13/12):** "o Owner é um papel que o superusuário atribui" passa
   a "o Owner é quem está no grupo Owner do Entra", a pedido do cliente. Ligar o Owner aos

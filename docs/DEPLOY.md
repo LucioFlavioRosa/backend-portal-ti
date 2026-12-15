@@ -108,23 +108,33 @@ Para ligar (`PERFIS-E-PERMISSOES.md` §8):
    | `ENTRA_GRUPO_SUPERUSUARIO_ID` | *Object ID* do grupo dos superusuários |
    | `ENTRA_GRUPO_OWNER_ID` | *Object ID* do grupo dos Owners |
    | `ENTRA_GRUPO_COMUM_ID` | *Object ID* do grupo Comum; sem ela, vale o `ENTRA_GRUPO_ID` |
+   | `DOMINIOS_DA_AEGEA` | lista JSON dos domínios de e-mail da casa, ex.: `["aegea.com.br"]`. Obrigatória com o modo ligado: só é interno quem tem e-mail num deles |
    | `DOMINIOS_DE_PARCEIROS` | lista JSON, ex.: `["parceiro.com.br"]`. O cliente informa; vazia, todo externo segue o fluxo manual |
 
    Com o modo ligado, a aplicação recusa subir se faltar um dos três grupos, o
-   `ENTRA_TENANT_ID` ou o `ENTRA_CLIENT_ID` (sem eles a Graph não é lida), ou se dois perfis
-   apontarem para o mesmo grupo. `AUTORIZACAO_CACHE_SEGUNDOS` passa a valer no máximo 300.
+   `ENTRA_TENANT_ID` ou o `ENTRA_CLIENT_ID` (sem eles a Graph não é lida), o
+   `DOMINIOS_DA_AEGEA` (sem ele ninguém seria interno), ou se dois perfis apontarem para o
+   mesmo grupo. `AUTORIZACAO_CACHE_SEGUNDOS` passa a valer no máximo 300, e a entrada do
+   cache nunca vive mais que a lista de membros de que veio: quem sai do grupo perde o
+   perfil em até 5 minutos.
 3. **A permissão da Graph** `GroupMember.Read.All` (de aplicação, com consentimento de
    administrador; a mesma da seção acima), e só ela. A identidade do contêiner lê os membros
    de cada um dos três grupos
    (`GET /groups/{id}/transitiveMembers/microsoft.graph.user?$select=id`) e guarda a lista
    por até 5 minutos: uma leitura por grupo a cada 5 minutos, não uma por pedido. Quem saiu
    do grupo ou foi apagado do Entra não está em lista nenhuma e perde o perfil. Se a Graph
-   cai, vale o último perfil de cada pessoa e o log registra.
+   cai, vale o último perfil de cada pessoa e o log registra; a falha fica guardada por
+   30 segundos, e um membro sem `id` ou uma página que falha tornam a lista toda indisponível.
 4. **As declarações opcionais `acct` e `upn` no `id_token`** do registro do aplicativo
-   (*Token configuration* → *Add optional claim* → ID). Quem é convidado B2B sai delas
-   (`acct` = 1 ou `#EXT#` no UPN). Sem elas, o convidado parece conta interna: segue o grupo
-   como interno e não pode receber o acesso externo pela tela.
-5. **O primeiro superusuário** passa a vir do grupo: `SUPERUSUARIO_INICIAL_EMAIL` deixa de
+   (*Token configuration* → *Add optional claim* → ID): recomendadas. O que classifica a
+   conta é o domínio do e-mail (`DOMINIOS_DA_AEGEA`); `acct` = 1 ou `#EXT#` no UPN só
+   reforçam: com elas, o convidado com e-mail de domínio da casa também é convidado. Sem
+   elas, quem tem e-mail fora da casa continua convidado.
+5. **As contas que já existem** ficam sem classificação (`convidado` nulo) até entrar uma
+   vez com o modo ligado, salvo as que já tinham acesso externo ou `#EXT#` no e-mail, que a
+   0052 marca como convidadas. Conta sem classificação não ganha nem perde perfil pelo
+   grupo, e a tela não lhe dá acesso.
+6. **O primeiro superusuário** passa a vir do grupo: `SUPERUSUARIO_INICIAL_EMAIL` deixa de
    valer com o modo ligado. Para recuperar o acesso, desligue o modo e use a seção
    "Primeiro superusuário".
 
