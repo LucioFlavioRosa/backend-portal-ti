@@ -506,7 +506,9 @@ def _pessoa_ligada(sessao: Session, usuario: UsuarioAtual) -> str | None:
     return str(pessoa_id) if pessoa_id else None
 
 
-def _confirmar_o_provisionamento(sessao: Sessao, usuario_id: UUID, configuracao: Configuracao) -> None:
+def _confirmar_o_provisionamento(
+    sessao: Sessao, usuario_id: UUID, configuracao: Configuracao
+) -> None:
     """Confirma a conta e o perfil do login e esquece o cache de autorização da conta.
 
     Com o perfil pelo grupo, o cache esquecido antes do commit pode ter sido reabastecido com o
