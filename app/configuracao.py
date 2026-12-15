@@ -76,6 +76,9 @@ class Configuracao(BaseSettings):
     entra_grupo_comum_id: str | None = None
     #: Domínios de e-mail cujo externo segue o grupo. Vazio: todo externo é manual.
     dominios_de_parceiros: list[str] = []
+    #: Domínios de e-mail da casa: identificadores, não segredos. Só é interno quem tem
+    #: e-mail num deles e nenhuma marca de convidado no token. Obrigatório com o modo ligado.
+    dominios_da_aegea: list[str] = []
 
     #: Para onde o navegador volta depois do login.
     url_do_front: str = "http://localhost:5173"

@@ -7,6 +7,8 @@ a Graph é falsa, como em `test_diretorio_entra.py`.
 # ruff: noqa: F401, F811
 
 import logging
+import time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -21,9 +23,9 @@ from app.casos_de_uso.provisionar_usuario import provisionar
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import Perfil
 from app.dominio.perfil_pelo_grupo import PerfilDoGrupo
-from app.seguranca import diretorio_entra
+from app.seguranca import cache_de_autorizacao, diretorio_entra, identidade_azure
 from app.seguranca.cache_de_autorizacao import limpar_todos
-from app.seguranca.diretorio_entra import DiretorioIndisponivel
+from app.seguranca.diretorio_entra import DiretorioEntra, DiretorioIndisponivel
 from app.seguranca.oidc import Identidade
 from main import app
 from tests.test_acesso_http import configuracao_real
@@ -35,22 +37,34 @@ MODO = {
     "entra_grupo_owner_id": "g-owner",
     "entra_grupo_comum_id": "g-comum",
     "dominios_de_parceiros": ["parceiro.com.br"],
+    "dominios_da_aegea": ["aegea.com.br"],
 }
 
 
 class _GraphFalsa:
-    """Responde os grupos e o tipo da pessoa; `fora` simula a Graph fora do ar."""
+    """Põe toda conta nos `grupos`; `fora` simula a Graph fora do ar."""
 
     def __init__(self) -> None:
         self.grupos: set[str] = set()
         self.fora = False
-        self.chamadas: list[tuple[str, str]] = []
+        self.chamadas: list[str] = []
 
-    def grupos_de(self, oid, candidatos):  # noqa: ANN001
-        self.chamadas.append(("grupos", oid))
+    def membros_dos_grupos(self, candidatos):  # noqa: ANN001
+        self.chamadas.append("membros")
         if self.fora:
             raise DiretorioIndisponivel("Graph fora do ar (simulada).")
-        return tuple(g for g in candidatos if g in self.grupos)
+        falsa = self
+
+        class _Todos:
+            lido_em = time.monotonic()
+
+            def de(self, _oid):  # noqa: ANN001
+                return tuple(g for g in candidatos if g in falsa.grupos)
+
+        return _Todos()
+
+    def grupos_de(self, oid, candidatos):  # noqa: ANN001
+        return self.membros_dos_grupos(candidatos).de(oid)
 
 
 @pytest.fixture
@@ -172,7 +186,7 @@ def test_ca296_overage_os_grupos_vem_da_graph(graph, cliente, sessao, marca, mon
     resposta = _chamar_callback(cliente, monkeypatch, identidade)
     assert _erro(resposta) is None
     assert _papel(sessao, identidade.email) == "owner"
-    assert graph.chamadas == [("grupos", identidade.entra_object_id)]
+    assert graph.chamadas == ["membros"]
 
 
 def test_ca296_overage_com_a_graph_fora_vale_o_ultimo_perfil(
@@ -281,10 +295,10 @@ def test_ca293_a_releitura_nao_mexe_no_externo_do_fluxo_manual(
         {"e": identidade.email},
     )
     sessao.commit()
+    graph.grupos = {"g-super"}
     _chamar_callback(cliente, monkeypatch, identidade)  # o login não decide: fica o manual
     limpar_todos()
     assert cliente.get("/api/eu").json()["papel"]["codigo"] == "comum"
-    assert graph.chamadas == []
 
 
 def test_ca296_releitura_com_a_graph_fora_mantem_o_perfil_e_registra(
@@ -376,3 +390,124 @@ def test_ca295_o_grupo_nao_rebaixa_o_ultimo_superusuario_e_registra(caplog):
             assert "mantido" in caplog.text
         finally:
             transacao.rollback()
+
+
+def _conta(sessao, email):
+    sessao.expire_all()
+    return sessao.scalars(select(Usuario).where(Usuario.email == email)).one()
+
+
+def test_b2b_sem_classificacao_no_token_no_grupo_dos_superusuarios_fica_sem_perfil(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    """Sem `acct` nem `#EXT#` no token, o domínio de fora ainda faz da conta uma convidada."""
+    identidade = _identidade(marca, grupos=("g-super",), externo=False, dominio="outra.com")
+    resposta = _chamar_callback(cliente, monkeypatch, identidade)
+    assert _erro(resposta) == "acesso_nao_liberado"
+    conta = _conta(sessao, identidade.email)
+    assert (conta.papel_id, conta.convidado) == (None, True)
+
+
+def test_overage_com_a_graph_fora_ainda_grava_a_classificacao(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    graph.fora = True
+    identidade = _identidade(marca, excesso=True)
+    _chamar_callback(cliente, monkeypatch, identidade)
+    assert _conta(sessao, identidade.email).convidado is False
+
+
+def test_ca293_convidado_legado_com_perfil_manual_e_prazo_mantem_tudo_antes_do_login(
+    graph, cliente, sessao, marca, monkeypatch
+):
+    """Sessão válida de antes do modo: a releitura não mexe em conta não classificada."""
+    identidade = _identidade(marca, grupos=("g-comum",), externo=True, dominio="outra.com")
+    graph.grupos = {"g-super"}
+    with configuracao_desligada():
+        _chamar_callback(cliente, monkeypatch, identidade)
+    sessao.execute(
+        text(
+            "update usuario set papel_id = (select id from papel where codigo = 'comum'), "
+            "papel_concedido_por = id, externo = true, acesso_expira_em = current_date + 30, "
+            "convidado = null where email = :e"
+        ),
+        {"e": identidade.email},
+    )
+    sessao.commit()
+    with configuracao_desligada():
+        assert _erro(_chamar_callback(cliente, monkeypatch, identidade)) is None
+    limpar_todos()
+    assert cliente.get("/api/eu").json()["papel"]["codigo"] == "comum"
+    conta = _conta(sessao, identidade.email)
+    assert conta.convidado is None and conta.acesso_expira_em is not None
+    assert conta.papel_concedido_por is not None
+
+
+class configuracao_desligada:  # noqa: N801
+    """Entra com o modo desligado, como antes de ligá-lo, e volta a ligar no fim."""
+
+    def __enter__(self):  # noqa: ANN204
+        self._antes = app.dependency_overrides[obter_configuracao]
+        app.dependency_overrides[obter_configuracao] = configuracao_real
+
+    def __exit__(self, *_):  # noqa: ANN002, ANN204
+        app.dependency_overrides[obter_configuracao] = self._antes
+
+
+class _Relogio:
+    def __init__(self) -> None:
+        self.agora = 1000.0
+
+    def monotonic(self) -> float:
+        return self.agora
+
+    def time(self) -> float:
+        return time.time()
+
+
+def test_ca291_quem_sai_do_grupo_perde_o_perfil_em_ate_5_minutos_somadas_as_duas_idades(
+    cliente, sessao, marca, monkeypatch
+):
+    """A lista de membros e o cache de autorização, de verdade, com idades diferentes.
+
+    A lista é lida em t=1000 (por outro pedido); a pessoa sai do grupo em t=1001; a entrada
+    dela no cache nasce em t=1100 da lista de t=1000. Sem teto, ela valeria até t=1400.
+    """
+    relogio = _Relogio()
+    monkeypatch.setattr(diretorio_entra, "time", relogio)
+    monkeypatch.setattr(cache_de_autorizacao, "time", relogio)
+    membros = {"g-comum": []}
+
+    def get(url, headers, timeout):
+        grupo = url.split("/groups/")[1].split("/")[0]
+        valor = [{"id": oid} for oid in membros.get(grupo, [])]
+        return SimpleNamespace(status_code=200, json=lambda: {"value": valor})
+
+    def post(url, data=None, json=None, headers=None, timeout=None):
+        corpo = {"access_token": "token", "expires_in": 3600}
+        return SimpleNamespace(status_code=200, json=lambda: corpo)
+
+    monkeypatch.setattr(identidade_azure, "token_para_troca", lambda: "asercao")
+    monkeypatch.setattr(diretorio_entra.httpx, "get", get)
+    monkeypatch.setattr(diretorio_entra.httpx, "post", post)
+    leitor = DiretorioEntra(tenant_id="t", client_id="c")
+    app.dependency_overrides[obter_configuracao] = lambda: configuracao_real().model_copy(
+        update=MODO
+    )
+    app.dependency_overrides[obter_leitor_de_grupos] = lambda: leitor
+    limpar_todos()
+
+    identidade = _identidade(marca, grupos=("g-comum",))
+    membros["g-comum"] = [identidade.entra_object_id]
+    leitor.membros_dos_grupos(("g-super", "g-owner", "g-comum"))  # outro pedido, em t=1000
+    relogio.agora = 1001.0
+    membros["g-comum"] = []  # sai do grupo no Entra
+
+    relogio.agora = 1100.0
+    _chamar_callback(cliente, monkeypatch, identidade)  # o token ainda tinha o grupo
+    assert cliente.get("/api/eu").json()["papel"]["codigo"] == "comum"
+
+    relogio.agora = 1299.0
+    assert cliente.get("/api/eu").status_code == 200
+    relogio.agora = 1301.0  # 300 segundos depois da saída
+    assert cliente.get("/api/eu").status_code == 403

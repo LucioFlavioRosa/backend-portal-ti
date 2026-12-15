@@ -23,7 +23,7 @@ from app.dominio.erros import NaoAutorizado, SessaoAusente
 from app.dominio.identidade import Perfil, UsuarioAtual
 from app.seguranca import sessao_assinada
 from app.seguranca.cache_de_autorizacao import CacheDeAutorizacao, cache_para
-from app.seguranca.diretorio_entra import LeitorDeGrupos, leitor_de_grupos
+from app.seguranca.diretorio_entra import VALIDADE_DA_LISTA, LeitorDeGrupos, leitor_de_grupos
 from app.seguranca.limite_de_taxa import (
     ExcessoDeRequisicoes,
     RegistroDeBaldes,
@@ -126,12 +126,19 @@ def _da_sessao(
 
     if usuario is None:
         modo = aplicar_perfil_do_grupo.grupos_dos_perfis(configuracao)
+        vale_no_maximo_ate = None
         if modo is not None:
-            aplicar_perfil_do_grupo.reler(sessao, atual.usuario_id, modo, leitor)
+            # A Graph antes do banco: o pedido a ela não segura conexão.
+            membros = aplicar_perfil_do_grupo.ler_membros(leitor, modo)
+            aplicar_perfil_do_grupo.reler(sessao, atual.usuario_id, modo, membros)
             # Antes de `carregar` escrever na linha, e confirmada já: solta o cadeado dos
             # administradores e a linha no ato, e a troca vale mesmo que este pedido seja
             # recusado logo adiante por falta de perfil (o rollback a desfaria).
             sessao.commit()
+            if membros is not None:
+                # A entrada não vive mais que a lista de que veio: quem sai do grupo perde
+                # o perfil em até `VALIDADE_DA_LISTA` desde a saída, somadas as duas idades.
+                vale_no_maximo_ate = membros.lido_em + VALIDADE_DA_LISTA
         # O marcador vem antes da leitura: se alguém revogar agora, `guardar` recusa.
         marcador = cache.marcador()
         usuario = carregar(sessao, atual.usuario_id)
@@ -139,7 +146,7 @@ def _da_sessao(
             # Cookie válido de quem foi desativado. A ausência não vai para o cache,
             # para uma reativação valer no ato.
             raise SessaoAusente()
-        cache.guardar(usuario, marcador)
+        cache.guardar(usuario, marcador, vale_no_maximo_ate)
 
     if usuario.sessao_encerrada(atual.emitida_em_ms):
         # A pessoa saiu depois de este cookie ser emitido: cópia dele não vale mais.

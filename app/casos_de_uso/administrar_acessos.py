@@ -47,6 +47,7 @@ from app.dominio.perfil_pelo_grupo import (
     OrigemDoPerfil,
     exigir_concessao_manual,
     origem_do_perfil,
+    pode_editar_perfil,
 )
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
 
@@ -89,12 +90,15 @@ class LinhaDeAcesso:
     torres: tuple[str, ...]
     concedido_por: str | None
     concedido_em: str | None
-    #: `grupo` quando o perfil veio do grupo do Entra; `portal` quando foi dado pela tela.
+    #: `grupo` quando o perfil vem do grupo do Entra; `portal` quando foi dado pela tela;
+    #: `sistema` sem autor quando o grupo não decide (conta não classificada, carga).
     origem_do_perfil: OrigemDoPerfil = OrigemDoPerfil.PORTAL
     #: O grupo do Entra de onde o perfil veio, pelo nome do perfil (Superusuário, Owner, Comum).
     grupo_do_perfil: str | None = None
-    #: Convidado B2B pelo token do Entra.
-    convidado: bool = False
+    #: Convidado B2B, classificado no login; nulo é conta ainda não classificada.
+    convidado: bool | None = None
+    #: Se a tela muda o perfil desta conta: a mesma regra do `PUT /acessos/{id}`.
+    pode_editar_perfil: bool = True
 
 
 def exigir_administrador(usuario: UsuarioAtual) -> None:
@@ -131,7 +135,10 @@ def listar(
     pessoas = sessao.scalars(select(Usuario).order_by(Usuario.nome)).all()
     origens = {
         pessoa.id: origem_do_perfil(
-            modo_ligado=modo is not None, concedido_por=pessoa.papel_concedido_por
+            modo=modo,
+            convidado=pessoa.convidado,
+            email=str(pessoa.email),
+            concedido_por=pessoa.papel_concedido_por,
         )
         for pessoa in pessoas
     }
@@ -159,6 +166,9 @@ def listar(
                 else None
             ),
             convidado=pessoa.convidado,
+            pode_editar_perfil=pode_editar_perfil(
+                modo=modo, convidado=pessoa.convidado, email=str(pessoa.email)
+            ),
         )
         for pessoa in pessoas
     ]
@@ -257,8 +267,17 @@ def conceder(
 def _exigir_concessao_manual(
     sessao: Session, alvo: UUID, concessao: Concessao, modo: GruposDosPerfis
 ) -> None:
-    """Confere o fluxo manual com o perfil pelo grupo ligado (convidado, parceiro, Superusuário)."""
-    conta = sessao.get(Usuario, alvo)
+    """Confere o fluxo manual com o perfil pelo grupo ligado (convidado, parceiro, Superusuário).
+
+    A conta é lida travada (`for update`) e relida do banco: o login que a classifica ao
+    mesmo tempo espera esta transação, ou esta espera o login e confere o que ele gravou.
+    """
+    conta = sessao.scalar(
+        select(Usuario)
+        .where(Usuario.id == alvo)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if conta is None:
         return  # a função do banco responde "Usuário não encontrado."
     administra = bool(

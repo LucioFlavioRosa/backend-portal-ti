@@ -130,8 +130,17 @@ class CacheDeAutorizacao:
         with self._trava:
             return self._invalidacoes
 
-    def guardar(self, usuario: UsuarioAtual, marcador: int | None = None) -> None:
-        """Guarda o que foi lido do banco, se ainda valer.
+    def guardar(
+        self,
+        usuario: UsuarioAtual,
+        marcador: int | None = None,
+        vale_no_maximo_ate: float | None = None,
+    ) -> None:
+        """Guarda o que foi lido do banco, se ainda valer (cache, autorização, prazo).
+
+        `vale_no_maximo_ate` (relógio monotônico) encurta a entrada tirada de uma
+        informação que tem o próprio prazo, como a lista de membros dos grupos do Entra:
+        a entrada não vive mais do que a lista de que veio.
 
         O `marcador` fecha uma corrida que anula a promessa de que revogar pela
         tela vale no ato:
@@ -154,7 +163,9 @@ class CacheDeAutorizacao:
             return
 
         vale_ate = self._ate_quando(usuario)
-        if vale_ate is None:
+        if vale_ate is not None and vale_no_maximo_ate is not None:
+            vale_ate = min(vale_ate, vale_no_maximo_ate)
+        if vale_ate is None or vale_ate <= time.monotonic():
             return
 
         with self._trava:

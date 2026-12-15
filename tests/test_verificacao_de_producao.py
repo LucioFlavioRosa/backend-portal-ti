@@ -106,7 +106,17 @@ GRUPOS_DOS_PERFIS = {
     "entra_grupo_superusuario_id": "g-super",
     "entra_grupo_owner_id": "g-owner",
     "entra_grupo_comum_id": "g-comum",
+    "dominios_da_aegea": ["aegea.com.br"],
 }
+
+
+@pytest.mark.parametrize("dominios", [[], [" "]])
+def test_perfil_pelo_grupo_sem_os_dominios_da_aegea_impede_a_subida(dominios):
+    """Sem os domínios da casa ninguém é interno: todos virariam convidados."""
+    with pytest.raises(ConfiguracaoInsegura, match="DOMINIOS_DA_AEGEA"):
+        conferir(
+            producao(perfis_pelo_entra=True, **{**GRUPOS_DOS_PERFIS, "dominios_da_aegea": dominios})
+        )
 
 
 @pytest.mark.parametrize(

@@ -24,7 +24,8 @@ class AtivoDaSugestao(BaseModel):
 class SugestaoDeOwner(BaseModel):
     """Uma conta que pode virar Owner (sugestão, candidato, transição, responsável sem perfil).
 
-    Responde por ativos e ainda não tem o perfil Owner nem Superusuário.
+    Responde por ativos e ainda não tem o perfil Owner nem Superusuário; com o perfil pelo
+    grupo do Entra, também a que já tem o perfil Owner e ainda não é a Owner desses ativos.
     """
 
     usuario_id: UUID

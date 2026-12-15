@@ -494,6 +494,41 @@ def test_ca282_a_sugestao_lista_quem_responde_e_nao_tem_o_perfil(cliente, sessao
     assert str(vencida.id) not in contas
     assert str(z.id) not in {a["id"] for s in lista for a in s["ativos"]}
 
+
+def test_com_o_perfil_pelo_grupo_a_sugestao_traz_o_owner_com_ativos_por_atribuir(
+    cliente, sessao
+):
+    """O grupo deu o perfil Owner; faltam os ativos de que a pessoa responde."""
+    from app.configuracao import obter_configuracao
+    from main import app
+    from tests.test_acesso_http import configuracao_real
+
+    admin = apoio.entra_com_papel(cliente, sessao)
+    ja_owner = apoio.pessoa_owner(sessao)
+    comum = apoio.usuario_com_papel(sessao, "comum")
+    p_comum = apoio.pessoa(sessao, usuario=comum)
+    x = _ativo_com_responsaveis(cliente, sessao, admin, tecnico=ja_owner, negocio=p_comum)
+    y = _ativo_com_responsaveis(cliente, sessao, admin, negocio=ja_owner, owner=ja_owner)
+
+    def contas():
+        r = cliente.get("/api/acessos/sugestoes-de-owner", headers=admin)
+        assert r.status_code == 200, r.text
+        return {s["usuario_id"]: s for s in r.json()}
+
+    assert str(ja_owner.usuario_id) not in contas()
+    app.dependency_overrides[obter_configuracao] = lambda: configuracao_real().model_copy(
+        update={"perfis_pelo_entra": True}
+    )
+    limpar_todos()
+    ligado = contas()
+    owner = ligado[str(ja_owner.usuario_id)]
+    assert owner["perfil"] == "owner"
+    assert [(a["id"], a["como"]) for a in owner["ativos"]] == [(str(x.id), "tecnico")]
+    assert str(y.id) not in {a["id"] for a in owner["ativos"]}
+    assert [(a["id"], a["como"]) for a in ligado[str(comum.id)]["ativos"]] == [
+        (str(x.id), "negocio")
+    ]
+
 def test_ca282_tornar_owner_destes_ativos_grava_o_owner_e_o_evento(cliente, sessao):
     su = apoio.usuario_com_papel(sessao, "superusuario")
     admin = apoio.entra(cliente, su)

@@ -165,6 +165,9 @@ def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
         ("ENTRA_CLIENT_ID", c.entra_client_id),
     )
     faltam = [nome for nome, valor in grupos if not (valor or "").strip()]
+    if not any(d.strip() for d in c.dominios_da_aegea):
+        # Sem os domínios da casa ninguém seria interno: todos virariam convidados.
+        faltam.append("DOMINIOS_DA_AEGEA")
     ids = [(valor or "").strip().lower() for _, valor in grupos[:3]]
     if faltam:
         motivo = "falta " + ", ".join(faltam) + ": os grupos não se aplicam nem se releem"
@@ -175,7 +178,8 @@ def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
     return Achado(
         "PERFIS_PELO_ENTRA",
         "o perfil vem dos grupos do Entra, e " + motivo,
-        "três grupos diferentes, o tenant e o client id, ou PERFIS_PELO_ENTRA=false",
+        "três grupos diferentes, o tenant e o client id, os domínios da casa, "
+        "ou PERFIS_PELO_ENTRA=false",
     )
 
 

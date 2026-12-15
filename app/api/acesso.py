@@ -589,13 +589,16 @@ class AcessoSaida(BaseModel):
     torres: list[str]
     concedido_por: str | None
     concedido_em: str | None
-    #: `grupo` quando o perfil veio do grupo do Entra (a tela só mostra); `portal` quando foi
-    #: dado pela tela, ou com o modo desligado.
+    #: `grupo` quando o perfil vem do grupo do Entra (a tela só mostra); `portal` quando foi
+    #: dado pela tela, ou com o modo desligado; `sistema` sem autor quando o grupo não decide.
     origem_do_perfil: OrigemDoPerfil = OrigemDoPerfil.PORTAL
     #: O grupo do Entra de onde o perfil veio, pelo nome do perfil. Nulo sem perfil do grupo.
     grupo_do_perfil: str | None = None
-    #: Convidado B2B pelo token do Entra (só o login escreve).
-    convidado: bool = False
+    #: Convidado B2B, classificado no login; nulo é conta que ainda não entrou com o modo
+    #: ligado (só o login escreve).
+    convidado: bool | None = None
+    #: Se a tela muda o perfil desta conta: a mesma regra do `PUT /acessos/{id}`.
+    pode_editar_perfil: bool = True
 
 
 class ConcessaoEntrada(BaseModel):
@@ -639,6 +642,7 @@ def listar_acessos(
             origem_do_perfil=linha.origem_do_perfil,
             grupo_do_perfil=linha.grupo_do_perfil,
             convidado=linha.convidado,
+            pode_editar_perfil=linha.pode_editar_perfil,
         )
         for linha in administrar_acessos.listar(
             sessao,
@@ -708,9 +712,13 @@ def conceder(
 
 
 @rotas.get("/acessos/sugestoes-de-owner")
-def sugestoes_de_owner(sessao: Sessao, usuario: UsuarioLogado) -> list[SugestaoDeOwner]:
+def sugestoes_de_owner(
+    sessao: Sessao, usuario: UsuarioLogado, configuracao: Config
+) -> list[SugestaoDeOwner]:
     """Lista quem pode virar Owner, com os ativos de cada um (transição, sugestão)."""
-    return sugerir_owners.sugerir_owners(sessao, usuario)
+    return sugerir_owners.sugerir_owners(
+        sessao, usuario, perfil_pelo_grupo=configuracao.perfis_pelo_entra
+    )
 
 
 @rotas.put("/acessos/{id}/ativos-do-owner", status_code=status.HTTP_204_NO_CONTENT)
