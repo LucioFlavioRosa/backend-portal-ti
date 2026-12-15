@@ -11,6 +11,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.banco.tabelas_ativos import Ativo
+from app.dominio.erros import RegraViolada
+from app.dominio.perguntas import SUPORTE_INTERNO
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_registro_unico import _dono_comum
@@ -85,6 +87,36 @@ def _corpos(sessao) -> dict[str, dict]:  # noqa: F811
             "produto": {},
         },
         "gestao-desconhecida": {**base, "modelo_gestao": "nao-existe"},
+        # Valores que o envio recusa também saem na pré-checagem (CA-310, D20).
+        "tecnico-sem-email": {
+            **_sem(base, "responsavel_tecnico_id"),
+            "responsavel_tecnico_informado": {"nome": "Fulano de Tal", "email": None},
+        },
+        "tecnico-fora-da-lista": {
+            **_sem(base, "responsavel_tecnico_id"),
+            "responsavel_tecnico_informado": {
+                "nome": "Fulano de Tal",
+                "email": f"fulano.{apoio.sufixo()}@exemplo.invalid",
+            },
+        },
+        "pessoa-inexistente": {
+            **base,
+            "responsavel_negocio_nao_se_aplica": False,
+            "responsavel_negocio_id": "00000000-0000-0000-0000-0000000000ff",
+        },
+        "bp-invalido": {**base, "bp_nao_se_aplica": False, "bp_n2_id": "nao-existe"},
+        "gestao-e-produto": {
+            **base,
+            "respostas_do_registro": {
+                **base["respostas_do_registro"],
+                "uso": "e",
+                "quem": "ti",
+            },
+            "produto": {},
+            "modelo_gestao": None,
+        },
+        "funcao-inexistente": {**base, "funcoes": ["X999"]},
+        "onde-roda-a-confirmar": {**base, "hospedagens": ["confirmar"]},
     }
 
 
@@ -109,6 +141,13 @@ FALTAS_ESPERADAS = {
     "regua-incompleta": ["respostas_do_registro", "familia"],
     "sem-produto": ["produto"],
     "gestao-desconhecida": ["modelo_gestao"],
+    "tecnico-sem-email": ["responsavel_tecnico"],
+    "tecnico-fora-da-lista": ["responsavel_tecnico"],
+    "pessoa-inexistente": ["responsavel_negocio"],
+    "bp-invalido": ["bp"],
+    "gestao-e-produto": ["produto", "modelo_gestao"],
+    "funcao-inexistente": ["funcoes"],
+    "onde-roda-a-confirmar": ["onde_roda"],
 }
 
 
@@ -139,7 +178,58 @@ def test_ca310_ca302_a_pre_checagem_da_as_mesmas_faltas_do_envio_e_nao_grava(
         faltas[0]["detalhe"],
         faltas[0]["campo"],
     )
-    assert corpo_do_erro.get("faltas", faltas) == faltas
+    if len(faltas) > 1:
+        assert corpo_do_erro["faltas"] == faltas
+    else:
+        assert "faltas" not in corpo_do_erro
+    assert _ativos(sessao) == antes
+
+
+def _corpos_do_perfil_owner(sessao) -> dict[str, dict]:  # noqa: F811
+    """Corpos que só o perfil Owner (não o superusuário) vê recusados."""
+    base = apoio.corpo_do_registro(_sessao=sessao)
+    nova = {"nome": "Pessoa Nova", "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
+    return {
+        "owner-de-outra-pessoa": {**base, "owner_id": str(apoio.pessoa(sessao).id)},
+        "pessoa-nova": {
+            **_sem(base, "responsavel_tecnico_id"),
+            "responsavel_tecnico_informado": nova,
+        },
+        "bloco-da-ficha-repetido": {
+            **base,
+            "respostas_da_ficha": [
+                {"pergunta_id": "o2", "valor": SUPORTE_INTERNO},
+                {"pergunta_id": "o2", "valor": SUPORTE_INTERNO},
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "caso", ["owner-de-outra-pessoa", "pessoa-nova", "bloco-da-ficha-repetido"]
+)
+def test_ca310_o_perfil_owner_tem_a_mesma_recusa_na_pre_checagem_e_no_envio(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    caso,
+):
+    dono = _dono_comum(cliente, sessao)
+    corpo = _corpos_do_perfil_owner(sessao)[caso]
+    antes = _ativos(sessao)
+
+    previa = cliente.post("/api/registro/faltas", json=corpo, headers=dono)
+    envio = cliente.post("/api/ativos", json=corpo, headers=dono)
+
+    assert envio.status_code in (403, 422), envio.text
+    erro = envio.json()
+    if previa.status_code == 200:
+        faltas = previa.json()["faltas"]
+        assert envio.status_code == 422 and faltas, previa.text
+        assert (erro["detalhe"], erro.get("campo")) == (faltas[0]["detalhe"], faltas[0]["campo"])
+    else:
+        assert previa.status_code == envio.status_code
+        assert previa.json()["detalhe"] == erro["detalhe"]
+        assert previa.json().get("campo") == erro.get("campo")
     assert _ativos(sessao) == antes
 
 
@@ -259,7 +349,8 @@ def test_ca308_responder_tira_a_marca_e_a_pendencia_e_o_selo_conta_igual(cliente
     assert pendentes["familia"] == "Não sei: Família do produto"
     assert pendentes["funcoes"].startswith("Não sei: ")
     # O selo fica bloqueado pelo mesmo número de pendências (§12.1).
-    assert str(len(ficha["pendencias"])) in ficha["selo"]["bloqueio"]
+    n = len(ficha["pendencias"])
+    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} perguntas obrigatórias pendentes"
 
     # Com a marca, a lista vazia de funções passa; com uma função, a marca sai.
     r = cliente.put(
@@ -315,3 +406,147 @@ def test_ca308_responder_a_empresa_terceira_tira_a_marca(cliente, sessao):  # no
     sessao.expire_all()
     assert sessao.get(Ativo, ficha["id"]).campos_nao_sei == []
     assert "empresa_terceira" not in {p["chave"] for p in r.json()["pendencias"]}
+
+
+# -- Codex, FN-1: D20, CA-308, Q3 e CA-309 ------------------------------------------------
+
+
+@pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
+def test_d20_nem_o_superusuario_registra_pessoa_por_nome_e_email_fora_da_lista(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    campo,
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    digitada = {"nome": "Fulano de Tal", "email": f"fulano.{apoio.sufixo()}@exemplo.invalid"}
+    corpo = {
+        **_sem(apoio.corpo_do_registro(), f"{campo}_id"),
+        f"{campo}_informado": digitada,
+        "responsavel_negocio_nao_se_aplica": campo != "responsavel_negocio",
+    }
+    for rota in ("/api/registro/faltas", "/api/ativos"):
+        r = cliente.post(rota, json=corpo, headers=csrf)
+        erro = r.json()["faltas"][0] if rota.endswith("faltas") else r.json()
+        assert erro["campo"] == campo, r.text
+        assert "não é de ninguém do cadastro" in erro["detalhe"]
+    assert r.status_code == 422
+
+
+def test_ca308_tipo_declarado_em_nao_sei_e_pendencia_e_bloqueia_o_selo(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = {
+        **_sem(apoio.corpo_do_registro(), "natureza_declarada"),
+        "campos_nao_sei": ["natureza_declarada"],
+    }
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 201, r.text
+    ficha = r.json()
+    pendentes = {p["chave"]: p["texto"] for p in ficha["pendencias"]}
+    assert pendentes["natureza_declarada"] == "Não sei: Tipo declarado"
+    campos = {x["chave"]: x["situacao"] for x in ficha["camada_1"]}
+    assert campos["natureza_declarada"] == "nao_sei"
+    n = len(ficha["pendencias"])
+    assert ficha["selo"]["bloqueio"] == f"Bloqueado: {n} perguntas obrigatórias pendentes"
+
+
+def test_q3_o_registro_direto_tambem_recusa_valor_e_marca_juntos(sessao):  # noqa: F811
+    with pytest.raises(RegraViolada) as erro:
+        apoio.registrar_como_carga(sessao, campos_nao_sei=["funcoes"])
+    assert erro.value.campo == "funcoes"
+
+
+def test_q3_marca_que_nao_se_aplica_nao_e_gravada(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    interno = {"pergunta_id": "o2", "valor": SUPORTE_INTERNO}
+    corpo = apoio.corpo_do_registro(
+        respostas_da_ficha=[interno], campos_nao_sei=["empresa_terceira"]
+    )
+    previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["faltas"] == []
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert r.status_code == 201, r.text
+    assert sessao.get(Ativo, r.json()["id"]).campos_nao_sei == []
+
+
+def _o2(sessao, ativo_id) -> int:  # noqa: F811
+    return sessao.execute(
+        text("select versao from resposta where ativo_id = :a and pergunta_id = 'o2'"),
+        {"a": ativo_id},
+    ).scalar_one()
+
+
+def test_q3_suporte_interno_tira_a_marca_da_empresa_terceira(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    terceiro = {"pergunta_id": "o2", "valor": "Fornecedor do produto"}
+    ficha = apoio.registrar(
+        cliente, csrf, respostas_da_ficha=[terceiro], campos_nao_sei=["empresa_terceira"]
+    )
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/respostas/o2",
+        json={"valor": SUPORTE_INTERNO, "versao": _o2(sessao, ficha["id"])},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    sessao.expire_all()
+    assert sessao.get(Ativo, ficha["id"]).campos_nao_sei == []
+    assert "empresa_terceira" not in {p["chave"] for p in r.json()["pendencias"]}
+
+
+def test_q3_responder_tira_a_marca_sem_mexer_na_versao_do_ativo(cliente, sessao):  # noqa: F811
+    """A resposta não muda a versão do ativo: a edição aberta antes ainda salva."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    terceiro = {"pergunta_id": "o2", "valor": "Fornecedor do produto"}
+    ficha = apoio.registrar(
+        cliente, csrf, respostas_da_ficha=[terceiro], campos_nao_sei=["empresa_terceira"]
+    )
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/respostas/o2",
+        json={**terceiro, "complemento": "Empresa X", "versao": _o2(sessao, ficha["id"])},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["versao"] == ficha["versao"]
+    r = cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={"versao": ficha["versao"], "familia": "Outra família"},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    sessao.expire_all()
+    assert sessao.get(Ativo, ficha["id"]).campos_nao_sei == []
+
+
+def test_ca309_o_banco_recusa_valor_e_marca_juntos_e_lista_de_duas_dimensoes(sessao):  # noqa: F811
+    a = apoio.registrar_como_carga(sessao)
+    for sql in (
+        "update ativo set familia = 'SAP', campos_nao_sei = '{familia}' where id = :i",
+        "update ativo set campos_nao_sei = '{{familia},{torre}}' where id = :i",
+    ):
+        with pytest.raises(IntegrityError), sessao.begin_nested():
+            sessao.execute(text(sql), {"i": a["id"]})
+
+
+def test_ca309_o_padrao_e_a_lista_vazia_e_a_funcao_nao_e_publica(sessao):  # noqa: F811
+    padrao = sessao.execute(
+        text(
+            "select column_default from information_schema.columns "
+            "where table_name = 'ativo' and column_name = 'campos_nao_sei'"
+        )
+    ).scalar_one()
+    assert padrao.startswith("'{}'")
+    # Linha gravada sem a coluna (como as que já existiam) nasce sem marca.
+    a = apoio.registrar_como_carga(sessao)
+    sessao.execute(
+        text("update ativo set campos_nao_sei = default where id = :i"), {"i": a["id"]}
+    )
+    assert sessao.execute(
+        text("select campos_nao_sei from ativo where id = :i"), {"i": a["id"]}
+    ).scalar_one() == []
+    publica = sessao.execute(
+        text(
+            "select has_function_privilege('public', "
+            "'campos_nao_sei_sem_repeticao(text[])', 'execute')"
+        )
+    ).scalar_one()
+    assert publica is False

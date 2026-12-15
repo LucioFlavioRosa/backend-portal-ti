@@ -749,3 +749,12 @@ def test_ca307_tecnico_e_obrigatorio_ou_nao_sei(cliente, sessao):
     assert r.status_code == 201, r.text
     [tecnico] = [p for p in r.json()["pendencias"] if p["chave"] == "responsavel_tecnico"]
     assert tecnico["texto"] == "Não sei: Responsável técnico"
+
+
+def test_d15_quatro_nao_sei_na_triagem_dao_a_profundidade_de_quatro_nao(cliente, sessao):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    nao = apoio.registrar(cliente, csrf, triagem=["nao", "nao", "nao", "nao"])
+    nao_sei = apoio.registrar(
+        cliente, csrf, triagem=["nao_sei", "nao_sei", "nao_sei", "nao_sei"]
+    )
+    assert nao_sei["classificacao"]["profundidade"] == nao["classificacao"]["profundidade"]

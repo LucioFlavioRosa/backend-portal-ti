@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.conferir_faltas_do_registro import faltas_do_corpo, marcas_do_corpo
+from app.casos_de_uso.conferir_faltas_do_registro import conferir_blocos_da_ficha, faltas_do_corpo
 from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import (
@@ -24,9 +24,7 @@ from app.dominio.erros import RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.registro_completo import (
     Pontas,
-    conferir_corpo,
     conferir_opcao_do_registro,
-    pontas_da_ligacao,
 )
 from app.esquemas.ativos import (
     DependenciasEdicao,
@@ -80,13 +78,13 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
         RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
     """
     exigir_pode_registrar(autor)
-    dados = com_o_owner_de_quem_registra(sessao, dados, autor)
-    ativo_id = uuid4()
-    pontas = conferir_blocos_da_ficha(ativo_id, dados)
+    # A regra única, antes de qualquer escrita: a pré-checagem chama a mesma.
     faltas = faltas_do_corpo(sessao, dados, autor)
     if faltas:
         raise RegraViolada.das_faltas(faltas)
-    dados = dados.model_copy(update={"campos_nao_sei": sorted(marcas_do_corpo(dados))})
+    dados = com_o_owner_de_quem_registra(sessao, dados, autor)
+    ativo_id = uuid4()
+    pontas = conferir_blocos_da_ficha(ativo_id, dados)
     link = _link_da_documentacao(dados)
     # O savepoint desfaz o ativo inteiro mesmo quando quem chama não desfaz a transação.
     with sessao.begin_nested():
@@ -137,34 +135,6 @@ def _link_da_documentacao(dados: RegistroDeAtivo) -> str | None:
     )
     resposta = None if i10 is None or i10.nao_sei else i10.valor
     return conferir_link_do_registro(dados.documentacao_link, resposta)
-
-
-def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
-    """Confere os blocos da ficha do registro antes de gravar (respostas, integrações, ligações).
-
-    Args:
-        ativo_id: o id que o ativo novo vai receber; as pontas das ligações apontam para ele.
-        dados: o corpo do registro; só `respostas_da_ficha`, `ligacoes` e `sem_dados` contam.
-    Returns:
-        As pontas de cada ligação, na ordem do corpo.
-    Raises:
-        RegraViolada: pergunta repetida ou fora do registro, integrações demais, "não troca
-            dados" com integração, ou ligação com ativo do inventário sem sentido.
-    """
-    conferir_corpo(
-        perguntas=[r.pergunta_id for r in dados.respostas_da_ficha],
-        total_de_ligacoes=len(dados.ligacoes),
-        sem_dados=dados.sem_dados,
-    )
-    return [
-        pontas_da_ligacao(
-            ativo_id,
-            sentido=x.sentido,
-            destino_id=x.destino_id,
-            destino_externo=x.destino_externo,
-        )
-        for x in dados.ligacoes
-    ]
 
 
 def _o_ativo(_sessao: Session, a: Ativo, _autor: UsuarioAtual) -> Ativo:

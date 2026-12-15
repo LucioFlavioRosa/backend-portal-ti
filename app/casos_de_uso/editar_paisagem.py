@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
+from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoFuncao,
@@ -66,6 +67,12 @@ SO_O_SUPERUSUARIO_CADASTRA_PESSOA = (
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
+FORA_DO_CADASTRO = (
+    "Escolha a pessoa na lista: o e-mail informado não é de ninguém do cadastro de pessoas "
+    "nem de uma conta do portal. Quem não está na lista entra pelo diretório, com um "
+    "superusuário."
+)
+LISTA_OU_NOME = "Informe o responsável pela lista ou pelo nome, não pelos dois."
 SO_O_SUPERUSUARIO_TROCA_O_OWNER = (
     "Só um superusuário troca o Owner do ativo. Peça a um superusuário."
 )
@@ -235,25 +242,27 @@ def editar_paisagem[T](
     marcar_autor_na_sessao(sessao, autor.id)
     antes = {c: getattr(a, c) for c in MOTIVO_DA_QUEBRA}
 
-    if "descricao" in enviados:
-        a.descricao = (dados.descricao or "").strip()
-    for campo in ("situacao", "cmdb_codigo"):
-        if campo in enviados:
-            setattr(a, campo, getattr(dados, campo))
-    if "acesso_suporte_url" in enviados:
-        a.acesso_suporte_url = (dados.acesso_suporte_url or "").strip() or None
-    # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
-    if "criticidade" in enviados and (
-        dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
-    ):
-        a.criticidade = dados.criticidade
-        a.criticidade_origem = "Plataforma" if dados.criticidade else None
-    if "tolerancia" in enviados and dados.tolerancia != a.tolerancia:
-        a.tolerancia = dados.tolerancia
-        a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
-    _aplicar_responsabilidade(sessao, a, dados, enviados)
-    _aplicar_dados_do_registro(a, dados, enviados)
-    tirar_nao_sei_dos_respondidos(a, _nao_sei_respondidos(a, enviados))
+    # Sem autoflush: o banco recusa valor e marca juntos, e a marca só sai depois de o valor entrar.
+    with sessao.no_autoflush:
+        if "descricao" in enviados:
+            a.descricao = (dados.descricao or "").strip()
+        for campo in ("situacao", "cmdb_codigo"):
+            if campo in enviados:
+                setattr(a, campo, getattr(dados, campo))
+        if "acesso_suporte_url" in enviados:
+            a.acesso_suporte_url = (dados.acesso_suporte_url or "").strip() or None
+        # Salvar a proposta da triagem com o mesmo valor é confirmá-la: deixa de ser derivada.
+        if "criticidade" in enviados and (
+            dados.criticidade != a.criticidade or a.criticidade_origem == "derivada"
+        ):
+            a.criticidade = dados.criticidade
+            a.criticidade_origem = "Plataforma" if dados.criticidade else None
+        if "tolerancia" in enviados and dados.tolerancia != a.tolerancia:
+            a.tolerancia = dados.tolerancia
+            a.tolerancia_origem = "Plataforma" if dados.tolerancia else None
+        _aplicar_responsabilidade(sessao, a, dados, enviados)
+        _aplicar_dados_do_registro(a, dados, enviados)
+        tirar_nao_sei_dos_respondidos(a, _nao_sei_respondidos(a, enviados))
     elevar_o_ativo(sessao, a, autor.id)
 
     carimbar(a)
@@ -271,6 +280,66 @@ def editar_paisagem[T](
     return depois(sessao, a, autor)
 
 
+def achar_pessoa_informada(sessao: Session, informada: PessoaNova, campo: str) -> UUID | None:
+    """Acha a pessoa informada pelo e-mail no cadastro ou numa conta do portal (lista, diretório).
+
+    Nunca um nome digitado: a pessoa vem do cadastro de pessoas, ou de uma conta do portal,
+    que o campo sugere. Achar não grava nada.
+
+    Args:
+        campo: o campo da API, para a recusa apontar.
+    Returns:
+        O id da pessoa já cadastrada; nulo quando o e-mail é de uma conta ainda sem pessoa.
+    Raises:
+        RegraViolada: sem e-mail, ou e-mail fora do cadastro e das contas.
+    """
+    # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
+    # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
+    if not (informada.email or "").strip():
+        raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
+    pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
+    if pessoa_id is None and not _e_de_uma_conta(sessao, informada.email):
+        raise RegraViolada(FORA_DO_CADASTRO, campo=campo)
+    return pessoa_id
+
+
+def _e_de_uma_conta(sessao: Session, email: str) -> bool:
+    consulta = select(Usuario.id).where(func.lower(Usuario.email) == email.strip().lower())
+    return sessao.scalar(consulta.limit(1)) is not None
+
+
+def conferir_pessoa_escolhida(
+    sessao: Session, pessoa_id: UUID, campo: str, *, atual: UUID | None = None
+) -> None:
+    """Confere a pessoa escolhida da lista: cadastrada e com e-mail (responsável, Owner).
+
+    Args:
+        campo: o campo da API, para a recusa apontar.
+        atual: quem já está no campo; reenviado igual, passa mesmo sem e-mail.
+    Raises:
+        RegraViolada: pessoa que não existe, ou sem e-mail.
+    """
+    escolhida = sessao.get(Pessoa, pessoa_id)
+    if escolhida is None:
+        raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
+    if not escolhida.email and pessoa_id != atual:
+        raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
+
+
+def conferir_bp(sessao: Session, bp_n2_id: str) -> None:
+    """Confere o BP de negócio: um N2 do grupo dos Business Partners (BP, parceiro, negócio).
+
+    Raises:
+        RegraViolada: N2 que não existe ou fora do grupo dos Business Partners.
+    """
+    bp = sessao.get(N2, bp_n2_id)
+    grupo = sessao.get(Torre, bp.torre_id) if bp else None
+    if grupo is None or not grupo.business_partners:
+        raise RegraViolada(
+            "Escolha o BP de negócio entre os Business Partners cadastrados.", campo="bp"
+        )
+
+
 def _responsaveis_informados(
     sessao: Session, dados: PaisagemEdicao
 ) -> tuple[PaisagemEdicao, dict[str, PessoaNova]]:
@@ -284,14 +353,8 @@ def _responsaveis_informados(
             continue
         campo = CAMPO_DA_PESSOA[campo_do_id]
         if campo_do_id in dados.model_fields_set:
-            raise RegraViolada(
-                "Informe o responsável pela lista ou pelo nome, não pelos dois.", campo=campo
-            )
-        # Responsável é uma pessoa com e-mail (refinamento de campos, PR 8): sem ele, ela não
-        # recebe pendência nem aprova selo. Empresa e equipe vão para a o2 ou o fornecedor.
-        if not (informada.email or "").strip():
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
-        pessoa_id = achar_ou_cadastrar_pessoa.achar(sessao, informada)
+            raise RegraViolada(LISTA_OU_NOME, campo=campo)
+        pessoa_id = achar_pessoa_informada(sessao, informada, campo)
         if pessoa_id is None:
             a_cadastrar[campo_do_id] = informada
         else:
@@ -346,11 +409,9 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         pessoa_id = getattr(dados, campo)
         if pessoa_id is None or campo not in enviados:
             continue
-        escolhida = sessao.get(Pessoa, pessoa_id)
-        if escolhida is None:
-            raise RegraViolada("Escolha uma pessoa cadastrada.", campo=CAMPO_DA_PESSOA[campo])
-        if not escolhida.email and pessoa_id != getattr(a, campo):
-            raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=CAMPO_DA_PESSOA[campo])
+        conferir_pessoa_escolhida(
+            sessao, pessoa_id, CAMPO_DA_PESSOA[campo], atual=getattr(a, campo)
+        )
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
@@ -393,12 +454,7 @@ def _conferir_dados_do_registro(
         if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
-        bp = sessao.get(N2, dados.bp_n2_id)
-        grupo = sessao.get(Torre, bp.torre_id) if bp else None
-        if grupo is None or not grupo.business_partners:
-            raise RegraViolada(
-                "Escolha o BP de negócio entre os Business Partners cadastrados.", campo="bp"
-            )
+        conferir_bp(sessao, dados.bp_n2_id)
     for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
         if escolha in enviados and marca in enviados:
             try:

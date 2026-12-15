@@ -64,11 +64,11 @@ def exigir_owner_escolhido(
             perfil Owner.
     """
     if informado is not None:
-        raise RegraViolada(OWNER_POR_NOME)
+        raise RegraViolada(OWNER_POR_NOME, campo="owner")
     if pessoa_id is None and nulo_vale:
         return
     achada = pessoa_id and sessao.scalar(
         _pessoas_dos_owners().where(Pessoa.id == pessoa_id).with_only_columns(Pessoa.id)
     )
     if not achada:
-        raise RegraViolada(OWNER_FORA_DA_LISTA)
+        raise RegraViolada(OWNER_FORA_DA_LISTA, campo="owner")

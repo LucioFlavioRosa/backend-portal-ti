@@ -28,16 +28,40 @@ alter table ativo
     ]::text[]
   );
 
--- Um código só uma vez: a contagem da lista é a contagem dos distintos.
+-- Um código só uma vez: a contagem da lista é a contagem dos distintos. A lista é de uma
+-- dimensão só (a vazia não tem dimensão).
 create or replace function campos_nao_sei_sem_repeticao(campos text[]) returns boolean
 language sql immutable as $$
-  select coalesce(cardinality(campos), 0)
+  select coalesce(array_ndims(campos), 1) = 1
+     and coalesce(cardinality(campos), 0)
        = (select count(distinct c) from unnest(campos) as c)
 $$;
+
+-- A função só serve ao check: ninguém a chama.
+revoke execute on function campos_nao_sei_sem_repeticao(text[]) from public;
 
 alter table ativo
   add constraint ativo_campos_nao_sei_sem_repeticao check (
     campos_nao_sei_sem_repeticao(campos_nao_sei)
+  );
+
+-- O valor e a marca nunca juntos, nos campos que são coluna do ativo. Os que moram em outra
+-- tabela (funções, onde roda) ou no JSON (fornecedor, empresa terceira) ficam com o domínio
+-- (`dominio/nao_sei.py`), que todo caminho de escrita chama.
+alter table ativo
+  add constraint ativo_campos_nao_sei_sem_valor check (
+        not ('familia' = any(campos_nao_sei) and familia is not null)
+    and not ('natureza_declarada' = any(campos_nao_sei) and natureza_declarada is not null)
+    and not ('torre' = any(campos_nao_sei) and torre_id is not null)
+    and not ('lider_da_torre' = any(campos_nao_sei) and lider_da_torre_id is not null)
+    and not ('n2' = any(campos_nao_sei) and n2_id is not null)
+    and not ('responsavel_tecnico' = any(campos_nao_sei) and responsavel_tecnico_id is not null)
+    and not ('bp' = any(campos_nao_sei) and (bp_n2_id is not null or bp_nao_se_aplica))
+    and not ('responsavel_negocio' = any(campos_nao_sei)
+             and (responsavel_negocio_id is not null or responsavel_negocio_nao_se_aplica))
+    and not ('criticidade' = any(campos_nao_sei) and criticidade is not null)
+    and not ('tolerancia' = any(campos_nao_sei) and tolerancia is not null)
+    and not ('acesso_canal' = any(campos_nao_sei) and acesso_canal is not null)
   );
 
 comment on column ativo.campos_nao_sei is

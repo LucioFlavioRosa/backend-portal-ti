@@ -22,6 +22,7 @@ from app.casos_de_uso.ler_ficha import (
     pergunta_que_vale,
 )
 from app.dominio.completude import respondida
+from app.dominio.dados_do_registro import suporte_por_terceiro, texto_dado
 from app.dominio.derivados import (
     RespostaGravada,
     aplicar,
@@ -83,9 +84,15 @@ def responder(
 PERGUNTA_DO_SUPORTE = "o2"
 
 
-def _tirar_nao_sei_da_empresa(a: Ativo, pergunta_id: str, complemento: str | None) -> None:
-    """Tira o "Não sei" da empresa terceira quando o complemento da o2 a informa (suporte)."""
-    if pergunta_id == PERGUNTA_DO_SUPORTE and (complemento or "").strip():
+def _tirar_nao_sei_da_empresa(
+    a: Ativo, pergunta_id: str, valor: str | None, complemento: str | None
+) -> None:
+    """Tira o "Não sei" da empresa terceira quando a o2 a responde ou a dispensa (suporte).
+
+    O complemento da o2 é a empresa; a o2 que não é de terceiro faz a empresa não se aplicar.
+    """
+    respondida = texto_dado(complemento) or not suporte_por_terceiro(valor)
+    if pergunta_id == PERGUNTA_DO_SUPORTE and respondida:
         tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
 
 
@@ -153,7 +160,7 @@ def gravar_resposta(
                 versao=1,
             )
         )
-    _tirar_nao_sei_da_empresa(a, pergunta_id, complemento)
+    _tirar_nao_sei_da_empresa(a, pergunta_id, valor, complemento)
     sessao.flush()
     ligacoes_por_resposta.recalcular(sessao, a, pergunta_id, valor, autor)
 

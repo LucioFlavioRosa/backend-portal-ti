@@ -54,6 +54,8 @@ def test_tudo_preenchido_esta_ok_e_ferramenta_nao_se_aplica():
     # Opcional, fora da completude e sem "Faltando" (refinamento de campos, §6.1).
     assert s.pop("acesso_suporte") == "opcional"
     assert s.pop("empresa_terceira") == "na"
+    # O tipo declarado só conta com "Não sei" (CA-308).
+    assert s.pop("natureza_declarada") == "na"
     # "Quem usa" saiu das regras: não se aplica a nenhum ativo.
     assert "area" not in s
     assert set(s.values()) == {"ok"}
@@ -257,3 +259,14 @@ def test_ca308_sem_marca_nada_muda_para_o_ativo_de_hoje():
     vazio = replace(COMPLETA, familia=None, torre=None, n2=None)
     assert vazio.nao_sei == frozenset()
     assert campos_em_falta(vazio) == ["n2", "familia", "torre"]
+
+
+def test_ca308_tipo_declarado_marcado_e_pendencia_e_sem_marca_nao_conta():
+    """O tipo declarado não entra na completude, a não ser em "Não sei": aí é pendência."""
+    sem_marca = COMPLETA
+    marcado = replace(sem_marca, nao_sei=frozenset({"natureza_declarada"}))
+    assert campo(sem_marca, "natureza_declarada") == "na"
+    assert campos_em_falta(sem_marca) == []
+    assert campo(marcado, "natureza_declarada") == "nao_sei"
+    assert campos_em_falta(marcado) == ["natureza_declarada"]
+    assert completude(marcado, obrigatorias=(), respondidas=()) < 1

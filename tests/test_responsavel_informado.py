@@ -70,8 +70,9 @@ def test_nome_sem_email_e_recusado_e_nao_cria_pessoa(cliente, sessao, ficha):
 
 def test_o_mesmo_responsavel_novo_nos_dois_campos_cadastra_uma_pessoa(cliente, sessao, ficha):
     plataforma = apoio.entra_com_papel(cliente, sessao)
-    s = apoio.sufixo()
-    nome, email = f"Mesma Pessoa {s}", f"mesma.{s}@exemplo.invalid"
+    # D20: a pessoa vem da lista: uma conta do portal ainda sem cadastro de pessoa.
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    nome, email = conta.nome, conta.email
     r = _paisagem(
         cliente,
         plataforma,
@@ -125,8 +126,10 @@ def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, 
     atual = _paisagem(cliente, plataforma, ficha, owner_id=str(dono.id)).json()
 
     csrf = apoio.entra(cliente, u)
-    nome = f"Nova {apoio.sufixo()}"
-    nova = {"nome": nome, "email": f"nova.{apoio.sufixo()}@exemplo.invalid"}
+    # D20: a pessoa vem da lista: uma conta do portal ainda sem cadastro de pessoa.
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    nome = conta.nome
+    nova = {"nome": nome, "email": conta.email}
     r = _paisagem(cliente, csrf, atual, responsavel_negocio_informado=nova)
     assert r.status_code == 403, r.text
     assert "só um superusuário cadastra pessoa nova" in r.json()["detalhe"]
@@ -144,8 +147,6 @@ def test_owner_escolhe_pessoa_cadastrada_mas_nao_cadastra_nova(cliente, sessao, 
 import pytest  # noqa: E402
 
 from tests.test_registro_unico import _dono_comum  # noqa: E402
-
-_PESSOA_NOVA = {"nome": "Pessoa Nova", "email": "pessoa.nova.ca301@exemplo.invalid"}
 
 
 @pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
@@ -169,7 +170,9 @@ def test_ca301_erro_de_pessoa_sai_com_o_campo_certo(cliente, sessao, campo, caso
 @pytest.mark.parametrize("campo", ["responsavel_tecnico", "responsavel_negocio"])
 def test_ca301_403_de_pessoa_nova_sai_com_o_campo_certo(cliente, sessao, campo):
     dono = _dono_comum(cliente, sessao)
-    corpo = apoio.corpo_do_registro(**{f"{campo}_informado": dict(_PESSOA_NOVA)})
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
+    nova = {"nome": conta.nome, "email": conta.email}
+    corpo = apoio.corpo_do_registro(**{f"{campo}_informado": nova})
     corpo["owner_id"] = None
     r = cliente.post("/api/ativos", json=corpo, headers=dono)
     assert r.status_code == 403, r.text

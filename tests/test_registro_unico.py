@@ -382,12 +382,11 @@ def test_ca207_ca280_perfil_owner_registra_completo_e_comum_nao(cliente, sessao)
 
 def test_ca207_responsavel_de_negocio_novo_por_quem_nao_e_superusuario_e_403(cliente, sessao):  # noqa: F811
     dono = _dono_comum(cliente, sessao, apoio.entra_com_papel(cliente, sessao))
+    # D20: a pessoa vem da lista: uma conta do portal ainda sem cadastro de pessoa.
+    conta = apoio.usuario_com_papel(sessao, "comum", irrestrito=False)
     corpo = apoio.corpo_do_registro(
         owner_id=None,
-        responsavel_negocio_informado={
-            "nome": "Pessoa Nova",
-            "email": f"nova{apoio.sufixo()}@exemplo.invalid",
-        }
+        responsavel_negocio_informado={"nome": conta.nome, "email": conta.email},
     )
     antes = _linhas(sessao)
 

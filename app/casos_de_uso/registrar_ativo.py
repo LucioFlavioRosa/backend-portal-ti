@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -20,7 +20,7 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import Torre
+from app.banco.tabelas_organizacao import Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Hospedagem,
     ModeloGestao,
@@ -57,16 +57,17 @@ from app.dominio.classificacao import (
     respostas_do_json,
 )
 from app.dominio.completude import CAMPOS_DA_CAMADA_1, campos_aplicaveis_da_camada_1
-from app.dominio.dados_do_registro import FALTA_GESTAO
+from app.dominio.dados_do_registro import FALTA_GESTAO, suporte_por_terceiro, texto_dado
 from app.dominio.derivados import origens_da_triagem
-from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
+from app.dominio.erros import Conflito, Falta, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACAO_FINAL
 from app.dominio.nao_sei import (
     GESTAO_NAO_SEI,
+    conferir_marcas,
     exige_funcao,
-    gestao_respondida,
+    marcas_que_valem,
     na_ordem_da_lista,
 )
 from app.dominio.nome_do_ativo import (
@@ -96,6 +97,7 @@ from app.esquemas.ativos import (
     ProfundidadeEntrada,
     ProfundidadeSaida,
     RegistroDeAtivo,
+    RespostaDoRegistro,
 )
 
 JA_EXISTE = (
@@ -296,7 +298,7 @@ def _contexto_previsto(
     return ContextoDoAtivo(
         natureza=c.natureza,
         profundidade=profundidade,
-        gestao=gestao_fixa(c.natureza) or gestao_respondida(dados.modelo_gestao),
+        gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
         subtipo=c.subtipo,
         produto_digital=e_produto_digital(c.natureza, dados.produto),
         quem=r.quem,
@@ -430,6 +432,84 @@ class ClassificacaoCalculada:
 CAMPO_DA_REGUA = "respostas_do_registro"
 
 
+def conferir_onde_roda_do_registro(sessao: Session, hospedagens: set[str]) -> None:
+    """Confere onde roda no registro: só opções da lista, sem "a confirmar" (hospedagem).
+
+    "A confirmar" é a falta de resposta: quem não sabe marca "Não sei" ou não manda nada.
+
+    Raises:
+        RegraViolada: opção fora da lista ou "a confirmar", com o campo `onde_roda`.
+    """
+    respostas = set(
+        sessao.scalars(
+            select(Hospedagem.codigo).where(
+                Hospedagem.codigo.in_(hospedagens), Hospedagem.e_pendencia.is_(False)
+            )
+        )
+    )
+    if respostas != hospedagens:
+        raise RegraViolada("Escolha onde ele roda entre as opções da lista.", campo="onde_roda")
+
+
+def suporte_do_corpo(dados: RegistroDeAtivo) -> RespostaDoRegistro | None:
+    """Acha a resposta da o2 (quem dá suporte) no corpo do registro (suporte, empresa terceira)."""
+    return next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
+
+
+def herda_onde_roda(dados: RegistroDeAtivo) -> bool:
+    """Diz se o ativo novo herda onde roda da plataforma ou do sistema principal (herança)."""
+    return bool(dados.ferramenta_id or dados.respostas_do_registro.get("dentro") == "sim")
+
+
+def marcas_do_corpo(dados: RegistroDeAtivo, *, natureza: str | None) -> frozenset[str]:
+    """Confere e devolve as marcas "Não sei" do corpo do registro (campos_nao_sei, marca).
+
+    O valor e a marca do mesmo campo nunca vão juntos; a marca que outra regra torna sem
+    efeito (torre, herança, componente, suporte interno) sai.
+
+    Args:
+        natureza: a natureza calculada pela régua.
+    Returns:
+        As marcas que ficam gravadas.
+    Raises:
+        RegraViolada: marca fora da lista, repetida, de campo que não aceita "Não sei", ou
+            junto com um valor (com o `campo`).
+    """
+    suporte = suporte_do_corpo(dados)
+    respondidos = {
+        "familia": texto_dado(dados.familia),
+        "natureza_declarada": bool(dados.natureza_declarada),
+        "fornecedor": texto_dado(dados.respostas_do_registro.get("fornecedor")),
+        "torre": bool(dados.torre_id),
+        "lider_da_torre": dados.lider_da_torre_id is not None,
+        "n2": bool(dados.n2_id),
+        "responsavel_tecnico": bool(
+            dados.responsavel_tecnico_id or dados.responsavel_tecnico_informado
+        ),
+        "bp": bool(dados.bp_n2_id) or dados.bp_nao_se_aplica,
+        "responsavel_negocio": bool(
+            dados.responsavel_negocio_id
+            or dados.responsavel_negocio_informado
+            or dados.responsavel_negocio_nao_se_aplica
+        ),
+        "criticidade": bool(dados.criticidade),
+        "tolerancia": bool(dados.tolerancia),
+        "funcoes": bool(dados.funcoes),
+        "empresa_terceira": texto_dado(suporte.complemento if suporte else None),
+        "acesso_canal": bool(dados.acesso_canal),
+        "onde_roda": bool(dados.hospedagens),
+    }
+    conferir_marcas(dados.campos_nao_sei, respondidos)
+    return marcas_que_valem(
+        dados.campos_nao_sei,
+        herda_onde_roda=herda_onde_roda(dados),
+        pede_funcoes=natureza != "componente",
+        pede_empresa=suporte_por_terceiro(
+            None if suporte is None or suporte.nao_sei else suporte.valor
+        ),
+    )
+
+
 def _gestao_escolhida(
     sessao: Session, codigo: str | None, *, aceita_nao_sei: bool
 ) -> ModeloGestao | None:
@@ -446,6 +526,44 @@ def _gestao_escolhida(
     # Só o registro oferece o "Não sei"; a fila e a reclassificação pedem a gestão.
     frase = FALTA_GESTAO if aceita_nao_sei else "Escolha o modelo de gestão."
     raise RegraViolada(frase, campo="modelo_gestao")
+
+
+def faltas_da_classificacao(
+    sessao: Session,
+    respostas_brutas: dict,
+    produto: dict,
+    modelo_gestao: str | None,
+    *,
+    aceita_gestao_nao_sei: bool,
+) -> list[Falta]:
+    """Lista todas as faltas da classificação, sem gravar (régua, gestão, produto digital).
+
+    Returns:
+        As faltas da régua, da gestão e do produto digital, cada uma com o campo.
+    Raises:
+        RegraViolada: resposta fora da lista da régua ou do produto.
+    """
+    conferir_respostas(respostas_brutas)
+    conferir_produto(produto)
+    respostas = respostas_do_json(respostas_brutas)
+    pai = _pai(sessao, respostas)
+    c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    faltas = []
+    if respostas.pai and pai is None:
+        faltas.append(
+            Falta(CAMPO_DA_REGUA, "Escolha um sistema principal que exista no inventário.")
+        )
+    elif c.falta:
+        faltas.append(Falta(CAMPO_DA_REGUA, c.falta))
+    try:
+        _gestao_escolhida(
+            sessao, gestao_fixa(c.natureza) or modelo_gestao, aceita_nao_sei=aceita_gestao_nao_sei
+        )
+    except RegraViolada as erro:
+        faltas.append(Falta("modelo_gestao", str(erro)))
+    if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
+        faltas.append(Falta("produto", "Responda se ele é gerido como produto digital."))
+    return faltas
 
 
 def calcular_classificacao(
@@ -466,24 +584,22 @@ def calcular_classificacao(
     Raises:
         RegraViolada: resposta fora da lista, régua incompleta, gestão ou produto sem resposta.
     """
-    conferir_respostas(respostas_brutas)
-    conferir_produto(produto)
+    faltas = faltas_da_classificacao(
+        sessao,
+        respostas_brutas,
+        produto,
+        modelo_gestao,
+        aceita_gestao_nao_sei=aceita_gestao_nao_sei,
+    )
+    if faltas:
+        raise RegraViolada.das_faltas(faltas)
     # A natureza é recalculada aqui: o que o front calculou não vale.
     respostas = respostas_do_json(respostas_brutas)
     pai = _pai(sessao, respostas)
-    if respostas.pai and pai is None:
-        raise RegraViolada(
-            "Escolha um sistema principal que exista no inventário.", campo=CAMPO_DA_REGUA
-        )
     c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
-    if c.falta:
-        raise RegraViolada(c.falta, campo=CAMPO_DA_REGUA)
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
-    gestao = _gestao_escolhida(
-        sessao, gestao_fixa(c.natureza) or modelo_gestao, aceita_nao_sei=aceita_gestao_nao_sei
-    )
-    if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
-        raise RegraViolada("Responda se ele é gerido como produto digital.", campo="produto")
+    codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
+    gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
     profundidade = profundidade_da_triagem(triagem)
     camada = (
         camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"
@@ -613,6 +729,26 @@ SO_EM_PROPRIO_NOME = (
 )
 
 
+def conferir_owner_de_quem_registra(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> None:
+    """Confere, sem gravar, que o perfil Owner registra em nome próprio (Owner, dono, próprio).
+
+    Raises:
+        RegraViolada: quem tem o perfil Owner escolheu outro Owner, com o campo `owner`.
+    """
+    if e_superusuario(autor) or dados.owner_id is None:
+        return
+    conta = sessao.get(Usuario, autor.id)
+    propria = sessao.scalar(
+        select(Pessoa.id)
+        .where(or_(Pessoa.usuario_id == conta.id, Pessoa.email == conta.email))
+        .limit(1)
+    )
+    if dados.owner_id != propria:
+        raise RegraViolada(SO_EM_PROPRIO_NOME, campo="owner")
+
+
 def com_o_owner_de_quem_registra(
     sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
 ) -> RegistroDeAtivo:
@@ -632,7 +768,7 @@ def com_o_owner_de_quem_registra(
         return dados
     pessoa = pessoa_da_conta(sessao, sessao.get(Usuario, autor.id), autor.id)
     if dados.owner_id not in (None, pessoa.id):
-        raise RegraViolada(SO_EM_PROPRIO_NOME)
+        raise RegraViolada(SO_EM_PROPRIO_NOME, campo="owner")
     return dados.model_copy(update={"owner_id": pessoa.id})
 
 
@@ -711,19 +847,10 @@ def registrar[T](
         raise RegraViolada(PARECE_TECNOLOGIA)
 
     if dados.torre_id is not None and sessao.get(Torre, dados.torre_id) is None:
-        raise RegraViolada("Escolha uma torre cadastrada.")
+        raise RegraViolada("Escolha uma torre cadastrada.", campo="torre")
     funcoes = set(dados.funcoes)
     hospedagens = set(dados.hospedagens)
-    # "A confirmar" é a falta de resposta: quem não sabe não manda nada.
-    respostas_de_onde_roda = set(
-        sessao.scalars(
-            select(Hospedagem.codigo).where(
-                Hospedagem.codigo.in_(hospedagens), Hospedagem.e_pendencia.is_(False)
-            )
-        )
-    )
-    if respostas_de_onde_roda != hospedagens:
-        raise RegraViolada("Escolha onde ele roda entre as opções da lista.")
+    conferir_onde_roda_do_registro(sessao, hospedagens)
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -733,7 +860,7 @@ def registrar[T](
         aceita_gestao_nao_sei=True,
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
-    nao_sei = set(dados.campos_nao_sei)
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
     conferir_funcoes(sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei))
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":

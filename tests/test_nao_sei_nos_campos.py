@@ -181,8 +181,23 @@ def test_ca304_nome_descricao_status_produto_e_owner_recusam_nao_sei(codigo):
 
 
 def test_ca306_torre_em_nao_sei_tira_as_marcas_do_lider_e_do_n2():
-    assert marcas_que_valem(["torre", "lider_da_torre", "n2"], herda_onde_roda=False) == {"torre"}
+    marcas = ["torre", "lider_da_torre", "n2"]
+    assert marcas_que_valem(marcas, **_SEM_REGRA) == {"torre"}
 
 
 def test_a_heranca_de_onde_roda_vence_a_marca():
-    assert marcas_que_valem(["onde_roda", "familia"], herda_onde_roda=True) == {"familia"}
+    marcas = ["onde_roda", "familia"]
+    assert marcas_que_valem(marcas, **{**_SEM_REGRA, "herda_onde_roda": True}) == {"familia"}
+
+
+_SEM_REGRA = {"herda_onde_roda": False, "pede_funcoes": True, "pede_empresa": True}
+
+
+@pytest.mark.parametrize(
+    ("regra", "sai"),
+    [({"pede_funcoes": False}, "funcoes"), ({"pede_empresa": False}, "empresa_terceira")],
+)
+def test_q3_a_marca_do_campo_que_nao_se_aplica_sai(regra, sai):
+    """Funções no componente e empresa terceira no suporte interno: a marca não vale (Q3)."""
+    marcas = ["funcoes", "empresa_terceira", "familia"]
+    assert sai not in marcas_que_valem(marcas, **{**_SEM_REGRA, **regra})

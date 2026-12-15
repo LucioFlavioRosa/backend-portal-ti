@@ -2,22 +2,44 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from uuid import UUID, uuid4
+
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
+from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
+from app.casos_de_uso.editar_paisagem import (
+    CAMPO_DA_PESSOA,
+    LISTA_OU_NOME,
+    RESPONSAVEL_INFORMADO,
+    SO_O_SUPERUSUARIO_CADASTRA_PESSOA,
+    achar_pessoa_informada,
+    conferir_bp,
+    conferir_pessoa_escolhida,
+)
+from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.registrar_ativo import (
-    CAMPO_DA_REGUA,
-    calcular_classificacao,
     classificacao_prevista,
+    conferir_onde_roda_do_registro,
+    conferir_owner_de_quem_registra,
     exigir_pode_registrar,
+    faltas_da_classificacao,
+    herda_onde_roda,
+    marcas_do_corpo,
+    suporte_do_corpo,
 )
 from app.dominio.classificacao import gestao_fixa
-from app.dominio.dados_do_registro import RegistroParaConferir, faltas_do_registro, texto_dado
-from app.dominio.erros import Falta, RegraViolada
+from app.dominio.dados_do_registro import (
+    RegistroParaConferir,
+    faltas_do_registro,
+    na_ordem_do_modal,
+)
+from app.dominio.erros import Falta, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.nao_sei import conferir_marcas, marcas_que_valem
 from app.dominio.politica import e_superusuario
+from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
 from app.esquemas.ativos import FaltaSaida, FaltasDoRegistro, RegistroDeAtivo
 
 
@@ -25,83 +47,101 @@ def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
     return sessao.scalar(select(exists().where(condicao))) or False
 
 
-def marcas_do_corpo(dados: RegistroDeAtivo) -> frozenset[str]:
-    """Confere e devolve as marcas "Não sei" do corpo do registro (campos_nao_sei, marca).
+def conferir_blocos_da_ficha(ativo_id: UUID, dados: RegistroDeAtivo) -> list[Pontas]:
+    """Confere os blocos da ficha do registro antes de gravar (respostas, integrações, ligações).
 
+    Args:
+        ativo_id: o id que o ativo novo vai receber; as pontas das ligações apontam para ele.
+        dados: o corpo do registro; só `respostas_da_ficha`, `ligacoes` e `sem_dados` contam.
     Returns:
-        As marcas que ficam gravadas: sem o líder e o N2 da torre em "Não sei", e sem onde
-        roda quando ele é herdado.
+        As pontas de cada ligação, na ordem do corpo.
     Raises:
-        RegraViolada: marca fora da lista, repetida, de campo que não aceita "Não sei", ou
-            junto com um valor (com o `campo`).
+        RegraViolada: pergunta repetida ou fora do registro, integrações demais, "não troca
+            dados" com integração, ou ligação com ativo do inventário sem sentido.
     """
-    suporte = _suporte(dados)
-    respondidos = {
-        "familia": texto_dado(dados.familia),
-        "natureza_declarada": bool(dados.natureza_declarada),
-        "fornecedor": texto_dado(dados.respostas_do_registro.get("fornecedor")),
-        "torre": bool(dados.torre_id),
-        "lider_da_torre": dados.lider_da_torre_id is not None,
-        "n2": bool(dados.n2_id),
-        "responsavel_tecnico": bool(
-            dados.responsavel_tecnico_id or dados.responsavel_tecnico_informado
-        ),
-        "bp": bool(dados.bp_n2_id) or dados.bp_nao_se_aplica,
-        "responsavel_negocio": bool(
-            dados.responsavel_negocio_id
-            or dados.responsavel_negocio_informado
-            or dados.responsavel_negocio_nao_se_aplica
-        ),
-        "criticidade": bool(dados.criticidade),
-        "tolerancia": bool(dados.tolerancia),
-        "funcoes": bool(dados.funcoes),
-        "empresa_terceira": texto_dado(suporte.complemento if suporte else None),
-        "acesso_canal": bool(dados.acesso_canal),
-        "onde_roda": bool(dados.hospedagens),
-    }
-    conferir_marcas(dados.campos_nao_sei, respondidos)
-    return marcas_que_valem(dados.campos_nao_sei, herda_onde_roda=_herda_onde_roda(dados))
-
-
-def _suporte(dados: RegistroDeAtivo):  # noqa: ANN202
-    return next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
-
-
-def _falta_da_classificacao(sessao: Session, dados: RegistroDeAtivo) -> Falta | None:
-    """A falta da régua, da gestão ou do produto digital, com a regra do envio (classificação)."""
-    try:
-        calcular_classificacao(
-            sessao,
-            dados.respostas_do_registro,
-            dados.produto,
-            dados.modelo_gestao,
-            dados.triagem,
-            aceita_gestao_nao_sei=True,
+    conferir_corpo(
+        perguntas=[r.pergunta_id for r in dados.respostas_da_ficha],
+        total_de_ligacoes=len(dados.ligacoes),
+        sem_dados=dados.sem_dados,
+    )
+    return [
+        pontas_da_ligacao(
+            ativo_id,
+            sentido=x.sentido,
+            destino_id=x.destino_id,
+            destino_externo=x.destino_externo,
         )
+        for x in dados.ligacoes
+    ]
+
+
+def _falta_de(conferir: Callable[[], object]) -> list[Falta]:
+    """Roda uma conferência e devolve a recusa dela como falta (coletar, sem parar)."""
+    try:
+        conferir()
     except RegraViolada as erro:
-        return Falta(campo=erro.campo or CAMPO_DA_REGUA, detalhe=str(erro))
-    return None
+        return [Falta(campo=erro.campo, detalhe=str(erro))]
+    return []
 
 
-def _herda_onde_roda(dados: RegistroDeAtivo) -> bool:
-    return bool(dados.ferramenta_id or dados.respostas_do_registro.get("dentro") == "sim")
+def _conferir_responsavel(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual, campo_do_id: str
+) -> None:
+    """Confere o responsável do corpo como a paisagem confere, sem cadastrar ninguém.
+
+    Raises:
+        RegraViolada: id e nome juntos, pessoa fora da lista, sem e-mail ou que não existe.
+        NaoAutorizado: pessoa ainda sem cadastro, por quem não é superusuário.
+    """
+    campo = CAMPO_DA_PESSOA[campo_do_id]
+    pessoa_id = getattr(dados, campo_do_id)
+    informada = getattr(dados, RESPONSAVEL_INFORMADO[campo_do_id])
+    if pessoa_id is not None and informada is not None:
+        raise RegraViolada(LISTA_OU_NOME, campo=campo)
+    if informada is not None:
+        if achar_pessoa_informada(sessao, informada, campo) is None and not e_superusuario(autor):
+            raise NaoAutorizado(SO_O_SUPERUSUARIO_CADASTRA_PESSOA, campo=campo)
+    elif pessoa_id is not None:
+        conferir_pessoa_escolhida(sessao, pessoa_id, campo)
+
+
+def _faltas_dos_valores(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+) -> list[Falta]:
+    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner)."""
+    faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
+    faltas += _falta_de(
+        lambda: exigir_owner_escolhido(
+            sessao, dados.owner_id, dados.owner_informado, nulo_vale=True
+        )
+    )
+    for campo_do_id in RESPONSAVEL_INFORMADO:
+        faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, autor, c))
+    if dados.bp_n2_id is not None:
+        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
+    faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
+    faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
+    return faltas
 
 
 def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> list[Falta]:
     """Lista todas as faltas do corpo do registro, sem gravar (faltas, obrigatórios, Revisão).
 
-    O envio (`registrar_completo`) e a pré-checagem chamam esta função: as duas dão as
-    mesmas faltas para o mesmo corpo. Quem tem o perfil Owner é o Owner do ativo novo, e
-    por isso o Owner nunca falta para ele.
+    O envio (`registrar_completo`) e a pré-checagem chamam esta função antes de qualquer
+    escrita: as duas dão as mesmas faltas para o mesmo corpo. Quem tem o perfil Owner é o
+    Owner do ativo novo, e por isso o Owner nunca falta para ele.
 
     Returns:
-        As faltas na ordem do modal, cada uma com o campo; vazia quando o envio passa.
+        As faltas na ordem do modal, uma por campo; vazia quando o envio passa.
     Raises:
-        RegraViolada: marca "Não sei" recusada, ou resposta da régua fora da lista.
+        NaoAutorizado: pessoa nova por quem não é superusuário.
+        RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
+            régua fora da lista.
     """
-    nao_sei = marcas_do_corpo(dados)
+    conferir_blocos_da_ficha(uuid4(), dados)
     c, _r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
-    suporte = _suporte(dados)
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
+    suporte = suporte_do_corpo(dados)
     torre = dados.torre_id
     do_modal = faltas_do_registro(
         RegistroParaConferir(
@@ -125,19 +165,22 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
             pede_funcoes=c.natureza != "componente",
             gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
             acesso_canal=dados.acesso_canal,
-            onde_roda=bool(dados.hospedagens) or _herda_onde_roda(dados),
+            onde_roda=bool(dados.hospedagens) or herda_onde_roda(dados),
             suporte=None if suporte is None or suporte.nao_sei else suporte.valor,
             empresa_terceira=suporte.complemento if suporte else None,
             nao_sei=nao_sei,
         )
     )
-    # A régua e o produto vêm antes dos dados, como no modal; a gestão já está na lista.
-    da_classificacao = _falta_da_classificacao(sessao, dados)
-    if da_classificacao is None or da_classificacao.campo in {f.campo for f in do_modal}:
-        return do_modal
-    if da_classificacao.campo == "modelo_gestao":
-        return [*do_modal, da_classificacao]
-    return [da_classificacao, *do_modal]
+    da_classificacao = faltas_da_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        aceita_gestao_nao_sei=True,
+    )
+    return na_ordem_do_modal(
+        [*da_classificacao, *do_modal, *_faltas_dos_valores(sessao, dados, autor)]
+    )
 
 
 def conferir_faltas(
@@ -146,8 +189,10 @@ def conferir_faltas(
     """Diz o que falta para enviar o registro, sem gravar (pré-checagem, Revisão, faltas).
 
     Raises:
-        NaoAutorizado: a pessoa não registra ativo novo.
-        RegraViolada: marca "Não sei" recusada, ou resposta da régua fora da lista.
+        NaoAutorizado: a pessoa não registra ativo novo, ou pessoa nova por quem não é
+            superusuário.
+        RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
+            régua fora da lista.
     """
     exigir_pode_registrar(autor)
     return FaltasDoRegistro(
