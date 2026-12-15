@@ -8,12 +8,14 @@ CA-293 e CA-295 da versão larga da etapa caíram com a classificação de convi
 # ruff: noqa: F401, F811
 
 import time
+from datetime import date, timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.api import acesso
 from app.banco.tabelas_acesso import Papel, Usuario
 from app.configuracao import obter_configuracao
 from app.seguranca import sessao_assinada
@@ -320,3 +322,48 @@ def _administrador(sessao, marca):
     sessao.add(admin)
     sessao.flush()
     return admin.id
+
+
+def test_ca290_quem_esta_no_grupo_entra_mesmo_com_prazo_vencido_e_marca_de_externo_antigos(
+    ligado, sessao, marca, monkeypatch
+):
+    """O grupo é a única fonte de acesso: o prazo e a marca que uma concessão antiga deixou caem."""
+    identidade = _identidade(marca, grupos=("g-comum",))
+    papel = sessao.scalars(select(Papel).where(Papel.codigo == "comum")).one()
+    sessao.add(
+        Usuario(
+            entra_object_id=identidade.entra_object_id,
+            email=identidade.email,
+            nome=identidade.nome,
+            papel_id=papel.id,
+            acesso_irrestrito=True,
+            externo=True,
+            acesso_expira_em=date.today() - timedelta(days=30),
+        )
+    )
+    sessao.commit()
+
+    resposta = _chamar_callback(ligado, monkeypatch, identidade)
+
+    assert resposta.status_code == 303 and _erro(resposta) is None
+    assert ligado.get("/api/eu").status_code == 200
+    conta = _conta(sessao, identidade.email)
+    assert conta.acesso_expira_em is None and conta.externo is False
+
+
+def test_ca291_o_cache_de_autorizacao_e_esquecido_depois_do_commit(
+    ligado, sessao, marca, monkeypatch
+):
+    """Esquecer antes do commit deixa uma requisição em andamento reabastecer o perfil antigo."""
+    eventos: list[str] = []
+    commit = sessao.commit
+    monkeypatch.setattr(sessao, "commit", lambda: (eventos.append("commit"), commit())[1])
+    esquecer = acesso.esquecer_em_todos
+    monkeypatch.setattr(
+        acesso, "esquecer_em_todos", lambda uid: (eventos.append("esquecer"), esquecer(uid))[1]
+    )
+
+    _chamar_callback(ligado, monkeypatch, _identidade(marca, grupos=("g-comum",)))
+
+    ultimo_commit = max(i for i, e in enumerate(eventos) if e == "commit")
+    assert "esquecer" in eventos[ultimo_commit:]

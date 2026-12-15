@@ -39,7 +39,7 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
-from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
+from app.dominio.erros import Conflito, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
@@ -153,7 +153,13 @@ PERFIL_VEM_DO_GRUPO = (
 
 
 def _perfil_da_conta(sessao: Session, alvo: UUID) -> str | None:
-    """O código do perfil que a conta tem hoje (nulo: sem perfil ou perfil desativado)."""
+    """O código do perfil que a conta tem hoje (nulo: sem perfil ou perfil desativado).
+
+    Raises:
+        NaoEncontrado: a conta não existe.
+    """
+    if sessao.get(Usuario, alvo) is None:
+        raise NaoEncontrado("Pessoa não encontrada. Recarregue a lista de acessos.")
     return sessao.scalar(
         select(PapelRegistro.codigo)
         .join(Usuario, Usuario.papel_id == PapelRegistro.id)

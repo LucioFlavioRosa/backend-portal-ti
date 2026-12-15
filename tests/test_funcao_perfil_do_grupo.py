@@ -2,6 +2,8 @@
 
 # ruff: noqa: F401, F811
 
+from datetime import date, timedelta
+
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
@@ -77,3 +79,18 @@ def test_so_o_painel_app_executa_a_funcao(sessao):
     assert sessao.execute(consulta, {"r": "painel_app"}).scalar_one() is True
     assert sessao.execute(consulta, {"r": "public"}).scalar_one() is False
 
+
+
+def test_ca290_a_funcao_limpa_prazo_e_marca_de_externo_de_quem_esta_no_grupo(sessao):
+    alvo = cria_usuario(
+        sessao,
+        "comum",
+        acesso_irrestrito=True,
+        externo=True,
+        acesso_expira_em=date.today() - timedelta(days=1),
+    )
+    assert _aplicar(sessao, alvo, "comum") is True
+    sessao.expire_all()
+    conta = sessao.get(Usuario, alvo.id)
+    assert conta.acesso_expira_em is None and conta.externo is False
+    assert _aplicar(sessao, alvo, "comum") is False

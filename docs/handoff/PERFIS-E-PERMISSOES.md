@@ -139,6 +139,7 @@ decide quem está em cada grupo; o portal só lê o grupo do token no login**:
   tela diz que a pessoa peça ao TI (código `sem_grupo_do_portal`). O token sem a claim `groups`
   (overage, `_claim_names` ou `hasgroups`) é tratado igual. O App Registration deve emitir só
   os grupos atribuídos ao aplicativo (`groupMembershipClaims = ApplicationGroup`); `docs/DEPLOY.md`.
+- Quem está no grupo entra: o login também limpa o prazo (`acesso_expira_em`) e a marca de externo que uma concessão antiga deixou, e o grupo vale como única fonte de acesso.
 - Quando o perfil muda no login, as sessões abertas da conta são encerradas (a mesma coluna
   `sessoes_validas_desde` do logout): o cookie antigo é 401.
 - **Revogação no próximo login.** Quem sai do grupo mantém o perfil até entrar de novo, no

@@ -5,6 +5,8 @@
 -- mesmo: nenhuma das duas serve a quem acabou de entrar. Esta é a única porta de escrita
 -- do perfil fora da tela de Acessos, e só pelo login.
 --
+-- O grupo é a única fonte de acesso: aplicar o perfil também limpa o prazo e a marca de externo.
+--
 -- Sem tabela e sem coluna: o perfil é `papel_id`, e `papel_concedido_por` nulo quer dizer
 -- "veio do grupo", como no superusuário inicial (0039). A auditoria é a de sempre: o
 -- gatilho de `usuario` (0002) grava a troca de `papel_id`, com o autor nulo.
@@ -19,8 +21,12 @@ declare
   id_do_papel    smallint;
   papel_anterior smallint;
   ativa          boolean;
+  era_externo    boolean;
+  expirava_em    date;
 begin
-  select papel_id, ativo into papel_anterior, ativa from usuario where id = alvo for update;
+  select papel_id, ativo, externo, acesso_expira_em
+    into papel_anterior, ativa, era_externo, expirava_em
+    from usuario where id = alvo for update;
   if not found or not ativa then
     return false;
   end if;
@@ -32,7 +38,10 @@ begin
     end if;
   end if;
 
-  if id_do_papel is not distinct from papel_anterior then
+  -- Quem está no grupo entra: o prazo e a marca de externo de uma concessão antiga caem, ou a
+  -- conta seguiria recusada (`acesso_expirado`) estando no grupo.
+  if id_do_papel is not distinct from papel_anterior
+     and not (id_do_papel is not null and (era_externo or expirava_em is not null)) then
     return false;
   end if;
 
@@ -57,6 +66,8 @@ begin
     update usuario
        set papel_id            = id_do_papel,
            acesso_irrestrito   = acesso_irrestrito or papel_anterior is null,
+           externo             = false,
+           acesso_expira_em    = null,
            papel_concedido_por = null,
            papel_concedido_em  = clock_timestamp()
      where id = alvo;
