@@ -510,10 +510,21 @@ def trocar_hospedagens(sessao: Session, a: Ativo, desejadas: set[str]) -> None:
     _trocar_filhos(sessao, AtivoHospedagem, AtivoHospedagem.hospedagem, a, desejadas)
 
 
-def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+def _editar_e_montar[D: (FuncoesEdicao, HospedagemEdicao)](
+    sessao: Session,
+    id: UUID,
+    dados: D,
+    autor: UsuarioAtual,
+    trocar: Callable[[Session, Ativo, D, UsuarioAtual], None],
+) -> Ficha:
+    """Trava o ativo, confere a versão, aplica `trocar` e devolve a ficha (editar, gravar)."""
     a = para_editar(sessao, id, autor, dados.versao)
-    trocar_funcoes(sessao, a, dados, autor)
+    trocar(sessao, a, dados, autor)
     return reaplicar_e_montar(sessao, a, autor)
+
+
+def editar_funcoes(sessao: Session, id: UUID, dados: FuncoesEdicao, autor: UsuarioAtual) -> Ficha:
+    return _editar_e_montar(sessao, id, dados, autor, trocar_funcoes)
 
 
 def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: UsuarioAtual) -> None:
@@ -537,9 +548,8 @@ def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: Usuar
 def editar_hospedagem(
     sessao: Session, id: UUID, dados: HospedagemEdicao, autor: UsuarioAtual
 ) -> Ficha:
-    a = para_editar(sessao, id, autor, dados.versao)
-    trocar_hospedagem(sessao, a, dados, autor)
-    return reaplicar_e_montar(sessao, a, autor)
+    return _editar_e_montar(sessao, id, dados, autor, trocar_hospedagem)
+
 
 
 def trocar_hospedagem(

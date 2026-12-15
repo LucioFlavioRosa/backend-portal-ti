@@ -71,7 +71,6 @@ from app.esquemas.qualidade import DivergenciaSaida
 rotas = APIRouter(prefix="/api", tags=["ativos"])
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
-_SEM_USO_NO_FRONT = "Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro`."
 
 
 def _publicar_previa_do_registro(
@@ -280,21 +279,23 @@ _publicar_edicao_do_registro(
 )
 
 
-@rotas.patch("/ativos/{id}/paisagem", description=_SEM_USO_NO_FRONT)
+# Sem uso no front: a ficha edita por `PUT /api/ativos/{id}/registro` (paisagem, funções,
+# onde roda, respostas e evidências).
+@rotas.patch("/ativos/{id}/paisagem")
 def editar_paisagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: PaisagemEdicao
 ) -> Ficha:
     return edicao.editar_paisagem(sessao, id, dados, usuario)
 
 
-@rotas.put("/ativos/{id}/funcoes", description=_SEM_USO_NO_FRONT)
+@rotas.put("/ativos/{id}/funcoes")
 def editar_funcoes(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: FuncoesEdicao
 ) -> Ficha:
     return edicao.editar_funcoes(sessao, id, dados, usuario)
 
 
-@rotas.put("/ativos/{id}/hospedagem", description=_SEM_USO_NO_FRONT)
+@rotas.put("/ativos/{id}/hospedagem")
 def editar_hospedagem(
     sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID, dados: HospedagemEdicao
 ) -> Ficha:
@@ -319,7 +320,7 @@ def _sem_armazenamento(erro: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
 
 
-@rotas.put("/ativos/{id}/respostas/{pergunta_id}", description=_SEM_USO_NO_FRONT)
+@rotas.put("/ativos/{id}/respostas/{pergunta_id}")
 def responder(
     sessao: SessaoDoPedido,
     usuario: UsuarioLogado,
@@ -330,11 +331,7 @@ def responder(
     return responder_ficha.responder(sessao, id, pergunta_id, dados, usuario)
 
 
-@rotas.post(
-    "/ativos/{id}/evidencias",
-    status_code=status.HTTP_201_CREATED,
-    description=_SEM_USO_NO_FRONT,
-)
+@rotas.post("/ativos/{id}/evidencias", status_code=status.HTTP_201_CREATED)
 def anexar(
     sessao: SessaoDoPedido,
     usuario: UsuarioLogado,
