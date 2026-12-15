@@ -1,0 +1,74 @@
+-- O perfil vem do grupo do Entra (`PERFIS_PELO_ENTRA`, PERFIS-E-PERMISSOES.md §8).
+--
+-- O login lê o grupo no token e chama esta função. `painel_app` não altera `papel_id`
+-- (0003), e `conceder_acesso` (0004) exige quem administre acessos e proíbe mexer em si
+-- mesmo: nenhuma das duas serve a quem acabou de entrar. Esta é a única porta de escrita
+-- do perfil fora da tela de Acessos, e só pelo login.
+--
+-- Sem tabela e sem coluna: o perfil é `papel_id`, e `papel_concedido_por` nulo quer dizer
+-- "veio do grupo", como no superusuário inicial (0039). A auditoria é a de sempre: o
+-- gatilho de `usuario` (0002) grava a troca de `papel_id`, com o autor nulo.
+
+create or replace function aplicar_perfil_do_grupo(alvo uuid, codigo_do_papel text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  id_do_papel    smallint;
+  papel_anterior smallint;
+  ativa          boolean;
+begin
+  select papel_id, ativo into papel_anterior, ativa from usuario where id = alvo for update;
+  if not found or not ativa then
+    return false;
+  end if;
+
+  if codigo_do_papel is not null then
+    select id into id_do_papel from papel where codigo = codigo_do_papel and ativo;
+    if id_do_papel is null then
+      raise exception 'Papel desconhecido ou inativo: %', codigo_do_papel;
+    end if;
+  end if;
+
+  if id_do_papel is not distinct from papel_anterior then
+    return false;
+  end if;
+
+  -- A troca é do grupo, não de uma pessoa: um autor deixado por outro passo da transação
+  -- não pode ser atribuído a ela.
+  perform set_config('painel.usuario_id', '', true);
+
+  if id_do_papel is null then
+    -- Sair do grupo limpa o alcance, como a revogação de `conceder_acesso`.
+    update usuario
+       set papel_id            = null,
+           acesso_irrestrito   = false,
+           externo             = false,
+           acesso_expira_em    = null,
+           papel_concedido_por = null,
+           papel_concedido_em  = clock_timestamp()
+     where id = alvo;
+    delete from usuario_escopo where usuario_id = alvo;
+  else
+    -- Quem não tinha perfil entra com o alcance total; quem troca de um perfil para outro
+    -- mantém o escopo que a tela de Acessos lhe deu.
+    update usuario
+       set papel_id            = id_do_papel,
+           acesso_irrestrito   = acesso_irrestrito or papel_anterior is null,
+           papel_concedido_por = null,
+           papel_concedido_em  = clock_timestamp()
+     where id = alvo;
+  end if;
+
+  return true;
+end;
+$$;
+
+-- O Postgres exige CREATE do novo dono na transferência; revogado em seguida (como na 0039).
+grant create on schema public to painel_concessao;
+alter function aplicar_perfil_do_grupo(uuid, text) owner to painel_concessao;
+revoke create on schema public from painel_concessao;
+revoke all on function aplicar_perfil_do_grupo(uuid, text) from public;
+grant execute on function aplicar_perfil_do_grupo(uuid, text) to painel_app;

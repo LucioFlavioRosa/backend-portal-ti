@@ -149,6 +149,34 @@ def _diretorio_de_mentira(c: Configuracao) -> Achado | None:
     )
 
 
+def _perfil_pelo_grupo_sem_grupos(c: Configuracao) -> Achado | None:
+    """Barra a subida do perfil pelo grupo com grupo faltando ou repetido entre perfis.
+
+    Dois perfis no mesmo grupo dariam a todos do grupo o maior deles (Comum igual a
+    Superusuário).
+    """
+    if not c.perfis_pelo_entra:
+        return None
+    grupos = (
+        ("ENTRA_GRUPO_SUPERUSUARIO_ID", c.entra_grupo_superusuario_id),
+        ("ENTRA_GRUPO_OWNER_ID", c.entra_grupo_owner_id),
+        ("ENTRA_GRUPO_COMUM_ID", c.entra_grupo_comum_id),
+    )
+    faltam = [nome for nome, valor in grupos if not (valor or "").strip()]
+    ids = [(valor or "").strip().lower() for _, valor in grupos]
+    if faltam:
+        motivo = "falta " + ", ".join(faltam) + ": o perfil desse grupo ninguém recebe"
+    elif len(set(ids)) < len(ids):
+        motivo = "dois perfis estão no mesmo grupo: todos do grupo teriam o maior perfil"
+    else:
+        return None
+    return Achado(
+        "PERFIS_PELO_ENTRA",
+        "o perfil vem dos grupos do Entra, e " + motivo,
+        "três grupos diferentes, um por perfil, ou PERFIS_PELO_ENTRA=false",
+    )
+
+
 def _origem_impropria(c: Configuracao) -> Achado | None:
     problemas = [p for p in (_problema_na_origem(o) for o in c.origens_permitidas) if p]
     if not problemas:
@@ -387,6 +415,7 @@ def _telemetria_desligada(c: Configuracao) -> Achado | None:
 GRAVES: tuple[Verificacao, ...] = (
     _autenticacao_de_mentira,
     _diretorio_de_mentira,
+    _perfil_pelo_grupo_sem_grupos,
     _origem_impropria,
     _segredo_de_sessao_fraco,
     _sso_sem_porta,

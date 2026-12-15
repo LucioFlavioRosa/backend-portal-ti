@@ -34,6 +34,7 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.banco.tabelas_organizacao import Pessoa
+from app.casos_de_uso import aplicar_perfil_do_grupo
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
 from app.dominio.erros import Conflito, NaoAutorizado
 from app.dominio.identidade import BANDEIRAS, Escopo, Papel, Perfil, UsuarioAtual
@@ -64,6 +65,8 @@ def provisionar(
     membro_do_grupo: bool = False,
     externo: bool = False,
     superusuario_inicial_email: str | None = None,
+    pelo_grupo: bool = False,
+    perfil_do_grupo: Perfil | None = None,
 ) -> UsuarioAtual:
     """Encontra o usuário pelo `oid` do diretório, ou o cria.
 
@@ -73,6 +76,10 @@ def provisionar(
     `papel_inicial` só age na **criação**, e existe para o provedor mock de
     desenvolvimento — sem ele, subir o ambiente local daria uma tela vazia. No
     SSO real ele fica nulo e a concessão é um ato explícito de alguém.
+
+    `pelo_grupo` liga o modo `PERFIS_PELO_ENTRA`: o perfil da conta passa a ser
+    `perfil_do_grupo` (nulo tira o perfil), e `membro_do_grupo` e
+    `superusuario_inicial_email` não agem.
     """
     registro = sessao.scalar(
         select(Usuario).where(Usuario.entra_object_id == entra_object_id)
@@ -122,6 +129,11 @@ def provisionar(
         # administra saber que há alguém à espera.
         if registro.ativo and _passou_da_folga(registro.ultimo_acesso_em, agora):
             registro.ultimo_acesso_em = agora
+
+    if pelo_grupo:
+        aplicar_perfil_do_grupo.aplicar(sessao, registro, perfil_do_grupo)
+        membro_do_grupo = False
+        superusuario_inicial_email = None
 
     # Comum para quem é do grupo e não é de fora: só para quem nunca teve papel concedido.
     # Quem teve o papel revogado continua sem ele. Pela função do banco: `painel_app` não

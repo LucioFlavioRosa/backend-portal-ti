@@ -39,7 +39,7 @@ from app.banco.tabelas_acesso import (
     UsuarioEscopo,
 )
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import ligar_pessoa_de_quem_pode_ser_owner
-from app.dominio.erros import NaoAutorizado, RegraViolada
+from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.limites_de_entrada import exigir_torres_de_acesso
 from app.seguranca.cache_de_autorizacao import esquecer_em_todos
@@ -147,14 +147,36 @@ def _conferir_provisorios(sessao: Session, alvo: UUID, concessao: Concessao) -> 
             raise RegraViolada("A conta está desativada: reative antes de conceder acesso.")
 
 
+PERFIL_VEM_DO_GRUPO = (
+    "O perfil vem do grupo do Entra: peça a mudança a quem administra o Entra."
+)
+
+
+def _perfil_da_conta(sessao: Session, alvo: UUID) -> str | None:
+    """O código do perfil que a conta tem hoje (nulo: sem perfil ou perfil desativado)."""
+    return sessao.scalar(
+        select(PapelRegistro.codigo)
+        .join(Usuario, Usuario.papel_id == PapelRegistro.id)
+        .where(Usuario.id == alvo, PapelRegistro.ativo)
+    )
+
+
 def conceder(
     sessao: Session,
     *,
     alvo: UUID,
     concessao: Concessao,
     solicitante: UsuarioAtual,
+    perfil_pelo_grupo: bool = False,
 ) -> None:
-    """Aplica a concessão pela função do banco."""
+    """Aplica a concessão pela função do banco.
+
+    Args:
+        perfil_pelo_grupo: `PERFIS_PELO_ENTRA` ligado; o perfil vem do grupo do Entra e a
+            concessão que o muda (dar, trocar ou tirar) é recusada. Escopo e situação seguem.
+    Raises:
+        Conflito: o modo está ligado e a concessão muda o perfil.
+    """
     exigir_administrador(solicitante)
 
     if alvo == solicitante.id:
@@ -164,6 +186,8 @@ def conceder(
         raise RegraViolada(
             "Ninguém altera o próprio acesso. Peça a outra pessoa que administre o portal."
         )
+    if perfil_pelo_grupo and concessao.papel != _perfil_da_conta(sessao, alvo):
+        raise Conflito(PERFIL_VEM_DO_GRUPO)
     exigir_torres_de_acesso(concessao.torres)
     _conferir_provisorios(sessao, alvo, concessao)
 
