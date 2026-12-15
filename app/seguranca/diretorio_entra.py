@@ -11,9 +11,10 @@ usuário criado antes com a pessoa quando ela entrar).
 
 from __future__ import annotations
 
+import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Protocol
@@ -32,6 +33,11 @@ VALIDADE_DA_LISTA = 300.0
 FOLGA_DO_TOKEN = 120.0
 #: 999 por página: cem páginas são quase cem mil pessoas. Passar disso é defeito.
 MAXIMO_DE_PAGINAS = 100
+#: Uma falha da Graph fica guardada por este tempo: com ela fora, as threads não se
+#: empilham esperando o tempo limite de cada pedido.
+VALIDADE_DA_FALHA = 30.0
+#: O `id` de um membro: GUID do Entra (ou o id de teste), sem espaço.
+_ID_VALIDO = re.compile(r"[0-9A-Za-z-]{1,64}")
 
 
 class DiretorioIndisponivel(Exception):
@@ -52,10 +58,44 @@ class Diretorio(Protocol):
     def membros(self) -> list[Membro]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class MembrosDosGrupos:
+    """Os membros dos grupos dos perfis e quando a lista mais antiga foi lida (Graph, cache).
+
+    `lido_em` é do relógio monotônico do processo: a decisão tirada desta lista não vale
+    além de `lido_em + VALIDADE_DA_LISTA`.
+    """
+
+    grupos: Mapping[str, frozenset[str]]
+    lido_em: float
+
+    def de(self, oid: str) -> tuple[str, ...]:
+        """Os grupos de que a conta é membro, na ordem dos candidatos (membro, grupo)."""
+        procurado = oid.strip().lower()
+        return tuple(g for g, membros in self.grupos.items() if procurado in membros)
+
+
 class LeitorDeGrupos(Protocol):
-    """O que o perfil pelo grupo pergunta ao Entra sobre uma conta (grupos, membro, Graph)."""
+    """O que o perfil pelo grupo pergunta ao Entra (membros dos grupos, Graph)."""
+
+    def membros_dos_grupos(self, candidatos: Sequence[str]) -> MembrosDosGrupos: ...
 
     def grupos_de(self, oid: str, candidatos: Sequence[str]) -> tuple[str, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _ListaGuardada:
+    lido_em: float
+    #: Nulo: a leitura falhou, e a falha vale até `vale_ate`.
+    membros: frozenset[str] | None
+    vale_ate: float
+
+
+def _id_do_membro(usuario: dict) -> str:
+    valor = usuario.get("id")
+    if not isinstance(valor, str) or not _ID_VALIDO.fullmatch(valor):
+        raise DiretorioIndisponivel("Membro da Graph sem id válido.")
+    return valor.lower()
 
 
 class DiretorioEntra:
@@ -84,10 +124,12 @@ class DiretorioEntra:
         self._token_vence_em = 0.0
         self._lista: list[Membro] = []
         self._lista_em = 0.0
-        self._membros_por_grupo: dict[str, tuple[float, frozenset[str]]] = {}
+        self._membros_por_grupo: dict[str, _ListaGuardada] = {}
+        self._travas_por_grupo: dict[str, threading.Lock] = {}
         # As rotas rodam em threads: quando a lista vence, quem chega junto espera a
         # primeira leitura em vez de cada um ler o grupo inteiro de novo.
         self._trava = threading.Lock()
+        self._trava_do_token = threading.Lock()
 
     def membros(self) -> list[Membro]:
         with self._trava:
@@ -113,23 +155,48 @@ class DiretorioEntra:
         Raises:
             DiretorioIndisponivel: a Graph recusou, não respondeu ou respondeu fora do formato.
         """
-        procurado = oid.strip().lower()
-        grupos = [g.strip().lower() for g in candidatos if g and g.strip()]
-        return tuple(g for g in dict.fromkeys(grupos) if procurado in self._membros_do_grupo(g))
+        return self.membros_dos_grupos(candidatos).de(oid)
 
-    def _membros_do_grupo(self, grupo: str) -> frozenset[str]:
-        """Os `oid` dos membros do grupo, em minúsculas, guardados por `VALIDADE_DA_LISTA`."""
+    def membros_dos_grupos(self, candidatos: Sequence[str]) -> MembrosDosGrupos:
+        """Lê os membros dos grupos dos perfis, guardados por grupo (Graph, cache, 5 minutos).
+
+        Cada grupo tem a sua trava: a leitura de um não espera a de outro, e quem pede o
+        mesmo grupo junto espera a mesma leitura. Membro sem `id` válido ou página que falha
+        tornam o grupo indisponível inteiro, e a falha fica guardada por `VALIDADE_DA_FALHA`.
+
+        Args:
+            candidatos: os ids dos grupos dos perfis, em qualquer caixa.
+        Raises:
+            DiretorioIndisponivel: a Graph recusou, não respondeu ou respondeu fora do formato.
+        """
+        grupos = dict.fromkeys(g.strip().lower() for g in candidatos if g and g.strip())
+        lidos = {g: self._membros_do_grupo(g) for g in grupos}
+        return MembrosDosGrupos(
+            grupos={g: lista.membros or frozenset() for g, lista in lidos.items()},
+            lido_em=min((lista.lido_em for lista in lidos.values()), default=time.monotonic()),
+        )
+
+    def _membros_do_grupo(self, grupo: str) -> _ListaGuardada:
+        """A lista guardada do grupo, ou a leitura nova na Graph quando ela venceu."""
         with self._trava:
-            guardado = self._membros_por_grupo.get(grupo)
-            if guardado and time.monotonic() - guardado[0] < VALIDADE_DA_LISTA:
-                return guardado[1]
-            oids = frozenset(
-                u["id"].lower()
-                for u in self._transitivos(grupo, "id")
-                if isinstance(u.get("id"), str) and u["id"]
-            )
-            self._membros_por_grupo[grupo] = (time.monotonic(), oids)
-            return oids
+            trava_do_grupo = self._travas_por_grupo.setdefault(grupo, threading.Lock())
+        with trava_do_grupo:
+            agora = time.monotonic()
+            guardada = self._membros_por_grupo.get(grupo)
+            if guardada is None or guardada.vale_ate <= agora:
+                guardada = self._ler_membros(grupo, agora)
+                self._membros_por_grupo[grupo] = guardada
+        if guardada.membros is None:
+            raise DiretorioIndisponivel(f"Grupo {grupo} indisponível na Graph há pouco.")
+        return guardada
+
+    def _ler_membros(self, grupo: str, agora: float) -> _ListaGuardada:
+        # `agora` é de antes do pedido: a lista vale desde quando ainda podia estar velha.
+        try:
+            membros = frozenset(_id_do_membro(u) for u in self._transitivos(grupo, "id"))
+        except DiretorioIndisponivel:
+            return _ListaGuardada(agora, None, agora + VALIDADE_DA_FALHA)
+        return _ListaGuardada(agora, membros, agora + VALIDADE_DA_LISTA)
 
     def _ler_o_grupo(self) -> list[Membro]:
         if not self.grupo_id:
@@ -185,6 +252,11 @@ class DiretorioEntra:
         return corpo
 
     def _token_da_graph(self) -> str:
+        # Grupos diferentes leem em paralelo: um só renova o token.
+        with self._trava_do_token:
+            return self._token_valido()
+
+    def _token_valido(self) -> str:
         if self._token and time.time() < self._token_vence_em - FOLGA_DO_TOKEN:
             return self._token
         from app.seguranca.identidade_azure import token_para_troca

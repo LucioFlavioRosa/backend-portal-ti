@@ -122,14 +122,101 @@ def test_ca296_falha_de_rede_vira_indisponivel(graph, monkeypatch):
 
 
 def test_a_falha_de_um_grupo_nao_rele_o_outro_que_ainda_vale(graph):
-    pedidos, paginas, _ = graph
+    pedidos, paginas, relogio = graph
     leitor = _leitor()
     leitor.grupos_de("oid-1", ("g-owner",))
     paginas["g-comum"] = _Resposta(503, {})
     with pytest.raises(DiretorioIndisponivel):
         leitor.grupos_de("oid-1", ("g-owner", "g-comum"))
     paginas["g-comum"] = _membros("oid-1")
+    relogio["agora"] += 31  # passa a janela curta da falha
     assert leitor.grupos_de("oid-1", ("g-owner", "g-comum")) == ("g-owner", "g-comum")
+    assert [u for u, _ in pedidos["grupos"]].count(_url("g-owner")) == 1
+
+
+@pytest.mark.parametrize(
+    "membro", [{}, {"id": None}, {"id": 42}, {"id": ""}, {"id": "id com espaço"}]
+)
+def test_membro_sem_id_valido_torna_a_lista_inteira_indisponivel(graph, membro):
+    _, paginas, _ = graph
+    paginas["g-owner"] = _Resposta(200, {"value": [{"id": "oid-1"}, membro]})
+    with pytest.raises(DiretorioIndisponivel):
+        _leitor().grupos_de("oid-1", CANDIDATOS)
+
+
+def test_falha_numa_pagina_seguinte_torna_a_lista_inteira_indisponivel(graph):
+    pedidos, paginas, _ = graph
+    seguinte = f"{diretorio_entra.GRAPH}/groups/g-owner/pagina-2"
+    primeira = _Resposta(200, {"value": [{"id": "oid-1"}], "@odata.nextLink": seguinte})
+    respostas = {_url("g-owner"): primeira, seguinte: _Resposta(503, {})}
+
+    def get(url, headers, timeout):
+        pedidos["grupos"].append((url, headers["Authorization"]))
+        if url in respostas:
+            return respostas[url]
+        return paginas[url.split("/groups/")[1].split("/")[0]]
+
+    diretorio_entra.httpx.get = get
+    leitor = _leitor()
+    with pytest.raises(DiretorioIndisponivel):
+        leitor.grupos_de("oid-1", ("g-owner",))
+    # A metade lida não vira lista: nada ficou guardado como se fosse o grupo inteiro.
+    with pytest.raises(DiretorioIndisponivel):
+        leitor.grupos_de("oid-1", ("g-owner",))
+
+
+def test_a_falha_fica_guardada_por_30_segundos_sem_chamar_a_graph_de_novo(graph):
+    pedidos, paginas, relogio = graph
+    paginas["g-owner"] = _Resposta(503, {})
+    leitor = _leitor()
+    for _ in range(3):
+        with pytest.raises(DiretorioIndisponivel):
+            leitor.grupos_de("oid-1", ("g-owner",))
+    assert len(pedidos["grupos"]) == 1
+    relogio["agora"] += 31
+    paginas["g-owner"] = _membros("oid-1")
+    assert leitor.grupos_de("oid-1", ("g-owner",)) == ("g-owner",)
+    assert len(pedidos["grupos"]) == 2
+
+
+def test_a_lista_diz_quando_o_grupo_mais_antigo_foi_lido(graph):
+    _, _, relogio = graph
+    leitor = _leitor()
+    leitor.membros_dos_grupos(("g-owner",))
+    relogio["agora"] += 100
+    lista = leitor.membros_dos_grupos(CANDIDATOS)
+    assert lista.lido_em == 1000.0
+    assert lista.de("OID-1") == ("g-owner", "g-comum")
+
+
+def test_a_leitura_de_um_grupo_nao_trava_a_de_outro_e_o_mesmo_grupo_e_lido_uma_vez(graph):
+    """Sem trava global durante o HTTP; quem pede o mesmo grupo espera a mesma leitura."""
+    import threading
+
+    pedidos, paginas, _ = graph
+    solta_o_owner = threading.Event()
+    owner_comecou = threading.Event()
+    get_original = diretorio_entra.httpx.get
+
+    def get(url, headers, timeout):
+        if "/groups/g-owner/" in url:
+            owner_comecou.set()
+            assert solta_o_owner.wait(5)
+        return get_original(url, headers, timeout)
+
+    diretorio_entra.httpx.get = get
+    leitor = _leitor()
+    leitores_do_owner = [
+        threading.Thread(target=leitor.grupos_de, args=("oid-1", ("g-owner",))) for _ in range(3)
+    ]
+    for t in leitores_do_owner:
+        t.start()
+    assert owner_comecou.wait(5)
+    # Com a leitura do Owner parada no meio, o Comum é lido.
+    assert leitor.grupos_de("oid-1", ("g-comum",)) == ("g-comum",)
+    solta_o_owner.set()
+    for t in leitores_do_owner:
+        t.join(5)
     assert [u for u, _ in pedidos["grupos"]].count(_url("g-owner")) == 1
 
 
