@@ -5,7 +5,17 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, SmallInteger, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    FetchedValue,
+    ForeignKey,
+    SmallInteger,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import CITEXT, INET
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -95,8 +105,10 @@ class Usuario(Tabela):
     acesso_irrestrito: Mapped[bool] = mapped_column(Boolean, default=False)
     #: Acesso externo dado à mão, pela tela, com prazo.
     externo: Mapped[bool] = mapped_column(Boolean, default=False)
-    #: Convidado B2B pelo token do Entra; só o login o escreve (`aplicar_perfil_do_grupo`).
-    convidado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    #: Convidado B2B, classificado no login (`aplicar_perfil_do_grupo`). Nulo: ainda não
+    #: classificado. FetchedValue: o INSERT do ORM deixa a coluna de fora, porque a aplicação
+    #: não tem direito de inseri-la (só o login, pela função, a escreve).
+    convidado: Mapped[bool | None] = mapped_column(Boolean, FetchedValue(), nullable=True)
     acesso_expira_em: Mapped[date | None] = mapped_column(Date, nullable=True)
     papel_concedido_por: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("usuario.id"), nullable=True
