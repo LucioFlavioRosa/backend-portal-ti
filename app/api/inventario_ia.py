@@ -1,4 +1,5 @@
-"""Inventário de Agentes de IA (IA-3): importações da página Arquivos. Só `importa_agentes_ia`.
+"""Inventário de Agentes de IA: painel e temas (`le_inventario`) e importações da página Arquivos
+(só `importa_agentes_ia`).
 
 Não há rota que baixe o original (IA-D15): o export do inventário traz as instruções dos
 agentes, que nunca saem pela API (IA-D3).
@@ -7,17 +8,32 @@ agentes, que nunca saem pela API (IA-D3).
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
-from typing import Annotated
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from pydantic import Field
+from sqlalchemy.orm import Session
 
 from app.api.dependencias import exigir_bandeira
 from app.api.parametros import Pagina
 from app.armazenamento import blob
 from app.banco.sessao import SessaoDoPedido
+from app.casos_de_uso import governar_inventario_ia as governar
 from app.casos_de_uso import importar_inventario_ia as importar
+from app.casos_de_uso import itens_inventario_ia as itens
+from app.casos_de_uso import painel_inventario_ia as painel
 from app.configuracao import obter_configuracao
 from app.dominio.identidade import UsuarioAtual
 from app.esquemas.inventario_ia import (
@@ -27,14 +43,150 @@ from app.esquemas.inventario_ia import (
     TipoDeArquivo,
     TipoDeArquivoSaida,
 )
+from app.esquemas.itens_inventario_ia import (
+    AlertaResumo,
+    ConsultaDaLista,
+    DesativacaoDoItemEntrada,
+    FiltroDaLista,
+    FiltrosItens,
+    ItemFicha,
+    PaginaItens,
+    ResponsavelEntrada,
+    RevisaoEntrada,
+)
+from app.esquemas.painel_inventario_ia import (
+    ConsumoDetalhe,
+    Painel,
+    Tema,
+    TemaAdocao,
+    TemaClassificacao,
+    TemaConsumo,
+    TemaOrigem,
+    TipoDeDetalhe,
+)
 
 rotas = APIRouter(prefix="/api/inventario-ia", tags=["inventário de agentes de IA"])
 
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_agentes_ia"))]
+QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
+QuemGoverna = Annotated[UsuarioAtual, Depends(exigir_bandeira("governa_agentes_ia"))]
+#: Horário de Brasília, sem horário de verão: dá a data do nome da exportação.
+BRASILIA = timezone(timedelta(hours=-3))
+#: Uma das quatro páginas de tema, discriminada pelo campo `tema` (contrato).
+PaginaDeTema = Annotated[
+    TemaOrigem | TemaClassificacao | TemaAdocao | TemaConsumo, Field(discriminator="tema")
+]
 
 
 def _sem_armazenamento(erro: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(erro))
+
+
+@rotas.get("/painel/temas/{tema}")
+def ler_tema(sessao: SessaoDoPedido, _usuario: QuemLe, tema: Tema) -> PaginaDeTema:
+    """Lê uma página de tema: origem, classificação, adoção ou consumo (tema, aprofundamento)."""
+    return painel.tema(sessao, tema)
+
+
+@rotas.get("/consumo/detalhe")
+def ler_detalhe_de_consumo(
+    sessao: SessaoDoPedido, _usuario: QuemLe, tipo: TipoDeDetalhe, valor: str
+) -> ConsumoDetalhe:
+    """Lê o detalhe do consumo de um dia, modelo ou recurso (créditos, drill-down, ranking)."""
+    return painel.detalhe_de_consumo(sessao, tipo, valor)
+
+
+@rotas.get("/itens")
+def listar_itens(
+    sessao: SessaoDoPedido, _usuario: QuemLe, consulta: Annotated[ConsultaDaLista, Query()]
+) -> PaginaItens:
+    """Lista os itens com filtros, ordem e página (lista, inventário, busca, agentes, fluxos)."""
+    return itens.listar(sessao, consulta)
+
+
+@rotas.get("/itens/exportacao")
+def exportar_itens(
+    sessao: SessaoDoPedido, _usuario: QuemLe, filtro: Annotated[FiltroDaLista, Query()]
+) -> Response:
+    """Exporta em CSV os itens do filtro atual (exportação, planilha, download, CSV)."""
+    conteudo = itens.exportar(sessao, filtro)
+    nome = f"inventario-agentes-ia-{datetime.now(BRASILIA).date().isoformat()}.csv"
+    return Response(
+        content=conteudo,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+    )
+
+
+def _rota_de_leitura(leitura: Callable[[Session], Any]) -> Callable[..., Any]:
+    """Monta a rota de uma leitura sem parâmetro para quem lê (painel, opções, alertas)."""
+
+    def rota(sessao: SessaoDoPedido, _usuario: QuemLe) -> Any:  # noqa: ANN401
+        return leitura(sessao)
+
+    return rota
+
+
+#: Nome da rota -> caminho, leitura, modelo da resposta e resumo. Antes de `/itens/{chave}`.
+_LEITURAS = {
+    "ler_painel": ("/painel", painel.painel, Painel, "Visão geral: indicadores e gráficos."),
+    "ler_opcoes_de_filtro": ("/itens/filtros", itens.opcoes, FiltrosItens, "Opções da lista."),
+    "listar_alertas": ("/alertas", itens.alertas, list[AlertaResumo], "Alertas com o total."),
+}
+for _nome, (_caminho, _leitura, _modelo, _resumo) in _LEITURAS.items():
+    rotas.add_api_route(
+        _caminho,
+        _rota_de_leitura(_leitura),
+        methods=["GET"],
+        name=_nome,
+        summary=_resumo,
+        response_model=_modelo,
+    )
+
+
+@rotas.get("/itens/{chave}")
+def ler_ficha(sessao: SessaoDoPedido, _usuario: QuemLe, chave: str) -> ItemFicha:
+    """Lê a ficha de um item com alertas e histórico (ficha, detalhe, agente, governança)."""
+    return itens.ficha(sessao, chave)
+
+
+@rotas.post("/itens/{chave}/revisoes", status_code=status.HTTP_201_CREATED)
+def pedir_revisao(
+    sessao: SessaoDoPedido, usuario: QuemGoverna, chave: str, dados: RevisaoEntrada | None = None
+) -> ItemFicha:
+    """Registra um pedido de revisão ao responsável (revisão, pedido, cobrança, governança)."""
+    return governar.pedir_revisao(sessao, chave, dados or RevisaoEntrada(), usuario)
+
+
+def _rota_de_governanca(acao: Callable[..., ItemFicha], entrada: type) -> Callable[..., ItemFicha]:
+    """Monta a rota de uma ação de governança com versão (responsável, desativação)."""
+
+    def rota(sessao: SessaoDoPedido, usuario: QuemGoverna, chave: str, dados: Any) -> ItemFicha:  # noqa: ANN401
+        return acao(sessao, chave, dados, usuario)
+
+    # O corpo de cada ação tem o seu modelo; o FastAPI lê o tipo daqui.
+    rota.__annotations__ = {**rota.__annotations__, "dados": entrada}
+    return rota
+
+
+#: Caminho -> a ação, o modelo do corpo e o resumo. Respondem a ficha depois da ação.
+_GOVERNANCA = {
+    "responsavel": (governar.definir_responsavel, ResponsavelEntrada, "Atribui o responsável."),
+    "desativacao": (
+        governar.marcar_desativacao,
+        DesativacaoDoItemEntrada,
+        "Marca ou desfaz a desativação.",
+    ),
+}
+for _caminho, (_acao, _entrada, _resumo) in _GOVERNANCA.items():
+    rotas.add_api_route(
+        f"/itens/{{chave}}/{_caminho}",
+        _rota_de_governanca(_acao, _entrada),
+        methods=["PUT"],
+        name=f"governanca_{_caminho}",
+        summary=_resumo,
+        response_model=ItemFicha,
+    )
 
 
 @rotas.get("/importacoes/tipos")
@@ -70,7 +222,7 @@ def listar(
     pagina: Pagina = 1,
     tamanho: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> PaginaDeImportacoes:
-    """Lista o histórico de importações por tipo e estado (histórico, envios, anteriores)."""
+    """Lista o histórico de importações por tipo e estado (histórico, envios, antigas, filtro)."""
     return importar.listar(
         sessao, tipo=tipo_arquivo, estado=status_da_importacao, pagina=pagina, tamanho=tamanho
     )

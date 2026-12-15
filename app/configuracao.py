@@ -134,6 +134,8 @@ class Configuracao(BaseSettings):
     inventario_ia_tamanho_maximo: int = 50 * 1024 * 1024
     inventario_ia_limite_rejeicao: Decimal = Decimal("0.05")
     inventario_ia_dias_desatualizado: int = 30
+    inventario_ia_consumo_alto: Decimal = Decimal("5000")
+    inventario_ia_dias_parado: int = 90
 
     @property
     def blob_ligado(self) -> bool:
