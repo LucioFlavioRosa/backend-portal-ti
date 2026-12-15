@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.banco.sessao import obter_sessao
-from app.banco.tabelas_acesso import Usuario
+from app.banco.tabelas_acesso import Papel, Usuario
 from app.configuracao import obter_configuracao
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
@@ -92,6 +92,10 @@ def test_ca292_o_escopo_segue_editavel_com_o_mesmo_perfil(ligado, sessao):
     token = entra(ligado, admin)
     resposta = _put(ligado, token, alvo, sessao, "comum", acesso_irrestrito=True)
     assert resposta.status_code == 204, resposta.text
+    sessao.expire_all()
+    conta = sessao.get(Usuario, alvo.id)
+    assert conta.acesso_irrestrito is True
+    assert sessao.get(Papel, conta.papel_id).codigo == "comum"
 
 
 def test_ca292_a_lista_diz_que_o_perfil_nao_se_edita(ligado, sessao):

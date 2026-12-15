@@ -52,6 +52,13 @@ def sessao(marca):
             )
             limpeza.execute(
                 text(
+                    "delete from usuario_escopo where usuario_id in "
+                    "(select id from usuario where email like :m)"
+                ),
+                alvo,
+            )
+            limpeza.execute(
+                text(
                     "delete from usuario_auditoria where usuario_id in "
                     "(select id from usuario where email like :m)"
                 ),
@@ -218,7 +225,7 @@ def test_ca291_quem_sai_de_todos_os_grupos_perde_o_perfil_e_o_cookie_antigo(
     resposta = _chamar_callback(ligado, monkeypatch, _de_novo(identidade, grupos=()))
     assert _erro(resposta) == "sem_grupo_do_portal"
     conta = _conta(sessao, identidade.email)
-    assert conta.papel_id is None and conta.acesso_irrestrito is False
+    assert conta.papel_id is None
 
     _com_o_cookie(ligado, antigo)
     assert ligado.get("/api/eu").status_code == 401
@@ -279,6 +286,36 @@ def test_ca296_o_excesso_tira_o_perfil_de_quem_ja_tinha(ligado, sessao, marca, m
     )
     assert _erro(resposta) == "sem_grupo_do_portal"
     assert _papel(sessao, identidade.email) is None
+
+
+def test_ca296_quem_perde_o_grupo_por_overage_e_volta_segue_restrito_a_torre(
+    ligado, sessao, marca, monkeypatch
+):
+    identidade = _identidade(marca, grupos=("g-comum",))
+    _chamar_callback(ligado, monkeypatch, identidade)
+    conta = _conta(sessao, identidade.email)
+    sessao.execute(
+        text("update usuario set acesso_irrestrito = false where id = :u"), {"u": conta.id}
+    )
+    sessao.execute(
+        text(
+            "insert into usuario_escopo (usuario_id, dimensao, valor) "
+            "values (:u, 'torre', 'Dados')"
+        ),
+        {"u": conta.id},
+    )
+    sessao.commit()
+
+    _chamar_callback(ligado, monkeypatch, _de_novo(identidade, grupos=(), grupos_em_excesso=True))
+    assert _papel(sessao, identidade.email) is None
+    _chamar_callback(ligado, monkeypatch, _de_novo(identidade, grupos=("g-comum",)))
+
+    conta = _conta(sessao, identidade.email)
+    assert _papel(sessao, identidade.email) == "comum"
+    assert conta.acesso_irrestrito is False
+    assert sessao.execute(
+        text("select valor from usuario_escopo where usuario_id = :u"), {"u": conta.id}
+    ).scalars().all() == ["Dados"]
 
 
 def test_ca294_com_o_modo_desligado_o_grupo_do_token_nao_decide_o_perfil(

@@ -52,12 +52,50 @@ def test_ca291_trocar_de_perfil_mantem_o_escopo_dado_pela_tela(sessao):
     ).all() == ["Dados"]
 
 
-def test_ca291_tirar_o_perfil_limpa_o_alcance_como_a_revogacao(sessao):
-    alvo = cria_usuario(sessao, "comum", acesso_irrestrito=True)
+def test_ca291_tirar_o_perfil_nao_apaga_a_restricao_de_escopo(sessao):
+    alvo = cria_usuario(
+        sessao,
+        "comum",
+        acesso_irrestrito=False,
+        externo=True,
+        acesso_expira_em=date.today() + timedelta(days=30),
+    )
+    sessao.add(UsuarioEscopo(usuario_id=alvo.id, dimensao="torre", valor="Dados"))
+    sessao.flush()
     assert _aplicar(sessao, alvo, None) is True
     sessao.expire_all()
     conta = sessao.get(Usuario, alvo.id)
     assert conta.papel_id is None and conta.acesso_irrestrito is False and conta.externo is False
+    assert sessao.scalars(
+        select(UsuarioEscopo.valor).where(UsuarioEscopo.usuario_id == alvo.id)
+    ).all() == ["Dados"]
+
+
+def test_ca291_quem_sai_do_grupo_e_volta_segue_restrito_a_torre_de_antes(sessao):
+    alvo = cria_usuario(sessao, "comum", acesso_irrestrito=False)
+    sessao.add(UsuarioEscopo(usuario_id=alvo.id, dimensao="torre", valor="Dados"))
+    sessao.flush()
+    _aplicar(sessao, alvo, None)
+    assert _aplicar(sessao, alvo, "comum") is True
+    sessao.expire_all()
+    assert sessao.get(Usuario, alvo.id).acesso_irrestrito is False
+    assert sessao.scalars(
+        select(UsuarioEscopo.valor).where(UsuarioEscopo.usuario_id == alvo.id)
+    ).all() == ["Dados"]
+
+
+def test_ca291_a_funcao_encerra_as_sessoes_quando_o_perfil_muda(sessao):
+    alvo = cria_usuario(sessao)
+    assert _aplicar(sessao, alvo, "comum") is True
+    sessao.expire_all()
+    assert sessao.get(Usuario, alvo.id).sessoes_validas_desde is not None
+
+
+def test_ca291_sem_mudanca_de_perfil_as_sessoes_seguem(sessao):
+    alvo = cria_usuario(sessao, "comum", acesso_irrestrito=True)
+    assert _aplicar(sessao, alvo, "comum") is False
+    sessao.expire_all()
+    assert sessao.get(Usuario, alvo.id).sessoes_validas_desde is None
 
 
 def test_conta_desativada_nao_recebe_perfil(sessao):

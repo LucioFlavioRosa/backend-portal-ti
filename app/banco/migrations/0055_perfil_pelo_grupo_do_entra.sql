@@ -23,10 +23,13 @@ declare
   ativa          boolean;
   era_externo    boolean;
   expirava_em    date;
+  primeiro_perfil boolean;
 begin
   select papel_id, ativo, externo, acesso_expira_em
     into papel_anterior, ativa, era_externo, expirava_em
     from usuario where id = alvo for update;
+  select papel_anterior is null and papel_concedido_em is null
+    into primeiro_perfil from usuario where id = alvo;
   if not found or not ativa then
     return false;
   end if;
@@ -49,33 +52,26 @@ begin
   -- não pode ser atribuído a ela.
   perform set_config('painel.usuario_id', '', true);
 
-  if id_do_papel is null then
-    -- Sair do grupo limpa o alcance, como a revogação de `conceder_acesso`.
-    update usuario
-       set papel_id            = null,
-           acesso_irrestrito   = false,
-           externo             = false,
-           acesso_expira_em    = null,
-           papel_concedido_por = null,
-           papel_concedido_em  = clock_timestamp()
-     where id = alvo;
-    delete from usuario_escopo where usuario_id = alvo;
-  else
-    -- Quem não tinha perfil entra com o alcance total; quem troca de um perfil para outro
-    -- mantém o escopo que a tela de Acessos lhe deu.
-    update usuario
-       set papel_id            = id_do_papel,
-           acesso_irrestrito   = acesso_irrestrito or papel_anterior is null,
-           externo             = false,
-           acesso_expira_em    = null,
-           papel_concedido_por = null,
-           papel_concedido_em  = clock_timestamp()
-     where id = alvo;
-  end if;
+  -- O escopo nunca é apagado nem ampliado por aqui: quem sai do grupo e volta segue
+  -- restrito às torres de antes. Só a conta que nunca teve perfil entra com o alcance total.
+  -- Trocar de perfil também derruba as sessões abertas, para uma chamada direta da função
+  -- não deixar o cookie antigo valendo.
+  update usuario
+     set papel_id            = id_do_papel,
+         acesso_irrestrito   = acesso_irrestrito or (id_do_papel is not null and primeiro_perfil),
+         externo             = false,
+         acesso_expira_em    = null,
+         papel_concedido_por = null,
+         papel_concedido_em  = clock_timestamp(),
+         sessoes_validas_desde = case when id_do_papel is distinct from papel_anterior
+                                      then clock_timestamp() else sessoes_validas_desde end
+   where id = alvo;
 
   return true;
 end;
 $$;
+
+grant update (sessoes_validas_desde) on usuario to painel_concessao;
 
 -- O Postgres exige CREATE do novo dono na transferência; revogado em seguida (como na 0039).
 grant create on schema public to painel_concessao;
