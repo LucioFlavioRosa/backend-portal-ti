@@ -239,20 +239,13 @@ def colunas_das_perguntas_do_papel(
 ) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
     """Lê as colunas de pergunta que o papel lê e as restritas (perfil, permissão, visibilidade).
 
-    As que o papel lê são só as do modal de registro (`colunas_das_perguntas`), seja qual for o
-    resto do catálogo. As restritas que ele não lê vêm do catálogo inteiro: a planilha antiga
-    pode trazer uma fora do modal, e a linha que a preenche segue recusada sem citá-la.
+    São só as perguntas do modal de registro (`colunas_das_perguntas`), seja qual for o resto
+    do catálogo.
 
     Returns:
         As colunas que o papel lê e grava, e as das perguntas restritas que ele não lê.
     """
-    catalogo = catalogo_de_perguntas(sessao)
-    lidas, _ = colunas_que_o_papel_le(colunas_das_perguntas(catalogo), papel)
-    _, restritas = colunas_que_o_papel_le(
-        colunas_das_perguntas(catalogo, so_do_modal=False), papel
-    )
-    return lidas, restritas
-
+    return colunas_que_o_papel_le(colunas_das_perguntas(catalogo_de_perguntas(sessao)), papel)
 
 def carregar_listas(sessao: Session) -> ListasDaPlanilha:
     """Lê os valores válidos de cada coluna (aba Listas, situação, torre, N2, BP, pessoas)."""

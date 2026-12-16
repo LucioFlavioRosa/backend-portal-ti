@@ -176,10 +176,12 @@ def test_ca406_sem_coluna_camada_e_com_ela_numa_planilha_antiga():
         "Pergunta que saiu (a2)": len(rotulos) + 1,
         "Notas": len(rotulos) + 3,
     }
-    linha = [""] * len(rotulos) + ["Dados", "", "", "minha nota"]
-    aviso = p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, linha))
-    assert "Camada (não editar)" in aviso and "Notas" in aviso
-    assert "(a2)" not in aviso, "a coluna vazia na linha não entra no aviso"
+    so_camada = [""] * len(rotulos) + ["Dados", "", "", ""]
+    aviso = p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, so_camada))
+    assert "Camada (não editar)" in aviso
+    com_nota = [""] * len(rotulos) + ["Dados", "", "", "minha nota"]
+    aviso = p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, com_nota))
+    assert aviso == p.COLUNAS_IGNORADAS_SEM_NOME, "coluna desconhecida não tem o nome citado"
     assert p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, [""] * 30)) is None
 
 
@@ -382,18 +384,21 @@ def test_ca404_so_as_perguntas_do_modal_sem_integracoes_e_o_complemento_ao_lado(
     assert next(c for c in colunas if c.chave == "complemento_o2").nao_sei == "empresa_terceira"
 
 
-def test_ca404_a_documentacao_e_so_a_resposta_mesmo_com_complemento_no_catalogo():
-    colunas = _colunas_das_perguntas(i10={"rotulo_do_complemento": "Link da documentação"})
-    assert "complemento_i10" not in [c.chave for c in colunas]
+@pytest.mark.parametrize("pid", ["i8", "i10", "s4", "o3"])
+def test_ca404_so_a_o2_tem_complemento_mesmo_que_o_catalogo_de_outro(pid):
+    colunas = _colunas_das_perguntas(**{pid: {"rotulo_do_complemento": "Complemento do teste"}})
+    complementos = [c.chave for c in colunas if c.complemento]
+    assert complementos == ["complemento_o2"]
 
 
-def test_ca402_as_restritas_fora_do_modal_continuam_protegidas_numa_planilha_antiga():
-    from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042
-
-    todas = p.colunas_das_perguntas(CATALOGO_ANTES_DA_0042, so_do_modal=False)
-    _, restritas = p.colunas_que_o_papel_le(todas, "comum")
-    assert "pergunta_o9" in {c.chave for c in restritas}
-    assert "pergunta_a2" in {c.chave for c in todas}
+@pytest.mark.parametrize(
+    "cabecalho", ["Texto antigo da pergunta (o9)", "Pergunta que saiu (a2)", "Notas minhas"]
+)
+def test_ca406_o_aviso_nunca_repete_cabecalho_de_pergunta_nem_desconhecido(cabecalho):
+    celulas = {"Camada (não editar)": "Dados", cabecalho: "algo"}
+    aviso = p.aviso_das_colunas_ignoradas(celulas)
+    assert aviso == p.COLUNAS_IGNORADAS_SEM_NOME
+    assert cabecalho not in aviso and "Camada" not in aviso
 
 
 def test_ca404_a_pergunta_do_modal_retirada_no_catalogo_fica_fora():

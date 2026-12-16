@@ -253,8 +253,8 @@ def _rodar(
 ) -> Rodada:
     """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim.
 
-    A coluna que a planilha não usa (Camada, pergunta fora do modal, coluna a mais) é
-    ignorada; a linha que a preencheu leva o aviso.
+    A coluna que a planilha não usa (Camada, pergunta fora do modal, restrita ou não, coluna a
+    mais) é ignorada e não recusa a linha; a linha que a preencheu leva o aviso.
     """
     cabecalho, linhas = arquivo_xlsx_de_ativos.ler(conteudo)
     contexto = _Contexto(sessao, autor, simulado)

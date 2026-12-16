@@ -1356,10 +1356,12 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   que mudam a classificação ou as ligações (régua, triagem, produto, gestão, plataforma, roda
   dentro de outro, sistemas que usam, equipamentos, integrações) ficam fora (P140).
 - **Planilha antiga:** a coluna que a planilha atual não tem (a Camada, uma pergunta fora do
-  modal, uma coluna a mais) é ignorada, e o arquivo é aceito. A linha não recusada que a
-  preencheu leva no `aviso` os cabeçalhos ignorados. A coluna de pergunta restrita que o papel
-  de quem sobe não lê, do modal ou não, não é ignorada: preenchida, recusa a linha com a frase
-  genérica abaixo, e o cabeçalho dela não aparece no `aviso`.
+  modal, restrita ou não, uma pergunta com o texto mudado, uma coluna a mais) é ignorada, nunca
+  é gravada e não recusa a linha; o arquivo é aceito. A linha não recusada que a preencheu leva
+  um `aviso`. Ele cita o nome só da coluna fixa que saiu (a Camada); se a linha preencheu
+  qualquer outra coluna ignorada, o aviso é a frase genérica "Colunas que não fazem parte da
+  planilha foram ignoradas.", sem nome nem código, para que o texto de uma pergunta restrita não
+  vaze.
 - **Várias escolhas:** Funções de negócio (pelo nome) e Onde roda (sem "Sem resposta") vão numa
   célula, separadas por `;`; a ordem, a caixa e o acento não contam. A célula escrita troca todas
   as escolhas, que ficam confirmadas, como na ficha. "Não sei" vale sozinho e marca `funcoes` ou
@@ -1371,14 +1373,16 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   linha nova, sem natureza, só valem as perguntas sem `so_para_naturezas`; as outras preenchidas
   saem no `aviso` do item (ignoradas porque o tipo ainda não está classificado). O resto (dispensa,
   herança, opção do SaaS) é conferido pela gravação da ficha e recusa a linha com a frase dela.
-- **Complemento:** a pergunta com complemento ganha uma coluna logo depois dela. A ficha grava
+- **Complemento:** só a o2 ganha a coluna do complemento (a empresa terceira), logo depois
+  dela, mesmo que o catálogo dê complemento a outra pergunta. A ficha grava
   resposta e complemento juntos: a parte que a linha não muda vai como está gravada, e o
   complemento sem resposta (na linha e no portal) recusa a linha. Na o2, "Não sei" no complemento
   marca `empresa_terceira`.
 - **Perguntas restritas:** a coluna só vem no download para os papéis que leem a pergunta na
-  ficha (`pode_ver`, `restrita_a`). Na subida, a linha que preenche uma pergunta restrita que o
-  papel de quem sobe não lê é recusada com frase genérica, sem o texto nem o id da pergunta; a
-  célula vazia não recusa.
+  ficha (`pode_ver`, `restrita_a`). Na subida, a linha que preenche a coluna de uma pergunta do
+  modal restrita que o papel de quem sobe não lê é recusada com frase genérica, sem o texto nem
+  o id da pergunta; a célula vazia não recusa. A restrita fora do modal não é coluna da planilha:
+  é ignorada, como na planilha antiga.
 - **Linha com Código:** atualiza o ativo por `editar_registro`, com versão, histórico e autor; só
   as colunas que a linha muda vão no pedido. Célula vazia mantém o valor. "Não sei" marca o
   campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico,

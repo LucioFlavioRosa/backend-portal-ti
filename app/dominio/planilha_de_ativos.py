@@ -18,7 +18,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, NamedTuple
 
-from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.itens_do_inventario_ia import celula_de_planilha
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA, nome_normalizado
@@ -163,8 +162,12 @@ ROTULOS = {c.chave: c.rotulo for c in COLUNAS}
 #: O que se pode mudar em ativo que já existe, na ordem da planilha.
 EDITAVEIS = tuple(c.chave for c in COLUNAS if c.editavel)
 
+#: As perguntas cujo complemento vira coluna: só a empresa terceira da o2, como no modal.
+PERGUNTAS_COM_COMPLEMENTO = frozenset({"o2"})
 #: O "Não sei" do complemento de cada pergunta que o aceita (a empresa terceira da o2).
 NAO_SEI_DO_COMPLEMENTO = {"o2": "empresa_terceira"}
+#: As colunas fixas que saíram da planilha: só elas têm o nome citado no aviso.
+COLUNAS_QUE_SAIRAM = ("Camada (não editar)",)
 #: Sem o nome da coluna: o texto da pergunta restrita não aparece para quem não a lê.
 COLUNA_QUE_O_PAPEL_NAO_GRAVA = (
     "Esta planilha tem uma coluna que o seu perfil não grava. Baixe a planilha de novo e "
@@ -178,6 +181,11 @@ PERGUNTAS_IGNORADAS = (
 COLUNAS_IGNORADAS = (
     "Ignoradas, pois não são colunas da planilha atual: {colunas}. Baixe a planilha de novo "
     "para ter só as colunas que o portal grava."
+)
+#: Quando uma coluna ignorada não é coluna fixa que saiu: nenhum cabeçalho é citado.
+COLUNAS_IGNORADAS_SEM_NOME = (
+    "Colunas que não fazem parte da planilha foram ignoradas. Baixe a planilha de novo para "
+    "ter só as colunas que o portal grava."
 )
 
 
@@ -195,26 +203,22 @@ def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
     return OPCOES_DO_REGISTRO.get(p.id, p.opcoes or ())
 
 
-def colunas_das_perguntas(
-    catalogo: Iterable[Pergunta], *, so_do_modal: bool = True
-) -> tuple[Coluna, ...]:
+def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
     """Monta uma coluna por pergunta do modal de registro (perguntas, questionário, cabeçalho).
 
     As perguntas são as de `PERGUNTAS_DO_REGISTRO`, na ordem dela; do catálogo vêm só o texto,
     as opções e o tipo. A pergunta ativa fora do modal não vira coluna. Fora ficam também a
     retirada e a de dependências (a d1, das Integrações). A pergunta com complemento ganha uma
-    segunda coluna, logo depois, para ele; a i10 é só a resposta, sem o link. A restrita entra:
+    segunda coluna, logo depois, se estiver em `PERGUNTAS_COM_COMPLEMENTO`; a i10 é só a
+    resposta, sem o link, mesmo que o catálogo dê complemento a ela. A restrita entra:
     quem chama decide, pelo papel, se a mostra.
 
-    Args:
-        so_do_modal: falso monta todas as perguntas do catálogo, na ordem dele; serve para
-            reconhecer, numa planilha antiga, a coluna restrita que o papel não grava.
     Returns:
         As colunas, com a chave `pergunta_<id>` e, no complemento, `complemento_<id>`.
     """
     por_id = {p.id: p for p in catalogo}
     colunas: list[Coluna] = []
-    for pid in PERGUNTAS_DO_REGISTRO if so_do_modal else por_id:
+    for pid in PERGUNTAS_DO_REGISTRO:
         p = por_id.get(pid)
         if p is None or p.destino == "retirada" or p.tipo_resposta == "dependencias":
             continue
@@ -226,7 +230,7 @@ def colunas_das_perguntas(
                 pergunta=p,
             )
         )
-        if p.rotulo_do_complemento and p.id != PERGUNTA_DA_DOCUMENTACAO:
+        if p.rotulo_do_complemento and p.id in PERGUNTAS_COM_COMPLEMENTO:
             colunas.append(
                 Coluna(
                     chave_da_pergunta(p.id, complemento=True),
@@ -380,13 +384,22 @@ def colunas_ignoradas(cabecalho: Sequence[object], indices: Mapping[str, int]) -
 def aviso_das_colunas_ignoradas(celulas: Mapping[str, str]) -> str | None:
     """Avisa as colunas ignoradas que a linha preencheu (aviso, alerta, descartadas, não gravadas).
 
+    Só a coluna fixa que saiu (`COLUNAS_QUE_SAIRAM`) tem o nome citado. Se a linha preencheu
+    outra (pergunta, restrita ou não, ou coluna desconhecida), o aviso não cita nenhuma: o
+    texto e o código de uma pergunta restrita não vazam.
+
     Args:
         celulas: o texto de cada coluna ignorada da linha, pelo cabeçalho (`colunas_ignoradas`).
     Returns:
-        O aviso com os cabeçalhos das células preenchidas, ou nulo se não há.
+        O aviso com os nomes, o aviso sem nome, ou nulo se a linha não preencheu nenhuma.
     """
     preenchidas = [cabecalho for cabecalho, texto in celulas.items() if texto]
-    return COLUNAS_IGNORADAS.format(colunas="; ".join(preenchidas)) if preenchidas else None
+    if not preenchidas:
+        return None
+    conhecidas = {nome_normalizado(c) for c in COLUNAS_QUE_SAIRAM}
+    if any(nome_normalizado(c) not in conhecidas for c in preenchidas):
+        return COLUNAS_IGNORADAS_SEM_NOME
+    return COLUNAS_IGNORADAS.format(colunas="; ".join(preenchidas))
 
 
 def celulas_da_linha(indices: Mapping[str, int], valores: Sequence[object]) -> dict[str, str]:
