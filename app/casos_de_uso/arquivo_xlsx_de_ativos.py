@@ -67,7 +67,8 @@ INSTRUCOES = (
     "confirmar.",
     "7. Owner, Responsável técnico e Responsável de negócio: escreva o e-mail da pessoa, ou o "
     "nome. Quem já tem e-mail no cadastro deve ser citada pelo e-mail. Para cadastrar uma "
-    "pessoa nova, escreva “Nome <e-mail>”. O Owner precisa ter o perfil Owner.",
+    "pessoa nova, escreva “Nome <e-mail>”, ou só o nome. O Owner segue a mesma regra do "
+    "responsável técnico: qualquer pessoa do cadastro, ou uma pessoa nova.",
     "8. Os valores válidos de cada coluna estão na aba Listas. N2 e líder valem para a torre "
     "da linha.",
     "9. Antes de aplicar, o portal simula e mostra o que cada linha faria. Nada muda sem a "
@@ -94,7 +95,6 @@ def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]
         "n2": _lista(todos_n2, com=[NAO_SEI]),
         "lider": _lista(todos_lideres, com=[NAO_SEI]),
         "bp": _lista(listas.bps.rotulos, com=[NAO_SEI, NAO_SE_APLICA]),
-        "owner": _lista([o.email or o.nome for o in listas.owners]),
         "tecnico": [NAO_SEI],
         "negocio": [NAO_SEI, NAO_SE_APLICA],
     }
@@ -207,6 +207,7 @@ def _linhas_da_aba(pasta: Workbook) -> tuple[list[object], list[tuple[int, list[
             raise RegraViolada(LINHAS_DEMAIS)
         achadas.append((numero, list(valores)))
     return cabecalho, achadas
+
 
 def _conferir_que_e_xlsx(conteudo: bytes) -> None:
     if not conteudo.startswith(b"PK\x03\x04"):

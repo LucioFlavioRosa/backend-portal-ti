@@ -52,10 +52,6 @@ CAMADA_NAO_MUDA = "A camada muda pela reclassificação, não pela planilha. Dev
 CODIGO_NAO_ENCONTRADO = "O código não existe no portal. Confira se a linha é de outra planilha."
 CODIGO_REPETIDO = "O código aparece em mais de uma linha da planilha. Deixe uma só."
 SO_COM_CODIGO = "A Versão só vale em linha com Código. Apague a Versão para criar o ativo."
-OWNER_FORA_DA_LISTA = (
-    "Owner: “{texto}” não está entre as pessoas com o perfil Owner. "
-    "Quem ainda não está nela pede o perfil a um superusuário."
-)
 PESSOA_SEM_CADASTRO = (
     "{coluna}: o e-mail “{texto}” não está no cadastro de pessoas. Escreva "
     "“Nome <e-mail>” para cadastrar a pessoa, ou use o e-mail de quem já está."
@@ -429,14 +425,6 @@ class Opcoes:
         return achados[0]
 
 
-class PessoaDaLista(NamedTuple):
-    """Uma pessoa que pode ser Owner: o id da pessoa, o nome e o e-mail da conta."""
-
-    id: str
-    nome: str
-    email: str | None
-
-
 @dataclass(frozen=True)
 class ListasDaPlanilha:
     """Os valores válidos de cada coluna, lidos do portal (situação, torres, N2, pessoas)."""
@@ -451,7 +439,6 @@ class ListasDaPlanilha:
     lideres_por_torre: Mapping[str, Opcoes]
     #: Os BPs de negócio: os itens da torre dos BPs.
     bps: Opcoes
-    owners: Sequence[PessoaDaLista]
     #: E-mail em minúsculas → id da pessoa cadastrada.
     pessoas_por_email: Mapping[str, str]
     #: As camadas de arquitetura: só a linha nova as escolhe.
@@ -470,30 +457,23 @@ class Gravacao:
     respondidos: frozenset[str] = frozenset()
 
 
-def _achar_owner(texto: str, owners: Sequence[PessoaDaLista]) -> str:
-    citada = pessoa_da_celula(texto)
-    if citada.email:
-        achados = [o for o in owners if (o.email or "").lower() == citada.email.lower()]
-    else:
-        achados = [o for o in owners if _mesma_opcao(o.nome, citada.nome)]
-    if not achados:
-        raise RegraViolada(OWNER_FORA_DA_LISTA.format(texto=texto), campo="owner")
-    if len(achados) > 1:
-        raise RegraViolada(
-            f"Owner: há mais de um “{texto}” entre os Owners. Escreva o e-mail.", campo="owner"
-        )
-    return achados[0].id
+#: O prefixo dos campos da ficha de cada coluna de pessoa (`<prefixo>_id`, `<prefixo>_informado`).
+CAMPO_DA_PESSOA = {
+    "owner": "owner",
+    "tecnico": "responsavel_tecnico",
+    "negocio": "responsavel_negocio",
+}
 
 
 def _pessoa_do_responsavel(
     coluna: Coluna, texto: str, listas: ListasDaPlanilha, campos: dict[str, Any]
 ) -> None:
-    """Põe a pessoa de um responsável pelo e-mail, ou pelo nome (a mesma regra do técnico).
+    """Põe a pessoa do Owner ou de um responsável pelo e-mail, ou pelo nome (regra do técnico).
 
     O e-mail de quem já está no cadastro vira o id. Nome e e-mail de quem não está, ou só o
     nome, vão como pessoa informada: a ficha acha a pessoa ou a cadastra.
     """
-    base = f"responsavel_{'tecnico' if coluna.chave == 'tecnico' else 'negocio'}"
+    base = CAMPO_DA_PESSOA[coluna.chave]
     citada = pessoa_da_celula(texto)
     if citada.email and not citada.nome:
         achada = listas.pessoas_por_email.get(citada.email.lower())
@@ -589,8 +569,6 @@ def _traduzir(
         campos["n2_id" if chave == "n2" else "lider_da_torre_id"] = achado
     elif chave == "bp":
         campos["bp_n2_id"] = listas.bps.achar(texto)
-    elif chave == "owner":
-        campos["owner_id"] = _achar_owner(texto, listas.owners)
     elif coluna.pessoa:
         _pessoa_do_responsavel(coluna, texto, listas, campos)
 

@@ -70,9 +70,7 @@ def _itens(resposta) -> dict[str, dict]:
 
 
 def _versoes(sessao, *codigos) -> dict[str, int]:
-    return {
-        c: sessao.scalar(select(Ativo.versao).where(Ativo.codigo == c)) for c in codigos
-    }
+    return {c: sessao.scalar(select(Ativo.versao).where(Ativo.codigo == c)) for c in codigos}
 
 
 # -- baixar ---------------------------------------------------------------------------------
@@ -309,6 +307,7 @@ def test_ca382_camada_fora_da_lista_recusa_so_a_linha_nova(cliente, csrf, area):
     item = next(i for i in sim["itens"] if i["nome"] == "Camada errada")
     assert item["acao"] == "recusada" and "Camada" in item["motivo"]
 
+
 # -- CA-383: a linha recusada sozinha, com o motivo -------------------------------------------
 
 
@@ -415,7 +414,46 @@ def test_ca383_torre_inexistente_nome_repetido_e_owner_fora_da_lista(cliente, cs
     assert "Torre" in por_nome["Nome da torre errada"]["motivo"]
     outro_item = next(i for i in itens if i["codigo"] == outro["codigo"])
     assert outro_item["acao"] == "recusada"
-    assert "perfil Owner" in outro_item["motivo"]
+    assert "cadastro de pessoas" in outro_item["motivo"]
+
+
+# -- CA-403: o Owner segue a regra do responsável técnico --------------------------------------
+
+
+def _owner(sessao, codigo):
+    from app.banco.tabelas_organizacao import Pessoa
+
+    sessao.expire_all()
+    owner_id = sessao.scalar(select(Ativo.owner_id).where(Ativo.codigo == codigo))
+    return sessao.get(Pessoa, owner_id)
+
+
+def test_ca403_o_owner_aceita_qualquer_pessoa_cadastrada_ou_nome_com_email_opcional(
+    cliente, csrf, area, sessao
+):
+    from app.banco.tabelas_organizacao import Pessoa
+
+    cadastrada = Pessoa(nome="Pessoa Sem Perfil Owner", email="sem.perfil@exemplo.invalid")
+    sessao.add(cadastrada)
+    sessao.flush()
+    pelo_email, com_email, so_nome = (_ativo(cliente, csrf, area) for _ in range(3))
+    conteudo = _editar(
+        _baixar(cliente),
+        {
+            pelo_email["codigo"]: {"owner": cadastrada.email},
+            com_email["codigo"]: {"owner": "Pessoa Digitada <digitada@exemplo.invalid>"},
+            so_nome["codigo"]: {"owner": "Pessoa Só Com Nome"},
+        },
+    )
+    sim = _subir(cliente, csrf, conteudo)
+    itens = _itens(sim)
+    for a in (pelo_email, com_email, so_nome):
+        assert itens[a["codigo"]]["acao"] == "atualiza", itens[a["codigo"]]
+        assert itens[a["codigo"]]["campos"] == ["Owner"]
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    assert _owner(sessao, pelo_email["codigo"]).id == cadastrada.id
+    assert _owner(sessao, com_email["codigo"]).email == "digitada@exemplo.invalid"
+    assert _owner(sessao, so_nome["codigo"]).nome == "Pessoa Só Com Nome"
 
 
 def test_nome_e_camada_de_ativo_existente_nao_mudam_pela_planilha(cliente, csrf, area):
@@ -570,8 +608,7 @@ def _aba_com_doctype(entidades: str, texto: str) -> str:
 
 #: Cada entidade vale dez da anterior: nove níveis dão um bilhão de "lol".
 BILHAO_DE_RISADAS = _aba_com_doctype(
-    '<!ENTITY l0 "lol">'
-    + "".join(f'<!ENTITY l{n} "{f"&l{n - 1};" * 10}">' for n in range(1, 10)),
+    '<!ENTITY l0 "lol">' + "".join(f'<!ENTITY l{n} "{f"&l{n - 1};" * 10}">' for n in range(1, 10)),
     "&l9;",
 )
 ENTIDADE_EXTERNA = _aba_com_doctype('<!ENTITY xxe SYSTEM "file:///etc/passwd">', "&xxe;")

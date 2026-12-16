@@ -11,11 +11,8 @@ from app.dominio.planilha_de_ativos import (
     ItemDaPlanilha,
     ListasDaPlanilha,
     Opcoes,
-    PessoaDaLista,
     PessoaDaPlanilha,
 )
-
-OWNER = PessoaDaLista("id-owner", "Olga Dona", "olga@exemplo.invalid")
 
 
 def _listas() -> ListasDaPlanilha:
@@ -29,8 +26,7 @@ def _listas() -> ListasDaPlanilha:
         n2_por_torre={"infra": Opcoes.de("N2 ou BP", [("Redes", "infra-redes")])},
         lideres_por_torre={"infra": Opcoes.de("Líder da torre", [("Ana Líder", "lid-1")])},
         bps=Opcoes.de("BP de negócio", [("BP Comercial", "bp-1")]),
-        owners=[OWNER],
-        pessoas_por_email={"tec@exemplo.invalid": "id-tec"},
+        pessoas_por_email={"tec@exemplo.invalid": "id-tec", "olga@exemplo.invalid": "id-owner"},
     )
 
 
@@ -242,7 +238,7 @@ def test_n2_e_lider_sao_os_da_torre_do_ativo_ou_da_nova():
         ("torre", "Torre que não existe", "Torre:"),
         ("situacao", "Parado", "Situação:"),
         ("acesso", "Telefone", "Acesso ou suporte:"),
-        ("owner", "Quem Não É Owner", "não está entre as pessoas com o perfil Owner"),
+        ("owner", "alguem@sem-cadastro.invalid", "Owner: o e-mail"),
         ("tecnico", "alguem@sem-cadastro.invalid", "não está no cadastro de pessoas"),
     ],
 )
@@ -264,7 +260,9 @@ def test_nao_sei_marca_o_campo_e_so_vale_onde_a_coluna_aceita():
 
 def test_nao_se_aplica_so_no_bp_e_no_responsavel_de_negocio():
     g = p.gravacao_da_linha(
-        ["bp", "negocio"], {"bp": "Não se aplica", "negocio": "Não se aplica"}, _listas(),
+        ["bp", "negocio"],
+        {"bp": "Não se aplica", "negocio": "Não se aplica"},
+        _listas(),
         torre_atual=None,
     )
     assert g.campos == {"bp_nao_se_aplica": True, "responsavel_negocio_nao_se_aplica": True}
@@ -272,14 +270,12 @@ def test_nao_se_aplica_so_no_bp_e_no_responsavel_de_negocio():
         p.gravacao_da_linha(["tecnico"], {"tecnico": "Não se aplica"}, _listas(), torre_atual=None)
 
 
-def test_owner_pelo_nome_ou_pelo_email_e_nome_repetido_pede_o_email():
+def test_ca403_owner_segue_a_regra_do_tecnico_pessoa_cadastrada_ou_digitada():
     listas = _listas()
-    g = p.gravacao_da_linha(["owner"], {"owner": "olga dona"}, listas, torre_atual=None)
+    g = p.gravacao_da_linha(["owner"], {"owner": "OLGA@exemplo.invalid"}, listas, torre_atual=None)
     assert g.campos == {"owner_id": "id-owner"}
-    outra = PessoaDaLista("id-2", "Olga Dona", "outra@x.invalid")
-    repetidos = ListasDaPlanilha(**{**listas.__dict__, "owners": [OWNER, outra]})
-    with pytest.raises(RegraViolada, match="Escreva o e-mail"):
-        p.gravacao_da_linha(["owner"], {"owner": "Olga Dona"}, repetidos, torre_atual=None)
+    g = p.gravacao_da_linha(["owner"], {"owner": "Qualquer Nome"}, listas, torre_atual=None)
+    assert g.campos == {"owner_informado": {"nome": "Qualquer Nome", "email": None}}
 
 
 def test_responsavel_novo_vai_por_nome_e_email_para_a_ficha_cadastrar():
@@ -313,6 +309,7 @@ def test_ca382_a_camada_da_linha_nova_vira_o_codigo_da_lista():
     assert p.camada_da_linha({"camada": "aplicacao"}, listas) == "app"
     with pytest.raises(RegraViolada, match="Camada"):
         p.camada_da_linha({"camada": "Foguete"}, listas)
+
 
 def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
     g = p.gravacao_da_linha(

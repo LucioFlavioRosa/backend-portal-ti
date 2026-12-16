@@ -17,14 +17,12 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
-from app.casos_de_uso.listar_owners import listar_owners
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.planilha_de_ativos import (
     CANAIS_DE_ACESSO,
     AtivoNaPlanilha,
     ListasDaPlanilha,
     Opcoes,
-    PessoaDaLista,
     PessoaDaPlanilha,
 )
 from app.dominio.torre_dos_bps import TorreDosBps
@@ -107,7 +105,7 @@ def ativos_da_planilha(sessao: Session) -> list[AtivoNaPlanilha]:
 
 
 def carregar_listas(sessao: Session) -> ListasDaPlanilha:
-    """Lê os valores válidos de cada coluna (aba Listas, situação, torre, N2, BP, Owner)."""
+    """Lê os valores válidos de cada coluna (aba Listas, situação, torre, N2, BP, pessoas)."""
     situacoes = (
         select(SituacaoAtivo.rotulo, SituacaoAtivo.codigo)
         .where(SituacaoAtivo.codigo.not_in(SITUACOES_FORA_DA_LISTA))
@@ -139,7 +137,6 @@ def carregar_listas(sessao: Session) -> ListasDaPlanilha:
             "Líder da torre", ((t, n, str(i)) for t, n, i in sessao.execute(lideres))
         ),
         bps=Opcoes.de("BP de negócio", ((nome, i) for _, nome, i in n2 if i in itens_dos_bps)),
-        owners=[PessoaDaLista(str(o.pessoa_id), o.nome, o.email) for o in listar_owners(sessao)],
         pessoas_por_email={
             email.lower(): str(i)
             for i, email in sessao.execute(select(Pessoa.id, Pessoa.email)).tuples()
