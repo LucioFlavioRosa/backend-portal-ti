@@ -5,7 +5,8 @@ casos de uso; aqui se decide, para cada linha, se ela atualiza, cria, não muda 
 recusada, e com que valores.
 
 Uma célula vazia mantém o valor guardado. "Não sei" marca o campo, nas colunas que aceitam.
-O que a planilha não grava (nome e camada de ativo que já existe) é recusado na linha.
+O que a planilha não grava (o nome de ativo que já existe) é recusado na linha. As colunas são
+as do modal de registro; a coluna que a planilha não tem é ignorada, com aviso.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import csv
 import io
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, NamedTuple
 
@@ -22,6 +23,7 @@ from app.dominio.itens_do_inventario_ia import celula_de_planilha
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA, nome_normalizado
 from app.dominio.perguntas import (
     OPCOES_DO_REGISTRO,
+    PERGUNTAS_DO_REGISTRO,
     ContextoDoAtivo,
     Pergunta,
     natureza_casa,
@@ -76,7 +78,6 @@ SEM_VERSAO = (
     "sem mexer na Versão."
 )
 NOME_NAO_MUDA = "O nome não muda pela planilha: ele identifica o ativo. Devolva o nome original."
-CAMADA_NAO_MUDA = "A camada muda pela reclassificação, não pela planilha. Devolva a original."
 CODIGO_NAO_ENCONTRADO = "O código não existe no portal. Confira se a linha é de outra planilha."
 CODIGO_REPETIDO = "O código aparece em mais de uma linha da planilha. Deixe uma só."
 SO_COM_CODIGO = "A Versão só vale em linha com Código. Apague a Versão para criar o ativo."
@@ -133,7 +134,6 @@ COLUNAS = (
     Coluna("situacao", "Situação"),
     Coluna("criticidade", "Criticidade", nao_sei="criticidade"),
     Coluna("tolerancia", "Tempo limite de parada", nao_sei="tolerancia"),
-    Coluna("camada", "Camada (não editar)", editavel=False),
     Coluna("cmdb_codigo", "Código na CMDB", texto_livre=True),
     Coluna("acesso", "Acesso ou suporte", nao_sei="acesso_canal"),
     Coluna("torre", "Torre", nao_sei="torre"),
@@ -162,10 +162,12 @@ ROTULOS = {c.chave: c.rotulo for c in COLUNAS}
 #: O que se pode mudar em ativo que já existe, na ordem da planilha.
 EDITAVEIS = tuple(c.chave for c in COLUNAS if c.editavel)
 
+#: As perguntas cujo complemento vira coluna: só a empresa terceira da o2, como no modal.
+PERGUNTAS_COM_COMPLEMENTO = frozenset({"o2"})
 #: O "Não sei" do complemento de cada pergunta que o aceita (a empresa terceira da o2).
 NAO_SEI_DO_COMPLEMENTO = {"o2": "empresa_terceira"}
-#: As camadas da ficha que a planilha mostra; a Camada 1 são as colunas fixas.
-CAMADAS_DAS_PERGUNTAS = range(2, 6)
+#: As colunas fixas que saíram da planilha: só elas têm o nome citado no aviso.
+COLUNAS_QUE_SAIRAM = ("Camada (não editar)",)
 #: Sem o nome da coluna: o texto da pergunta restrita não aparece para quem não a lê.
 COLUNA_QUE_O_PAPEL_NAO_GRAVA = (
     "Esta planilha tem uma coluna que o seu perfil não grava. Baixe a planilha de novo e "
@@ -175,6 +177,15 @@ SEM_ESCOLHA = "{coluna}: nenhuma escolha na célula. Escreva as escolhas separad
 PERGUNTAS_IGNORADAS = (
     "Ignoradas, pois o tipo do ativo ainda não está classificado: {colunas}. Responda pela "
     "ficha depois da classificação."
+)
+COLUNAS_IGNORADAS = (
+    "Ignoradas, pois não são colunas da planilha atual: {colunas}. Baixe a planilha de novo "
+    "para ter só as colunas que o portal grava."
+)
+#: Quando uma coluna ignorada não é coluna fixa que saiu: nenhum cabeçalho é citado.
+COLUNAS_IGNORADAS_SEM_NOME = (
+    "Colunas que não fazem parte da planilha foram ignoradas. Baixe a planilha de novo para "
+    "ter só as colunas que o portal grava."
 )
 
 
@@ -193,22 +204,23 @@ def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
 
 
 def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
-    """Monta uma coluna por pergunta da ficha, camadas 2 a 5 (perguntas, questionário, cabeçalho).
+    """Monta uma coluna por pergunta do modal de registro (perguntas, questionário, cabeçalho).
 
-    Fora ficam a pergunta retirada e a de dependências, que se edita na lista de ligações. A
-    pergunta com complemento ganha uma segunda coluna, logo depois, para ele. A restrita entra:
+    As perguntas são as de `PERGUNTAS_DO_REGISTRO`, na ordem dela; do catálogo vêm só o texto,
+    as opções e o tipo. A pergunta ativa fora do modal não vira coluna. Fora ficam também a
+    retirada e a de dependências (a d1, das Integrações). A pergunta com complemento ganha uma
+    segunda coluna, logo depois, se estiver em `PERGUNTAS_COM_COMPLEMENTO`; a i10 é só a
+    resposta, sem o link, mesmo que o catálogo dê complemento a ela. A restrita entra:
     quem chama decide, pelo papel, se a mostra.
 
     Returns:
         As colunas, com a chave `pergunta_<id>` e, no complemento, `complemento_<id>`.
     """
+    por_id = {p.id: p for p in catalogo}
     colunas: list[Coluna] = []
-    for p in catalogo:
-        if (
-            p.destino == "retirada"
-            or p.tipo_resposta == "dependencias"
-            or p.camada not in CAMADAS_DAS_PERGUNTAS
-        ):
+    for pid in PERGUNTAS_DO_REGISTRO:
+        p = por_id.get(pid)
+        if p is None or p.destino == "retirada" or p.tipo_resposta == "dependencias":
             continue
         colunas.append(
             Coluna(
@@ -218,7 +230,7 @@ def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
                 pergunta=p,
             )
         )
-        if p.rotulo_do_complemento:
+        if p.rotulo_do_complemento and p.id in PERGUNTAS_COM_COMPLEMENTO:
             colunas.append(
                 Coluna(
                     chave_da_pergunta(p.id, complemento=True),
@@ -280,7 +292,7 @@ CLASSIFICACAO_A_CONFIRMAR: dict[str, Any] = {
     "produto": {},
 }
 #: O que a linha nova precisa trazer; o resto (torre, Owner e os demais) vira pendência da ficha.
-OBRIGATORIAS_NA_LINHA_NOVA = ("nome", "camada", "descricao")
+OBRIGATORIAS_NA_LINHA_NOVA = ("nome", "descricao")
 
 
 # -- ler o arquivo ----------------------------------------------------------------------------
@@ -349,6 +361,45 @@ def indices_do_cabecalho(
         )
     presentes = [c for c in opcionais if nome_normalizado(c.rotulo) in lidos]
     return {c.chave: lidos[nome_normalizado(c.rotulo)] for c in (*COLUNAS, *presentes)}
+
+
+def colunas_ignoradas(cabecalho: Sequence[object], indices: Mapping[str, int]) -> dict[str, int]:
+    """Acha as colunas do arquivo que a planilha não usa (ignoradas, desconhecidas, sobrando).
+
+    São a Camada e as perguntas fora do modal de uma planilha antiga, ou uma coluna a mais.
+
+    Args:
+        indices: as colunas que a planilha usa (`indices_do_cabecalho`).
+    Returns:
+        O cabeçalho de cada coluna ignorada e o índice dela; a de cabeçalho vazio não entra.
+    """
+    usadas = set(indices.values())
+    return {
+        texto_da_celula(valor): i
+        for i, valor in enumerate(cabecalho)
+        if i not in usadas and texto_da_celula(valor)
+    }
+
+
+def aviso_das_colunas_ignoradas(celulas: Mapping[str, str]) -> str | None:
+    """Avisa as colunas ignoradas que a linha preencheu (aviso, alerta, descartadas, não gravadas).
+
+    Só a coluna fixa que saiu (`COLUNAS_QUE_SAIRAM`) tem o nome citado. Se a linha preencheu
+    outra (pergunta, restrita ou não, ou coluna desconhecida), o aviso não cita nenhuma: o
+    texto e o código de uma pergunta restrita não vazam.
+
+    Args:
+        celulas: o texto de cada coluna ignorada da linha, pelo cabeçalho (`colunas_ignoradas`).
+    Returns:
+        O aviso com os nomes, o aviso sem nome, ou nulo se a linha não preencheu nenhuma.
+    """
+    preenchidas = [cabecalho for cabecalho, texto in celulas.items() if texto]
+    if not preenchidas:
+        return None
+    conhecidas = {nome_normalizado(c) for c in COLUNAS_QUE_SAIRAM}
+    if any(nome_normalizado(c) not in conhecidas for c in preenchidas):
+        return COLUNAS_IGNORADAS_SEM_NOME
+    return COLUNAS_IGNORADAS.format(colunas="; ".join(preenchidas))
 
 
 def celulas_da_linha(indices: Mapping[str, int], valores: Sequence[object]) -> dict[str, str]:
@@ -559,17 +610,14 @@ def colunas_mudadas(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> list[
 
 
 def conferir_so_leitura(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> None:
-    """Recusa a linha que mexe no nome ou na camada de ativo que já existe (só leitura).
+    """Recusa a linha que mexe no nome de ativo que já existe (só leitura, renomear, bloqueio).
 
     Raises:
-        RegraViolada: nome ou camada preenchidos com outro valor.
+        RegraViolada: nome preenchido com outro valor.
     """
     nome = celulas.get("nome", "")
     if nome and not _mesmo_texto(nome, atual.nome):
         raise RegraViolada(NOME_NAO_MUDA, campo="nome")
-    camada = celulas.get("camada", "")
-    if camada and not _mesma_opcao(camada, atual.textos.get("camada", "")):
-        raise RegraViolada(CAMADA_NAO_MUDA, campo="camada")
 
 
 def conferir_versao(atual: int, celulas: Mapping[str, str]) -> None:
@@ -664,8 +712,6 @@ class ListasDaPlanilha:
     bps: Opcoes
     #: E-mail em minúsculas → id da pessoa cadastrada.
     pessoas_por_email: Mapping[str, str]
-    #: As camadas de arquitetura: só a linha nova as escolhe.
-    camadas: Opcoes = field(default_factory=lambda: Opcoes("Camada"))
     #: As funções de negócio (caixas do Mapa de Capabilities), pelo nome.
     funcoes: Opcoes = field(default_factory=lambda: Opcoes(ROTULOS["funcoes"]))
     #: Onde roda, sem o "Sem resposta" (`confirmar`), que não se escolhe.
@@ -912,13 +958,13 @@ def _canal(texto: str) -> str:
 
 
 def faltas_da_linha_nova(celulas: Mapping[str, str]) -> list[str]:
-    """Lista o que a linha nova precisa e não trouxe (nome, camada, o que faz).
+    """Lista o que a linha nova precisa e não trouxe (nome, o que faz), como o modal pede.
 
     O resto do registro, torre e Owner inclusive, vira pendência da ficha. A descrição entra
     porque o banco não aceita ativo sem ela, e "Não sei" não vale como resposta.
     """
     return [
-        POR_CHAVE[c].rotulo.removesuffix(" (não editar)")
+        POR_CHAVE[c].rotulo
         for c in OBRIGATORIAS_NA_LINHA_NOVA
         if not celulas.get(c) or _mesma_opcao(celulas[c], NAO_SEI)
     ]
@@ -928,30 +974,21 @@ def conferir_linha_nova(celulas: Mapping[str, str]) -> None:
     """Recusa a linha sem Código a que falta o mínimo para criar o ativo.
 
     Raises:
-        RegraViolada: falta nome, camada ou descrição, ou a descrição é curta demais.
+        RegraViolada: falta nome ou descrição, ou a descrição é curta demais.
     """
     if celulas.get("versao"):
         raise RegraViolada(SO_COM_CODIGO, campo="versao")
     faltas = faltas_da_linha_nova(celulas)
     if faltas:
         raise RegraViolada(
-            "Linha nova sem " + ", ".join(faltas) + ". Para criar um ativo, preencha Nome, "
-            "Camada e O que faz; o resto fica como pendência na ficha.",
+            "Linha nova sem " + ", ".join(faltas) + ". Para criar um ativo, preencha Nome e "
+            "O que faz; o resto fica como pendência na ficha, e a classificação, a confirmar.",
             campo="nome",
         )
     if len(celulas["descricao"].strip()) < DESCRICAO_MINIMA:
         raise RegraViolada(
             f"O que faz: descreva com ao menos {DESCRICAO_MINIMA} caracteres.", campo="descricao"
         )
-
-
-def camada_da_linha(celulas: Mapping[str, str], listas: ListasDaPlanilha) -> str:
-    """Dá o código da camada de arquitetura que a linha nova escolheu (camada, arquitetura).
-
-    Raises:
-        RegraViolada: a camada não está na lista.
-    """
-    return listas.camadas.achar(celulas["camada"])
 
 
 def corpo_do_ativo_novo(nome: str, gravacao: Gravacao) -> dict[str, Any]:
@@ -988,8 +1025,15 @@ class ItemDaPlanilha:
     #: Os rótulos das colunas que a linha muda.
     campos: tuple[str, ...] = ()
     motivo: str | None = None
-    #: O que a linha trouxe e não gravou, sem recusá-la (as perguntas ignoradas da linha nova).
+    #: O que a linha trouxe e não gravou, sem recusá-la (as perguntas ignoradas da linha nova e
+    #: as colunas que não são da planilha atual).
     aviso: str | None = None
+
+    def com_aviso(self, aviso: str | None) -> ItemDaPlanilha:
+        """Dá o item com mais um aviso, depois do que já tem (juntar, somar, acrescentar)."""
+        if not aviso:
+            return self
+        return replace(self, aviso=f"{self.aviso} {aviso}" if self.aviso else aviso)
 
     def como_dicionario(self) -> dict[str, Any]:
         """O item no formato do contrato (JSON da API e do histórico)."""
