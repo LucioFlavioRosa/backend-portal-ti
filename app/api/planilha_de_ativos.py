@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
-from uuid import UUID
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Response
 
 from app.api.dependencias import exigir_bandeira
-from app.api.importacao_da_varredura import conteudo_enviado, csv_para_baixar
+from app.api.importacao_por_arquivo import rotas_da_importacao
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import exportar_planilha_de_ativos, importar_planilha_de_ativos
 from app.dominio.identidade import UsuarioAtual
@@ -21,8 +20,6 @@ rotas = APIRouter(prefix="/api/ativos/planilha", tags=["planilha de ativos"])
 TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
-#: A mesma bandeira da importação da varredura: só o superusuário a tem.
-QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_varredura"))]
 
 
 def _anexo(conteudo: bytes, nome: str, tipo: str) -> Response:
@@ -43,39 +40,11 @@ def baixar(sessao: SessaoDoPedido, _usuario: QuemLe) -> Response:
     return _anexo(exportar_planilha_de_ativos.exportar(sessao), nome, TIPO_XLSX)
 
 
-@rotas.post("/simulacao", status_code=status.HTTP_201_CREATED)
-def simular(
-    sessao: SessaoDoPedido, usuario: QuemImporta, arquivo: Annotated[UploadFile, File()]
-) -> ImportacaoDaPlanilhaSaida:
-    """Sobe a planilha e simula: nada muda nas fichas. Cada linha diz o que faria."""
-    return importar_planilha_de_ativos.simular(
-        sessao, arquivo.filename, conteudo_enviado(arquivo), usuario
-    )
-
-
-@rotas.post("/{iid}/aplicacao")
-def aplicar(
-    sessao: SessaoDoPedido,
-    usuario: QuemImporta,
-    iid: UUID,
-    arquivo: Annotated[UploadFile, File()],
-) -> ImportacaoDaPlanilhaSaida:
-    """Aplica. O arquivo volta da tela e precisa ser o mesmo que foi simulado."""
-    return importar_planilha_de_ativos.aplicar(sessao, iid, conteudo_enviado(arquivo), usuario)
-
-
-@rotas.get("/importacoes")
-def listar(sessao: SessaoDoPedido, _usuario: QuemImporta) -> list[ImportacaoDaPlanilhaResumo]:
-    """O histórico das planilhas importadas, da mais nova à mais velha, até 50."""
-    return importar_planilha_de_ativos.listar(sessao)
-
-
-@rotas.get("/{iid}/relatorio", responses={200: {"content": {"text/csv": {}}}})
-def relatorio(
-    sessao: SessaoDoPedido,
-    _usuario: QuemImporta,
-    iid: UUID,
-    de: Literal["simulacao", "aplicacao"] = "simulacao",
-) -> Response:
-    """O relatório da simulação ou da aplicação em CSV, com o motivo de cada linha recusada."""
-    return csv_para_baixar(*importar_planilha_de_ativos.relatorio(sessao, iid, de))
+rotas_da_importacao(
+    rotas,
+    importar_planilha_de_ativos,
+    saida=ImportacaoDaPlanilhaSaida,
+    resumo=ImportacaoDaPlanilhaResumo,
+    simulacao="/simulacao",
+    historico="/importacoes",
+)

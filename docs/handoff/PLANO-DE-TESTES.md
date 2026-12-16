@@ -402,8 +402,8 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-347 | A pré-checagem em edição (`POST /api/ativos/{id}/registro/faltas`) não grava e usa a mesma conferência de marcas | `test_editar_registro.py` |
 | CA-380 | A planilha baixada e subida sem mudança não altera nenhum ativo: tudo `sem_mudanca`, sem nova versão nem histórico | `test_planilha_de_ativos.py` |
 | CA-381 | Editar uma célula muda só aquele campo; o histórico diz quem mudou; célula vazia mantém o valor e "Não sei" marca o campo | `test_planilha_de_ativos.py` |
-| CA-382 | Linha nova cria o ativo com pendências e classificação "a confirmar"; sem Nome, O que faz, Torre e Owner é recusada com o que falta | `test_planilha_de_ativos.py` |
-| CA-383 | Linha de versão antiga ou com valor inválido é recusada sozinha, as outras seguem, e o relatório diz o motivo | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
+| CA-382 | Linha nova cria o ativo com pendências e classificação "a confirmar"; sem Nome, Camada e O que faz é recusada com o que falta; torre e Owner ficam pendentes; a camada escolhida é a gravada | `test_planilha_de_ativos.py` |
+| CA-383 | Linha de versão antiga ou com valor inválido é recusada sozinha, as outras seguem, e o relatório diz o motivo; a aplicação só roda o que a simulação aprovou (ativo que mudou depois é recusado) | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 | CA-384 | Só o superusuário sobe a planilha; os outros levam 403; baixar é de quem lê o inventário | `test_planilha_de_ativos.py`, `test_permissoes_por_rota.py` |
 
 ## 4. Critério de pronto

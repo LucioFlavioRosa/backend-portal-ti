@@ -1,5 +1,7 @@
 """Planilha de ativos: a regra de cada linha, sem banco (CA-380 a CA-383)."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.dominio import planilha_de_ativos as p
@@ -51,7 +53,7 @@ def _ativo(**ajustes) -> AtivoNaPlanilha:
         "tecnico": PessoaDaPlanilha("Tiago Técnico", "tec@exemplo.invalid"),
         "negocio": PessoaDaPlanilha("Nara Negócio", None),
     }
-    return AtivoNaPlanilha(**(base | ajustes))
+    return AtivoNaPlanilha.de(**(base | ajustes))
 
 
 # -- o cabeçalho e as células ------------------------------------------------------------------
@@ -292,18 +294,25 @@ def test_responsavel_novo_vai_por_nome_e_email_para_a_ficha_cadastrar():
 # -- linha nova (CA-382) -------------------------------------------------------------------------
 
 
-def test_ca382_linha_nova_exige_so_nome_o_que_faz_torre_e_owner():
-    minima = {"nome": "Sistema Novo", "descricao": "Faz algo útil", "torre": "Infra", "owner": "x"}
+def test_ca382_linha_nova_exige_so_nome_camada_e_o_que_faz():
+    minima = {"nome": "Sistema Novo", "camada": "Aplicação", "descricao": "Faz algo útil"}
     p.conferir_linha_nova(minima)
-    with pytest.raises(RegraViolada, match="sem Torre, Owner"):
-        p.conferir_linha_nova({"nome": "Sistema Novo", "descricao": "Faz algo útil"})
-    with pytest.raises(RegraViolada, match="sem Torre"):
-        p.conferir_linha_nova(minima | {"torre": "Não sei"})
+    p.conferir_linha_nova(minima | {"torre": "", "owner": ""})
+    with pytest.raises(RegraViolada, match="sem Camada, O que faz"):
+        p.conferir_linha_nova({"nome": "Sistema Novo"})
+    with pytest.raises(RegraViolada, match="sem Camada"):
+        p.conferir_linha_nova(minima | {"camada": "Não sei"})
     with pytest.raises(RegraViolada, match="ao menos 5"):
         p.conferir_linha_nova(minima | {"descricao": "abc"})
     with pytest.raises(RegraViolada, match="Versão só vale"):
         p.conferir_linha_nova(minima | {"versao": "2"})
 
+
+def test_ca382_a_camada_da_linha_nova_vira_o_codigo_da_lista():
+    listas = replace(_listas(), camadas=Opcoes.de("Camada", [("Aplicação", "app")]))
+    assert p.camada_da_linha({"camada": "aplicacao"}, listas) == "app"
+    with pytest.raises(RegraViolada, match="Camada"):
+        p.camada_da_linha({"camada": "Foguete"}, listas)
 
 def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
     g = p.gravacao_da_linha(

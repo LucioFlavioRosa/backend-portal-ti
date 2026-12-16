@@ -46,10 +46,12 @@ VALOR_INVALIDO = (
     "formato do e-mail (nome@empresa.com.br)."
 )
 
+MUDOU_DEPOIS = "O ativo mudou depois da simulação. Simule de novo e confira antes de aplicar."
+
 _log = logging.getLogger(__name__)
 
-#: O resultado de uma rodada: as linhas lidas e os itens.
-Rodada = tuple[int, list[p.ItemDaPlanilha]]
+#: O resultado de uma rodada: as linhas lidas, os itens e a versão de cada ativo que a rodada leu.
+Rodada = tuple[int, list[p.ItemDaPlanilha], dict[str, int]]
 
 
 def _edicao(a: Ativo, gravacao: p.Gravacao) -> RegistroEdicao:
@@ -69,10 +71,13 @@ def _linha_nova(
     autor: UsuarioAtual,
 ) -> p.ItemDaPlanilha:
     p.conferir_linha_nova(celulas)
+    camada = p.camada_da_linha(celulas, listas)
     chaves = [c for c in p.EDITAVEIS if celulas.get(c)]
     gravacao = p.gravacao_da_linha(chaves, celulas, listas, torre_atual=None)
     corpo = RegistroDeAtivo.model_validate(p.corpo_do_ativo_novo(celulas["nome"], gravacao))
-    registrar_completo(sessao, corpo, autor, como_pendencia=True)
+    ficha = registrar_completo(sessao, corpo, autor, como_pendencia=True)
+    # A camada é a que a pessoa escolheu: o registro só sabe calculá-la pela classificação.
+    sessao.get(Ativo, ficha.id).camada_arquitetura = camada
     return p.ItemDaPlanilha(
         numero, None, celulas["nome"], p.CRIA, p.rotulos_das_colunas([*chaves, "nome"])
     )
@@ -93,6 +98,12 @@ def _linha_de_ativo(
     )
     if a is None:
         raise RegraViolada(p.CODIGO_NAO_ENCONTRADO, campo="codigo")
+    contexto.versoes_vistas[a.codigo] = a.versao
+    if (
+        contexto.versoes_simuladas is not None
+        and contexto.versoes_simuladas.get(a.codigo) != a.versao
+    ):
+        raise RegraViolada(MUDOU_DEPOIS, campo="versao")
     atual = ativo_na_planilha(a, contexto.rotulos, contexto.torre_dos_bps)
     p.conferir_versao(a.versao, celulas)
     p.conferir_so_leitura(atual, celulas)
@@ -107,10 +118,22 @@ def _linha_de_ativo(
 class _Contexto:
     """O que as linhas consultam várias vezes: as listas, os nomes e a torre dos BPs."""
 
-    def __init__(self, sessao: Session) -> None:
+    def __init__(self, sessao: Session, simulado: dict | None = None) -> None:
+        """Lê as listas; ao aplicar, `simulado` é o resultado guardado da simulação.
+
+        Na aplicação só roda o que a simulação aprovou: a linha recusada continua recusada, e o
+        ativo que mudou de versão depois da simulação é recusado.
+        """
         self.listas = carregar_listas(sessao)
         self.rotulos = carregar_rotulos(sessao)
         self.torre_dos_bps = ler_torre_dos_bps(sessao)
+        self.versoes_vistas: dict[str, int] = {}
+        self.versoes_simuladas = simulado["versoes"] if simulado else None
+        self.recusadas = {
+            i["linha"]: i["motivo"]
+            for i in (simulado or {"itens": []})["itens"]
+            if i["acao"] == p.RECUSADA
+        }
 
 
 def _recusada(numero: int, celulas: dict[str, str], motivo: str) -> p.ItemDaPlanilha:
@@ -130,6 +153,8 @@ def _uma_linha(
     """Roda uma linha no savepoint dela: recusada ou sem mudança desfazem, as outras ficam."""
     ponto = sessao.begin_nested()
     try:
+        if numero in contexto.recusadas:
+            raise RegraViolada(contexto.recusadas[numero])
         if celulas["codigo"] in repetidos:
             raise RegraViolada(p.CODIGO_REPETIDO, campo="codigo")
         if celulas["codigo"]:
@@ -152,26 +177,35 @@ def _uma_linha(
     return item
 
 
-def _rodar(sessao: Session, conteudo: bytes, autor: UsuarioAtual, *, aplicar: bool) -> Rodada:
+def _rodar(
+    sessao: Session,
+    conteudo: bytes,
+    autor: UsuarioAtual,
+    *,
+    aplicar: bool,
+    simulado: dict | None = None,
+) -> Rodada:
     """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim."""
     cabecalho, linhas = arquivo_xlsx_de_ativos.ler(conteudo)
     indices = p.indices_do_cabecalho(cabecalho)
     lidas = [(n, p.celulas_da_linha(indices, v)) for n, v in linhas]
     repetidos = p.codigos_repetidos(c["codigo"] for _, c in lidas if c["codigo"])
     rodada = sessao.begin_nested()
-    contexto = _Contexto(sessao)
+    contexto = _Contexto(sessao, simulado)
     itens = [_uma_linha(sessao, n, c, contexto, repetidos, autor) for n, c in lidas]
     if aplicar:
         rodada.commit()
     else:
         rodada.rollback()
-    return len(lidas), itens
+    return len(lidas), itens, contexto.versoes_vistas
 
 
-def _resultado(itens: list[p.ItemDaPlanilha]) -> dict:
+def _resultado(itens: list[p.ItemDaPlanilha], versoes: dict[str, int]) -> dict:
+    """O resultado guardado no histórico; as `versoes` só servem para conferir a aplicação."""
     return {
         "resumo": p.resumo_dos_itens(itens),
         "itens": [i.como_dicionario() for i in itens],
+        "versoes": versoes,
     }
 
 
@@ -188,9 +222,16 @@ def simular(
             com mais linhas que o teto.
     """
     regra.conferir_tamanho(len(conteudo))
-    linhas, itens = _rodar(sessao, conteudo, usuario, aplicar=False)
+    linhas, itens, versoes = _rodar(sessao, conteudo, usuario, aplicar=False)
     registro = tela.guardar_simulacao(
-        sessao, TIPO, nome, conteudo, linhas, _resultado(itens), p.relatorio_em_csv(itens), usuario
+        sessao,
+        TIPO,
+        nome,
+        conteudo,
+        linhas,
+        _resultado(itens, versoes),
+        p.relatorio_em_csv(itens),
+        usuario,
     )
     return ler(sessao, registro.id)
 
@@ -200,8 +241,9 @@ def aplicar(
 ) -> ImportacaoDaPlanilhaSaida:
     """Aplica o mesmo arquivo que foi simulado (aplicar planilha, confirmar, gravar em lote).
 
-    O resultado pode diferir da simulação se o portal mudou entre uma e outra: vale o da
-    aplicação, que fica guardado ao lado.
+    Só roda o que a simulação aprovou: a linha recusada continua recusada, e o ativo que
+    mudou de versão depois da simulação é recusado, sem gravar. O resultado vale o da aplicação,
+    que fica guardado ao lado.
 
     Raises:
         NaoEncontrado: a importação não existe ou não é de planilha.
@@ -213,8 +255,10 @@ def aplicar(
     registro = tela.abrir_para_aplicar(
         sessao, id, hashlib.sha256(conteudo).hexdigest(), planilha=True
     )
-    _, itens = _rodar(sessao, conteudo, usuario, aplicar=True)
-    tela.guardar_aplicacao(registro, _resultado(itens), p.relatorio_em_csv(itens), usuario)
+    _, itens, versoes = _rodar(
+        sessao, conteudo, usuario, aplicar=True, simulado=registro.resumo_da_simulacao
+    )
+    tela.guardar_aplicacao(registro, _resultado(itens, versoes), p.relatorio_em_csv(itens), usuario)
     sessao.flush()
     return ler(sessao, registro.id)
 
@@ -253,19 +297,13 @@ def ler(sessao: Session, id: UUID) -> ImportacaoDaPlanilhaSaida:
 def listar(sessao: Session, limite: int = 50) -> list[ImportacaoDaPlanilhaResumo]:
     """Lista o histórico das planilhas importadas, da mais nova à mais velha (histórico)."""
     consulta = (
-        tela.com_nomes(planilha=True).order_by(ImportacaoDaVarredura.simulada_em.desc()).limit(limite)
+        tela.com_nomes(planilha=True)
+        .order_by(ImportacaoDaVarredura.simulada_em.desc())
+        .limit(limite)
     )
     return [
         ImportacaoDaPlanilhaResumo(
-            id=r.id,
-            nome_do_arquivo=r.nome_do_arquivo,
-            tamanho=r.tamanho,
-            linhas=r.linhas,
-            situacao=r.situacao,
-            simulada_por=simulou,
-            simulada_em=r.simulada_em,
-            aplicada_por=aplicou,
-            aplicada_em=r.aplicada_em,
+            **tela.linha_do_historico(r, simulou, aplicou),
             resumo=ContagemDaPlanilha(**_vigente(r)["resumo"]),
         )
         for r, simulou, aplicou in sessao.execute(consulta)

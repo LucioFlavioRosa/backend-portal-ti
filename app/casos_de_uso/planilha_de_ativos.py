@@ -71,7 +71,7 @@ def ativo_na_planilha(a: Ativo, r: Rotulos, torre_dos_bps: TorreDosBps) -> Ativo
     """
     na_torre_dos_bps = torre_dos_bps.e_a_torre(a.torre_id)
     bp = torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id)
-    return AtivoNaPlanilha(
+    return AtivoNaPlanilha.de(
         codigo=a.codigo,
         versao=a.versao,
         nome=a.nome,
@@ -125,12 +125,16 @@ def carregar_listas(sessao: Session) -> ListasDaPlanilha:
         .order_by(LiderDaTorre.ordem)
     )
     n2 = sessao.execute(select(N2.torre_id, N2.nome, N2.id).order_by(N2.ordem, N2.nome)).all()
+    camadas = select(CamadaArquitetura.rotulo, CamadaArquitetura.codigo).order_by(
+        CamadaArquitetura.rotulo
+    )
     itens_dos_bps = ler_torre_dos_bps(sessao).itens
     return ListasDaPlanilha(
         situacoes=Opcoes.de("Situação", sessao.execute(situacoes).tuples()),
         criticidades=Opcoes.de("Criticidade", sessao.execute(criticidades).tuples()),
         tolerancias=Opcoes.de("Tempo limite de parada", sessao.execute(tolerancias).tuples()),
         torres=Opcoes.de("Torre", sessao.execute(torres).tuples()),
+        camadas=Opcoes.de("Camada", sessao.execute(camadas).tuples()),
         n2_por_torre=_opcoes_por_torre("N2 ou BP", n2),
         lideres_por_torre=_opcoes_por_torre(
             "Líder da torre", ((t, n, str(i)) for t, n, i in sessao.execute(lideres))

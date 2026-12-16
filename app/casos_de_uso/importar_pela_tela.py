@@ -260,11 +260,14 @@ def com_nomes(*, planilha: bool = False):  # noqa: ANN202 - consulta montada
     )
 
 
-def _resumo(registro: ImportacaoDaVarredura, simulou: str, aplicou: str | None) -> dict:
-    rodada = registro.resumo_da_aplicacao or registro.resumo_da_simulacao
+def linha_do_historico(registro: ImportacaoDaVarredura, simulou: str, aplicou: str | None) -> dict:
+    """Dá os campos de uma linha do histórico das importações (quem simulou, quem aplicou).
+
+    Args:
+        simulou, aplicou: nomes de quem simulou e de quem aplicou (nulo se ainda não aplicou).
+    """
     return dict(
         id=registro.id,
-        tipo=registro.tipo,
         nome_do_arquivo=registro.nome_do_arquivo,
         tamanho=registro.tamanho,
         linhas=registro.linhas,
@@ -273,6 +276,14 @@ def _resumo(registro: ImportacaoDaVarredura, simulou: str, aplicou: str | None) 
         simulada_em=registro.simulada_em,
         aplicada_por=aplicou,
         aplicada_em=registro.aplicada_em,
+    )
+
+
+def _resumo(registro: ImportacaoDaVarredura, simulou: str, aplicou: str | None) -> dict:
+    rodada = registro.resumo_da_aplicacao or registro.resumo_da_simulacao
+    return dict(
+        linha_do_historico(registro, simulou, aplicou),
+        tipo=registro.tipo,
         por_resultado=rodada.get("por_resultado", {}),
     )
 
@@ -303,9 +314,7 @@ def listar(sessao: Session, limite: int = 50) -> list[ImportacaoResumo]:
     return [ImportacaoResumo(**_resumo(r, s, a)) for r, s, a in sessao.execute(consulta)]
 
 
-def relatorio(
-    sessao: Session, id: UUID, de: str, *, planilha: bool = False
-) -> tuple[str, bytes]:
+def relatorio(sessao: Session, id: UUID, de: str, *, planilha: bool = False) -> tuple[str, bytes]:
     """O CSV da simulação ou da aplicação, para baixar (relatório, motivos).
 
     Args:

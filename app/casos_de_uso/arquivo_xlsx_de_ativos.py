@@ -30,14 +30,18 @@ from app.dominio.planilha_de_ativos import (
 
 #: Tudo o que o .xlsx descompactado pode ocupar: um arquivo pequeno que expande demais é recusado.
 TETO_DESCOMPACTADO = 100 * 1024 * 1024
+#: O que se lê da aba, contando as linhas e colunas vazias: o resto é ignorado ou recusado, e uma
+#: dimensão declarada enorme não faz o arquivo gastar memória nem tempo.
+LINHAS_FISICAS = 10 * LIMITE_DE_LINHAS
+COLUNAS_FISICAS = 4 * len(COLUNAS)
 NAO_E_XLSX = (
     "O arquivo não é uma planilha do Excel (.xlsx). Baixe a planilha do portal, edite no Excel "
     "e salve como “Pasta de Trabalho do Excel (.xlsx)”."
 )
 SEM_A_ABA = f"A planilha não tem a aba “{ABA_DOS_ATIVOS}”. Baixe a planilha do portal de novo."
 LINHAS_DEMAIS = (
-    f"A planilha tem mais de {LIMITE_DE_LINHAS} linhas. Suba em partes de até "
-    f"{LIMITE_DE_LINHAS} linhas, cada uma com o cabeçalho."
+    f"A planilha tem mais de {LIMITE_DE_LINHAS} linhas preenchidas (ou linhas vazias demais). "
+    f"Suba em partes de até {LIMITE_DE_LINHAS} linhas, cada uma com o cabeçalho."
 )
 
 _ESCURO = PatternFill("solid", fgColor="1F3864")
@@ -58,8 +62,9 @@ INSTRUCOES = (
     "5. Não mude as colunas Código, Versão, Nome e Camada de um ativo que já existe. A "
     "Versão diz qual era a ficha quando você baixou: se alguém a alterou no portal depois, a "
     "linha é recusada e as outras seguem.",
-    "6. Para criar um ativo, deixe o Código e a Versão vazios e preencha Nome, O que faz, "
-    "Torre e Owner. O que faltar vira pendência na ficha, e a classificação fica a confirmar.",
+    "6. Para criar um ativo, deixe o Código e a Versão vazios e preencha Nome, Camada e O "
+    "que faz. Torre, Owner e o que faltar viram pendência na ficha, e a classificação fica a "
+    "confirmar.",
     "7. Owner, Responsável técnico e Responsável de negócio: escreva o e-mail da pessoa, ou o "
     "nome. Quem já tem e-mail no cadastro deve ser citada pelo e-mail. Para cadastrar uma "
     "pessoa nova, escreva “Nome <e-mail>”. O Owner precisa ter o perfil Owner.",
@@ -84,6 +89,7 @@ def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]
         "criticidade": _lista(listas.criticidades.rotulos, com=[NAO_SEI]),
         "tolerancia": _lista(listas.tolerancias.rotulos, com=[NAO_SEI]),
         "acesso": _lista(list(CANAIS_DE_ACESSO), com=[NAO_SEI]),
+        "camada": _lista(listas.camadas.rotulos),
         "torre": _lista(listas.torres.rotulos, com=[NAO_SEI]),
         "n2": _lista(todos_n2, com=[NAO_SEI]),
         "lider": _lista(todos_lideres, com=[NAO_SEI]),
@@ -174,24 +180,33 @@ def ler(conteudo: bytes) -> tuple[list[object], list[tuple[int, list[object]]]]:
     _conferir_que_e_xlsx(conteudo)
     try:
         pasta = load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
-    except Exception as erro:  # noqa: BLE001 - qualquer arquivo quebrado é "não é xlsx"
+        try:
+            return _linhas_da_aba(pasta)
+        finally:
+            pasta.close()
+    except RegraViolada:
+        raise
+    except Exception as erro:  # noqa: BLE001 - XML malformado ou hostil também é "não é xlsx"
         raise RegraViolada(NAO_E_XLSX) from erro
-    try:
-        if ABA_DOS_ATIVOS not in pasta.sheetnames:
-            raise RegraViolada(SEM_A_ABA)
-        linhas = pasta[ABA_DOS_ATIVOS].iter_rows(values_only=True)
-        cabecalho = list(next(linhas, ()))
-        achadas: list[tuple[int, list[object]]] = []
-        for numero, valores in enumerate(linhas, start=2):
-            if not any(texto_da_celula(v) for v in valores):
-                continue
-            if len(achadas) >= LIMITE_DE_LINHAS:
-                raise RegraViolada(LINHAS_DEMAIS)
-            achadas.append((numero, list(valores)))
-        return cabecalho, achadas
-    finally:
-        pasta.close()
 
+
+def _linhas_da_aba(pasta: Workbook) -> tuple[list[object], list[tuple[int, list[object]]]]:
+    """Lê a aba Ativos dentro dos limites físicos (linhas e colunas), sem depender da dimensão."""
+    if ABA_DOS_ATIVOS not in pasta.sheetnames:
+        raise RegraViolada(SEM_A_ABA)
+    aba = pasta[ABA_DOS_ATIVOS]
+    if (aba.max_row or 0) > LINHAS_FISICAS:
+        raise RegraViolada(LINHAS_DEMAIS)
+    linhas = aba.iter_rows(max_row=LINHAS_FISICAS, max_col=COLUNAS_FISICAS, values_only=True)
+    cabecalho = list(next(linhas, ()))
+    achadas: list[tuple[int, list[object]]] = []
+    for numero, valores in enumerate(linhas, start=2):
+        if not any(texto_da_celula(v) for v in valores):
+            continue
+        if len(achadas) >= LIMITE_DE_LINHAS:
+            raise RegraViolada(LINHAS_DEMAIS)
+        achadas.append((numero, list(valores)))
+    return cabecalho, achadas
 
 def _conferir_que_e_xlsx(conteudo: bytes) -> None:
     if not conteudo.startswith(b"PK\x03\x04"):

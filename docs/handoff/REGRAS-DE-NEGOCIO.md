@@ -1347,13 +1347,15 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   negócio); "Não se aplica" vale no BP de negócio e no responsável de negócio. O que falta no
   registro depois da mudança fica como pendência da ficha e não recusa a linha. Nome e camada de
   ativo que existe não mudam pela planilha (a linha é recusada se mexer neles).
-- **Linha sem Código:** cria o ativo por `registrar_completo`. Exige Nome, O que faz, Torre e
-  Owner (o banco não aceita ativo sem descrição). A classificação nasce "a confirmar" (régua e
-  gestão em "Não sei", ativo na fila), a situação sem resposta se a linha não a traz, e o que
-  faltar vira pendência.
+- **Linha sem Código:** cria o ativo por `registrar_completo`. Exige Nome, Camada e O
+  que faz (o banco não aceita ativo sem descrição); a camada escolhida é a gravada. Torre, Owner
+  e o resto ficam como pendência na ficha. A classificação nasce "a confirmar" (régua e gestão em
+  "Não sei", ativo na fila), e a situação fica sem resposta se a linha não a traz.
 - **Versão diferente da do portal** (alterado depois do download): só aquela linha é recusada, com
   o motivo. Valor fora das listas, torre ou N2 desconhecidos, nome repetido, código que não existe
-  ou repetido, e Owner fora da lista de Owners também recusam só a linha.
+  ou repetido, e Owner fora da lista de Owners também recusam só a linha. A aplicação só roda o que a simulação
+  aprovou: a linha recusada na simulação continua recusada, e o ativo que mudou de versão depois
+  dela é recusado ("simule de novo"), sem gravar.
 - **Pessoas:** por e-mail ou por nome, com a regra do responsável técnico (o e-mail acha a
   pessoa; só o nome acha entre as pessoas sem e-mail ou cadastra; "Nome <e-mail>" cadastra com
   e-mail). O Owner segue a regra atual do Owner: precisa estar na lista de Owners (P138).

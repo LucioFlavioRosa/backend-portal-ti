@@ -4,6 +4,8 @@
 
 import io
 import re
+import time
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,6 +13,7 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import func, select
 
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, ImportacaoDaVarredura
+from app.banco.tabelas_vocabulario import CamadaArquitetura
 from app.dominio import planilha_de_ativos as p
 from tests import apoio_de_ativos as apoio
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
@@ -245,8 +248,10 @@ def test_ca382_linha_nova_cria_o_ativo_com_pendencias_e_classificacao_a_confirma
 
     nome_da_torre = sessao.get(Torre, torre).nome
     owner = sessao.get(Pessoa, base["paisagem"]["owner_id"])
+    camada = sessao.scalar(select(CamadaArquitetura).order_by(CamadaArquitetura.codigo).limit(1))
     nova = {
         "nome": "Sistema criado pela planilha",
+        "camada": camada.rotulo,
         "descricao": "Controla alguma coisa útil",
         "torre": nome_da_torre,
         "owner": owner.email,
@@ -262,6 +267,7 @@ def test_ca382_linha_nova_cria_o_ativo_com_pendencias_e_classificacao_a_confirma
     criado = sessao.scalar(select(Ativo).where(Ativo.nome == nova["nome"]))
     assert criado is not None
     assert criado.natureza is None and criado.situacao == "confirmar"
+    assert criado.camada_arquitetura == camada.codigo
     assert str(criado.owner_id) == base["paisagem"]["owner_id"]
     ficha = cliente.get(f"/api/ativos/{criado.id}").json()
     assert ficha["pendencias"], "o que faltou vira pendência"
@@ -270,13 +276,38 @@ def test_ca382_linha_nova_cria_o_ativo_com_pendencias_e_classificacao_a_confirma
     assert next(i for i in repetida["itens"] if i["nome"] == nova["nome"])["acao"] == "recusada"
 
 
+def test_ca382_linha_nova_so_com_nome_camada_e_o_que_faz_cria_com_torre_e_owner_pendentes(
+    cliente, csrf, area, sessao
+):
+    camada = sessao.scalar(select(CamadaArquitetura).order_by(CamadaArquitetura.codigo).limit(1))
+    nova = {"nome": "Só o mínimo", "camada": camada.rotulo, "descricao": "Faz uma coisa útil"}
+    conteudo = _editar(_baixar(cliente), novas=[nova])
+    sim = _subir(cliente, csrf, conteudo).json()
+    assert next(i for i in sim["itens"] if i["nome"] == "Só o mínimo")["acao"] == "cria"
+    assert _aplicar(cliente, csrf, sim["id"], conteudo).status_code == 200
+    criado = sessao.scalar(select(Ativo).where(Ativo.nome == "Só o mínimo"))
+    assert criado.camada_arquitetura == camada.codigo
+    assert criado.torre_id is None and criado.owner_id is None
+    assert cliente.get(f"/api/ativos/{criado.id}").json()["pendencias"]
+
+
 def test_ca382_linha_nova_sem_o_minimo_e_recusada_com_o_que_falta(cliente, csrf, area):
     conteudo = _editar(_baixar(cliente), novas=[{"nome": "Só o nome"}])
     sim = _subir(cliente, csrf, conteudo).json()
     item = next(i for i in sim["itens"] if i["nome"] == "Só o nome")
     assert item["acao"] == "recusada"
-    assert "O que faz" in item["motivo"] and "Torre" in item["motivo"] and "Owner" in item["motivo"]
+    assert "Camada" in item["motivo"] and "O que faz" in item["motivo"]
 
+
+def test_ca382_camada_fora_da_lista_recusa_so_a_linha_nova(cliente, csrf, area):
+    nova = {
+        "nome": "Camada errada",
+        "camada": "Camada que não existe",
+        "descricao": "Faz algo útil",
+    }
+    sim = _subir(cliente, csrf, _editar(_baixar(cliente), novas=[nova])).json()
+    item = next(i for i in sim["itens"] if i["nome"] == "Camada errada")
+    assert item["acao"] == "recusada" and "Camada" in item["motivo"]
 
 # -- CA-383: a linha recusada sozinha, com o motivo -------------------------------------------
 
@@ -321,13 +352,55 @@ def test_ca383_versao_velha_e_valor_invalido_recusam_so_a_propria_linha(
     assert "Altíssima" in texto
 
 
+def _subir_a_versao_do_ativo(sessao, codigo, versao):
+    sessao.execute(Ativo.__table__.update().where(Ativo.codigo == codigo).values(versao=versao))
+    sessao.expire_all()
+
+
+def test_ca383_a_aplicacao_nao_grava_a_linha_que_a_simulacao_recusou(cliente, csrf, area, sessao):
+    """A linha diz versão 4 e o ativo está na 3: recusada. Se ele chega à 4, segue recusada."""
+    a = _ativo(cliente, csrf, area)
+    futura = str(a["versao"] + 1)
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: {"versao": futura, "criticidade": "Alta"}})
+    sim = _subir(cliente, csrf, conteudo).json()
+    assert next(i for i in sim["itens"] if i["codigo"] == a["codigo"])["acao"] == "recusada"
+    _subir_a_versao_do_ativo(sessao, a["codigo"], a["versao"] + 1)
+
+    ap = _aplicar(cliente, csrf, sim["id"], conteudo)
+    assert ap.status_code == 200
+    item = next(i for i in ap.json()["itens"] if i["codigo"] == a["codigo"])
+    assert item["acao"] == "recusada" and "alterado no portal" in item["motivo"].lower()
+    assert sessao.scalar(select(Ativo.criticidade).where(Ativo.codigo == a["codigo"])) != "Alta"
+
+
+def test_ca383_ativo_que_mudou_depois_da_simulacao_e_recusado_sem_gravar(
+    cliente, csrf, area, sessao
+):
+    a = _ativo(cliente, csrf, area)
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: {"cmdb_codigo": "CI-NOVO"}})
+    sim = _subir(cliente, csrf, conteudo).json()
+    assert next(i for i in sim["itens"] if i["codigo"] == a["codigo"])["acao"] == "atualiza"
+    _subir_a_versao_do_ativo(sessao, a["codigo"], a["versao"] + 1)
+
+    ap = _aplicar(cliente, csrf, sim["id"], conteudo).json()
+    item = next(i for i in ap["itens"] if i["codigo"] == a["codigo"])
+    assert item["acao"] == "recusada" and "Simule de novo" in item["motivo"]
+    assert sessao.scalar(select(Ativo.cmdb_codigo).where(Ativo.codigo == a["codigo"])) != "CI-NOVO"
+
+
 def test_ca383_torre_inexistente_nome_repetido_e_owner_fora_da_lista(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
     outro = _ativo(cliente, csrf, area)
     from app.banco.tabelas_organizacao import Pessoa
 
     owner = sessao.get(Pessoa, cliente.get(f"/api/ativos/{a['id']}").json()["paisagem"]["owner_id"])
-    base = {"descricao": "Faz uma coisa", "torre": "Torre que não existe", "owner": owner.email}
+    camada = sessao.scalar(select(CamadaArquitetura.rotulo).limit(1))
+    base = {
+        "camada": camada,
+        "descricao": "Faz uma coisa",
+        "torre": "Torre que não existe",
+        "owner": owner.email,
+    }
     conteudo = _editar(
         _baixar(cliente),
         {outro["codigo"]: {"owner": "ninguem@fora-da-lista.invalid"}},
@@ -435,6 +508,79 @@ def test_mais_de_2000_linhas_e_422(cliente, csrf):
     assert r.status_code == 422 and "2000" in r.json()["detalhe"]
 
 
-def test_arquivo_vazio_e_acima_de_10_mb_sao_422(cliente, csrf):
+def test_arquivo_vazio_e_recusado(cliente, csrf):
     assert _subir(cliente, csrf, b"").status_code == 422
-    assert _subir(cliente, csrf, b"PK\x03\x04" + b"0" * (10 * 1024 * 1024 + 10)).status_code == 422
+
+
+def test_xlsx_valido_acima_de_10_mb_e_recusado_pelo_tamanho(cliente, csrf):
+    grande = io.BytesIO(_baixar(cliente))
+    with zipfile.ZipFile(grande, "a") as zip_:
+        zip_.writestr("docProps/lixo.bin", b"0" * (10 * 1024 * 1024 + 10), zipfile.ZIP_STORED)
+    r = _subir(cliente, csrf, grande.getvalue())
+    assert r.status_code == 422 and "passa de 10 MB" in r.json()["detalhe"]
+
+
+def test_planilha_esparsa_com_dimensao_enorme_e_recusada_sem_gastar_memoria(cliente, csrf):
+    pasta = Workbook()
+    aba = pasta.active
+    aba.title = "Ativos"
+    aba.append([c.rotulo for c in p.COLUNAS])
+    aba.cell(row=1_000_000, column=3, value="no fim do mundo")
+    saida = io.BytesIO()
+    pasta.save(saida)
+    inicio = time.monotonic()
+    r = _subir(cliente, csrf, saida.getvalue())
+    assert r.status_code == 422 and "2000" in r.json()["detalhe"]
+    assert time.monotonic() - inicio < 10
+
+
+def test_planilha_esparsa_com_colunas_a_perder_de_vista_le_so_as_colunas_do_limite(cliente, csrf):
+    pasta = Workbook()
+    aba = pasta.active
+    aba.title = "Ativos"
+    aba.append([c.rotulo for c in p.COLUNAS])
+    aba.cell(row=2, column=16_000, value="muito longe")
+    saida = io.BytesIO()
+    pasta.save(saida)
+    r = _subir(cliente, csrf, saida.getvalue())
+    assert r.status_code == 201 and r.json()["linhas"] == 0
+
+
+def _com_a_aba_trocada(base: bytes, xml_da_aba: str) -> bytes:
+    """O download, com o XML da aba Ativos trocado pelo que o teste manda."""
+    origem = zipfile.ZipFile(io.BytesIO(base))
+    saida = io.BytesIO()
+    with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as novo:
+        for parte in origem.infolist():
+            dado = origem.read(parte.filename)
+            if parte.filename == "xl/worksheets/sheet1.xml":
+                dado = xml_da_aba.encode()
+            novo.writestr(parte.filename, dado)
+    return saida.getvalue()
+
+
+def _aba_com_doctype(entidades: str, texto: str) -> str:
+    return (
+        f'<?xml version="1.0"?><!DOCTYPE x [{entidades}]>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        f'<row r="1"><c r="A1" t="inlineStr"><is><t>{texto}</t></is></c></row>'
+        "</sheetData></worksheet>"
+    )
+
+
+#: Cada entidade vale dez da anterior: nove níveis dão um bilhão de "lol".
+BILHAO_DE_RISADAS = _aba_com_doctype(
+    '<!ENTITY l0 "lol">'
+    + "".join(f'<!ENTITY l{n} "{f"&l{n - 1};" * 10}">' for n in range(1, 10)),
+    "&l9;",
+)
+ENTIDADE_EXTERNA = _aba_com_doctype('<!ENTITY xxe SYSTEM "file:///etc/passwd">', "&xxe;")
+
+
+@pytest.mark.parametrize("xml", [BILHAO_DE_RISADAS, ENTIDADE_EXTERNA], ids=["risadas", "xxe"])
+def test_entidades_do_xml_nao_expandem_nem_leem_arquivo_e_a_recusa_e_limpa(cliente, csrf, xml):
+    inicio = time.monotonic()
+    r = _subir(cliente, csrf, _com_a_aba_trocada(_baixar(cliente), xml))
+    assert r.status_code == 422
+    assert "root:" not in r.text
+    assert time.monotonic() - inicio < 10

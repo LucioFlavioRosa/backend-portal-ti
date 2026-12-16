@@ -129,8 +129,8 @@ CLASSIFICACAO_A_CONFIRMAR: dict[str, Any] = {
     "triagem": ["nao_sei", "nao_sei", "nao_sei", "nao_sei"],
     "produto": {},
 }
-#: O que a linha nova precisa trazer; o resto vira pendência da ficha.
-OBRIGATORIAS_NA_LINHA_NOVA = ("nome", "descricao", "torre", "owner")
+#: O que a linha nova precisa trazer; o resto (torre, Owner e os demais) vira pendência da ficha.
+OBRIGATORIAS_NA_LINHA_NOVA = ("nome", "camada", "descricao")
 
 
 # -- ler o arquivo ----------------------------------------------------------------------------
@@ -247,32 +247,49 @@ class AtivoNaPlanilha:
     """O ativo que está no portal, com os rótulos que a planilha mostra (linha, exportar).
 
     É dele que sai a linha do download e é contra ele que se compara a linha que sobe.
-    `marcas` são os códigos do "Não sei" gravados no ativo.
+    `textos` e `pessoas` guardam as colunas de texto e de pessoa pela chave; `marcas` são os
+    códigos do "Não sei" gravados no ativo.
     """
 
     codigo: str
     versao: int
     nome: str
-    descricao: str = ""
-    situacao: str = ""
-    criticidade: str = ""
-    tolerancia: str = ""
-    camada: str = ""
-    cmdb_codigo: str = ""
-    acesso: str = ""
-    torre: str = ""
-    n2: str = ""
-    lider: str = ""
-    bp: str = ""
+    textos: Mapping[str, str] = field(default_factory=dict)
+    pessoas: Mapping[str, PessoaDaPlanilha | None] = field(default_factory=dict)
     bp_nao_se_aplica: bool = False
-    owner: PessoaDaPlanilha | None = None
-    tecnico: PessoaDaPlanilha | None = None
-    negocio: PessoaDaPlanilha | None = None
     negocio_nao_se_aplica: bool = False
     marcas: frozenset[str] = field(default_factory=frozenset)
 
+    @classmethod
+    def de(
+        cls,
+        *,
+        codigo: str,
+        versao: int,
+        nome: str,
+        bp_nao_se_aplica: bool = False,
+        negocio_nao_se_aplica: bool = False,
+        marcas: frozenset[str] = frozenset(),
+        **colunas: str | PessoaDaPlanilha | None,
+    ) -> AtivoNaPlanilha:
+        """Monta o ativo a partir de uma chave por coluna (texto ou pessoa), sem repetir a lista.
+
+        Args:
+            colunas: as chaves de `COLUNAS`; a que falta fica vazia.
+        Raises:
+            TypeError: chave que não é de nenhuma coluna.
+        """
+        desconhecidas = set(colunas) - POR_CHAVE.keys()
+        if desconhecidas:
+            raise TypeError(f"Coluna que não existe: {sorted(desconhecidas)}")
+        pessoas = {c.chave: colunas.get(c.chave) for c in COLUNAS if c.pessoa}
+        textos = {k: v or "" for k, v in colunas.items() if k not in pessoas}
+        return cls(
+            codigo, versao, nome, textos, pessoas, bp_nao_se_aplica, negocio_nao_se_aplica, marcas
+        )
+
     def _pessoa(self, chave: str) -> PessoaDaPlanilha | None:
-        return getattr(self, chave)
+        return self.pessoas.get(chave)
 
     def celula(self, chave: str) -> str:
         """O que a célula da coluna tem no download (marca "Não sei", "Não se aplica" ou valor)."""
@@ -286,7 +303,7 @@ class AtivoNaPlanilha:
         if coluna.pessoa:
             pessoa = self._pessoa(chave)
             return pessoa.rotulo if pessoa else ""
-        return str(getattr(self, chave) or "")
+        return str(getattr(self, chave, None) or self.textos.get(chave, ""))
 
     def celulas(self) -> dict[str, str]:
         """A linha do download: uma célula por coluna."""
@@ -343,7 +360,7 @@ def conferir_so_leitura(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> N
     if nome and not _mesmo_texto(nome, atual.nome):
         raise RegraViolada(NOME_NAO_MUDA, campo="nome")
     camada = celulas.get("camada", "")
-    if camada and not _mesma_opcao(camada, atual.camada):
+    if camada and not _mesma_opcao(camada, atual.textos.get("camada", "")):
         raise RegraViolada(CAMADA_NAO_MUDA, campo="camada")
 
 
@@ -437,6 +454,8 @@ class ListasDaPlanilha:
     owners: Sequence[PessoaDaLista]
     #: E-mail em minúsculas → id da pessoa cadastrada.
     pessoas_por_email: Mapping[str, str]
+    #: As camadas de arquitetura: só a linha nova as escolhe.
+    camadas: Opcoes = field(default_factory=lambda: Opcoes("Camada"))
 
 
 @dataclass(frozen=True)
@@ -587,13 +606,13 @@ def _canal(texto: str) -> str:
 
 
 def faltas_da_linha_nova(celulas: Mapping[str, str]) -> list[str]:
-    """Lista o que a linha nova precisa e não trouxe (nome, o que faz, torre, Owner).
+    """Lista o que a linha nova precisa e não trouxe (nome, camada, o que faz).
 
-    O resto do registro vira pendência da ficha. A descrição entra porque o banco não aceita
-    ativo sem ela, e "Não sei" não vale como resposta nem para torre nem para o resto.
+    O resto do registro, torre e Owner inclusive, vira pendência da ficha. A descrição entra
+    porque o banco não aceita ativo sem ela, e "Não sei" não vale como resposta.
     """
     return [
-        POR_CHAVE[c].rotulo
+        POR_CHAVE[c].rotulo.removesuffix(" (não editar)")
         for c in OBRIGATORIAS_NA_LINHA_NOVA
         if not celulas.get(c) or _mesma_opcao(celulas[c], NAO_SEI)
     ]
@@ -603,7 +622,7 @@ def conferir_linha_nova(celulas: Mapping[str, str]) -> None:
     """Recusa a linha sem Código a que falta o mínimo para criar o ativo.
 
     Raises:
-        RegraViolada: falta nome, descrição, torre ou Owner, ou a descrição é curta demais.
+        RegraViolada: falta nome, camada ou descrição, ou a descrição é curta demais.
     """
     if celulas.get("versao"):
         raise RegraViolada(SO_COM_CODIGO, campo="versao")
@@ -611,13 +630,22 @@ def conferir_linha_nova(celulas: Mapping[str, str]) -> None:
     if faltas:
         raise RegraViolada(
             "Linha nova sem " + ", ".join(faltas) + ". Para criar um ativo, preencha Nome, "
-            "O que faz, Torre e Owner; o resto fica como pendência na ficha.",
+            "Camada e O que faz; o resto fica como pendência na ficha.",
             campo="nome",
         )
     if len(celulas["descricao"].strip()) < DESCRICAO_MINIMA:
         raise RegraViolada(
             f"O que faz: descreva com ao menos {DESCRICAO_MINIMA} caracteres.", campo="descricao"
         )
+
+
+def camada_da_linha(celulas: Mapping[str, str], listas: ListasDaPlanilha) -> str:
+    """Dá o código da camada de arquitetura que a linha nova escolheu (camada, arquitetura).
+
+    Raises:
+        RegraViolada: a camada não está na lista.
+    """
+    return listas.camadas.achar(celulas["camada"])
 
 
 def corpo_do_ativo_novo(nome: str, gravacao: Gravacao) -> dict[str, Any]:
