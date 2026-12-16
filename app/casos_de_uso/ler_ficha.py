@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
@@ -74,7 +75,14 @@ from app.dominio.perguntas import (
     quem_responde,
     resolver,
 )
-from app.dominio.politica import AlvoDaEdicao, pode_editar_ficha
+from app.dominio.politica import (
+    OWNER_SEM_EMAIL,
+    AlvoDaEdicao,
+    e_owner_do_ativo,
+    exigir_edicao_da_ficha,
+    owner_sem_quem_edite,
+    pode_editar_ficha,
+)
 from app.dominio.relogio import RelogioDoSistema
 from app.dominio.torre_dos_bps import TorreDosBps
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
@@ -314,13 +322,65 @@ def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
     return sessao.get(Pessoa, id) if id else None
 
 
+def _aviso_do_owner_sem_email(owner: Pessoa | None) -> list[Pendencia]:
+    """A pendência da ficha quando o Owner não tem e-mail nem conta e só o superusuário edita.
+
+    Args:
+        owner: a pessoa do campo Owner; nula sem Owner (a falta do campo é outra pendência).
+    Returns:
+        Uma pendência `aviso` do campo `owner`, ou nada.
+    """
+    sem_quem_edite = owner is not None and owner_sem_quem_edite(
+        tem_owner=True, email=owner.email, usuario_id=owner.usuario_id
+    )
+    if not sem_quem_edite:
+        return []
+    return [Pendencia(tipo="aviso", chave="owner_sem_email", texto=OWNER_SEM_EMAIL, campo="owner")]
+
+
+def alvo_do_autor(sessao: Session, a: Ativo, autor: UsuarioAtual) -> AlvoDaEdicao:
+    """Monta o alvo da permissão para quem pede e liga o Owner à conta no primeiro casamento.
+
+    A pessoa do Owner sem conta ligada e com o e-mail de login de `autor` passa a ficar ligada
+    a ele (`pessoa.usuario_id`): depois disso só essa conta é o Owner, e trocar o e-mail da
+    conta não leva o direito. Conta já ligada a outra pessoa não casa pelo e-mail.
+
+    Args:
+        autor: a conta que pede; só ela pode ser ligada.
+    """
+    owner = _pessoa(sessao, a.owner_id)
+    alvo = alvo_da_edicao(sessao, a)
+    if owner is None or owner.usuario_id is not None or not e_owner_do_ativo(autor, alvo):
+        return alvo
+    if sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == autor.id)) is not None:
+        return replace(alvo, email_owner=None)
+    owner.usuario_id = autor.id
+    sessao.flush()
+    return replace(alvo, usuario_owner=autor.id)
+
+
+def travar_para_editar(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ativo:
+    """Trava o ativo e confere que o autor pode editá-lo (permissão, bloqueio, edição da ficha).
+
+    A trava vem antes da permissão: a troca do Owner não passa entre conferir e gravar.
+
+    Raises:
+        NaoEncontrado: o ativo não existe.
+        NaoAutorizado: o autor não é superusuário nem o Owner do ativo.
+    """
+    a = buscar_ativo(sessao, id, trava=True)
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
+    return a
+
+
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
-    """Monta o ativo para a permissão (alvo, conta do Owner, edição, selo)."""
+    """Monta o ativo para a permissão (alvo, conta e e-mail do Owner, edição, selo)."""
     owner = _pessoa(sessao, a.owner_id)
     return AlvoDaEdicao(
         torre_id=a.torre_id,
         descontinuado=a.situacao == SITUACAO_FINAL,
         usuario_owner=owner.usuario_id if owner else None,
+        email_owner=owner.email if owner else None,
     )
 
 
@@ -384,9 +444,7 @@ def contexto_lido(sessao: Session, a: Ativo) -> ContextoDoAtivo:
     return contexto_do_ativo(a, _hospedagens_de(sessao, a), pai.nome if pai else None)
 
 
-def _fonte(
-    a: Ativo, triagem: Triagem | None, hospedagens: tuple[str, ...]
-) -> FonteDosDerivados:
+def _fonte(a: Ativo, triagem: Triagem | None, hospedagens: tuple[str, ...]) -> FonteDosDerivados:
     return FonteDosDerivados(
         triagem=tuple(triagem.respostas) if triagem else (),
         origens=tuple(triagem.origens) if triagem else (),
@@ -478,7 +536,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
-    alvo = alvo_da_edicao(sessao, a)
+    alvo = alvo_do_autor(sessao, a, usuario)
     edita = pode_editar_ficha(usuario, alvo)
     do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
@@ -740,6 +798,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
         pendentes=len(pendencias),
     )
+    # O aviso do Owner não conta nas pendências do selo: avisa que só o superusuário edita.
+    pendencias += _aviso_do_owner_sem_email(_pessoa(sessao, a.owner_id))
 
     return Ficha(
         id=a.id,
@@ -829,11 +889,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
-        identificadores=(
-            consultar_identificadores.do_ativo(sessao, a.id)
-            if edita
-            else None
-        ),
+        identificadores=(consultar_identificadores.do_ativo(sessao, a.id) if edita else None),
         a_confirmar=consultar_varredura.a_confirmar(
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),

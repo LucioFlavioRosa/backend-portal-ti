@@ -28,14 +28,18 @@ datas". Fechar essa falha é o principal ganho do back.
 | **Owner** (0047) | concedido pelo superusuário em Administração | registra ativos novos, como Owner deles, e edita e aprova o selo dos ativos de que é o Owner |
 | **Comum** | concedido; quem é do grupo do Entra (e não é externo) entra como Comum | só lê |
 
-- **Owner do ativo (P106).** É o usuário com o perfil Owner (bandeira
-  `edita_ficha_propria`; o superusuário também a tem) cuja pessoa está no campo Owner do
-  ativo (`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Um Owner por ativo. A
-  ligação é pela conta, nunca pelo nome: Owner sem conta não dá permissão, e um homônimo
-  não é Owner. A conta precisa estar em vigor (ativa, papel ativo, acesso não vencido:
-  `banco/contas_de_owner.pode_ser_owner`). Quem perde o perfil perde a edição; o ativo
-  mantém o `owner_id` e fica com o superusuário até ele trocar. Não há tabela de owners: o
-  perfil mais o campo bastam.
+- **Owner do ativo (P106, e a regra do técnico).** É a pessoa do campo Owner do ativo
+  (`ativo.owner_id`), escolhida entre as pessoas cadastradas ou digitada (nome, e-mail
+  opcional), como o responsável técnico. Uma fonte só por pessoa: ligada a uma conta
+  (`pessoa.usuario_id`), só essa conta edita o ativo e o e-mail não é consultado; sem conta ligada,
+  edita a conta cujo e-mail de login (`preferred_username`, ou `email`, ou `upn`
+  do token, guardado em `usuario.email`) é o e-mail dela, sem caixa nem espaço nas pontas, e nesse
+  primeiro casamento a ligação é gravada em `pessoa.usuario_id` (risco residual: P139). O
+  perfil da conta não conta: a conta Comum que entra depois com esse e-mail edita os ativos
+  dela, sem o superusuário conceder o perfil. A conta precisa estar ativa, com papel e acesso
+  não vencido. Um Owner por ativo. Nunca pelo nome: um homônimo não é Owner. Pessoa sem
+  e-mail nem conta não dá permissão a ninguém além do superusuário, e a ficha avisa (P137). O
+  e-mail é único em `pessoa`, então a conta casa com uma pessoa só. Não há tabela de owners.
 - **Vale na hora (13/12/2026).** A conta que recebe o perfil, ou que entra e é ligada à
   pessoa do mesmo e-mail, edita na hora os ativos em que essa pessoa já está em `owner_id`,
   sem "Tornar Owner destes ativos". Ao receber o perfil e ao entrar, a conta que pode ser
@@ -46,8 +50,8 @@ datas". Fechar essa falha é o principal ganho do back.
   Trocá-los fica no histórico do ativo (quem, quando, antes e depois), pela trilha da 0011.
 - **Quem registra** (bandeira `registra_ativo`). Quem tem o perfil Owner registra em nome
   próprio (13/12/2026): vira o Owner do ativo novo, e mandar outro `owner_id` é 422. O
-  superusuário escolhe o Owner na lista de Owners (`GET /api/pessoas/owners`), e pode
-  escolher a si. O técnico e o negócio não se preenchem sozinhos. Depois do registro, só o
+  superusuário escolhe o Owner entre as pessoas cadastradas ou o digita (nome, e-mail
+  opcional), e pode escolher a si. O técnico e o negócio não se preenchem sozinhos. Depois do registro, só o
   superusuário troca o Owner.
 - **Transição.** Nada muda sozinho nos ativos que já existem. Em Administração, a lista
   "Quem pode virar Owner" (`GET /api/acessos/sugestoes-de-owner`) mostra quem tem conta em
@@ -56,10 +60,11 @@ datas". Fechar essa falha é o principal ganho do back.
   já está no campo Owner passam a ser dela na hora; para os ativos em que ela é técnico ou
   negócio, ele a torna Owner dos que marcar (`PUT /api/acessos/{id}/ativos-do-owner`).
 - **Perguntas restritas:** só o superusuário (as 9 de `destino = 'restrita'`).
-- **Selo:** aprova o Owner do ativo com o perfil, dentro ou fora da TI, ou o superusuário,
+- **Selo:** aprova o Owner do ativo (pela conta ou pelo e-mail de login), dentro ou fora da TI, ou o superusuário,
   como contingência (P106, P107).
-- **Na dúvida, nega:** toda rota de escrita confere no servidor; sem perfil, conta
-  desativada ou ativo sem Owner com o perfil, só o superusuário altera.
+- **Na dúvida, nega:** toda rota de escrita confere no servidor; conta
+  desativada, acesso vencido ou ativo cujo Owner não tem e-mail nem conta, só o superusuário
+  altera.
 
 ### 2.1 Escolher para o ativo × criar ou editar o que é global
 

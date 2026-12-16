@@ -1,5 +1,6 @@
 """A regra de quem altera um ativo, sem banco: superusuário, Owner do ativo e comum (CA-279)."""
 
+from datetime import date
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from app.dominio.politica import (
     e_owner_do_ativo,
     e_superusuario,
     exigir_aprovar_selo,
+    owner_sem_quem_edite,
     pode_aprovar_selo,
     pode_editar_ficha,
 )
@@ -47,36 +49,87 @@ def test_ca279_owner_com_perfil_altera_o_ativo_de_que_e_owner():
     assert pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
 
 
-def test_ca279_owner_sem_perfil_so_le():
+def test_ca366_owner_do_ativo_sem_perfil_edita_pela_conta_ligada():
+    """O perfil não é pedido: a pessoa do campo Owner edita mesmo com o perfil Comum."""
     u = pessoa(COMUM)
-    assert not e_owner_do_ativo(u, AlvoDaEdicao(usuario_owner=u.id))
-    assert not pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
+    assert e_owner_do_ativo(u, AlvoDaEdicao(usuario_owner=u.id))
+    assert pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
 
 
 def test_ca279_owner_nao_edita_o_ativo_de_outro_owner():
     assert not pode_editar_ficha(pessoa(OWNER), AlvoDaEdicao(usuario_owner=uuid4()))
+    assert not pode_editar_ficha(pessoa(OWNER), AlvoDaEdicao(email_owner="outra@exemplo.invalid"))
 
 
-def test_ca279_quem_perde_o_perfil_perde_a_edicao():
-    """O ativo mantém o Owner; a conta, sem o perfil, deixa de editar."""
-    com_perfil = pessoa(OWNER)
-    sem_perfil = UsuarioAtual(
-        id=com_perfil.id, nome="Pessoa", email="p@exemplo.invalid", papel=COMUM
-    )
-    alvo = AlvoDaEdicao(usuario_owner=com_perfil.id)
-    assert pode_editar_ficha(com_perfil, alvo)
-    assert not pode_editar_ficha(sem_perfil, alvo)
+def test_ca385_pessoa_ligada_a_uma_conta_so_essa_conta_edita_e_o_e_mail_nao_conta():
+    """Uma fonte só: com `usuario_owner`, o e-mail igual de outra conta (ou o da própria,
+    com a pessoa ligada a outra) não dá a edição, e a ligada edita sem e-mail algum."""
+    ligada, outra = pessoa(COMUM), pessoa(COMUM)
+    for email in (None, "", "outro@exemplo.invalid", outra.email):
+        alvo = AlvoDaEdicao(usuario_owner=ligada.id, email_owner=email)
+        assert pode_editar_ficha(ligada, alvo), email
+        assert not pode_editar_ficha(outra, alvo), email
 
 
-def test_owner_sem_conta_ligada_nao_da_permissao_a_ninguem():
-    """Sem conta ligada, o alvo não tem usuário: nenhum Owner edita por ele."""
-    assert not pode_editar_ficha(pessoa(OWNER), AlvoDaEdicao())
+def test_ca366_o_e_mail_de_login_e_o_da_pessoa_do_owner_sem_caixa_nem_espaco():
+    """A conta que entra depois com o e-mail da pessoa digitada é o Owner, sem conta ligada."""
+    u = pessoa(COMUM)
+    for email in ("p@exemplo.invalid", "  P@Exemplo.INVALID ", "p@exemplo.invalid\n"):
+        assert e_owner_do_ativo(u, AlvoDaEdicao(email_owner=email)), email
+    assert pode_editar_ficha(u, AlvoDaEdicao(email_owner="P@EXEMPLO.invalid"))
+    assert pode_aprovar_selo(u, AlvoDaEdicao(email_owner="p@exemplo.invalid"))
+
+
+def test_ca367_so_o_e_mail_inteiro_vale():
+    """Parte do e-mail, outro domínio e o nome não dão a edição."""
+    u = pessoa(COMUM)
+    for email in ("p@exemplo.invalid.br", "xp@exemplo.invalid", "p@outro.invalid", "Pessoa"):
+        assert not e_owner_do_ativo(u, AlvoDaEdicao(email_owner=email)), email
+
+
+def test_ca367_owner_sem_e_mail_nem_conta_so_o_superusuario_edita():
+    """Sem e-mail ninguém casa, nem a conta de e-mail vazio; o superusuário edita."""
+    alvo = AlvoDaEdicao()
+    assert not pode_editar_ficha(pessoa(OWNER), alvo)
+    sem_email = UsuarioAtual(id=uuid4(), nome="Pessoa", email="", papel=OWNER)
+    assert not pode_editar_ficha(sem_email, AlvoDaEdicao(email_owner=""))
+    assert not pode_editar_ficha(sem_email, AlvoDaEdicao(email_owner=None))
+    assert pode_editar_ficha(pessoa(SUPERUSUARIO), alvo)
 
 
 @pytest.mark.parametrize("papel,ativa", [(None, True), (OWNER, False)])
 def test_sem_perfil_ou_conta_desativada_nao_e_owner(papel, ativa):
     u = pessoa(papel, ativa=ativa)
     assert not pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
+    assert not pode_editar_ficha(u, AlvoDaEdicao(email_owner=u.email))
+
+
+def test_ca368_acesso_vencido_nao_edita_nem_pelo_e_mail():
+    u = UsuarioAtual(
+        id=uuid4(),
+        nome="Pessoa",
+        email="p@exemplo.invalid",
+        papel=COMUM,
+        acesso_expira_em=date(2020, 1, 1),
+    )
+    assert not pode_editar_ficha(u, AlvoDaEdicao(usuario_owner=u.id))
+    assert not pode_editar_ficha(u, AlvoDaEdicao(email_owner=u.email))
+
+
+@pytest.mark.parametrize(
+    "tem_owner,email,usuario_id,esperado",
+    [
+        (True, None, None, True),
+        (True, "  ", None, True),
+        (True, "a@exemplo.invalid", None, False),
+        (True, None, uuid4(), False),
+        (False, None, None, False),
+    ],
+)
+def test_ca369_owner_sem_quem_edite_so_com_owner_sem_email_e_sem_conta(
+    tem_owner, email, usuario_id, esperado
+):
+    assert owner_sem_quem_edite(tem_owner=tem_owner, email=email, usuario_id=usuario_id) is esperado
 
 
 @pytest.mark.parametrize("papel", [COMUM, OWNER])
@@ -87,8 +140,6 @@ def test_ca279_so_o_owner_do_ativo_e_o_superusuario_aprovam_o_selo(papel):
     assert pode_aprovar_selo(dono, alvo)
     assert pode_aprovar_selo(pessoa(SUPERUSUARIO), alvo)
     assert not pode_aprovar_selo(pessoa(papel), alvo)
-    sem_perfil = UsuarioAtual(id=dono.id, nome="Pessoa", email="p@exemplo.invalid", papel=COMUM)
-    assert not pode_aprovar_selo(sem_perfil, alvo)
     with pytest.raises(NaoAutorizado, match="Só o Owner deste ativo, ou um superusuário, aprova"):
         exigir_aprovar_selo(pessoa(papel), alvo)
 

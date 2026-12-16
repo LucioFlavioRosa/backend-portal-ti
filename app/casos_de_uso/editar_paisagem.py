@@ -33,11 +33,10 @@ from app.casos_de_uso.edicao_de_ativo import (
     tirar_nao_sei_dos_respondidos,
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
-from app.casos_de_uso.listar_owners import exigir_owner_escolhido
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
-from app.dominio.dados_do_registro import conferir_nao_se_aplica, conferir_textos
+from app.dominio.dados_do_registro import FALTA_OWNER, conferir_nao_se_aplica, conferir_textos
 from app.dominio.erros import Conflito, NaoAutorizado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.inventario import SITUACOES_DA_BASE
@@ -56,12 +55,6 @@ from app.esquemas.ativos import (
 )
 from app.esquemas.organizacao import PessoaNova
 
-RESPONSAVEL_SEM_EMAIL = (
-    "Escolha uma pessoa com e-mail: busque no diretório ou entre as pessoas cadastradas. "
-    "Empresa ou equipe de suporte vai em "
-    "Quem dá suporte"
-    " ou no fornecedor."
-)
 LINK_COM_CREDENCIAIS = (
     "O link não pode trazer usuário nem senha. Informe só o endereço do catálogo de serviços."
 )
@@ -86,12 +79,14 @@ CAMPOS_DE_RESPONSABILIDADE = (
     "bp_nao_se_aplica",
     "responsavel_negocio_nao_se_aplica",
 )
-#: O responsável técnico e o de negócio também podem vir digitados (nome, e-mail opcional), por
-#: qualquer perfil que edite: o caso de uso acha ou cadastra a pessoa e grava o id (D20-rev).
-#: O Owner, o líder, o N2 e o BP não: vêm só da lista.
+#: O responsável técnico, o de negócio e o Owner também podem vir digitados (nome, e-mail
+#: opcional): o caso de uso acha ou cadastra a pessoa e grava o id (D20-rev, e o Owner igual
+#: ao técnico). Trocar o Owner continua sendo do superusuário. O líder, o N2 e o BP vêm só
+#: da lista.
 RESPONSAVEL_INFORMADO = {
     "responsavel_tecnico_id": "responsavel_tecnico_informado",
     "responsavel_negocio_id": "responsavel_negocio_informado",
+    "owner_id": "owner_informado",
 }
 #: O campo que a recusa de pessoa aponta: o nome da API sem o `_id` (C.2).
 CAMPO_DA_PESSOA = {
@@ -146,6 +141,9 @@ def reaplicar_e_montar(sessao: Session, a: Ativo, autor: UsuarioAtual) -> Ficha:
 
 
 def _troca_o_owner(a: Ativo, dados: PaisagemEdicao) -> bool:
+    """Diz se o pedido troca o Owner (owner_id diferente do gravado, ou Owner digitado)."""
+    if dados.owner_informado is not None:
+        return True
     return "owner_id" in dados.model_fields_set and dados.owner_id != a.owner_id
 
 
@@ -157,17 +155,19 @@ def exigir_quem_edita_a_paisagem(
     Raises:
         NaoAutorizado: sem a edição da ficha, ou troca do Owner por quem não é superusuário.
     """
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if _troca_o_owner(a, dados) and not e_superusuario(autor):
         raise NaoAutorizado(SO_O_SUPERUSUARIO_TROCA_O_OWNER)
 
 
-def _conferir_o_owner(sessao: Session, a: Ativo, dados: PaisagemEdicao) -> None:
-    # O Owner que não muda não se confere de novo: o ativo antigo pode ter um fora da lista.
-    troca = _troca_o_owner(a, dados)
-    exigir_owner_escolhido(
-        sessao, dados.owner_id if troca else None, dados.owner_informado, nulo_vale=not troca
-    )
+def _conferir_o_owner(a: Ativo, dados: PaisagemEdicao) -> None:
+    """Recusa tirar o Owner: a troca precisa de uma pessoa, escolhida ou digitada.
+
+    Raises:
+        RegraViolada: o pedido esvazia o Owner do ativo.
+    """
+    if _troca_o_owner(a, dados) and dados.owner_id is None and dados.owner_informado is None:
+        raise RegraViolada(FALTA_OWNER, campo="owner")
 
 
 def editar_paisagem[T](
@@ -195,8 +195,8 @@ def editar_paisagem[T](
         Conflito: versão desatualizada.
         NaoAutorizado: sem permissão de editar a ficha, troca do Owner por quem não é
             superusuário.
-        RegraViolada: campo desconhecido, valor fora do dicionário, Owner fora da lista ou
-            informado por nome.
+        RegraViolada: campo desconhecido, valor fora do dicionário, pessoa que não existe,
+            Owner esvaziado, ou pessoa pela lista e por nome juntas.
     """
     a = buscar_ativo(sessao, id, trava=True)
     conferir_quem_edita(sessao, a, dados, autor)
@@ -206,9 +206,9 @@ def editar_paisagem[T](
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     conferir_versao(a, dados.versao)
-    _conferir_o_owner(sessao, a, dados)
+    _conferir_o_owner(a, dados)
 
-    fora = {"versao", "owner_informado", *RESPONSAVEL_INFORMADO.values()}
+    fora = {"versao", *RESPONSAVEL_INFORMADO.values()}
     enviados = dados.model_fields_set - fora
     # Responsável por nome: vira o id de quem já está no cadastro, ou fica para cadastrar.
     informados = {c for c, i in RESPONSAVEL_INFORMADO.items() if getattr(dados, i) is not None}
@@ -271,29 +271,19 @@ def editar_paisagem[T](
     return depois(sessao, a, autor)
 
 
-def conferir_pessoa_escolhida(
-    sessao: Session,
-    pessoa_id: UUID,
-    campo: str,
-    *,
-    atual: UUID | None = None,
-    exige_email: bool = True,
-) -> None:
-    """Confere a pessoa escolhida da lista: cadastrada e, quando o campo pede, com e-mail.
+def conferir_pessoa_escolhida(sessao: Session, pessoa_id: UUID | None, campo: str) -> None:
+    """Confere a pessoa escolhida da lista (responsável, Owner): ela está cadastrada.
+
+    A pessoa sem e-mail vale: a digitada só pelo nome entra no cadastro assim.
 
     Args:
+        pessoa_id: a pessoa escolhida; nula não há o que conferir.
         campo: o campo da API, para a recusa apontar.
-        atual: quem já está no campo; reenviado igual, passa mesmo sem e-mail.
-        exige_email: o Owner precisa de e-mail; o responsável técnico e o de negócio não
-            (a pessoa digitada só pelo nome entra no cadastro sem e-mail).
     Raises:
-        RegraViolada: pessoa que não existe, ou sem e-mail onde ele é exigido.
+        RegraViolada: pessoa que não existe.
     """
-    escolhida = sessao.get(Pessoa, pessoa_id)
-    if escolhida is None:
+    if pessoa_id is not None and sessao.get(Pessoa, pessoa_id) is None:
         raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
-    if exige_email and not escolhida.email and pessoa_id != atual:
-        raise RegraViolada(RESPONSAVEL_SEM_EMAIL, campo=campo)
 
 
 def conferir_bp(sessao: Session, bp_n2_id: str) -> None:
@@ -375,20 +365,12 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         pessoa_id = getattr(dados, campo)
         if pessoa_id is None or campo not in enviados:
             continue
-        conferir_pessoa_escolhida(
-            sessao,
-            pessoa_id,
-            CAMPO_DA_PESSOA[campo],
-            atual=getattr(a, campo),
-            exige_email=campo == "owner_id",
-        )
+        conferir_pessoa_escolhida(sessao, pessoa_id, CAMPO_DA_PESSOA[campo])
     if dados.n2_id is not None:
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         if n2 is None or n2.torre_id != torre:
-            raise RegraViolada(
-                ler_torre_dos_bps(sessao).frase_do_item(torre), campo="n2"
-            )
+            raise RegraViolada(ler_torre_dos_bps(sessao).frase_do_item(torre), campo="n2")
 
 
 def _aplicar_responsabilidade(
@@ -561,7 +543,7 @@ def desativar(
 ) -> Ficha:
     """Nada se apaga: a situação muda e o histórico fica, com o motivo e o substituto."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if a.situacao == "desativado":
         raise Conflito("Este ativo já está descontinuado.")
     conferir_versao(a, versao)

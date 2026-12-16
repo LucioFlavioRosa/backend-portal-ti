@@ -273,6 +273,13 @@ class FaltasDoRegistro(BaseModel):
     faltas: list[FaltaSaida] = Field(
         description="Todas as faltas, na ordem do modal; vazia quando o envio passa."
     )
+    avisos: list[FaltaSaida] = Field(
+        default_factory=list,
+        description=(
+            "Pendências que não travam o envio. Hoje, `owner`: o Owner sem e-mail nem conta "
+            "ligada, que só o superusuário edita."
+        ),
+    )
 
 
 class DivergenciasDoRegistroEntrada(BaseModel):

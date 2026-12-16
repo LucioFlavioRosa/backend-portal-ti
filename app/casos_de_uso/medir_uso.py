@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, UsoDoAtivo
 from app.casos_de_uso.consultar_uso import medicao_de
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.dominio.erros import Conflito
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import exigir_edicao_da_ficha
@@ -61,9 +61,9 @@ def gravar(
     relogio: Relogio = _SISTEMA,
 ) -> Ficha:
     """Pela ficha: grava `declarada`, com a data informada ou a de hoje."""
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, buscar_ativo(sessao, id)))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, buscar_ativo(sessao, id), autor))
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     atual = sessao.get(UsoDoAtivo, a.id)
     if (atual.versao if atual else 0) != dados.versao:
         raise Conflito(USO_DESATUALIZADO)

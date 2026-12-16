@@ -108,7 +108,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. A torre marcada como dos BPs fica por último e não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. A torre dos BPs se remove como as outras, só vazia. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
-| GET | `/api/pessoas/owners` | owner | **OWN-1 (P106):** a lista de Owners do registro e da troca do Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas, com o acesso em vigor e perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome; `email` é o da conta. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
+| GET | `/api/pessoas/owners` | owner | **OWN-1 (P106), hoje só atalho:** o Owner vale com qualquer pessoa cadastrada ou digitada (use `GET /api/pessoas`, como no técnico); esta lista só sugere quem tem o perfil Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas, com o acesso em vigor e perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome; `email` é o da conta. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
 | GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia Cada sugestão traz `parece_varias_pessoas` (FN-2, C.3): o nome parece de mais de uma pessoa, e a tela avisa sem bloquear |
 
 ## Registro (o assistente de 6 passos)
@@ -277,13 +277,19 @@ perfil Owner a um superusuário.".
   conta (a ligada, a do mesmo e-mail ou uma nova). Outro `owner_id`: 422 "Quem tem o perfil
   Owner registra o ativo em seu próprio nome. Para outro Owner, peça a troca a um
   superusuário.". A ficha devolvida traz `permissoes.editar_ficha: true`.
-- **Superusuário:** `owner_id` é obrigatório (ausente: 422 "Escolha o owner do ativo.") e
-  precisa ser uma pessoa de `GET /api/pessoas/owners`, ele mesmo inclusive (senão 422 "Escolha
-  o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um
-  superusuário.").
-- `owner_informado`, mandado, é 422 "O Owner não se informa por nome e e-mail: escolha-o na
-  lista de usuários com perfil Owner. Quem ainda não está nela pede o perfil a um
-  superusuário.". O técnico e o negócio só são gravados se vierem no corpo.
+- **Superusuário:** o Owner é obrigatório (sem `owner_id` nem `owner_informado`: 422 "Escolha o
+  Owner do ativo."). Como o responsável técnico, vem por `owner_id` (qualquer pessoa
+  cadastrada; que não existe: 422 no campo `owner`) **ou** por `owner_informado: {nome,
+  email?}` (os dois juntos: 422). A pessoa digitada é achada pelo e-mail (sem caixa) ou, sem
+  e-mail, pelo nome sem acento entre as pessoas sem e-mail, ou cadastrada; é a mesma busca do
+  técnico (`achar_ou_cadastrar_pessoa.achar`), e a pré-checagem não grava nada.
+- O perfil Owner que manda `owner_informado` leva o mesmo 422 do outro `owner_id`.
+- `POST /api/registro/faltas` e `POST /api/ativos/{id}/registro/faltas` devolvem também
+  `avisos: [{campo, detalhe}]`: com o Owner sem e-mail nem conta ligada (digitado só pelo nome,
+  ou escolhido assim), `{campo: "owner", detalhe: "Owner sem e-mail: ninguém além do
+  superusuário edita"}`. Aviso não bloqueia o envio nem o salvar (P137). A ficha traz o mesmo
+  texto em `pendencias` (`tipo: "aviso"`, `chave: "owner_sem_email"`, `campo: "owner"`), fora
+  da contagem do selo. O técnico e o negócio só são gravados se vierem no corpo.
 
 ## Ativos e ficha
 
@@ -305,18 +311,22 @@ perfil Owner a um superusuário.".
 | POST | `/api/ativos/{id}/documentacao/arquivo` | edição | **DOC-1:** `multipart` com `arquivo` e `versao_atual`. Guarda o arquivo no Blob como evidência da i10 (tipos, tamanho e conferência dos bytes da evidência: 422; corpo acima do teto do upload: 413) e cria a versão seguinte como `arquivo`. Depois do envio, o ativo é travado e a permissão (403), a i10 e o número (409) são conferidos de novo, antes de gravar a evidência; qualquer recusa depois do envio apaga o arquivo do Blob. Devolve 201 com `{atual, anteriores}`. Grava só o evento `documentacao`, sem o "Evidência anexada". O download é o da evidência |
 
 **edição** é superusuário ou o Owner daquele ativo (`politica.pode_editar_ficha`): a conta
-com o perfil Owner ligada à pessoa de `owner_id`. Owner sem conta não dá permissão a
-ninguém, os responsáveis técnico e de negócio não dão edição, e a ligação é pela conta,
-nunca pelo nome: um homônimo não é Owner. A recusa é 403 "Só o Owner deste ativo, ou um
+ligada à pessoa de `owner_id` (`pessoa.usuario_id`; ligada, só ela e o e-mail não é consultado) ou, se a pessoa
+não tem conta ligada, cujo e-mail de login (a alegação
+`preferred_username`, ou `email`, ou `upn` do token, guardada em `usuario.email`) é o e-mail
+dessa pessoa (e a ligação é gravada nesse primeiro casamento), sem caixa nem espaço nas pontas, com a conta ativa e o acesso em vigor. O perfil
+não conta: a conta Comum que entra depois com o e-mail da pessoa já edita. Pessoa sem e-mail
+nem conta não dá permissão a ninguém além do superusuário, os responsáveis técnico e de negócio
+não dão edição, e a ligação nunca é pelo nome: um homônimo não é Owner. O e-mail é único no
+cadastro de pessoas, então a conta casa com uma pessoa só. A recusa é 403 "Só o Owner deste ativo, ou um
 superusuário, altera esta ficha. Peça a um deles.".
 
 **OWN-1 no `PATCH .../paisagem`:** mandar um `owner_id` diferente do gravado exige o
 superusuário (outro: 403 "Só um superusuário troca o Owner do ativo. Peça a um
-superusuário."); o mesmo `owner_id` reenviado não é troca. O Owner novo precisa estar na lista
-de Owners (fora dela, ou nulo: 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem
-não está nela pede o perfil Owner a um superusuário.").
-`owner_informado` é 422 com a frase do registro. Técnico e negócio continuam editáveis por quem
-edita a ficha.
+superusuário."); o mesmo `owner_id` reenviado não é troca. O Owner novo é uma pessoa cadastrada
+(`owner_id`) ou digitada (`owner_informado: {nome, email?}`, como o técnico, e sempre troca:
+só o superusuário). Pessoa que não existe: 422 no campo `owner`; esvaziar o Owner (nulo): 422
+"Escolha o Owner do ativo.". Técnico e negócio continuam editáveis por quem edita a ficha.
 
 ## Classificação, fila e reclassificação
 
