@@ -18,6 +18,7 @@ from app.api import (
     inventario_ia,
     leituras,
     limite_por_pessoa,
+    mapa_de_funcoes,
     organizacao,
     planilha_de_ativos,
     qualidade,
@@ -105,6 +106,7 @@ def criar_app() -> FastAPI:
     app.include_router(acesso.rotas)
     app.include_router(vocabulario.rotas)
     app.include_router(organizacao.rotas)
+    app.include_router(mapa_de_funcoes.rotas)
     # Antes de `ativos`: `/api/ativos/planilha` não pode cair em `/api/ativos/{id}`.
     app.include_router(planilha_de_ativos.rotas)
     app.include_router(ativos.rotas)
