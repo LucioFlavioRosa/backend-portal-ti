@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
+from app.dominio.torre_dos_bps import TorreDosBps
+
 SITUACOES_DA_BASE = frozenset({"em-uso", "implementacao", "substituicao"})
 TODAS_AS_TORRES = "todas"
 BASE_PADRAO = "ativos"
@@ -203,6 +205,17 @@ class EstruturaDaBase:
     def nomes_das_torres_nas_telas(self) -> dict[str, str]:
         """Diz as torres que aparecem nas telas, do id para o nome (ativa, dos BPs, visível)."""
         return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t.ativa, t.dos_bps)}
+
+    def torre_dos_bps(self) -> TorreDosBps:
+        """Diz a torre marcada como dos BPs e os N2 dela, como a fotografia os leu (BP, marca).
+
+        Returns:
+            A marca da fotografia; sem torre marcada, nenhuma torre e nenhum item.
+        """
+        marcada = next((t.id for t in self.torres if t.dos_bps), None)
+        return TorreDosBps(
+            torre_id=marcada, itens=frozenset(n.id for n in self.n2s if n.torre_id == marcada)
+        )
 
 
 class BaseDoInventario(list):

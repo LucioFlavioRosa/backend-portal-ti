@@ -19,6 +19,7 @@ from app.banco.tabelas_organizacao import N2, Torre
 from app.casos_de_uso import base_do_inventario, cache_de_leituras, ler_telas
 from app.casos_de_uso.cache_de_leituras import CacheDeLeituras
 from app.casos_de_uso.manter_organizacao import editar_torre
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
 from app.dominio.inventario import Recorte, torre_aparece_nas_telas
 from app.esquemas.organizacao import TorreEdicao
@@ -501,16 +502,15 @@ def test_ca407_impressao_da_estrutura_muda_com_commits_fora_de_ordem():
         engine.dispose()
 
 
-def _vezes_na_arvore(base, ativo_id) -> dict[str, int]:
-    """Conta em que nó de torre da árvore o ativo aparece, e quantas vezes."""
+def _nos_com_o_ativo(base, ativo_id) -> list[str | None]:
+    """Lista o id do nó de torre a cada vez que o ativo aparece na árvore (None é Sem torre)."""
     arvore = ler_telas._arvore(base.estrutura, list(base), Recorte())
-    vezes = {
-        t.torre: sum(
-            str(i.id) == ativo_id for i in [*t.sem_n2, *(i for x in t.n2 for i in x.ativos)]
-        )
+    return [
+        t.id
         for t in arvore.torres
-    }
-    return {torre: n for torre, n in vezes.items() if n}
+        for i in [*t.sem_n2, *(i for x in t.n2 for i in x.ativos)]
+        if str(i.id) == ativo_id
+    ]
 
 
 def test_ca407_desativar_durante_a_carga_nao_mistura_estrutura_e_ativos(monkeypatch):
@@ -566,13 +566,13 @@ def test_ca407_desativar_durante_a_carga_nao_mistura_estrutura_e_ativos(monkeypa
         [a] = [x for x in base if x.id == ativo_id]
         assert (a.n2_id, a.torre_id) == (antigo, torre)
         assert a.n2_id in {n.id for n in base.estrutura.n2s}
-        assert _vezes_na_arvore(base, str(ativo_id)) == {f"Torre {s}": 1}
+        assert _nos_com_o_ativo(base, str(ativo_id)) == [torre]
 
         with Session(engine) as leitura:
             depois = base_do_inventario.carregar_consistente(leitura)
         [a] = [x for x in depois if x.id == ativo_id]
         assert (a.n2_id, a.torre_id) == (novo, None)
-        assert _vezes_na_arvore(depois, str(ativo_id)) == {"Sem torre": 1}
+        assert _nos_com_o_ativo(depois, str(ativo_id)) == [None]
     finally:
         with Session(engine) as fim:
             fim.execute(delete(Ativo).where(Ativo.codigo == f"T-{s}"))
@@ -623,6 +623,18 @@ def test_ca407_torre_dos_bps_desativada_so_com_bps_sai_da_arvore(cliente, csrf, 
     _editar_torre(cliente, csrf, t, ativo=False)
 
     assert t.nome not in _torres_na_arvore(cliente)
+
+
+def test_ca407_a_torre_dos_bps_da_fotografia_e_a_marca_de_agora(sessao):
+    """A base tira a torre dos BPs e os itens dela da fotografia, como a Administração os lê."""
+    sem_marca = base_do_inventario.ler_estrutura(sessao).torre_dos_bps()
+    assert sem_marca == ler_torre_dos_bps(sessao)
+    t = apoio.torre_dos_bps(sessao)
+    n1, n2 = apoio.n2(sessao, t.id), apoio.n2(sessao, t.id)
+    apoio.n2(sessao, apoio.torre(sessao).id)
+    marca = base_do_inventario.ler_estrutura(sessao).torre_dos_bps()
+    assert marca == ler_torre_dos_bps(sessao)
+    assert (marca.torre_id, marca.itens) == (t.id, frozenset({n1.id, n2.id}))
 
 
 @pytest.mark.parametrize(

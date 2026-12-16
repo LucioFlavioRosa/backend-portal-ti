@@ -98,33 +98,33 @@ class CacheDeLeituras:
     def fotografia(
         self,
         carregar: Callable[[], BaseDoInventario],
-        ler_estrutura: Callable[[], EstruturaDaBase | None] = lambda: None,
+        ler_estrutura: Callable[[], EstruturaDaBase | None],
     ) -> Fotografia:
         """Devolve a fotografia da base que ainda vale, ou monta outra (cache, piso, estrutura).
 
         A estrutura mudada vence o piso e o TTL, também na réplica que não recebeu a escrita. Só
-        serve a fotografia com a estrutura que o pedido leu. Quem achou outra relê a estrutura
-        depois de pegar a trava: o pedido atrasado aceita a fotografia nova que outro publicou, e
-        a fotografia velha publicada depois da leitura não passa.
+        serve a fotografia com a estrutura que o pedido leu. Depois de pegar a trava, olha a
+        fotografia de agora: se ela ainda tem outra estrutura, relê a estrutura uma vez. Assim o
+        pedido atrasado aceita a fotografia nova que outro publicou, a fotografia velha publicada
+        depois da leitura não passa, e a rajada que viu a estrutura nova relê e remonta uma vez.
 
         Args:
             carregar: monta a base do inventário, com a estrutura lida no mesmo instante.
-            ler_estrutura: lê a estrutura de agora e solta a conexão antes de esperar a trava.
+            ler_estrutura: lê a estrutura de agora e devolve a conexão antes de esperar a trava.
         """
         if not self.ligado:
             return Fotografia(carregar(), self._relogio(), 0)
         estrutura = ler_estrutura()
         foto, geracao = self._atual()
-        outra = foto is not None and foto.estrutura != estrutura
-        if foto is not None and not outra:
+        if foto is not None and foto.estrutura == estrutura:
             if self._vale(foto, geracao, estrutura) or not self._remontando.acquire(blocking=False):
                 return foto
         else:
             self._remontando.acquire()
         try:
-            if outra:
-                estrutura = ler_estrutura()
             foto, geracao = self._atual()
+            if foto is not None and foto.estrutura != estrutura:
+                estrutura = ler_estrutura()
             # Quem esperou a trava pode encontrar pronto o que ia montar.
             if foto is not None and self._vale(foto, geracao, estrutura):
                 return foto

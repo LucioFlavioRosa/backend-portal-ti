@@ -50,7 +50,6 @@ from app.casos_de_uso.ler_ficha import (
     motivo_da_fila,
 )
 from app.casos_de_uso.manter_organizacao import ORDEM_DA_TORRE, ORDEM_DO_LIDER, ORDEM_DO_N2
-from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
 from app.dominio.catalogo import (
     TecnologiaDoAtivo,
@@ -181,10 +180,17 @@ def carregar_consistente(sessao: Session) -> BaseDoInventario:
 
     Uma ligação nunca aponta para o que não foi lido, e a torre e o N2 de cada ativo estão na
     estrutura que vai junto.
+
+    Com a sessão ligada a um Engine, abre a própria transação em REPEATABLE READ. Ligada a uma
+    Connection, lê na transação de quem chamou, com o isolamento dela: só em REPEATABLE READ
+    (ou SERIALIZABLE) a estrutura e os ativos são do mesmo instante. Em READ COMMITTED, um
+    commit entre as consultas pode deixar o ativo num N2 que a estrutura não tem.
+
+    Args:
+        sessao: a sessão do pedido; a de produção é ligada a um Engine.
     """
     conexao = sessao.get_bind()
     if not isinstance(conexao, Engine):
-        # Na transação de quem chamou (os testes), com o isolamento dela.
         return _com_a_estrutura(sessao)
     with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
         return _com_a_estrutura(s)
@@ -257,7 +263,7 @@ def carregar(
             )
         ).all()
     )
-    torre_dos_bps = ler_torre_dos_bps(sessao)
+    torre_dos_bps = estrutura.torre_dos_bps()
     torres_com_lider = {x.torre_id for x in estrutura.lideres}
 
     excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import overload
 from uuid import UUID
 
 from sqlalchemy import Text, cast, delete, func, or_, select
@@ -87,6 +88,14 @@ def lideres_por_torre(sessao: Session) -> dict[str, list[LiderDaTorreSaida]]:
     for x in sessao.scalars(_em_vigor(select(LiderDaTorre)).order_by(*ORDEM_DO_LIDER)):
         lideres.setdefault(x.torre_id, []).append(LiderDaTorreSaida.model_validate(x))
     return lideres
+
+
+@overload
+def nome_do_lider(lideres: Iterable[LiderDaTorreSaida | LiderNaBase]) -> str | None: ...
+
+
+@overload
+def nome_do_lider(lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: str) -> str: ...
 
 
 def nome_do_lider(
