@@ -90,6 +90,11 @@ class FichaACompletar(BaseModel):
     n_sistemas: int
     completude: int
     itens: int
+    #: A torre e o N2 do grupo, que distinguem dois grupos de mesmo nome (N2 homônimos de torres
+    #: desativadas). `torre_id` é nulo em "Sem torre"; `n2_id` é nulo só sem N2, e segue
+    #: preenchido no N2 de torre desativada.
+    torre_id: str | None = None
+    n2_id: str | None = None
 
 
 class OndeRodaResumo(BaseModel):

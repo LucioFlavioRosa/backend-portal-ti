@@ -480,12 +480,25 @@ Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência
 `obter_recorte`. A busca aceita o mesmo recorte, mas sem ele procura em todas as
 situações. As telas podem atrasar poucos segundos em relação a uma escrita
 (`PENDENCIAS.md`, T14).
+**CA-407:** em todas estas telas e em `GET /api/ativos` (`torre_id`, `torre_nome`), a torre
+do ativo é a do N2 dele hoje (sem N2, a gravada no ativo), e a torre desativada sai: o ativo
+dela vem com torre nula, como "Sem torre", e o recorte `?torre=` por ela volta vazio. A ficha
+(`GET /api/ativos/{id}`) continua com a torre gravada, e a planilha de ativos também: ela é
+ferramenta de edição e espelha a ficha. A edição da estrutura (torre, N2, líder e o nome da
+pessoa que lidera) não espera o piso do cache nem o TTL da outra réplica: a fotografia das
+telas leva a estrutura lida no mesmo instante dos ativos, cada pedido lê a estrutura de agora
+(uma consulta), e a estrutura diferente força outra fotografia. A árvore e o agrupado tiram
+torre, N2 e líder só da fotografia: no pior caso a tela sai alguns segundos atrasada, sem
+perder ativo. `?agrupar=torre` vem na ordem da Administração, com "sem torre" por último.
+`GET /api/inicio` devolve também `fichas_a_completar[].torre_id` e `.n2_id`, que distinguem dois
+grupos de mesmo nome. `torre_id` é nulo em "Sem torre". `n2_id` é nulo só no ativo sem N2: no N2
+de torre desativada, `torre_id` vem nulo e `n2_id` vem preenchido.
 
 | Método | Rota | O que devolve |
 |---|---|---|
 | GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique), mais indicadores, sinais e fichas a completar. **P115 (14/12/2026):** o painel de pendências é do superusuário (a base inteira, com o cache das telas) e do perfil Owner (tudo contado só sobre os ativos de que ele é Owner, sem os sinais da base inteira `funcoes_sem_sistema` e `fila_classificacao`, fora do cache); o comum leva 403 "As pendências são do Owner e do superusuário. Peça o perfil Owner a um superusuário.". `/api/inicio/minhas-fichas` segue a mesma regra de acesso |
 | GET | `/api/capabilities` | blocos → funções, com `ativos[]` e a contagem; `?impacto=<id>` acrescenta `estado` |
-| GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado` |
+| GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado`. **CA-407:** a torre desativada não aparece, nem com ativos nem no recorte `?torre=<id>`, e os ativos dela vão para "Sem torre" (`id` nulo); o ativo com N2 fica na torre em que o N2 está hoje. A torre dos BPs segue a regra dela |
 | GET | `/api/tech-for-tech/onde-roda` | por hospedagem, confirmado × proposto |
 | GET | `/api/tech-for-tech/risco` | tecnologia × situação × radar, com os ativos e as exceções |
 | GET | `/api/tech-for-tech/plataformas` | por plataforma-pai: módulos, extensões de terceiro, customizações, partes e automações, cada um com os riscos |

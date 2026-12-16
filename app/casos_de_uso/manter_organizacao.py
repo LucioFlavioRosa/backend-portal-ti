@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import overload
 from uuid import UUID
 
 from sqlalchemy import Text, cast, delete, func, or_, select
@@ -18,6 +20,7 @@ from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import LiderNaBase
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
 from app.dominio.politica import e_superusuario
 from app.dominio.torre_dos_bps import FALTA_A_TORRE_DOS_BPS
@@ -87,40 +90,34 @@ def lideres_por_torre(sessao: Session) -> dict[str, list[LiderDaTorreSaida]]:
     return lideres
 
 
-def nome_do_lider(lideres: list[LiderDaTorreSaida]) -> str | None:
+@overload
+def nome_do_lider(
+    lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: None = None
+) -> str | None: ...
+
+
+@overload
+def nome_do_lider(lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: str) -> str: ...
+
+
+def nome_do_lider(
+    lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: str | None = None
+) -> str | None:
     """Diz o nome do líder da torre (líder, liderança, subtítulo do organograma).
 
+    Args:
+        lideres: os líderes em vigor da torre, os da Administração ou os da fotografia da base.
+        sem_lider: o que devolver sem nenhum líder.
     Returns:
-        Os nomes dos líderes em vigor, unidos por " · "; nulo sem nenhum. O texto antigo
+        Os nomes dos líderes em vigor, unidos por " · "; `sem_lider` sem nenhum. O texto antigo
         de `torre.lider` não aparece mais (P98).
     """
-    return " · ".join(x.nome for x in lideres) or None
+    return " · ".join(x.nome for x in lideres) or sem_lider
 
 
 def _em_vigor(consulta):  # noqa: ANN001, ANN202
     """Filtra os líderes em vigor: o substituído fica só para o histórico."""
     return consulta.where(LiderDaTorre.ativo)
-
-
-def carimbo_da_estrutura(sessao: Session) -> tuple:
-    """Muda a cada edição da estrutura, inclusive remoção: entra na chave da tela em cache.
-
-    Uma consulta só, e barata: são algumas dezenas de linhas. Toda edição carimba
-    `atualizado_em`, e a contagem pega a remoção.
-    """
-    return tuple(
-        sessao.execute(
-            select(
-                select(func.max(Torre.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(Torre).scalar_subquery(),
-                select(func.max(N2.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(N2).scalar_subquery(),
-                select(func.max(LiderDaTorre.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(LiderDaTorre).scalar_subquery(),
-                select(LiderDaTi.atualizado_em).scalar_subquery(),
-            )
-        ).one()
-    )
 
 
 #: P81 (provisório): quem lê o inventário vê o e-mail de todas as pessoas do cadastro.

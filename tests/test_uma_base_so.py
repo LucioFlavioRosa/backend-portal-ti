@@ -15,7 +15,7 @@ from app.banco.tabelas_organizacao import N2, Pessoa
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso import base_do_inventario, ler_telas
 from app.configuracao import obter_configuracao
-from app.dominio.inventario import AtivoNaBase, Recorte
+from app.dominio.inventario import AtivoNaBase, EstruturaDaBase, Recorte
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -565,46 +565,10 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     assert [i["id"] for i in torre["sem_n2"]] == [b["id"]]
 
 
-def _ids_na_arvore(cliente):
-    arvore = cliente.get("/api/tech-for-business").json()["arvore"]
-    return {
-        i["id"]
-        for t in arvore["torres"]
-        for lista in [t["sem_n2"], *(x["ativos"] for x in t["n2"])]
-        for i in lista
-    }
-
-
-def test_g1_ativo_com_n2_movido_para_outra_torre_nao_some_da_arvore(cliente, csrf, area, sessao):
-    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
-    n = N2(id=f"n2-{apoio.sufixo()}", torre_id=t2.id, nome="N2 Movido", owner="Owner", versao=1)
-    sessao.add(n)
-    sessao.flush()
-    a = _ativo(cliente, csrf, area, torre_id=t1.id)
-    sessao.get(Ativo, a["id"]).n2_id = n.id
-    sessao.flush()
-    assert a["id"] in _ids_na_arvore(cliente)
-    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
-    arvore = cliente.get("/api/tech-for-business", params={"torre": t1.id}).json()["arvore"]
-    [torre] = arvore["torres"]
-    assert [x["n2"] for x in torre["n2"] if x["n_ativos"]] == ["N2 Movido"]
-
-
-def test_g1_ativo_de_torre_inativa_nao_some_da_arvore(cliente, csrf, area, sessao):
-    t = apoio.torre(sessao)
-    a = _ativo(cliente, csrf, area, torre_id=t.id)
-    t.ativo = False
-    sessao.flush()
-    assert a["id"] in _ids_na_arvore(cliente)
-    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
-    nomes = [x["torre"] for x in cliente.get("/api/tech-for-business").json()["arvore"]["torres"]]
-    assert t.nome in nomes
-
-
-def test_n2_apagado_depois_da_fotografia_nao_derruba_a_arvore(sessao):
-    """A tela pode sair de uma base de até 10 s atrás, com a tabela de N2 já mudada."""
+def test_n2_fora_da_estrutura_da_arvore_fica_em_sem_torre_com_o_nome_da_fotografia():
+    """O N2 de torre desativada não está entre os N2 das torres que a árvore mostra."""
     a = replace(_a(torre=None), n2_id="n2-apagado", n2_nome="N2 Antigo", owner="Owner Antigo")
-    arvore = ler_telas._arvore(sessao, [a], Recorte())
+    arvore = ler_telas._arvore(EstruturaDaBase(), [a], Recorte())
     sem_torre = next(t for t in arvore.torres if t.torre == "Sem torre")
     [no] = sem_torre.n2
     assert (no.id, no.n2, no.owner, no.n_ativos) == ("n2-apagado", "N2 Antigo", "Owner Antigo", 1)
@@ -682,8 +646,8 @@ def _tecnologia(cliente, csrf, padrao="2020-01-01"):
     ).json()
 
 
-def _instalado(cliente, csrf, area, *tecs, criticidade=None):
-    a = _ativo(cliente, csrf, area)
+def _instalado(cliente, csrf, area, *tecs, criticidade=None, **ajustes):
+    a = _ativo(cliente, csrf, area, **ajustes)
     f = cliente.put(
         f"/api/ativos/{a['id']}/hospedagem",
         json={"versao": a["versao"], "hospedagens": ["azure"], "hospedagem_confirmada": True},

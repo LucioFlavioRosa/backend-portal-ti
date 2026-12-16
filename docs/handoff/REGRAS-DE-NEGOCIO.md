@@ -1018,6 +1018,20 @@ lista vazia de áreas ou funções e resposta vazia ou em "Não sei".
   **Ativos** (`ativos`), **Inativos** (`desativado`) e **Todos** (`todos`); outro valor na URL
   cai em Ativos. O Início diz "Base: N sistemas ativos".
 
+**A torre que a leitura mostra** (CA-407): toda tela que agrupa, filtra ou mostra a torre (Início,
+Mapa de funções, Tech for Business, Tech for Tech, Avaliação, sistemas mais conectados, lista
+de ativos e busca) lê a torre, o N2, o Responsável do N2 e o líder das tabelas de hoje, e a edição
+aparece logo depois de salva. O ativo com N2 aparece na torre em que o N2 está hoje: mover o N2
+leva os ativos dele. A **torre desativada** some de todas as telas, mesmo com ativos, e eles
+contam em **"Sem torre"**; o recorte pela torre desativada fica vazio. O cadastro do ativo não
+muda: a ficha mostra a torre gravada, e reativar a torre traz os ativos de volta. A torre dos
+BPs segue a regra própria e não sai por estar desativada. O agrupado por torre segue a ordem da
+Administração, e "Fichas a completar" separa por N2, mesmo com nomes iguais. A edição da
+estrutura (torre, N2, líder e a pessoa que lidera) não espera o cache das telas, e cada tela
+sai de uma fotografia em que ativos e estrutura são do mesmo instante: nenhum ativo some.
+**Exceção:** a planilha de ativos (download e importação) é ferramenta de edição e espelha a
+ficha: mostra a torre gravada no ativo, também a desativada e a de antes de mover o N2.
+
 ### 13.1 Início
 
 **Pessoas não viram ranking** (README de refinamento de campos, PR 7): nas telas abertas a todos, pendência e risco aparecem por torre, N2 ou ativo, nunca por pessoa. "Fichas a completar" agrupa por torre e N2 (`grupo`); o nome aparece só como quem responde, sem número ao lado. **Minhas fichas** (`GET /api/inicio/minhas-fichas`) lista, para cada pessoa, só as fichas em que ela é responsável técnica ou de negócio. A Tech for Business não mostra completude nem "sem responsável" por líder ou N2, e as listas de sistemas só mostram a completude a quem edita fichas.

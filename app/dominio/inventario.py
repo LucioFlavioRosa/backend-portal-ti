@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
+from app.dominio.torre_dos_bps import TorreDosBps
+
 SITUACOES_DA_BASE = frozenset({"em-uso", "implementacao", "substituicao"})
 TODAS_AS_TORRES = "todas"
 BASE_PADRAO = "ativos"
@@ -128,6 +130,104 @@ class Recorte:
 
     def aplicar(self, base: Iterable[AtivoNaBase]) -> list[AtivoNaBase]:
         return [a for a in base if self.contem(a)]
+
+
+def torre_aparece_nas_telas(ativa: bool, dos_bps: bool) -> bool:
+    """Diz se a torre aparece nas visualizações (torre desativada, oculta, Sem torre, BPs).
+
+    A torre desativada sai de toda tela, e os ativos dela contam em "Sem torre" sem mudar o
+    cadastro. A torre dos BPs não sai por estar desativada: segue a regra própria do grupo.
+    """
+    return ativa or dos_bps
+
+
+@dataclass(frozen=True)
+class TorreNaBase:
+    """Guarda a torre como a fotografia a leu (torre, área, desativada, ordem, BPs).
+
+    Args:
+        ativa: False quando a Administração desativou a torre; ela some das telas.
+        ordem: posição definida na Administração, a ordem das torres nas telas.
+        dos_bps: True na torre marcada como a dos BPs, que tem regra própria de visibilidade.
+    """
+
+    id: str
+    nome: str
+    ativa: bool
+    ordem: int
+    dos_bps: bool
+
+
+@dataclass(frozen=True)
+class N2NaBase:
+    """Guarda o N2 como a fotografia o leu (N2, subárea, gerência, Owner, ordem).
+
+    Args:
+        torre_id: a torre atual do N2; os ativos do N2 vão com ele quando muda de torre.
+        owner: o nome do Owner do N2, ou None sem Owner.
+        ordem: posição definida na Administração dentro da torre.
+    """
+
+    id: str
+    torre_id: str
+    nome: str
+    owner: str | None
+    ordem: int
+
+
+@dataclass(frozen=True)
+class LiderNaBase:
+    """Guarda um líder em vigor da torre como a fotografia o leu (líder, responsável, gestor).
+
+    Args:
+        nome: o nome da pessoa que lidera; sem pessoa, o nome gravado no líder.
+    """
+
+    torre_id: str
+    nome: str
+
+
+@dataclass(frozen=True)
+class EstruturaDaBase:
+    """Guarda a estrutura lida com os ativos (torres, N2, líderes, organograma, impressão).
+
+    Cada tupla vem na ordem da Administração. Duas leituras diferem sempre que muda algo que as
+    telas mostram, em qualquer ordem de commit: a estrutura é a impressão de si mesma.
+    """
+
+    torres: tuple[TorreNaBase, ...] = ()
+    n2s: tuple[N2NaBase, ...] = ()
+    #: Só os líderes em vigor.
+    lideres: tuple[LiderNaBase, ...] = ()
+    #: O nome e o cargo da caixa do topo do organograma, se houver.
+    lider_da_ti: tuple[str, str | None] | None = None
+
+    def nomes_das_torres_nas_telas(self) -> dict[str, str]:
+        """Diz as torres que aparecem nas telas, do id para o nome (ativa, dos BPs, visível)."""
+        return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t.ativa, t.dos_bps)}
+
+    def torre_dos_bps(self) -> TorreDosBps:
+        """Diz a torre dos BPs e os N2 dela na fotografia (BP, marca, business partners, itens).
+
+        Returns:
+            A marca da fotografia; sem torre marcada, nenhuma torre e nenhum item.
+        """
+        marcada = next((t.id for t in self.torres if t.dos_bps), None)
+        return TorreDosBps(
+            torre_id=marcada, itens=frozenset(n.id for n in self.n2s if n.torre_id == marcada)
+        )
+
+
+class BaseDoInventario(list):
+    """Lista os ativos da fotografia, com a estrutura lida no mesmo instante (base, foto).
+
+    As telas tiram torre, N2 e líder só daqui: os ativos nunca apontam para uma torre que a
+    estrutura da mesma fotografia não tem.
+    """
+
+    def __init__(self, ativos: Iterable[AtivoNaBase], estrutura: EstruturaDaBase) -> None:
+        super().__init__(ativos)
+        self.estrutura = estrutura
 
 
 def porcentagem(parte: int, total: int) -> int:
