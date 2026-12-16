@@ -483,7 +483,11 @@ situações. As telas podem atrasar poucos segundos em relação a uma escrita
 **CA-407:** em todas estas telas e em `GET /api/ativos` (`torre_id`, `torre_nome`), a torre
 do ativo é a do N2 dele hoje (sem N2, a gravada no ativo), e a torre desativada sai: o ativo
 dela vem com torre nula, como "Sem torre", e o recorte `?torre=` por ela volta vazio. A ficha
-(`GET /api/ativos/{id}`) continua com a torre gravada.
+(`GET /api/ativos/{id}`) continua com a torre gravada, e a planilha de ativos também: ela é
+ferramenta de edição e espelha a ficha. A edição da estrutura (torre, N2, líder e o nome da
+pessoa que lidera) não espera o piso do cache: a fotografia das telas leva o carimbo da
+estrutura, e o carimbo novo força outra. `?agrupar=torre` vem na ordem da Administração, com
+"sem torre" por último.
 
 | Método | Rota | O que devolve |
 |---|---|---|

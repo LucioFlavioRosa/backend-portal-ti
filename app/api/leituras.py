@@ -75,10 +75,12 @@ def _fotografia(sessao: Session, cache: CacheDeLeituras) -> Fotografia:
 
     Quem tem a trava pode estar esperando uma conexão: com o pool cheio de quem espera a trava,
     a API para com a CPU em zero até o tempo limite do pool. O commit devolve a conexão.
-    """
 
+    A estrutura é lida antes do commit: o carimbo novo dela força outra fotografia (CA-407).
+    """
+    estrutura = manter_organizacao.carimbo_da_estrutura(sessao)
     sessao.commit()
-    return cache.fotografia(lambda: base_do_inventario.carregar_consistente(sessao))
+    return cache.fotografia(lambda: base_do_inventario.carregar_consistente(sessao), estrutura)
 
 
 def base_guardada(sessao: Session, cache: CacheDeLeituras) -> Sequence[AtivoNaBase]:
@@ -155,13 +157,11 @@ def tech_for_business(
     cache: CacheDoPedido,
     agrupar: Literal["org", "resp", "natureza", "gestao", "status", "torre"] = "org",
 ) -> Response:
-    # A estrutura editada aparece na hora, também na outra réplica: o carimbo muda a chave.
-    carimbo = manter_organizacao.carimbo_da_estrutura(sessao) if agrupar == "org" else None
     return tela(
         sessao,
         cache,
         recorte,
-        ("negocio", agrupar, carimbo),
+        ("negocio", agrupar),
         lambda base: ler_telas.tech_for_business(sessao, base, recorte, agrupar),
     )
 

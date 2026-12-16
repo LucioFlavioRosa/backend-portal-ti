@@ -1025,7 +1025,11 @@ aparece logo depois de salva. O ativo com N2 aparece na torre em que o N2 está 
 leva os ativos dele. A **torre desativada** some de todas as telas, mesmo com ativos, e eles
 contam em **"Sem torre"**; o recorte pela torre desativada fica vazio. O cadastro do ativo não
 muda: a ficha mostra a torre gravada, e reativar a torre traz os ativos de volta. A torre dos
-BPs segue a regra própria e não sai por estar desativada.
+BPs segue a regra própria e não sai por estar desativada. O agrupado por torre segue a ordem da
+Administração, e "Fichas a completar" separa por N2, mesmo com nomes iguais. A edição da
+estrutura (torre, N2, líder e a pessoa que lidera) não espera o cache das telas.
+**Exceção:** a planilha de ativos (download e importação) é ferramenta de edição e espelha a
+ficha: mostra a torre gravada no ativo, também a desativada e a de antes de mover o N2.
 
 ### 13.1 Início
 

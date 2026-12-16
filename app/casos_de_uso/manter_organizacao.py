@@ -103,11 +103,13 @@ def _em_vigor(consulta):  # noqa: ANN001, ANN202
 
 
 def carimbo_da_estrutura(sessao: Session) -> tuple:
-    """Muda a cada edição da estrutura, inclusive remoção: entra na chave da tela em cache.
+    """Muda a cada edição da estrutura, inclusive remoção: versiona a fotografia das telas.
 
     Uma consulta só, e barata: são algumas dezenas de linhas. Toda edição carimba
-    `atualizado_em`, e a contagem pega a remoção.
+    `atualizado_em`, e a contagem pega a remoção. A pessoa que lidera uma torre conta: o nome
+    do líder na árvore é o dela.
     """
+    lideres = select(LiderDaTorre.pessoa_id).where(LiderDaTorre.ativo)
     return tuple(
         sessao.execute(
             select(
@@ -118,6 +120,9 @@ def carimbo_da_estrutura(sessao: Session) -> tuple:
                 select(func.max(LiderDaTorre.atualizado_em)).scalar_subquery(),
                 select(func.count()).select_from(LiderDaTorre).scalar_subquery(),
                 select(LiderDaTi.atualizado_em).scalar_subquery(),
+                select(func.max(Pessoa.atualizado_em))
+                .where(Pessoa.id.in_(lideres))
+                .scalar_subquery(),
             )
         ).one()
     )

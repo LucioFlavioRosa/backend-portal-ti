@@ -242,6 +242,12 @@ def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
     )
 
 
+def _nome_do_grupo(a: AtivoNaBase) -> str:
+    """Diz o nome do grupo de fichas a completar do ativo ("Torre · N2", Sem torre, sem N2)."""
+    torre = a.torre_nome or "Sem torre"
+    return f"{torre} · {a.n2_nome}" if a.n2_nome else f"{torre} · sem N2"
+
+
 def _por_torre(lista: Sequence[AtivoNaBase]) -> str:
     contagem = Counter(a.torre_nome or "sem torre" for a in lista)
     return ", ".join(f"{t} ({n})" for t, n in contagem.items())
@@ -470,13 +476,14 @@ def inicio(
 
     # Pendência por torre e N2, nunca por pessoa (refinamento de campos, PR 7): o ranking por
     # nome expunha quem tinha mais itens.
-    por_grupo: dict[str, list[AtivoNaBase]] = defaultdict(list)
+    # O grupo é o par de ids: dois N2 de mesmo nome em "Sem torre" não se fundem.
+    por_grupo: dict[tuple[str | None, str | None], list[AtivoNaBase]] = defaultdict(list)
     for a in visiveis:
         if a.pendencias:
-            torre = a.torre_nome or "Sem torre"
-            por_grupo[f"{torre} · {a.n2_nome}" if a.n2_nome else f"{torre} · sem N2"].append(a)
+            por_grupo[(a.torre_id, a.n2_id)].append(a)
     ranking = sorted(
-        por_grupo.items(), key=lambda x: (-sum(a.pendencias for a in x[1]), x[0])
+        ((_nome_do_grupo(lista[0]), lista) for lista in por_grupo.values()),
+        key=lambda x: (-sum(a.pendencias for a in x[1]), x[0]),
     )[:RANKING_DE_FICHAS]
 
     n = len(visiveis)
@@ -731,6 +738,19 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     )
 
 
+def _na_ordem_das_torres(
+    sessao: Session, grupos: Mapping[str, list[AtivoNaBase]]
+) -> dict[str, list[AtivoNaBase]]:
+    """Ordena os grupos por torre na ordem da Administração (organograma, sequência, mover).
+
+    Args:
+        grupos: os ativos pelo nome da torre; o nome vazio, sem torre, fica por último.
+    """
+    nomes = sessao.scalars(select(Torre.nome).order_by(*ORDEM_DA_TORRE))
+    posicao = {nome: i for i, nome in enumerate(nomes)}
+    return dict(sorted(grupos.items(), key=lambda x: posicao.get(x[0], len(posicao))))
+
+
 def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agrupado:
     rotulos = {
         "natureza": {x.codigo: x.rotulo for x in sessao.scalars(select(Natureza))},
@@ -748,6 +768,8 @@ def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agr
     for a in visiveis:
         for chave in chaves(a):
             grupos[chave].append(a)
+    if por == "torre":
+        grupos = _na_ordem_das_torres(sessao, grupos)
     return Agrupado(
         por=por,
         rotulo=ROTULOS_DE_AGRUPAMENTO[por],

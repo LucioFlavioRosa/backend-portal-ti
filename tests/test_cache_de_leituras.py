@@ -83,6 +83,16 @@ def test_escrita_so_remonta_depois_do_piso():
     assert c.fotografia(carga).base == [2]
 
 
+def test_ca407_estrutura_nova_remonta_mesmo_dentro_do_piso():
+    c, r, carga = _cache()
+    assert c.fotografia(carga, "antes").base == [1]
+    c.invalidar()
+    r.agora = 1
+    assert c.fotografia(carga, "antes").base == [1]
+    assert c.fotografia(carga, "depois").base == [2]
+    assert c.fotografia(carga, "depois").base == [2]
+
+
 def test_muitas_escritas_nao_remontam_mais_do_que_o_piso():
     c, r, carga = _cache()
     for i in range(100):

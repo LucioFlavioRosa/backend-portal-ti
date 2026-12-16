@@ -9,7 +9,8 @@ preenchendo ficha no pico, remontar a cada escrita tomaria a CPU inteira. Enquan
 os outros pedidos recebem a anterior em vez de enfileirar.
 
 O que se paga: depois de salvar, as telas atrasam até o `piso` nesta réplica e até o `ttl` na
-outra. A ficha não passa por aqui e mostra sempre a escrita.
+outra. A ficha não passa por aqui e mostra sempre a escrita. A edição da estrutura (torre, N2,
+líder) não atrasa: o carimbo dela entra na fotografia, e o carimbo novo força outra (CA-407).
 """
 
 from __future__ import annotations
@@ -27,10 +28,18 @@ PISO_ENTRE_REMONTAGENS = 3.0
 
 
 class Fotografia:
-    def __init__(self, base: Sequence[AtivoNaBase], montada_em: float, geracao: int) -> None:
+    def __init__(
+        self,
+        base: Sequence[AtivoNaBase],
+        montada_em: float,
+        geracao: int,
+        estrutura: Hashable = None,
+    ) -> None:
         self.base = base
         self.montada_em = montada_em
         self.geracao = geracao
+        #: O carimbo da estrutura (torres, N2, líderes) lido antes de montar a base.
+        self.estrutura = estrutura
         self._telas: dict[Hashable, Any] = {}
         self._travas: dict[Hashable, threading.Lock] = {}
         self._trava = threading.Lock()
@@ -79,7 +88,9 @@ class CacheDeLeituras:
         with self._trava:
             self._geracao += 1
 
-    def _vale(self, foto: Fotografia, geracao: int) -> bool:
+    def _vale(self, foto: Fotografia, geracao: int, estrutura: Hashable) -> bool:
+        if foto.estrutura != estrutura:
+            return False
         idade = self._relogio() - foto.montada_em
         return idade < self._piso or (foto.geracao == geracao and idade < self._ttl)
 
@@ -87,23 +98,36 @@ class CacheDeLeituras:
         with self._trava:
             return self._foto, self._geracao
 
-    def fotografia(self, carregar: Callable[[], Sequence[AtivoNaBase]]) -> Fotografia:
+    def fotografia(
+        self, carregar: Callable[[], Sequence[AtivoNaBase]], estrutura: Hashable = None
+    ) -> Fotografia:
+        """Devolve a fotografia da base que ainda vale, ou monta outra (cache, piso, estrutura).
+
+        A estrutura mudada vence o piso e não serve a fotografia anterior a ninguém: a torre e
+        o N2 da base precisam bater com os da tela, que se leem na hora.
+
+        Args:
+            carregar: monta a base do inventário.
+            estrutura: o carimbo da estrutura, lido antes de montar.
+        """
         if not self.ligado:
-            return Fotografia(carregar(), self._relogio(), 0)
+            return Fotografia(carregar(), self._relogio(), 0, estrutura)
         foto, geracao = self._atual()
-        if foto is not None:
-            if self._vale(foto, geracao) or not self._remontando.acquire(blocking=False):
+        if foto is not None and foto.estrutura == estrutura:
+            if self._vale(foto, geracao, estrutura) or not self._remontando.acquire(
+                blocking=False
+            ):
                 return foto
         else:
             self._remontando.acquire()
         try:
             foto, geracao = self._atual()
             # Quem esperou a trava pode encontrar pronto o que ia montar.
-            if foto is not None and self._vale(foto, geracao):
+            if foto is not None and self._vale(foto, geracao, estrutura):
                 return foto
             # A hora e a geração são de ANTES de ler: escrita durante a leitura deixa a foto velha.
             montada_em = self._relogio()
-            nova = Fotografia(carregar(), montada_em, geracao)
+            nova = Fotografia(carregar(), montada_em, geracao, estrutura)
             with self._trava:
                 self._foto = nova
             return nova

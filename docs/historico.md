@@ -3,6 +3,7 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-16 | torres, cache das leituras | a fotografia da base leva o carimbo da estrutura (agora com a pessoa que lidera), e o carimbo novo força outra mesmo dentro do piso; o agrupado por torre segue a ordem da Administração; "Fichas a completar" agrupa por ids de torre e N2; a planilha fica com a torre gravada, como a ficha | revisão cruzada: com o piso, a árvore saía da estrutura nova com a base velha e o ativo sumia | fix/torre-desativada-e-atualizacao
 2026-12-16 | torres, leituras | a base das telas põe o ativo na torre do N2 de hoje e trata a torre desativada (fora a dos BPs) como "Sem torre"; a árvore deixa de manter a torre desativada que tem ativos (CA-407); o cadastro do ativo e a ficha não mudam | o dono do produto quer que desativar, renomear ou mover N2 apareça em todas as visualizações logo depois de salvar | fix/torre-desativada-e-atualizacao
 
 2026-12-16 | planilha de ativos | a aplicação grava só a mudança que a simulação resolveu (impressão por linha em `mudancas`) e recusa a linha que se resolve diferente; a recusa da coluna restrita não cita a pergunta; a linha nova avisa (`aviso`, também no CSV) as perguntas ignoradas por falta de tipo | revisão do Codex: o catálogo podia mudar entre simular e aplicar, e o motivo vazava a pergunta restrita | feat/planilha-todos-os-campos
