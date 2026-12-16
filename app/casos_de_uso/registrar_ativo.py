@@ -115,6 +115,8 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
+#: O status que a carga dá a quem ninguém respondeu; o registro pela planilha o usa.
+SITUACAO_A_CONFIRMAR = "confirmar"
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -814,6 +816,7 @@ def registrar[T](
     *,
     ativo_id: UUID | None = None,
     depois: Callable[[Session, Ativo, UsuarioAtual], T] = concluir_registro,
+    como_pendencia: bool = False,
 ) -> T:
     """Registra o ativo novo (cadastrar, criar ativo, Owner escolhido, Camada 1).
 
@@ -827,6 +830,9 @@ def registrar[T](
             o banco escolhe.
         depois: o passo final, com o ativo já gravado (`flush` feito). O padrão,
             `concluir_registro`, reaplica os derivados e devolve a ficha.
+        como_pendencia: o que ainda não foi respondido nasce como pendência da ficha: o
+            status sem resposta ("a confirmar") e as funções de negócio vazias passam. É o
+            registro pela planilha; o modal pede tudo.
     Returns:
         O que `depois` devolve: a ficha, no padrão.
     Raises:
@@ -837,7 +843,9 @@ def registrar[T](
     exigir_pode_registrar(autor)
     # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes.
     exigir_owner_escolhido(sessao, dados.owner_id, dados.owner_informado, nulo_vale=True)
-    if dados.situacao not in SITUACOES_DO_REGISTRO:
+    situacao = dados.situacao or (SITUACAO_A_CONFIRMAR if como_pendencia else None)
+    aceitas = SITUACOES_DO_REGISTRO | ({SITUACAO_A_CONFIRMAR} if como_pendencia else set())
+    if situacao not in aceitas:
         raise RegraViolada("Escolha o status entre as opções da lista.")
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
@@ -861,7 +869,9 @@ def registrar[T](
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
     nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
-    conferir_funcoes(sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei))
+    conferir_funcoes(
+        sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei) and not como_pendencia
+    )
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
@@ -886,7 +896,7 @@ def registrar[T](
         instancia_propria=dados.instancia_propria,
         descricao=dados.descricao.strip(),
         tipo="sistema",
-        situacao=dados.situacao,
+        situacao=situacao,
         torre_id=dados.torre_id,
         camada_arquitetura=calc.camada,
         natureza=c.natureza,

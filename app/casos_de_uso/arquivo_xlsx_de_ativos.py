@@ -1,0 +1,211 @@
+"""O arquivo .xlsx da planilha de ativos: gerar o download e ler o que a pessoa sobe."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+from collections.abc import Sequence
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+from app.dominio.erros import RegraViolada
+from app.dominio.itens_do_inventario_ia import celula_de_planilha
+from app.dominio.planilha_de_ativos import (
+    ABA_DAS_INSTRUCOES,
+    ABA_DAS_LISTAS,
+    ABA_DOS_ATIVOS,
+    CANAIS_DE_ACESSO,
+    COLUNAS,
+    LIMITE_DE_LINHAS,
+    NAO_SE_APLICA,
+    NAO_SEI,
+    ROTULOS,
+    AtivoNaPlanilha,
+    ListasDaPlanilha,
+    texto_da_celula,
+)
+
+#: Tudo o que o .xlsx descompactado pode ocupar: um arquivo pequeno que expande demais é recusado.
+TETO_DESCOMPACTADO = 100 * 1024 * 1024
+NAO_E_XLSX = (
+    "O arquivo não é uma planilha do Excel (.xlsx). Baixe a planilha do portal, edite no Excel "
+    "e salve como “Pasta de Trabalho do Excel (.xlsx)”."
+)
+SEM_A_ABA = f"A planilha não tem a aba “{ABA_DOS_ATIVOS}”. Baixe a planilha do portal de novo."
+LINHAS_DEMAIS = (
+    f"A planilha tem mais de {LIMITE_DE_LINHAS} linhas. Suba em partes de até "
+    f"{LIMITE_DE_LINHAS} linhas, cada uma com o cabeçalho."
+)
+
+_ESCURO = PatternFill("solid", fgColor="1F3864")
+_CINZA = PatternFill("solid", fgColor="7F7F7F")
+
+#: A aba "Como preencher", uma frase por linha.
+INSTRUCOES = (
+    "Como preencher a planilha de ativos",
+    "",
+    "1. Cada linha é um ativo. Mude só as células que precisam mudar e suba o arquivo em "
+    "Administração > Importar planilha.",
+    "2. Célula vazia mantém o valor que está no portal. Para apagar um valor, use a ficha.",
+    f"3. Escreva “{NAO_SEI}” nas colunas Criticidade, Tempo limite de parada, Acesso ou "
+    "suporte, Torre, N2 ou BP, Líder da torre, BP de negócio e nos responsáveis, quando "
+    "ninguém sabe. O campo fica marcado como “Não sei”.",
+    f"4. Escreva “{NAO_SE_APLICA}” no BP de negócio ou no Responsável de negócio quando o "
+    "campo não se aplica ao ativo.",
+    "5. Não mude as colunas Código, Versão, Nome e Camada de um ativo que já existe. A "
+    "Versão diz qual era a ficha quando você baixou: se alguém a alterou no portal depois, a "
+    "linha é recusada e as outras seguem.",
+    "6. Para criar um ativo, deixe o Código e a Versão vazios e preencha Nome, O que faz, "
+    "Torre e Owner. O que faltar vira pendência na ficha, e a classificação fica a confirmar.",
+    "7. Owner, Responsável técnico e Responsável de negócio: escreva o e-mail da pessoa, ou o "
+    "nome. Quem já tem e-mail no cadastro deve ser citada pelo e-mail. Para cadastrar uma "
+    "pessoa nova, escreva “Nome <e-mail>”. O Owner precisa ter o perfil Owner.",
+    "8. Os valores válidos de cada coluna estão na aba Listas. N2 e líder valem para a torre "
+    "da linha.",
+    "9. Antes de aplicar, o portal simula e mostra o que cada linha faria. Nada muda sem a "
+    "simulação, e o mesmo arquivo se aplica uma vez só, em até 24 horas.",
+    f"10. Cada arquivo tem até {LIMITE_DE_LINHAS} linhas e 10 MB.",
+)
+
+
+def _lista(valores: Sequence[str], *, com: Sequence[str] = ()) -> list[str]:
+    return [*com, *dict.fromkeys(valores)]
+
+
+def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]:
+    """Os valores de cada coluna com lista, como a aba Listas os mostra."""
+    todos_n2 = [r for o in listas.n2_por_torre.values() for r in o.rotulos]
+    todos_lideres = [r for o in listas.lideres_por_torre.values() for r in o.rotulos]
+    return {
+        "situacao": _lista(listas.situacoes.rotulos),
+        "criticidade": _lista(listas.criticidades.rotulos, com=[NAO_SEI]),
+        "tolerancia": _lista(listas.tolerancias.rotulos, com=[NAO_SEI]),
+        "acesso": _lista(list(CANAIS_DE_ACESSO), com=[NAO_SEI]),
+        "torre": _lista(listas.torres.rotulos, com=[NAO_SEI]),
+        "n2": _lista(todos_n2, com=[NAO_SEI]),
+        "lider": _lista(todos_lideres, com=[NAO_SEI]),
+        "bp": _lista(listas.bps.rotulos, com=[NAO_SEI, NAO_SE_APLICA]),
+        "owner": _lista([o.email or o.nome for o in listas.owners]),
+        "tecnico": [NAO_SEI],
+        "negocio": [NAO_SEI, NAO_SE_APLICA],
+    }
+
+
+def gerar(ativos: Sequence[AtivoNaPlanilha], listas: ListasDaPlanilha) -> bytes:
+    """Gera o .xlsx do inventário: aba Ativos, aba Listas (listas suspensas) e Como preencher.
+
+    O texto das células passa por `celula_de_planilha`, para o que parece fórmula não rodar
+    quando o arquivo é aberto; a leitura tira essa proteção.
+
+    Returns:
+        O conteúdo do arquivo.
+    """
+    pasta = Workbook()
+    aba = pasta.active
+    aba.title = ABA_DOS_ATIVOS
+    _escrever_ativos(aba, ativos)
+    _escrever_listas(pasta.create_sheet(ABA_DAS_LISTAS), aba, listas)
+    instrucoes = pasta.create_sheet(ABA_DAS_INSTRUCOES)
+    for i, frase in enumerate(INSTRUCOES, start=1):
+        celula = instrucoes.cell(row=i, column=1, value=frase)
+        celula.alignment = Alignment(wrap_text=True, vertical="top")
+    instrucoes.column_dimensions["A"].width = 120
+    instrucoes["A1"].font = Font(bold=True, size=14)
+    saida = io.BytesIO()
+    pasta.save(saida)
+    return saida.getvalue()
+
+
+def _escrever_ativos(aba, ativos: Sequence[AtivoNaPlanilha]) -> None:  # noqa: ANN001
+    for j, coluna in enumerate(COLUNAS, start=1):
+        cabecalho = aba.cell(row=1, column=j, value=coluna.rotulo)
+        cabecalho.font = Font(bold=True, color="FFFFFF")
+        cabecalho.fill = _ESCURO if coluna.editavel else _CINZA
+        letra = get_column_letter(j)
+        aba.column_dimensions[letra].width = max(16, len(coluna.rotulo) + 4)
+        if coluna.chave != "versao":
+            # Texto: o Excel não vira "00123" em 123 nem um código em data.
+            aba.column_dimensions[letra].number_format = "@"
+    for i, ativo in enumerate(ativos, start=2):
+        for j, coluna in enumerate(COLUNAS, start=1):
+            texto = ativo.celula(coluna.chave)
+            valor = ativo.versao if coluna.chave == "versao" else celula_de_planilha(texto)
+            aba.cell(row=i, column=j, value=valor or None)
+    aba.freeze_panes = "D2"
+    aba.auto_filter.ref = f"A1:{get_column_letter(len(COLUNAS))}{max(len(ativos), 1) + 1}"
+
+
+def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha) -> None:  # noqa: ANN001
+    """Escreve a aba Listas e liga cada coluna da aba Ativos à lista dela."""
+    posicao = {c.chave: j for j, c in enumerate(COLUNAS, start=1)}
+    for j, (chave, valores) in enumerate(_colunas_da_aba_das_listas(listas).items(), start=1):
+        titulo = aba.cell(row=1, column=j, value=ROTULOS[chave])
+        titulo.font = Font(bold=True)
+        aba.column_dimensions[get_column_letter(j)].width = 28
+        for i, valor in enumerate(valores, start=2):
+            aba.cell(row=i, column=j, value=celula_de_planilha(valor))
+        letra = get_column_letter(j)
+        # Aviso, não bloqueio: N2 e líder valem por torre, e nome de pessoa se digita.
+        regra = DataValidation(
+            type="list",
+            formula1=f"={ABA_DAS_LISTAS}!${letra}$2:${letra}${len(valores) + 1}",
+            allow_blank=True,
+            errorStyle="warning",
+            showErrorMessage=chave not in ("owner", "tecnico", "negocio"),
+        )
+        coluna = get_column_letter(posicao[chave])
+        regra.add(f"{coluna}2:{coluna}{LIMITE_DE_LINHAS + 1}")
+        dos_ativos.add_data_validation(regra)
+
+
+def ler(conteudo: bytes) -> tuple[list[object], list[tuple[int, list[object]]]]:
+    """Lê a aba Ativos do arquivo que subiu (cabeçalho e linhas com algum valor, com o número).
+
+    Fórmula vale pelo último valor calculado; sem ele, a célula é vazia.
+
+    Returns:
+        O cabeçalho e as linhas não vazias, cada uma com o número dela na planilha.
+    Raises:
+        RegraViolada: não é .xlsx, expande demais, não tem a aba Ativos ou passa do teto de linhas.
+    """
+    _conferir_que_e_xlsx(conteudo)
+    try:
+        pasta = load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
+    except Exception as erro:  # noqa: BLE001 - qualquer arquivo quebrado é "não é xlsx"
+        raise RegraViolada(NAO_E_XLSX) from erro
+    try:
+        if ABA_DOS_ATIVOS not in pasta.sheetnames:
+            raise RegraViolada(SEM_A_ABA)
+        linhas = pasta[ABA_DOS_ATIVOS].iter_rows(values_only=True)
+        cabecalho = list(next(linhas, ()))
+        achadas: list[tuple[int, list[object]]] = []
+        for numero, valores in enumerate(linhas, start=2):
+            if not any(texto_da_celula(v) for v in valores):
+                continue
+            if len(achadas) >= LIMITE_DE_LINHAS:
+                raise RegraViolada(LINHAS_DEMAIS)
+            achadas.append((numero, list(valores)))
+        return cabecalho, achadas
+    finally:
+        pasta.close()
+
+
+def _conferir_que_e_xlsx(conteudo: bytes) -> None:
+    if not conteudo.startswith(b"PK\x03\x04"):
+        raise RegraViolada(NAO_E_XLSX)
+    try:
+        with zipfile.ZipFile(io.BytesIO(conteudo)) as zip_:
+            partes = zip_.infolist()
+            nomes = {p.filename for p in partes}
+            if "xl/workbook.xml" not in nomes:
+                raise RegraViolada(NAO_E_XLSX)
+            if sum(p.file_size for p in partes) > TETO_DESCOMPACTADO:
+                raise RegraViolada(
+                    "O arquivo é grande demais depois de aberto. Suba só a aba Ativos, sem "
+                    "imagens nem formatação extra."
+                )
+    except zipfile.BadZipFile as erro:
+        raise RegraViolada(NAO_E_XLSX) from erro

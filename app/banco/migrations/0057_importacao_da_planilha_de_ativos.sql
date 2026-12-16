@@ -1,4 +1,4 @@
-﻿-- Planilha de ativos (.xlsx): o mesmo histórico da importação pela tela (0034) guarda a
+-- Planilha de ativos (.xlsx): o mesmo histórico da importação pela tela (0034) guarda a
 -- simulação e a aplicação da planilha, com o tipo `planilha`. A tabela, os direitos e o
 -- SHA-256 do arquivo não mudam; só o tipo aceito.
 

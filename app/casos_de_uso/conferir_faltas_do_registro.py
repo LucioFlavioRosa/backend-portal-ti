@@ -103,10 +103,13 @@ def _conferir_responsavel(sessao: Session, dados: RegistroDeAtivo, campo_do_id: 
         conferir_pessoa_escolhida(sessao, pessoa_id, campo, exige_email=False)
 
 
-def _faltas_dos_valores(
+def faltas_dos_valores(
     sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
 ) -> list[Falta]:
-    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner)."""
+    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner).
+
+    Só o que veio errado: o que não veio é falta do registro, que `faltas_do_corpo` soma.
+    """
     faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
     faltas += _falta_de(
         lambda: exigir_owner_escolhido(
@@ -177,7 +180,7 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
         aceita_gestao_nao_sei=True,
     )
     return na_ordem_do_modal(
-        [*da_classificacao, *do_modal, *_faltas_dos_valores(sessao, dados, autor)]
+        [*da_classificacao, *do_modal, *faltas_dos_valores(sessao, dados, autor)]
     )
 
 

@@ -172,7 +172,7 @@ def aplicar(sessao: Session, id: UUID, conteudo: bytes, usuario: UsuarioAtual) -
     portal mudou entre uma e outra: vale o da aplicação, que fica guardado ao lado."""
     sessao.execute(text(_TRAVA))
     registro = sessao.get(ImportacaoDaVarredura, id, with_for_update=True)
-    if registro is None:
+    if registro is None or registro.tipo == "planilha":
         raise NaoEncontrado("Importação não encontrada.")
     texto, tipo, sha256 = _ler(conteudo)
     regra.conferir_aplicacao(
@@ -198,6 +198,8 @@ def _com_nomes(sessao: Session):  # noqa: ANN202 - consulta montada
         select(ImportacaoDaVarredura, quem_simulou.nome, quem_aplicou.nome)
         .join(quem_simulou, quem_simulou.id == ImportacaoDaVarredura.simulada_por)
         .outerjoin(quem_aplicou, quem_aplicou.id == ImportacaoDaVarredura.aplicada_por)
+        # A planilha de ativos tem o histórico dela, na mesma tabela.
+        .where(ImportacaoDaVarredura.tipo != "planilha")
     )
 
 
@@ -247,7 +249,7 @@ def listar(sessao: Session, limite: int = 50) -> list[ImportacaoResumo]:
 def relatorio(sessao: Session, id: UUID, de: str) -> tuple[str, bytes]:
     """O CSV da simulação ou da aplicação, para baixar."""
     registro = sessao.get(ImportacaoDaVarredura, id)
-    if registro is None:
+    if registro is None or registro.tipo == "planilha":
         raise NaoEncontrado("Importação não encontrada.")
     conteudo = (
         registro.relatorio_da_aplicacao if de == "aplicacao" else registro.relatorio_da_simulacao

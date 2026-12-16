@@ -475,7 +475,14 @@ def _gravar_blocos(
         )
 
 
-def editar_registro(sessao: Session, id: UUID, dados: RegistroEdicao, autor: UsuarioAtual) -> Ficha:
+def editar_registro(
+    sessao: Session,
+    id: UUID,
+    dados: RegistroEdicao,
+    autor: UsuarioAtual,
+    *,
+    como_pendencia: bool = False,
+) -> Ficha:
     """Grava a edição do registro do ativo numa transação e numa versão (modal, ficha, editar).
 
     Cada bloco grava pelo miolo da sua rota individual. Qualquer recusa, inclusive as faltas
@@ -483,16 +490,19 @@ def editar_registro(sessao: Session, id: UUID, dados: RegistroEdicao, autor: Usu
 
     Args:
         dados: só os campos enviados contam; `versao` é a do ativo e vale uma vez.
+        como_pendencia: o que ainda falta no registro depois da edição não recusa o pedido:
+            fica como pendência da ficha (planilha de ativos, que muda um campo por vez).
     Returns:
         A ficha, com a versão seguinte à que a pessoa viu.
     Raises:
         NaoAutorizado: a pessoa não edita este ativo, ou troca o Owner sem ser superusuário.
         Conflito: versão desatualizada.
-        RegraViolada: campo que a edição não grava, marca recusada, ou faltas do registro.
+        RegraViolada: campo que a edição não grava, marca recusada, ou faltas do registro
+            (sem `como_pendencia`).
     """
     a = buscar_ativo(sessao, id, trava=True)
     plano = planejar_a_edicao(sessao, a, dados, autor)
-    if plano.faltas:
+    if plano.faltas and not como_pendencia:
         raise RegraViolada.das_faltas(plano.faltas)
     pontas = conferir_blocos_da_ficha(a.id, dados)
     marcar_autor_na_sessao(sessao, autor.id)

@@ -383,14 +383,18 @@ class Opcoes:
     coluna: str
     #: Rótulo sem caixa nem acento → códigos (mais de um, se o rótulo se repete).
     por_nome: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Os rótulos como a aba Listas os mostra, na ordem em que vieram.
+    rotulos: tuple[str, ...] = ()
 
     @classmethod
     def de(cls, coluna: str, pares: Iterable[tuple[str, str]]) -> Opcoes:
         """Monta as opções de pares (rótulo, código)."""
         por_nome: dict[str, list[str]] = {}
+        rotulos: list[str] = []
         for rotulo, codigo in pares:
             por_nome.setdefault(nome_normalizado(rotulo), []).append(codigo)
-        return cls(coluna, {n: tuple(c) for n, c in por_nome.items()})
+            rotulos.append(rotulo)
+        return cls(coluna, {n: tuple(c) for n, c in por_nome.items()}, tuple(rotulos))
 
     def achar(self, texto: str) -> str:
         """Dá o código do rótulo escrito na célula.

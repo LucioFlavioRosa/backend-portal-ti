@@ -174,6 +174,8 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     # Importação da varredura pela tela (U1): o CSV de detalhes passa de 1 MiB. O teto dela
     # (10 MB) é o de `dominio/arquivo_da_varredura.TAMANHO_MAXIMO`, conferido na rota.
     re.compile(r"^/api/importacoes-da-varredura(/[^/]+/aplicacao)?$"),
+    # Planilha de ativos (.xlsx): o mesmo teto de 10 MB, conferido na rota.
+    re.compile(r"^/api/ativos/planilha(/simulacao|/[^/]+/aplicacao)$"),
     # Envio do Inventário de Agentes de IA (IA-3): o export do Base360 tem 19 MB. O teto dele
     # é `inventario_ia_tamanho_maximo` (50 MB), conferido na rota.
     re.compile(r"^/api/inventario-ia/importacoes$"),
@@ -182,7 +184,9 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
 
 #: A importação tem teto próprio, e não o do Blob (501 MiB): sem o nginx na frente, o corpo
 #: inteiro iria para o disco antes de a rota conferir os 10 MB. A margem é a do multipart.
-_IMPORTACAO = re.compile(r"^/api/importacoes-da-varredura(/[^/]+/aplicacao)?$")
+_IMPORTACAO = re.compile(
+    r"^/api/(importacoes-da-varredura(/[^/]+/aplicacao)?|ativos/planilha(/simulacao|/[^/]+/aplicacao))$"
+)
 TETO_DA_IMPORTACAO = TAMANHO_MAXIMO_DA_IMPORTACAO + 1024 * 1024
 
 
