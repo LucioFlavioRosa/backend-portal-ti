@@ -255,7 +255,7 @@ def _faltas_da_edicao(
     torre_dos_bps = ler_torre_dos_bps(sessao)
     bp, bp_nao_se_aplica = _escolha_ou_nao_se_aplica(a, p, "bp_n2_id", "bp_nao_se_aplica")
     # O BP de negócio gravado que não vale mais (torre que perdeu a marca) conta como sem resposta.
-    bp = torre_dos_bps.bp_que_vale(torre, bp)
+    bp = torre_dos_bps.bp_que_vale(bp)
     _, negocio_nao_se_aplica = _escolha_ou_nao_se_aplica(
         a, p, "responsavel_negocio_id", "responsavel_negocio_nao_se_aplica"
     )

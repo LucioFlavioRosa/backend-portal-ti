@@ -234,7 +234,7 @@ class RegistroDeAtivo(BaseModel):
         "O responsável técnico digitado: nome e e-mail opcional; entra no cadastro de pessoas."
     )
     bp_n2_id: str | None = _opcional(
-        "O BP de negócio: um item da torre dos BPs. Não se aplica ao ativo dessa torre."
+        "O BP de negócio: um item da torre dos BPs, em ativo de qualquer torre."
     )
     bp_nao_se_aplica: bool = Field(default=False, description="O BP de negócio não se aplica.")
     responsavel_negocio_nao_se_aplica: bool = Field(
@@ -466,7 +466,7 @@ class PaisagemSaida(BaseModel):
     lider_da_torre_nome: str | None = None
     owner_id: UUID | None = None
     owner_nome: str | None = None
-    #: O BP de negócio: um item da torre dos BPs (não se aplica ao ativo da própria torre dos BPs).
+    #: O BP de negócio: um item da torre dos BPs (opcional em toda torre).
     bp_n2_id: str | None = None
     bp_nome: str | None = None
     bp_nao_se_aplica: bool = False
@@ -720,6 +720,26 @@ class MaisConectadoSaida(BaseModel):
     criticidade: str | None
 
 
+class ItemLigacao(BaseModel):
+    """Uma ligação do ativo na Propagação, só leitura: fora das contas do Impacto."""
+
+    #: O outro lado; nulo se está fora do inventário.
+    id: UUID | None
+    #: Nome do outro lado: o do ativo ou o texto digitado, se estiver fora do inventário.
+    nome: str
+    #: `entra` quando o ativo depende ou recebe do outro lado; `sai` quando ele envia.
+    sentido: Literal["entra", "sai"]
+    #: `dados`, `infra`, `para` ou `dentro` (roda dentro do pai).
+    tipo: str
+    grau: str | None
+    dados: bool
+    fluxo: str | None
+    #: Que dados passam pela ligação.
+    descricao_dados: str | None
+    a_confirmar: bool
+    fora_do_inventario: bool
+
+
 class ImpactoSaida(BaseModel):
     id: UUID
     nome: str
@@ -730,6 +750,10 @@ class ImpactoSaida(BaseModel):
     possiveis: list[AfetadoSaida]
     funcoes: list[FuncaoNaSimulacao]
     cobertura: CoberturaSaida
+    #: De quem o ativo depende ou recebe dados, como no mapa da ficha. Só leitura.
+    depende_de: list[ItemLigacao]
+    #: Ligações com quem está fora do inventário, nos dois sentidos. Só leitura.
+    externos: list[ItemLigacao]
 
 
 class PermissoesDaFicha(BaseModel):

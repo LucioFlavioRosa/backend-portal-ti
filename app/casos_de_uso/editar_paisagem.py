@@ -46,7 +46,7 @@ from app.dominio.nao_sei import codigo_do_campo, exige_funcao
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA
 from app.dominio.politica import e_superusuario, exigir_edicao_da_ficha
 from app.dominio.tabela_de_rotulos import rotulos_por_codigo
-from app.dominio.torre_dos_bps import BP_DE_NEGOCIO_NAO_SE_APLICA_AQUI, BP_FORA_DA_TORRE_DOS_BPS
+from app.dominio.torre_dos_bps import BP_FORA_DA_TORRE_DOS_BPS
 from app.esquemas.ativos import (
     Ficha,
     FuncoesEdicao,
@@ -286,19 +286,13 @@ def conferir_pessoa_escolhida(sessao: Session, pessoa_id: UUID | None, campo: st
         raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
 
 
-def conferir_bp(sessao: Session, bp_n2_id: str, torre_id: str | None) -> None:
-    """Confere o BP de negócio: um item da torre dos BPs, em ativo de outra torre (BP, parceiro).
+def conferir_bp(sessao: Session, bp_n2_id: str) -> None:
+    """Confere o BP de negócio: um item da torre dos BPs, em ativo de qualquer torre (BP, parceiro).
 
-    Args:
-        torre_id: a torre em que o ativo fica depois da edição.
     Raises:
-        RegraViolada: item que não é da torre marcada (ou nenhuma torre marcada), ou ativo da
-            própria torre dos BPs, que usa o BP no lugar do N2.
+        RegraViolada: item que não é da torre marcada (ou nenhuma torre marcada).
     """
-    torre_dos_bps = ler_torre_dos_bps(sessao)
-    if torre_dos_bps.e_a_torre(torre_id):
-        raise RegraViolada(BP_DE_NEGOCIO_NAO_SE_APLICA_AQUI, campo="bp")
-    if bp_n2_id not in torre_dos_bps.itens:
+    if bp_n2_id not in ler_torre_dos_bps(sessao).itens:
         raise RegraViolada(BP_FORA_DA_TORRE_DOS_BPS, campo="bp")
 
 
@@ -414,7 +408,7 @@ def _conferir_dados_do_registro(
         if lider is None or lider.torre_id != torre or not lider.ativo:
             raise RegraViolada("Escolha um líder da torre deste ativo.")
     if dados.bp_n2_id is not None:
-        conferir_bp(sessao, dados.bp_n2_id, torre)
+        conferir_bp(sessao, dados.bp_n2_id)
     for escolha, marca, frase in _ESCOLHA_OU_NAO_SE_APLICA:
         if escolha in enviados and marca in enviados:
             try:

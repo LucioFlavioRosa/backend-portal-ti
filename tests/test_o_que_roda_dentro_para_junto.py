@@ -61,3 +61,10 @@ def test_rodar_dentro_nao_vira_resposta_das_dependencias(cliente, csrf, area):
     perguntas = {p["id"]: p for c in ficha["camadas"] for p in c["perguntas"]}
     assert "d3" not in perguntas
     assert not perguntas["d1"].get("resposta")
+
+
+def test_ca370_o_que_roda_dentro_do_pai_entra_em_depende_de(cliente, csrf, area):
+    sap, modulo, _ = _familia(cliente, csrf, area)
+    itens = _impacto(cliente, modulo["id"])["depende_de"]
+    assert [(x["id"], x["tipo"], x["sentido"]) for x in itens] == [(sap["id"], "dentro", "entra")]
+    assert _impacto(cliente, sap["id"])["depende_de"] == []

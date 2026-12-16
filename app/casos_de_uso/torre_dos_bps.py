@@ -33,8 +33,8 @@ def ler_torre_dos_bps(sessao: Session) -> TorreDosBps:
 def previa_da_troca(sessao: Session, torre_id: str) -> TrocaDaTorreDosBps:
     """Diz o que muda ao marcar a torre como dos BPs, antes de a marca trocar (prévia, impacto).
 
-    Os afetados são os ativos de outras torres cujo BP de negócio aponta para item da torre que
-    tem a marca hoje: ao perdê-la, esses ativos ficam com o BP de negócio sem resposta. Os
+    Os afetados são os ativos, de qualquer torre, cujo BP de negócio aponta para item da torre
+    que tem a marca hoje: ao perdê-la, esses ativos ficam com o BP de negócio sem resposta. Os
     ativos desativados não contam: ninguém os completa. Na torre que já tem a marca, é a
     prévia de tirá-la.
 
@@ -52,8 +52,6 @@ def previa_da_troca(sessao: Session, torre_id: str) -> TrocaDaTorreDosBps:
     afetados = sessao.scalar(
         select(func.count(Ativo.id)).where(
             Ativo.bp_n2_id.in_(itens_da_atual),
-            Ativo.torre_id.is_distinct_from(atual.id),
-            Ativo.torre_id.is_distinct_from(torre_id),
             Ativo.situacao != "desativado",
         )
     )

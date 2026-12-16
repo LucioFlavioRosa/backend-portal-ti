@@ -1,4 +1,4 @@
-"""A torre dos BPs pela API: a marca, a prévia da troca, o BP no lugar do N2 (CA-353 a CA-361).
+"""A torre dos BPs pela API: a marca, a prévia da troca, o BP no lugar do N2 (CA-353 a CA-362).
 
 Qualquer torre cadastrada pode receber a marca, uma só por vez; os itens dela são lidos como
 BPs e ela recebe ativos. Nenhum dado migra: a marca muda de torre e o valor gravado fica.
@@ -257,20 +257,83 @@ def test_ca356_o_bp_tem_de_ser_item_da_torre_do_ativo_e_o_texto_diz_bp(cliente, 
     assert "BP" in r.json()["detalhe"]
 
 
-def test_ca356_na_torre_dos_bps_nao_se_manda_o_bp_de_negocio(cliente, sessao, adm):
+def test_ca362_na_torre_dos_bps_o_bp_de_negocio_e_aceito_e_aparece_na_ficha(
+    cliente, sessao, adm
+):
+    """CA-362 (era CA-356: o registro com `bp_n2_id` na torre dos BPs dava 422 `bp`)."""
     torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
     _marcar(cliente, adm, torre["id"])
+
+    ficha = _ativo_em(
+        cliente, adm, torre["id"], bp["id"], lider, bp_n2_id=bp["id"], bp_nao_se_aplica=False
+    )
+
+    lida = _ficha(cliente, ficha["id"])
+    assert lida["paisagem"]["n2_id"] == bp["id"]
+    assert lida["paisagem"]["bp_n2_id"] == bp["id"]
+    assert lida["paisagem"]["bp_nome"] == bp["nome"]
+    sessao.expire_all()
+    assert sessao.get(Ativo, ficha["id"]).bp_n2_id == bp["id"]
+
+
+def test_ca362_na_torre_dos_bps_o_bp_de_negocio_de_item_de_fora_segue_422(cliente, sessao, adm):
+    """CA-362: o valor tem de ser item da torre marcada, na torre dos BPs também."""
+    torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
+    _marcar(cliente, adm, torre["id"])
+    de_fora = _item(cliente, adm, _torre(cliente, adm)["id"])
     corpo = apoio.corpo_do_registro(
         torre_id=torre["id"],
         lider_da_torre_id=lider,
         n2_id=bp["id"],
-        bp_n2_id=bp["id"],
+        bp_n2_id=de_fora["id"],
         bp_nao_se_aplica=False,
     )
 
     r = cliente.post("/api/ativos", json=corpo, headers=adm)
 
     assert (r.status_code, r.json()["campo"]) == (422, "bp")
+
+
+def test_ca362_editar_o_registro_na_torre_dos_bps_aceita_o_bp_de_negocio(cliente, sessao, adm):
+    """CA-362: `PUT /registro` e a pré-checagem aceitam `bp_n2_id` na torre dos BPs."""
+    torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
+    _marcar(cliente, adm, torre["id"])
+    ficha = _ativo_em(cliente, adm, torre["id"], bp["id"], lider)
+    corpo = {"versao": ficha["versao"], "bp_n2_id": bp["id"]}
+
+    previa = cliente.post(f"/api/ativos/{ficha['id']}/registro/faltas", json=corpo, headers=adm)
+    assert [f["campo"] for f in previa.json()["faltas"]] == []
+    r = cliente.put(f"/api/ativos/{ficha['id']}/registro", json=corpo, headers=adm)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["bp_n2_id"] == bp["id"]
+
+
+def test_ca362_o_ativo_que_vai_para_a_torre_dos_bps_mantem_o_bp_de_negocio(
+    cliente, sessao, adm
+):
+    """CA-362: mover o ativo para a torre dos BPs não apaga nem esconde o `bp_n2_id`."""
+    torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
+    _marcar(cliente, adm, torre["id"])
+    outro = _item(cliente, adm, torre["id"])
+    ficha = apoio.registrar(cliente, adm, bp_n2_id=bp["id"], bp_nao_se_aplica=False)
+
+    r = cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={
+            "versao": ficha["versao"],
+            "torre_id": torre["id"],
+            "n2_id": outro["id"],
+            "lider_da_torre_id": lider,
+        },
+        headers=adm,
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["torre_id"] == torre["id"]
+    sessao.expire_all()
+    assert sessao.get(Ativo, ficha["id"]).bp_n2_id == bp["id"]
+    assert _ficha(cliente, ficha["id"])["paisagem"]["bp_n2_id"] == bp["id"]
 
 
 def test_ca356_editar_o_registro_de_ativo_da_torre_dos_bps_pede_item_da_torre(
@@ -306,16 +369,27 @@ def test_ca356_a_previa_do_registro_editado_pede_o_bp_com_texto_de_bp(cliente, s
     assert falta["campo"] == "n2" and "BP" in falta["detalhe"]
 
 
-def test_ca356_a_ficha_do_ativo_da_torre_dos_bps_nao_pede_o_bp_de_negocio(cliente, sessao, adm):
+def test_ca362_a_ficha_do_ativo_da_torre_dos_bps_trata_o_bp_de_negocio_como_nas_outras(
+    cliente, sessao, adm
+):
+    """CA-362 (era CA-356: `camada_1.bp` era "na" e não gerava pendência na torre dos BPs)."""
     torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
     _marcar(cliente, adm, torre["id"])
-    ficha = _ativo_em(cliente, adm, torre["id"], bp["id"], lider, bp_nao_se_aplica=False)
+    sem = _ativo_em(
+        cliente, adm, torre["id"], bp["id"], lider, bp_n2_id=None, bp_nao_se_aplica=False
+    )
+    com = _ativo_em(
+        cliente, adm, torre["id"], bp["id"], lider, bp_n2_id=bp["id"], bp_nao_se_aplica=False
+    )
+    nao_se_aplica = _ativo_em(cliente, adm, torre["id"], bp["id"], lider, bp_nao_se_aplica=True)
 
-    ficha = _ficha(cliente, ficha["id"])
+    def situacao(ficha) -> str:
+        return {c["chave"]: c["situacao"] for c in _ficha(cliente, ficha["id"])["camada_1"]}["bp"]
 
-    situacoes = {c["chave"]: c["situacao"] for c in ficha["camada_1"]}
-    assert situacoes["bp"] == "na"
-    assert "bp" not in {p["campo"] for p in ficha["pendencias"]}
+    assert situacao(sem) != "na"
+    assert "bp" in {p["campo"] for p in _ficha(cliente, sem["id"])["pendencias"]}
+    assert situacao(com) == "ok"
+    assert situacao(nao_se_aplica) == "ok"
 
 
 def test_ca356_sem_o_bp_a_pendencia_da_ficha_diz_bp_e_o_campo_segue_n2(cliente, sessao, adm):
@@ -328,6 +402,18 @@ def test_ca356_sem_o_bp_a_pendencia_da_ficha_diz_bp_e_o_campo_segue_n2(cliente, 
     pendencia = next(p for p in _ficha(cliente, ficha["id"])["pendencias"] if p["campo"] == "n2")
 
     assert "BP" in pendencia["texto"] and "N2" not in pendencia["texto"]
+
+
+def test_ca362_em_outra_torre_o_registro_sem_bp_de_negocio_salva_e_deixa_pendencia(
+    cliente, sessao, adm
+):
+    """CA-362: o BP de negócio vazio, sem "não se aplica", não dá 422 no registro novo."""
+    _marcar(cliente, adm, _torre(cliente, adm)["id"])
+
+    assert _faltas(cliente, adm, bp_n2_id=None, bp_nao_se_aplica=False) == []
+    ficha = apoio.registrar(cliente, adm, bp_n2_id=None, bp_nao_se_aplica=False)
+
+    assert "bp" in {p["campo"] for p in _ficha(cliente, ficha["id"])["pendencias"]}
 
 
 # -- CA-357: as outras torres seguem com N2 e o BP de negócio opcional ----------------------
@@ -444,7 +530,7 @@ def test_ca358_a_marca_de_volta_faz_o_bp_de_negocio_gravado_valer_de_novo(client
     assert "bp" not in {p["campo"] for p in lida["pendencias"]}
 
 
-def test_ca358_o_bp_de_negocio_sem_resposta_pede_a_escolha_no_registro_editado(
+def test_ca362_o_bp_de_negocio_sem_resposta_nao_barra_o_registro_editado(
     cliente, sessao, adm
 ):
     antiga = _torre(cliente, adm)
@@ -459,7 +545,12 @@ def test_ca358_o_bp_de_negocio_sem_resposta_pede_a_escolha_no_registro_editado(
         headers=adm,
     )
 
-    assert [f["campo"] for f in r.json()["faltas"]] == ["bp"]
+    assert r.json()["faltas"] == []
+    salvo = cliente.put(
+        f"/api/ativos/{ficha['id']}/registro", json={"versao": ficha["versao"]}, headers=adm
+    )
+    assert salvo.status_code == 200, salvo.text
+    assert "bp" in {p["campo"] for p in _ficha(cliente, ficha["id"])["pendencias"]}
 
 
 def _pendencias_na_base(sessao, ativo_id) -> int:
@@ -508,7 +599,7 @@ def test_ca359_a_previa_conta_os_ativos_que_ficam_sem_o_bp_de_negocio(cliente, s
     }
 
 
-def test_ca359_a_previa_nao_conta_ativo_desativado_nem_os_da_propria_torre(cliente, sessao, adm):
+def test_ca359_a_previa_nao_conta_ativo_desativado(cliente, sessao, adm):
     antiga = _torre(cliente, adm)
     bp = _item(cliente, adm, antiga["id"])
     _marcar(cliente, adm, antiga["id"])
@@ -536,19 +627,20 @@ def test_ca359_na_torre_que_ja_tem_a_marca_a_previa_e_a_de_tirar_a_marca(cliente
     }
 
 
-def test_ca359_a_previa_da_troca_nao_conta_os_ativos_da_torre_de_destino(cliente, sessao, adm):
+def test_ca362_a_previa_da_troca_conta_tambem_os_ativos_da_torre_de_destino(cliente, sessao, adm):
+    """CA-362 (era CA-359: a prévia não contava os ativos da torre de destino)."""
     antiga = _torre(cliente, adm)
     bp = _item(cliente, adm, antiga["id"])
     _marcar(cliente, adm, antiga["id"])
     destino, lider, item = _torre_com_lider_e_item(cliente, sessao, adm)
-    # Um ativo do destino com BP de negócio gravado: na torre dos BPs ele não se aplica.
+    # Um ativo do destino com BP de negócio gravado: o item é da torre que perde a marca.
     ficha = _ativo_em(cliente, adm, destino["id"], item["id"], lider)
     sessao.get(Ativo, ficha["id"]).bp_n2_id = bp["id"]
     sessao.flush()
 
     r = cliente.get(TROCA.format(destino["id"]), headers=adm)
 
-    assert r.json()["ativos_afetados"] == 0
+    assert r.json()["ativos_afetados"] == 1
 
 
 def test_ca359_a_previa_nao_grava_nada(cliente, sessao, adm):

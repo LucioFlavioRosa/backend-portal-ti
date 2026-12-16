@@ -229,7 +229,7 @@ def dados_do_registro_na_completude(  # noqa: PLR0913
         suporte: a resposta da o2 (quem dá suporte).
         empresa_terceira: o complemento da o2.
         torre_dos_bps: a marca de agora; o BP de negócio que ela não sustenta conta como sem
-            resposta, e na própria torre dos BPs ele não se aplica.
+            resposta.
     Returns:
         Os campos de `PaisagemDoAtivo` que vêm desses dados.
     """
@@ -240,7 +240,7 @@ def dados_do_registro_na_completude(  # noqa: PLR0913
         "lider_da_torre": str(a.lider_da_torre_id) if a.lider_da_torre_id else None,
         "torre_tem_lider": torre_tem_lider,
         "owner_do_registro": str(a.owner_id) if a.owner_id else None,
-        "bp": torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id),
+        "bp": torre_dos_bps.bp_que_vale(a.bp_n2_id),
         "bp_nao_se_aplica": a.bp_nao_se_aplica,
         "responsavel_negocio_nao_se_aplica": a.responsavel_negocio_nao_se_aplica,
         "acesso_canal": a.acesso_canal,
@@ -272,12 +272,12 @@ def campos_com_varios_nomes(**nomes: str | None) -> list[str]:
 def _dados_do_registro(sessao: Session, a: Ativo, torre_dos_bps: TorreDosBps) -> dict:
     """Os dados do protótipo HTML na paisagem, com o nome de quem é escolhido (owner, líder, BP).
 
-    O BP de negócio sai só enquanto vale (item da torre marcada, em ativo de outra torre): o
+    O BP de negócio sai só enquanto vale (item da torre marcada): o
     valor gravado que deixou de valer volta como sem resposta.
     """
     lider = sessao.get(LiderDaTorre, a.lider_da_torre_id) if a.lider_da_torre_id else None
     owner = _pessoa(sessao, a.owner_id)
-    bp_id = torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id)
+    bp_id = torre_dos_bps.bp_que_vale(a.bp_n2_id)
     bp = sessao.get(N2, bp_id) if bp_id else None
     return {
         "familia": a.familia,
