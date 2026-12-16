@@ -68,8 +68,9 @@ def test_ca302_registro_respondido_nao_tem_falta():
     assert faltas_do_registro(RESPONDIDO) == []
 
 
-@pytest.mark.parametrize("codigo", list(SEM_RESPOSTA))
+@pytest.mark.parametrize("codigo", [c for c in SEM_RESPOSTA if c != "bp"])
 def test_ca303_sem_valor_e_sem_marca_falta_com_a_frase_do_nao_sei(codigo):
+    """CA-362: o BP de negócio sai da lista: vazio nunca é falta (só pendência)."""
     faltas = faltas_do_registro(replace(RESPONDIDO, **SEM_RESPOSTA[codigo]))
     assert [f.campo for f in faltas] == [codigo]
     assert faltas[0].detalhe.endswith("ou marque Não sei."), faltas[0].detalhe
@@ -96,7 +97,6 @@ def test_ca302_todas_as_faltas_saem_na_ordem_do_modal_cada_uma_com_o_campo():
         "torre",
         "owner",
         "responsavel_tecnico",
-        "bp",
         "responsavel_negocio",
         "criticidade",
         "tolerancia",
@@ -139,12 +139,11 @@ def test_ca306_torre_em_nao_sei_dispensa_lider_e_n2_no_registro():
     assert faltas_do_registro(r) == []
 
 
-def test_ca303_bp_e_negocio_tem_tres_estados_e_a_frase_diz_os_tres():
-    [bp] = faltas_do_registro(replace(RESPONDIDO, bp_n2_id=None))
-    assert bp.detalhe == (
-        "Escolha o BP de negócio, marque que não se aplica ou marque Não sei."
-    )
+def test_ca362_bp_de_negocio_vazio_nao_e_falta_e_o_nao_sei_segue_valendo():
+    """CA-362 (era CA-303: BP de negócio vazio era falta com a frase dos três estados)."""
+    assert faltas_do_registro(replace(RESPONDIDO, bp_n2_id=None)) == []
     assert faltas_do_registro(replace(RESPONDIDO, bp_n2_id=None, bp_nao_se_aplica=True)) == []
+    assert faltas_do_registro(replace(RESPONDIDO, bp_n2_id=None, nao_sei=frozenset({"bp"}))) == []
 
 
 # -- as marcas: lista fechada, exclusão e o que vence ------------------------------------

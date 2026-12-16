@@ -129,7 +129,6 @@ FALTAS_ESPERADAS = {
         "natureza_declarada",
         "torre",
         "responsavel_tecnico",
-        "bp",
         "responsavel_negocio",
         "criticidade",
         "tolerancia",

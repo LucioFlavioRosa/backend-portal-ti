@@ -8,9 +8,6 @@ BP_FORA_DA_TORRE_DOS_BPS = (
     "Escolha o BP de negócio entre os BPs da torre dos BPs. "
     "Se a torre dos BPs ainda não foi marcada, peça a um superusuário."
 )
-BP_DE_NEGOCIO_NAO_SE_APLICA_AQUI = (
-    "O ativo da torre dos BPs não tem BP de negócio: o BP dele é o item escolhido na torre."
-)
 FALTA_A_TORRE_DOS_BPS = (
     "Marque primeiro a torre dos BPs: escolha a torre e marque-a como torre dos BPs."
 )
@@ -33,19 +30,16 @@ class TorreDosBps:
         """Diz se a torre é a dos BPs (marcada, recebe o BP no lugar do N2)."""
         return torre_id is not None and torre_id == self.torre_id
 
-    def bp_que_vale(self, torre_do_ativo: str | None, bp_n2_id: str | None) -> str | None:
+    def bp_que_vale(self, bp_n2_id: str | None) -> str | None:
         """Dá o BP de negócio do ativo que ainda vale, ou nulo (sem resposta, vigente).
 
-        O ativo da torre dos BPs não tem BP de negócio: o BP dele é o `n2_id`. O valor gravado
-        que aponta para item de torre que deixou de ser a dos BPs não vale, mas não se apaga:
-        volta a valer se a torre for marcada de novo.
+        Vale em ativo de qualquer torre, a dos BPs inclusive. O valor gravado que aponta para
+        item de torre que deixou de ser a dos BPs não vale, mas não se apaga: volta a valer se
+        a torre for marcada de novo.
 
         Args:
-            torre_do_ativo: a torre em que o ativo está.
             bp_n2_id: o BP de negócio gravado no ativo.
         """
-        if bp_n2_id is None or self.e_a_torre(torre_do_ativo):
-            return None
         return bp_n2_id if bp_n2_id in self.itens else None
 
     def frase_do_item(self, torre_id: str | None) -> str:
