@@ -20,11 +20,13 @@ from app.banco.tabelas_ativos import Ativo, ImportacaoDaVarredura
 from app.casos_de_uso import arquivo_xlsx_de_ativos
 from app.casos_de_uso import importar_pela_tela as tela
 from app.casos_de_uso.editar_registro import editar_registro
+from app.casos_de_uso.ler_ficha import papel_de
 from app.casos_de_uso.planilha_de_ativos import (
     ativo_na_planilha,
     carregar_escolhas,
     carregar_listas,
     carregar_rotulos,
+    colunas_das_perguntas_do_papel,
 )
 from app.casos_de_uso.registrar_ativo_completo import registrar_completo
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
@@ -32,6 +34,7 @@ from app.dominio import arquivo_da_varredura as regra
 from app.dominio import planilha_de_ativos as p
 from app.dominio.erros import Conflito, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.perguntas import ContextoDoAtivo
 from app.esquemas.ativos import RegistroDeAtivo, RegistroEdicao
 from app.esquemas.planilha_de_ativos import (
     ContagemDaPlanilha,
@@ -68,20 +71,24 @@ def _linha_nova(
     sessao: Session,
     numero: int,
     celulas: dict[str, str],
-    listas: p.ListasDaPlanilha,
+    contexto: _Contexto,
     autor: UsuarioAtual,
 ) -> p.ItemDaPlanilha:
     p.conferir_linha_nova(celulas)
-    camada = p.camada_da_linha(celulas, listas)
-    chaves = [c for c in p.EDITAVEIS if celulas.get(c)]
-    gravacao = p.gravacao_da_linha(chaves, celulas, listas, torre_atual=None)
+    camada = p.camada_da_linha(celulas, contexto.listas)
+    # Sem natureza (a confirmar), só valem as perguntas que valem para todas.
+    fora = p.fora_da_natureza(contexto.perguntas, ContextoDoAtivo())
+    editaveis = [*p.EDITAVEIS, *(c.chave for c in contexto.perguntas if c.chave not in fora)]
+    chaves = [c for c in editaveis if celulas.get(c)]
+    gravacao = p.gravacao_da_linha(
+        chaves, celulas, contexto.listas, torre_atual=None, perguntas=contexto.perguntas
+    )
     corpo = RegistroDeAtivo.model_validate(p.corpo_do_ativo_novo(celulas["nome"], gravacao))
     ficha = registrar_completo(sessao, corpo, autor, como_pendencia=True)
     # A camada é a que a pessoa escolheu: o registro só sabe calculá-la pela classificação.
     sessao.get(Ativo, ficha.id).camada_arquitetura = camada
-    return p.ItemDaPlanilha(
-        numero, None, celulas["nome"], p.CRIA, p.rotulos_das_colunas([*chaves, "nome"])
-    )
+    rotulos = p.rotulos_das_colunas([*chaves, "nome"], contexto.perguntas)
+    return p.ItemDaPlanilha(numero, None, celulas["nome"], p.CRIA, rotulos)
 
 
 def _linha_de_ativo(
@@ -105,28 +112,39 @@ def _linha_de_ativo(
         and contexto.versoes_simuladas.get(a.codigo) != a.versao
     ):
         raise RegraViolada(MUDOU_DEPOIS, campo="versao")
+    escolhas = carregar_escolhas(sessao, [a.id])
     atual = ativo_na_planilha(
-        a, contexto.rotulos, contexto.torre_dos_bps, carregar_escolhas(sessao, [a.id])
+        a, contexto.rotulos, contexto.torre_dos_bps, escolhas, contexto.perguntas
     )
     p.conferir_versao(a.versao, celulas)
     p.conferir_so_leitura(atual, celulas)
     mudadas = p.colunas_mudadas(atual, celulas)
     if not mudadas:
         return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.SEM_MUDANCA)
-    gravacao = p.gravacao_da_linha(mudadas, celulas, contexto.listas, torre_atual=a.torre_id)
+    gravacao = p.gravacao_da_linha(
+        mudadas,
+        celulas,
+        contexto.listas,
+        torre_atual=a.torre_id,
+        perguntas=contexto.perguntas,
+        atual=atual,
+    )
     editar_registro(sessao, a.id, _edicao(a, gravacao), autor, como_pendencia=True)
-    return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.ATUALIZA, p.rotulos_das_colunas(mudadas))
+    rotulos = p.rotulos_das_colunas(mudadas, contexto.perguntas)
+    return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.ATUALIZA, rotulos)
 
 
 class _Contexto:
-    """O que as linhas consultam várias vezes: as listas, os nomes e a torre dos BPs."""
+    """O que as linhas consultam várias vezes: listas, nomes, torre dos BPs e perguntas."""
 
-    def __init__(self, sessao: Session, simulado: dict | None = None) -> None:
+    def __init__(self, sessao: Session, autor: UsuarioAtual, simulado: dict | None = None) -> None:
         """Lê as listas; ao aplicar, `simulado` é o resultado guardado da simulação.
 
         Na aplicação só roda o que a simulação aprovou: a linha recusada continua recusada, e o
-        ativo que mudou de versão depois da simulação é recusado.
+        ativo que mudou de versão depois da simulação é recusado. As perguntas restritas que o
+        papel de quem sobe não lê ficam em `restritas`: a linha que as preenche é recusada.
         """
+        self.perguntas, self.restritas = colunas_das_perguntas_do_papel(sessao, papel_de(autor))
         self.listas = carregar_listas(sessao)
         self.rotulos = carregar_rotulos(sessao)
         self.torre_dos_bps = ler_torre_dos_bps(sessao)
@@ -160,10 +178,11 @@ def _uma_linha(
             raise RegraViolada(contexto.recusadas[numero])
         if celulas["codigo"] in repetidos:
             raise RegraViolada(p.CODIGO_REPETIDO, campo="codigo")
+        p.conferir_colunas_restritas(celulas, contexto.restritas)
         if celulas["codigo"]:
             item = _linha_de_ativo(sessao, numero, celulas, contexto, autor)
         else:
-            item = _linha_nova(sessao, numero, celulas, contexto.listas, autor)
+            item = _linha_nova(sessao, numero, celulas, contexto, autor)
         sessao.flush()
     except (RegraViolada, Conflito, NaoEncontrado, NaoAutorizado) as erro:
         ponto.rollback()
@@ -190,11 +209,11 @@ def _rodar(
 ) -> Rodada:
     """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim."""
     cabecalho, linhas = arquivo_xlsx_de_ativos.ler(conteudo)
-    indices = p.indices_do_cabecalho(cabecalho)
+    contexto = _Contexto(sessao, autor, simulado)
+    indices = p.indices_do_cabecalho(cabecalho, (*contexto.perguntas, *contexto.restritas))
     lidas = [(n, p.celulas_da_linha(indices, v)) for n, v in linhas]
     repetidos = p.codigos_repetidos(c["codigo"] for _, c in lidas if c["codigo"])
     rodada = sessao.begin_nested()
-    contexto = _Contexto(sessao, simulado)
     itens = [_uma_linha(sessao, n, c, contexto, repetidos, autor) for n, c in lidas]
     if aplicar:
         rodada.commit()

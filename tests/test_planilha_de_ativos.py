@@ -25,7 +25,8 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def _rotulo(chave: str) -> str:
-    return p.ROTULOS[chave]
+    """O cabeçalho da coluna fixa; o que não é chave fixa já é o cabeçalho (pergunta)."""
+    return p.ROTULOS.get(chave, chave)
 
 
 def _baixar(cliente) -> bytes:
@@ -91,7 +92,8 @@ def test_baixar_traz_as_tres_abas_o_nome_do_arquivo_e_as_listas_suspensas(
     ativos = pasta["Ativos"]
     cabecalho = [c.value for c in ativos[1]]
     assert cabecalho[:2] == ["Código (não editar)", "Versão (não editar)"]
-    assert cabecalho == [c.rotulo for c in p.COLUNAS]
+    assert cabecalho[: len(p.COLUNAS)] == [c.rotulo for c in p.COLUNAS]
+    assert all(r.endswith(")") for r in cabecalho[len(p.COLUNAS) :]), "as perguntas da ficha"
     assert ativos.data_validations.dataValidation, "as listas viram lista suspensa"
     linha = next(r for r in ativos.iter_rows(min_row=2, values_only=True) if r[0] == a["codigo"])
     assert linha[1] == a["versao"] and linha[2] == a["nome"]
@@ -416,6 +418,224 @@ def test_ca400_valor_fora_da_lista_recusa_a_linha_com_o_motivo(
     item = _itens(_subir(cliente, csrf, conteudo))[a["codigo"]]
     assert item["acao"] == "recusada"
     assert _rotulo(chave) in item["motivo"] and "não está na lista" in item["motivo"]
+
+
+# -- CA-401: as perguntas da ficha --------------------------------------------------------------
+
+
+def _cabecalho(sessao, pid: str, *, complemento: bool = False) -> str:
+    """O cabeçalho da coluna da pergunta (ou do complemento dela), como o catálogo o monta."""
+    from app.casos_de_uso.ler_ficha import catalogo_de_perguntas
+
+    chave = f"{'complemento' if complemento else 'pergunta'}_{pid}"
+    colunas = p.colunas_das_perguntas(catalogo_de_perguntas(sessao))
+    return next(c.rotulo for c in colunas if c.chave == chave)
+
+
+def _resposta(sessao, codigo: str, pid: str):
+    from app.banco.tabelas_ativos import Resposta
+
+    sessao.expire_all()
+    a = sessao.scalar(select(Ativo).where(Ativo.codigo == codigo))
+    return sessao.get(Resposta, (a.id, pid))
+
+
+def _cabecalho_baixado(cliente) -> list[str]:
+    return [c.value for c in load_workbook(io.BytesIO(_baixar(cliente)))["Ativos"][1]]
+
+
+def test_ca401_a_resposta_de_uma_pergunta_da_ficha_grava_como_pela_ficha(
+    cliente, csrf, area, sessao
+):
+    a, b = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
+    o2, empresa = _cabecalho(sessao, "o2"), _cabecalho(sessao, "o2", complemento=True)
+    i8, o3 = _cabecalho(sessao, "i8"), _cabecalho(sessao, "o3")
+    cabecalho = _cabecalho_baixado(cliente)
+    assert cabecalho.index(empresa) == cabecalho.index(o2) + 1, "o complemento vem logo depois"
+    conteudo = _editar(
+        _baixar(cliente),
+        {
+            a["codigo"]: {
+                o2: "fabrica de software contratada",
+                empresa: "Empresa Terceira de Teste",
+                i8: "Sim, testada",
+                o3: "2027-03",
+            },
+            b["codigo"]: {i8: "Não sei"},
+        },
+    )
+    sim = _subir(cliente, csrf, conteudo)
+    itens = _itens(sim)
+    assert itens[a["codigo"]]["acao"] == "atualiza", itens[a["codigo"]]
+    assert set(itens[a["codigo"]]["campos"]) == {o2, empresa, i8, o3}
+    assert itens[b["codigo"]]["acao"] == "atualiza", itens[b["codigo"]]
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+
+    suporte = _resposta(sessao, a["codigo"], "o2")
+    assert suporte.valor == "Fábrica de software contratada"
+    assert suporte.complemento == "Empresa Terceira de Teste"
+    assert _resposta(sessao, a["codigo"], "i8").valor == "Sim, testada"
+    assert _resposta(sessao, a["codigo"], "o3").valor == "2027-03"
+    assert _resposta(sessao, b["codigo"], "i8").nao_sei
+    de_novo = _itens(_subir(cliente, csrf, _baixar(cliente)))
+    assert de_novo[a["codigo"]]["acao"] == de_novo[b["codigo"]]["acao"] == "sem_mudanca"
+
+
+def test_ca401_so_o_complemento_muda_e_a_resposta_gravada_vai_junto(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    o2, empresa = _cabecalho(sessao, "o2"), _cabecalho(sessao, "o2", complemento=True)
+    primeira = _editar(_baixar(cliente), {a["codigo"]: {o2: "AMS (sustentação terceirizada)"}})
+    sim = _subir(cliente, csrf, primeira).json()
+    assert _aplicar(cliente, csrf, sim["id"], primeira).status_code == 200
+    segunda = _editar(_baixar(cliente), {a["codigo"]: {empresa: "Outra Empresa de Teste"}})
+    sim = _subir(cliente, csrf, segunda)
+    assert _itens(sim)[a["codigo"]]["campos"] == [empresa]
+    assert _aplicar(cliente, csrf, sim.json()["id"], segunda).status_code == 200
+    suporte = _resposta(sessao, a["codigo"], "o2")
+    assert suporte.valor == "AMS (sustentação terceirizada)"
+    assert suporte.complemento == "Outra Empresa de Teste"
+
+
+def test_ca401_opcao_fora_da_lista_da_pergunta_recusa_a_linha_com_o_motivo(
+    cliente, csrf, area, sessao
+):
+    a = _ativo(cliente, csrf, area)
+    i8 = _cabecalho(sessao, "i8")
+    item = _itens(_subir(cliente, csrf, _editar(_baixar(cliente), {a["codigo"]: {i8: "Talvez"}})))
+    assert item[a["codigo"]]["acao"] == "recusada"
+    assert "Talvez" in item[a["codigo"]]["motivo"] and "aba Listas" in item[a["codigo"]]["motivo"]
+
+
+def test_ca401_pergunta_que_nao_vale_para_a_natureza_fica_cinza_e_e_ignorada(
+    cliente, csrf, area, sessao, catalogo_antes_da_0042
+):
+    a = _ativo(cliente, csrf, area)
+    so_automacao = _cabecalho(sessao, "a2")
+    pasta = load_workbook(io.BytesIO(_baixar(cliente)))
+    aba = pasta["Ativos"]
+    coluna = [c.value for c in aba[1]].index(so_automacao) + 1
+    linha = next(r[0].row for r in aba.iter_rows(min_row=2) if r[0].value == a["codigo"])
+    assert aba.cell(row=linha, column=coluna).fill.fgColor.rgb.endswith("D9D9D9")
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: {so_automacao: "Agenda fixa"}})
+    sim = _subir(cliente, csrf, conteudo)
+    assert _itens(sim)[a["codigo"]]["acao"] == "sem_mudanca"
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    assert _resposta(sessao, a["codigo"], "a2") is None
+
+
+def test_ca400_ca401_linha_nova_grava_os_campos_novos_e_as_perguntas(cliente, csrf, area, sessao):
+    (id1, nome1), _ = _duas_funcoes(sessao)
+    camada = sessao.scalar(select(CamadaArquitetura.rotulo).limit(1))
+    nova = {
+        "nome": "Sistema novo com tudo",
+        "camada": camada,
+        "descricao": "Faz uma coisa útil",
+        "fornecedor": "Fornecedor Novo de Teste",
+        "funcoes": nome1,
+        _cabecalho(sessao, "i8"): "Sim, nunca testada",
+    }
+    conteudo = _editar(_baixar(cliente), novas=[nova])
+    sim = _subir(cliente, csrf, conteudo).json()
+    item = next(i for i in sim["itens"] if i["nome"] == nova["nome"])
+    assert item["acao"] == "cria", item
+    assert _aplicar(cliente, csrf, sim["id"], conteudo).status_code == 200
+    criado = sessao.scalar(select(Ativo).where(Ativo.nome == nova["nome"]))
+    assert criado.respostas_do_registro["fornecedor"] == "Fornecedor Novo de Teste"
+    assert _funcoes(sessao, criado.codigo) == {id1}
+    assert _resposta(sessao, criado.codigo, "i8").valor == "Sim, nunca testada"
+
+
+# -- CA-399: baixar e subir sem mudança, com todas as colunas novas -----------------------------
+
+
+def test_ca399_download_com_todas_as_colunas_novas_subido_sem_mudanca_nao_altera_nada(
+    cliente, csrf, area, sessao
+):
+    a = _ativo(cliente, csrf, area)
+    (_, nome1), (_, nome2) = _duas_funcoes(sessao)
+    preenchido = {
+        "familia": "Família de Teste",
+        "fornecedor": "Fornecedor de Teste",
+        "acesso_suporte_url": "https://suporte.exemplo.invalid/pedir",
+        "acesso_outro_canal": "Portal do fornecedor",
+        "tecnologias_texto": "Java",
+        "funcoes": f"{nome1}; {nome2}",
+        "hospedagens": "SaaS do fornecedor",
+        _cabecalho(sessao, "o2"): "Fornecedor do produto",
+        _cabecalho(sessao, "o2", complemento=True): "Empresa de Teste",
+        _cabecalho(sessao, "o3"): "2028-01",
+        _cabecalho(sessao, "i8"): "Não sei",
+        _cabecalho(sessao, "i10"): "Não",
+        _cabecalho(sessao, "s4"): "SSO pelo Microsoft Entra ID",
+    }
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: preenchido})
+    sim = _subir(cliente, csrf, conteudo).json()
+    item = next(i for i in sim["itens"] if i["codigo"] == a["codigo"])
+    assert item["acao"] == "atualiza", item
+    assert _aplicar(cliente, csrf, sim["id"], conteudo).status_code == 200
+
+    antes = _versoes(sessao, a["codigo"])
+    auditorias = sessao.scalar(select(func.count()).select_from(AtivoAuditoria))
+    baixado = _baixar(cliente)
+    sim = _subir(cliente, csrf, baixado)
+    assert sim.json()["resumo"]["recusada"] == 0 and sim.json()["resumo"]["atualiza"] == 0
+    assert _aplicar(cliente, csrf, sim.json()["id"], baixado).status_code == 200
+    assert _versoes(sessao, a["codigo"]) == antes
+    assert sessao.scalar(select(func.count()).select_from(AtivoAuditoria)) == auditorias
+
+
+# -- CA-402: perguntas restritas por papel ------------------------------------------------------
+
+
+def test_ca402_a_coluna_restrita_so_vem_para_o_papel_que_a_le_na_ficha(
+    cliente, csrf, area, sessao, catalogo_antes_da_0042
+):
+    a = _ativo(cliente, csrf, area)
+    restrita = _cabecalho(sessao, "o9")
+    assert restrita in _cabecalho_baixado(cliente), "o superusuário lê a o9 na ficha"
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: {restrita: "Até R$ 100 mil"}})
+    sim = _subir(cliente, csrf, conteudo)
+    assert _itens(sim)[a["codigo"]]["acao"] == "atualiza", _itens(sim)[a["codigo"]]
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    assert _resposta(sessao, a["codigo"], "o9").valor == "Até R$ 100 mil"
+    for papel in ("comum", "owner"):
+        apoio.entra_com_papel(cliente, sessao, papel)
+        pasta = load_workbook(io.BytesIO(_baixar(cliente)))
+        assert restrita not in [c.value for c in pasta["Ativos"][1]], papel
+        assert restrita not in [c.value for c in pasta["Listas"][1]], papel
+        valores = [c for r in pasta["Ativos"].iter_rows(min_row=2, values_only=True) for c in r]
+        assert "Até R$ 100 mil" not in valores, "a resposta restrita não vaza"
+
+
+def test_ca402_coluna_restrita_subida_por_quem_nao_tem_o_papel_recusa_a_linha(
+    cliente, csrf, area, sessao, catalogo_antes_da_0042
+):
+    from sqlalchemy import text
+
+    sessao.execute(text("update pergunta set restrita_a = array['plataforma'] where id = 'o9'"))
+    sessao.flush()
+    com_valor, sem_valor = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
+    restrita = _cabecalho(sessao, "o9")
+    baixado = _baixar(cliente)
+    assert restrita not in _cabecalho_baixado(cliente), "o superusuário não lê esta o9"
+    pasta = load_workbook(io.BytesIO(baixado))
+    aba = pasta["Ativos"]
+    nova = aba.max_column + 1
+    aba.cell(row=1, column=nova, value=restrita)
+    for linha in aba.iter_rows(min_row=2):
+        if linha[0].value == com_valor["codigo"]:
+            aba.cell(row=linha[0].row, column=nova, value="Até R$ 100 mil")
+    saida = io.BytesIO()
+    pasta.save(saida)
+    conteudo = _editar(saida.getvalue(), {sem_valor["codigo"]: {"cmdb_codigo": "CI-SEM-O9"}})
+    sim = _subir(cliente, csrf, conteudo)
+    itens = _itens(sim)
+    assert itens[com_valor["codigo"]]["acao"] == "recusada"
+    assert "restrita" in itens[com_valor["codigo"]]["motivo"]
+    assert restrita in itens[com_valor["codigo"]]["motivo"]
+    assert itens[sem_valor["codigo"]]["acao"] == "atualiza"
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    assert _resposta(sessao, com_valor["codigo"], "o9") is None
 
 
 # -- CA-383: a linha recusada sozinha, com o motivo -------------------------------------------

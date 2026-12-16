@@ -17,9 +17,16 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, NamedTuple
 
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.itens_do_inventario_ia import celula_de_planilha
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA, nome_normalizado
+from app.dominio.perguntas import (
+    OPCOES_DO_REGISTRO,
+    ContextoDoAtivo,
+    Pergunta,
+    natureza_casa,
+    pode_ver,
+)
 
 #: Teto de linhas de dados por arquivo (sem contar o cabeçalho nem as linhas em branco).
 LIMITE_DE_LINHAS = 2000
@@ -72,6 +79,10 @@ PESSOA_SEM_CADASTRO = (
 )
 NAO_ACEITA_NAO_SEI = "{coluna}: este campo não aceita “Não sei”."
 NAO_ACEITA_NAO_SE_APLICA = "{coluna}: este campo não aceita “Não se aplica”."
+PERGUNTA_ANTES_DO_COMPLEMENTO = (
+    "O complemento da pergunta {pergunta} precisa da resposta: preencha antes a coluna da "
+    "pergunta {pergunta}."
+)
 
 
 class PessoaDaPlanilha(NamedTuple):
@@ -101,6 +112,10 @@ class Coluna:
     pessoa: bool = False
     #: Várias escolhas da lista numa célula, separadas por `SEPARADOR` (a ordem não conta).
     multipla: bool = False
+    #: A pergunta da ficha (camadas 2 a 5) que a coluna responde.
+    pergunta: Pergunta | None = None
+    #: A coluna é o complemento da pergunta ("Qual empresa terceira?"), não a resposta.
+    complemento: bool = False
 
 
 COLUNAS = (
@@ -139,6 +154,104 @@ POR_CHAVE = {c.chave: c for c in COLUNAS}
 ROTULOS = {c.chave: c.rotulo for c in COLUNAS}
 #: O que se pode mudar em ativo que já existe, na ordem da planilha.
 EDITAVEIS = tuple(c.chave for c in COLUNAS if c.editavel)
+
+#: O "Não sei" do complemento de cada pergunta que o aceita (a empresa terceira da o2).
+NAO_SEI_DO_COMPLEMENTO = {"o2": "empresa_terceira"}
+#: As camadas da ficha que a planilha mostra; a Camada 1 são as colunas fixas.
+CAMADAS_DAS_PERGUNTAS = range(2, 6)
+
+
+def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
+    """Dá as opções que a pergunta aceita na planilha: as do modal de registro, se ele as limita.
+
+    Returns:
+        As opções, ou vazio na pergunta de texto, mês ou número.
+    """
+    return OPCOES_DO_REGISTRO.get(p.id, p.opcoes or ())
+
+
+def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
+    """Monta uma coluna por pergunta da ficha, camadas 2 a 5, na ordem do catálogo (perguntas).
+
+    Fora ficam a pergunta retirada e a de dependências, que se edita na lista de ligações. A
+    pergunta com complemento ganha uma segunda coluna, logo depois, para ele. A restrita entra:
+    quem chama decide, pelo papel, se a mostra.
+
+    Returns:
+        As colunas, com a chave `pergunta_<id>` e, no complemento, `complemento_<id>`.
+    """
+    colunas: list[Coluna] = []
+    for p in catalogo:
+        if (
+            p.destino == "retirada"
+            or p.tipo_resposta == "dependencias"
+            or p.camada not in CAMADAS_DAS_PERGUNTAS
+        ):
+            continue
+        colunas.append(
+            Coluna(
+                f"pergunta_{p.id}",
+                f"{p.texto} ({p.id})",
+                texto_livre=not opcoes_da_pergunta(p),
+                pergunta=p,
+            )
+        )
+        if p.rotulo_do_complemento:
+            colunas.append(
+                Coluna(
+                    f"complemento_{p.id}",
+                    f"{p.rotulo_do_complemento} ({p.id})",
+                    texto_livre=True,
+                    nao_sei=NAO_SEI_DO_COMPLEMENTO.get(p.id),
+                    pergunta=p,
+                    complemento=True,
+                )
+            )
+    return tuple(colunas)
+
+
+def colunas_que_o_papel_le(
+    perguntas: Iterable[Coluna], papel: str | None
+) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
+    """Separa as colunas de pergunta que o papel lê e grava das restritas a outros papéis.
+
+    A regra é a da ficha (`pode_ver`): a restrita só vale para os papéis de `restrita_a`.
+
+    Args:
+        papel: o código do papel de quem baixa ou sobe; nulo é quem não tem papel.
+    Returns:
+        As colunas que o papel lê, e as que não lê.
+    """
+    lidas, restritas = [], []
+    for c in perguntas:
+        (lidas if c.pergunta and pode_ver(c.pergunta, papel) else restritas).append(c)
+    return tuple(lidas), tuple(restritas)
+
+
+def fora_da_natureza(perguntas: Iterable[Coluna], ctx: ContextoDoAtivo) -> frozenset[str]:
+    """Dá as colunas de pergunta que não valem para a natureza do ativo (cinza, ignoradas).
+
+    A regra é a da ficha (`natureza_casa`, `so_para_naturezas`); o ativo sem natureza só
+    responde as perguntas que valem para todas.
+    """
+    return frozenset(
+        c.chave for c in perguntas if c.pergunta and not natureza_casa(c.pergunta, ctx)
+    )
+
+
+def conferir_colunas_restritas(celulas: Mapping[str, str], restritas: Iterable[Coluna]) -> None:
+    """Recusa a linha que preenche coluna de pergunta restrita a outro papel (restrita, acesso).
+
+    Raises:
+        NaoAutorizado: a célula de uma pergunta que o papel de quem sobe não lê nem grava.
+    """
+    for c in restritas:
+        if celulas.get(c.chave):
+            raise NaoAutorizado(
+                f"“{c.rotulo}” é uma pergunta restrita, que o seu perfil não lê nem grava na "
+                "ficha. Apague o valor desta coluna, ou peça a quem tem o perfil para subir."
+            )
+
 
 #: A classificação de ativo criado pela planilha: a pessoa nunca a respondeu, e o ativo vai
 #: para a fila de classificação ("a confirmar"), com o modelo de gestão a definir.
@@ -184,11 +297,15 @@ def sem_protecao_de_formula(texto: str) -> str:
     return texto
 
 
-def indices_do_cabecalho(cabecalho: Sequence[object]) -> dict[str, int]:
+def indices_do_cabecalho(
+    cabecalho: Sequence[object], opcionais: Iterable[Coluna] = ()
+) -> dict[str, int]:
     """Acha a posição de cada coluna pelo cabeçalho (ordem livre, caixa e acento não contam).
 
-    Coluna a mais é ignorada. Faltar uma, ou o cabeçalho ter sido renomeado, é recusado.
+    Coluna a mais é ignorada. Faltar uma fixa, ou o cabeçalho ter sido renomeado, é recusado.
 
+    Args:
+        opcionais: as colunas de pergunta; a que falta não muda nada (depende do papel).
     Returns:
         A chave da coluna e o índice dela no cabeçalho.
     Raises:
@@ -212,7 +329,8 @@ def indices_do_cabecalho(cabecalho: Sequence[object]) -> dict[str, int]:
             + ", ".join(faltam)
             + ". Baixe a planilha do portal de novo e não mude os cabeçalhos."
         )
-    return {c.chave: lidos[nome_normalizado(c.rotulo)] for c in COLUNAS}
+    presentes = [c for c in opcionais if nome_normalizado(c.rotulo) in lidos]
+    return {c.chave: lidos[nome_normalizado(c.rotulo)] for c in (*COLUNAS, *presentes)}
 
 
 def celulas_da_linha(indices: Mapping[str, int], valores: Sequence[object]) -> dict[str, str]:
@@ -284,7 +402,8 @@ class AtivoNaPlanilha:
 
     É dele que sai a linha do download e é contra ele que se compara a linha que sobe.
     `textos` e `pessoas` guardam as colunas de texto e de pessoa pela chave; `marcas` são os
-    códigos do "Não sei" gravados no ativo.
+    códigos do "Não sei" gravados no ativo. `perguntas` são as colunas de pergunta da ficha
+    desta planilha, e `fora_da_natureza` as que não valem para o ativo.
     """
 
     codigo: str
@@ -295,6 +414,8 @@ class AtivoNaPlanilha:
     bp_nao_se_aplica: bool = False
     negocio_nao_se_aplica: bool = False
     marcas: frozenset[str] = field(default_factory=frozenset)
+    perguntas: tuple[Coluna, ...] = ()
+    fora_da_natureza: frozenset[str] = field(default_factory=frozenset)
 
     @classmethod
     def de(
@@ -306,11 +427,17 @@ class AtivoNaPlanilha:
         bp_nao_se_aplica: bool = False,
         negocio_nao_se_aplica: bool = False,
         marcas: frozenset[str] = frozenset(),
+        perguntas: Sequence[Coluna] = (),
+        respostas: Mapping[str, str] | None = None,
+        fora_da_natureza: frozenset[str] = frozenset(),
         **colunas: str | PessoaDaPlanilha | None,
     ) -> AtivoNaPlanilha:
         """Monta o ativo a partir de uma chave por coluna (texto ou pessoa), sem repetir a lista.
 
         Args:
+            perguntas: as colunas de pergunta da ficha que a planilha tem.
+            respostas: o texto de cada coluna de pergunta, pela chave; a que falta fica vazia.
+            fora_da_natureza: as chaves das perguntas que não valem para o ativo.
             colunas: as chaves de `COLUNAS`; a que falta fica vazia.
         Raises:
             TypeError: chave que não é de nenhuma coluna.
@@ -320,16 +447,32 @@ class AtivoNaPlanilha:
             raise TypeError(f"Coluna que não existe: {sorted(desconhecidas)}")
         pessoas = {c.chave: colunas.get(c.chave) for c in COLUNAS if c.pessoa}
         textos = {k: v or "" for k, v in colunas.items() if k not in pessoas}
+        textos |= dict(respostas or {})
         return cls(
-            codigo, versao, nome, textos, pessoas, bp_nao_se_aplica, negocio_nao_se_aplica, marcas
+            codigo,
+            versao,
+            nome,
+            textos,
+            pessoas,
+            bp_nao_se_aplica,
+            negocio_nao_se_aplica,
+            marcas,
+            tuple(perguntas),
+            fora_da_natureza,
         )
+
+    def coluna(self, chave: str) -> Coluna:
+        """Dá a coluna da chave: uma fixa ou uma pergunta da ficha desta planilha."""
+        return POR_CHAVE.get(chave) or next(c for c in self.perguntas if c.chave == chave)
 
     def _pessoa(self, chave: str) -> PessoaDaPlanilha | None:
         return self.pessoas.get(chave)
 
     def celula(self, chave: str) -> str:
         """O que a célula da coluna tem no download (marca "Não sei", "Não se aplica" ou valor)."""
-        coluna = POR_CHAVE[chave]
+        coluna = self.coluna(chave)
+        if chave in self.fora_da_natureza:
+            return ""
         if coluna.nao_sei and coluna.nao_sei in self.marcas:
             return NAO_SEI
         if chave == "bp" and self.bp_nao_se_aplica:
@@ -343,7 +486,12 @@ class AtivoNaPlanilha:
 
     def celulas(self) -> dict[str, str]:
         """A linha do download: uma célula por coluna."""
-        return {c.chave: self.celula(c.chave) for c in COLUNAS}
+        return {c.chave: self.celula(c.chave) for c in (*COLUNAS, *self.perguntas)}
+
+    def editaveis(self) -> tuple[str, ...]:
+        """As chaves que a linha do ativo pode mudar: as fixas e as perguntas que valem para ele."""
+        perguntas = (c.chave for c in self.perguntas if c.chave not in self.fora_da_natureza)
+        return (*EDITAVEIS, *perguntas)
 
     def tem_o_valor(self, chave: str, texto: str) -> bool:
         """Diz se a célula que subiu é o que o ativo já tem (então a linha não muda a coluna).
@@ -351,7 +499,7 @@ class AtivoNaPlanilha:
         Pessoa vale pelo e-mail ou pelo nome, o que a pessoa escrever; texto livre, pela
         caixa; as listas, sem caixa nem acento.
         """
-        coluna = POR_CHAVE[chave]
+        coluna = self.coluna(chave)
         if _mesma_opcao(texto, NAO_SEI) and coluna.nao_sei:
             return coluna.nao_sei in self.marcas
         if _mesma_opcao(texto, NAO_SE_APLICA) and coluna.nao_se_aplica:
@@ -378,12 +526,14 @@ class AtivoNaPlanilha:
 def colunas_mudadas(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> list[str]:
     """Lista as colunas editáveis que a linha muda (a célula vazia mantém o valor).
 
+    A pergunta que não vale para a natureza do ativo é ignorada, preenchida ou não.
+
     Returns:
         As chaves na ordem da planilha, só das células preenchidas que diferem do ativo.
     """
     return [
         chave
-        for chave in EDITAVEIS
+        for chave in atual.editaveis()
         if celulas.get(chave) and not atual.tem_o_valor(chave, celulas[chave])
     ]
 
@@ -546,6 +696,8 @@ def gravacao_da_linha(
     listas: ListasDaPlanilha,
     *,
     torre_atual: str | None,
+    perguntas: Sequence[Coluna] = (),
+    atual: AtivoNaPlanilha | None = None,
 ) -> Gravacao:
     """Traduz as células que mudam nos campos da ficha, conferindo cada valor nas listas.
 
@@ -553,12 +705,17 @@ def gravacao_da_linha(
         chaves: as colunas que a linha muda (`colunas_mudadas`), ou as preenchidas, na linha nova.
         torre_atual: a torre do ativo hoje; N2 e líder são os dessa torre, a menos que a
             linha mude a torre.
+        perguntas: as colunas de pergunta da ficha da planilha.
+        atual: o ativo que já existe; a resposta e o complemento que a linha não muda vêm
+            dele. Nulo na linha nova.
     Returns:
-        Os campos, as marcas "Não sei" e os códigos respondidos com valor.
+        Os campos (as respostas da ficha em `respostas_da_ficha`), as marcas "Não sei" e os
+        códigos respondidos com valor.
     Raises:
         RegraViolada: valor fora da lista, ambíguo, "Não sei" ou "Não se aplica" onde não vale.
     """
     chaves = list(chaves)
+    por_chave = {**POR_CHAVE, **{c.chave: c for c in perguntas}}
     campos: dict[str, Any] = {}
     marcas: set[str] = set()
     respondidos: set[str] = set()
@@ -567,8 +724,15 @@ def gravacao_da_linha(
         torre_depois = listas.torres.achar(celulas["torre"])
     elif "torre" in chaves:
         torre_depois = None
+    respostas = _respostas_da_ficha(
+        [por_chave[c] for c in chaves if por_chave[c].pergunta], celulas, atual, marcas, respondidos
+    )
+    if respostas:
+        campos["respostas_da_ficha"] = respostas
     for chave in chaves:
-        coluna = POR_CHAVE[chave]
+        coluna = por_chave[chave]
+        if coluna.pergunta:
+            continue
         texto = celulas[chave]
         if _mesma_opcao(texto, NAO_SEI):
             if not coluna.nao_sei:
@@ -590,6 +754,85 @@ def gravacao_da_linha(
         if coluna.nao_sei:
             respondidos.add(coluna.nao_sei)
     return Gravacao(campos, frozenset(marcas), frozenset(respondidos))
+
+
+def _respostas_da_ficha(
+    mudadas: Sequence[Coluna],
+    celulas: Mapping[str, str],
+    atual: AtivoNaPlanilha | None,
+    marcas: set[str],
+    respondidos: set[str],
+) -> list[dict[str, Any]]:
+    """Monta uma resposta da ficha por pergunta que a linha muda, na resposta ou no complemento.
+
+    A parte que a linha não muda (a resposta ou o complemento) vai como está no ativo: a ficha
+    grava as duas juntas.
+    """
+    por_pergunta: dict[str, dict[bool, Coluna]] = {}
+    for c in mudadas:
+        if c.pergunta:
+            por_pergunta.setdefault(c.pergunta.id, {})[c.complemento] = c
+    respostas = []
+    for pid, colunas in por_pergunta.items():
+        resposta = _resposta(
+            pid, colunas.get(False), colunas.get(True), celulas, atual, marcas, respondidos
+        )
+        if resposta:
+            respostas.append(resposta)
+    return respostas
+
+
+def _resposta(
+    pid: str,
+    da_resposta: Coluna | None,
+    do_complemento: Coluna | None,
+    celulas: Mapping[str, str],
+    atual: AtivoNaPlanilha | None,
+    marcas: set[str],
+    respondidos: set[str],
+) -> dict[str, Any] | None:
+    """A resposta de uma pergunta, com o complemento; nula se a linha só marca o complemento."""
+    gravado = atual.textos if atual else {}
+    complemento = gravado.get(f"complemento_{pid}") or None
+    marca = do_complemento.nao_sei if do_complemento else None
+    if do_complemento and _mesma_opcao(celulas[do_complemento.chave], NAO_SEI):
+        if not marca:
+            raise RegraViolada(
+                NAO_ACEITA_NAO_SEI.format(coluna=do_complemento.rotulo), campo=do_complemento.chave
+            )
+        marcas.add(marca)
+        complemento = None
+        if da_resposta is None:
+            return None
+    elif do_complemento:
+        complemento = celulas[do_complemento.chave]
+        if marca:
+            respondidos.add(marca)
+    if da_resposta:
+        valor, nao_sei = _valor_da_pergunta(da_resposta, celulas[da_resposta.chave])
+    else:
+        texto = gravado.get(f"pergunta_{pid}", "")
+        nao_sei = texto == NAO_SEI
+        valor = None if nao_sei else texto or None
+        if valor is None and not nao_sei:
+            raise RegraViolada(
+                PERGUNTA_ANTES_DO_COMPLEMENTO.format(pergunta=pid), campo=f"complemento_{pid}"
+            )
+    return {"pergunta_id": pid, "valor": valor, "nao_sei": nao_sei, "complemento": complemento}
+
+
+def _valor_da_pergunta(coluna: Coluna, texto: str) -> tuple[str | None, bool]:
+    """O valor da resposta e se é "Não sei"; a opção vale sem caixa nem acento.
+
+    Raises:
+        RegraViolada: opção que não está na lista da pergunta.
+    """
+    if _mesma_opcao(texto, NAO_SEI):
+        return None, True
+    opcoes = opcoes_da_pergunta(coluna.pergunta) if coluna.pergunta else ()
+    if opcoes:
+        return Opcoes.de(coluna.rotulo, ((o, o) for o in opcoes)).achar(texto), False
+    return texto, False
 
 
 def _traduzir(
@@ -731,10 +974,14 @@ class ItemDaPlanilha:
         }
 
 
-def rotulos_das_colunas(chaves: Iterable[str]) -> tuple[str, ...]:
-    """Dá os cabeçalhos das colunas, na ordem da planilha (campos, rótulos)."""
+def rotulos_das_colunas(chaves: Iterable[str], perguntas: Sequence[Coluna] = ()) -> tuple[str, ...]:
+    """Dá os cabeçalhos das colunas, na ordem da planilha (campos, rótulos).
+
+    Args:
+        perguntas: as colunas de pergunta da ficha da planilha, depois das fixas.
+    """
     pedidas = set(chaves)
-    return tuple(c.rotulo for c in COLUNAS if c.chave in pedidas)
+    return tuple(c.rotulo for c in (*COLUNAS, *perguntas) if c.chave in pedidas)
 
 
 def resumo_dos_itens(itens: Iterable[ItemDaPlanilha]) -> dict[str, int]:

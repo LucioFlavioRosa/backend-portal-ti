@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from app.dominio import planilha_de_ativos as p
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.planilha_de_ativos import (
     AtivoNaPlanilha,
     ItemDaPlanilha,
@@ -337,6 +337,51 @@ def test_ca400_varias_escolhas_valem_sem_ordem_caixa_nem_acento():
     celulas = ativo.celulas() | {"funcoes": "cobranca ;FATURAMENTO"}
     assert p.colunas_mudadas(ativo, celulas) == []
     assert p.colunas_mudadas(ativo, ativo.celulas() | {"funcoes": "Cobrança"}) == ["funcoes"]
+
+
+# -- as perguntas da ficha (CA-401, CA-402) ------------------------------------------------------
+
+
+def _colunas_das_perguntas():
+    from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042
+
+    # O rótulo do complemento da o2 vem de uma migration, não do perguntas.json.
+    catalogo = [
+        replace(q, rotulo_do_complemento="Qual empresa terceira?") if q.id == "o2" else q
+        for q in CATALOGO_ANTES_DA_0042
+    ]
+    return p.colunas_das_perguntas(catalogo)
+
+
+def test_ca401_uma_coluna_por_pergunta_sem_retirada_nem_dependencias_e_o_complemento_ao_lado():
+    colunas = _colunas_das_perguntas()
+    chaves = [c.chave for c in colunas]
+    assert "pergunta_o2" in chaves and "pergunta_d2" not in chaves and "pergunta_o6" not in chaves
+    assert chaves.index("complemento_o2") == chaves.index("pergunta_o2") + 1
+    assert next(c for c in colunas if c.chave == "complemento_o2").nao_sei == "empresa_terceira"
+
+
+def test_ca402_a_restrita_so_fica_com_o_papel_de_restrita_a():
+    colunas = _colunas_das_perguntas()
+    lidas, restritas = p.colunas_que_o_papel_le(colunas, "comum")
+    assert "pergunta_o9" in {c.chave for c in restritas}
+    assert "pergunta_o9" not in {c.chave for c in lidas}
+    lidas, restritas = p.colunas_que_o_papel_le(colunas, "superusuario")
+    assert "pergunta_o9" in {c.chave for c in lidas} and not restritas
+    with pytest.raises(NaoAutorizado, match="restrita"):
+        p.conferir_colunas_restritas({"pergunta_o9": "Até R$ 100 mil"}, restritas or colunas)
+
+
+def test_ca401_complemento_sem_resposta_pede_a_resposta_antes():
+    colunas = _colunas_das_perguntas()
+    with pytest.raises(RegraViolada, match="preencha antes"):
+        p.gravacao_da_linha(
+            ["complemento_o2"],
+            {"complemento_o2": "Empresa"},
+            _listas(),
+            torre_atual=None,
+            perguntas=colunas,
+        )
 
 
 # -- o relatório ---------------------------------------------------------------------------------

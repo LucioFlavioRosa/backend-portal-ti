@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoHospedagem
+from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoHospedagem, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     CamadaArquitetura,
@@ -19,15 +19,21 @@ from app.banco.tabelas_vocabulario import (
     SituacaoAtivo,
     ToleranciaParada,
 )
+from app.casos_de_uso.ler_ficha import catalogo_de_perguntas, contexto_do_ativo
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.planilha_de_ativos import (
     CANAIS_DE_ACESSO,
+    NAO_SEI,
     ROTULOS,
     AtivoNaPlanilha,
+    Coluna,
     ListasDaPlanilha,
     Opcoes,
     PessoaDaPlanilha,
     celula_das_escolhas,
+    colunas_das_perguntas,
+    colunas_que_o_papel_le,
+    fora_da_natureza,
 )
 from app.dominio.torre_dos_bps import TorreDosBps
 
@@ -56,22 +62,48 @@ class Rotulos:
 
 @dataclass(frozen=True)
 class EscolhasDosAtivos:
-    """As escolhas de cada ativo que a planilha mostra (funções de negócio, onde roda)."""
+    """O que cada ativo respondeu e a planilha mostra (funções, onde roda, respostas da ficha)."""
 
     funcoes: dict[UUID, list[str]] = field(default_factory=dict)
     hospedagens: dict[UUID, list[str]] = field(default_factory=dict)
+    #: Ativo → pergunta → a resposta gravada.
+    respostas: dict[UUID, dict[str, Resposta]] = field(default_factory=dict)
 
 
 def carregar_escolhas(sessao: Session, ids: Iterable[UUID] | None = None) -> EscolhasDosAtivos:
-    """Lê as funções de negócio e onde roda dos ativos (escolhas, várias, confirmadas).
+    """Lê as funções de negócio, onde roda e as respostas da ficha dos ativos (escolhas).
 
     Args:
         ids: os ativos a ler; nulo lê todos (download).
     """
+    ids = None if ids is None else list(ids)
+    respostas: dict[UUID, dict[str, Resposta]] = {}
+    consulta = select(Resposta)
+    if ids is not None:
+        consulta = consulta.where(Resposta.ativo_id.in_(ids))
+    for r in sessao.scalars(consulta):
+        respostas.setdefault(r.ativo_id, {})[r.pergunta_id] = r
     return EscolhasDosAtivos(
         funcoes=_por_ativo(sessao, AtivoFuncao.ativo_id, AtivoFuncao.funcao_id, ids),
         hospedagens=_por_ativo(sessao, AtivoHospedagem.ativo_id, AtivoHospedagem.hospedagem, ids),
+        respostas=respostas,
     )
+
+
+def _celulas_das_respostas(
+    gravadas: dict[str, Resposta], perguntas: Sequence[Coluna]
+) -> dict[str, str]:
+    """O texto de cada coluna de pergunta: a resposta ("Não sei" se for) ou o complemento."""
+    celulas = {}
+    for c in perguntas:
+        r = gravadas.get(c.pergunta.id) if c.pergunta else None
+        if r is None:
+            continue
+        if c.complemento:
+            celulas[c.chave] = r.complemento or ""
+        else:
+            celulas[c.chave] = NAO_SEI if r.nao_sei else str(r.valor or "")
+    return celulas
 
 
 def _por_ativo(sessao: Session, ativo, valor, ids: Iterable[UUID] | None) -> dict[UUID, list[str]]:  # noqa: ANN001
@@ -118,13 +150,20 @@ def carregar_rotulos(sessao: Session) -> Rotulos:
 
 
 def ativo_na_planilha(
-    a: Ativo, r: Rotulos, torre_dos_bps: TorreDosBps, escolhas: EscolhasDosAtivos
+    a: Ativo,
+    r: Rotulos,
+    torre_dos_bps: TorreDosBps,
+    escolhas: EscolhasDosAtivos,
+    perguntas: Sequence[Coluna] = (),
 ) -> AtivoNaPlanilha:
     """Dá o ativo com os rótulos que a planilha mostra (linha do download, base da comparação).
 
     O BP de negócio gravado que não vale mais (torre que perdeu a marca) aparece vazio, como
     a ficha o lê. Funções de negócio e onde roda só aparecem confirmados: a proposta que
     ninguém confirmou fica vazia.
+
+    Args:
+        perguntas: as colunas de pergunta da ficha que a planilha tem (as que o papel lê).
     """
     bp = torre_dos_bps.bp_que_vale(a.bp_n2_id)
     funcoes = escolhas.funcoes.get(a.id, []) if a.funcoes_confirmadas else []
@@ -157,6 +196,9 @@ def ativo_na_planilha(
         funcoes=celula_das_escolhas(_na_ordem(r.funcoes, funcoes)),
         hospedagens=celula_das_escolhas(_na_ordem(r.hospedagens, hospedagens)),
         marcas=frozenset(a.campos_nao_sei or ()),
+        perguntas=perguntas,
+        respostas=_celulas_das_respostas(escolhas.respostas.get(a.id, {}), perguntas),
+        fora_da_natureza=fora_da_natureza(perguntas, contexto_do_ativo(a, ())),
     )
 
 
@@ -170,13 +212,28 @@ def _rotulo_do_canal(codigo: str | None) -> str:
     return next((r for r, c in CANAIS_DE_ACESSO.items() if c == codigo), "")
 
 
-def ativos_da_planilha(sessao: Session) -> list[AtivoNaPlanilha]:
-    """Lista todos os ativos como a planilha os mostra, por nome (download, inventário, base)."""
+def ativos_da_planilha(sessao: Session, perguntas: Sequence[Coluna] = ()) -> list[AtivoNaPlanilha]:
+    """Lista todos os ativos como a planilha os mostra, por nome (download, inventário, base).
+
+    Args:
+        perguntas: as colunas de pergunta da ficha que a planilha tem (as que o papel lê).
+    """
     rotulos = carregar_rotulos(sessao)
     torre_dos_bps = ler_torre_dos_bps(sessao)
     escolhas = carregar_escolhas(sessao)
     ativos = sessao.scalars(select(Ativo).order_by(Ativo.nome, Ativo.codigo))
-    return [ativo_na_planilha(a, rotulos, torre_dos_bps, escolhas) for a in ativos]
+    return [ativo_na_planilha(a, rotulos, torre_dos_bps, escolhas, perguntas) for a in ativos]
+
+
+def colunas_das_perguntas_do_papel(
+    sessao: Session, papel: str | None
+) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
+    """Lê do catálogo as colunas de pergunta da ficha que o papel lê e as restritas a outros.
+
+    Returns:
+        As colunas que o papel lê e grava, e as das perguntas restritas que ele não lê.
+    """
+    return colunas_que_o_papel_le(colunas_das_perguntas(catalogo_de_perguntas(sessao)), papel)
 
 
 def carregar_listas(sessao: Session) -> ListasDaPlanilha:

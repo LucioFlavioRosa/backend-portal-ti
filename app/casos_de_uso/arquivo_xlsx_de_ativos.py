@@ -22,10 +22,11 @@ from app.dominio.planilha_de_ativos import (
     LIMITE_DE_LINHAS,
     NAO_SE_APLICA,
     NAO_SEI,
-    POR_CHAVE,
-    ROTULOS,
+    SEPARADOR,
     AtivoNaPlanilha,
+    Coluna,
     ListasDaPlanilha,
+    opcoes_da_pergunta,
     texto_da_celula,
 )
 
@@ -34,7 +35,8 @@ TETO_DESCOMPACTADO = 100 * 1024 * 1024
 #: O que se lê da aba, contando as linhas e colunas vazias: o resto é ignorado ou recusado, e uma
 #: dimensão declarada enorme não faz o arquivo gastar memória nem tempo.
 LINHAS_FISICAS = 10 * LIMITE_DE_LINHAS
-COLUNAS_FISICAS = 4 * len(COLUNAS)
+#: As colunas fixas e folga para as perguntas da ficha, que vêm do catálogo.
+COLUNAS_FISICAS = 8 * len(COLUNAS)
 NAO_E_XLSX = (
     "O arquivo não é uma planilha do Excel (.xlsx). Baixe a planilha do portal, edite no Excel "
     "e salve como “Pasta de Trabalho do Excel (.xlsx)”."
@@ -47,6 +49,8 @@ LINHAS_DEMAIS = (
 
 _ESCURO = PatternFill("solid", fgColor="1F3864")
 _CINZA = PatternFill("solid", fgColor="7F7F7F")
+#: A célula da pergunta que não vale para a natureza do ativo: a subida a ignora.
+_NAO_VALE = PatternFill("solid", fgColor="D9D9D9")
 
 #: A aba "Como preencher", uma frase por linha.
 INSTRUCOES = (
@@ -75,6 +79,20 @@ INSTRUCOES = (
     "9. Antes de aplicar, o portal simula e mostra o que cada linha faria. Nada muda sem a "
     "simulação, e o mesmo arquivo se aplica uma vez só, em até 24 horas.",
     f"10. Cada arquivo tem até {LIMITE_DE_LINHAS} linhas e 10 MB.",
+    f"11. Funções de negócio e Onde roda aceitam várias escolhas da aba Listas na mesma "
+    f"célula, separadas por “{SEPARADOR}”. A célula escrita troca todas as escolhas do "
+    f"ativo. “{NAO_SEI}” vale sozinho.",
+    "12. As colunas depois de Onde roda são as perguntas da ficha, na ordem da ficha, com o "
+    "código da pergunta entre parênteses. As opções estão na aba Listas, e todas aceitam "
+    f"“{NAO_SEI}”. Mês vai como aaaa-mm; número, só os algarismos.",
+    "13. A célula cinza é de pergunta que não vale para o tipo do ativo: o que se escrever "
+    "nela é ignorado.",
+    "14. A pergunta com complemento tem uma segunda coluna, logo depois dela, com o "
+    "complemento (por exemplo, a empresa terceira de quem dá suporte). O complemento só "
+    "vale com a resposta preenchida, na planilha ou no portal. Na empresa terceira, "
+    f"“{NAO_SEI}” marca o campo.",
+    "15. Só aparecem as perguntas restritas que o seu perfil lê na ficha. A linha que "
+    "preencher uma pergunta restrita a outro perfil é recusada.",
 )
 
 
@@ -82,11 +100,13 @@ def _lista(valores: Sequence[str], *, com: Sequence[str] = ()) -> list[str]:
     return [*com, *dict.fromkeys(valores)]
 
 
-def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]:
+def _colunas_da_aba_das_listas(
+    listas: ListasDaPlanilha, perguntas: Sequence[Coluna]
+) -> dict[str, list[str]]:
     """Os valores de cada coluna com lista, como a aba Listas os mostra."""
     todos_n2 = [r for o in listas.n2_por_torre.values() for r in o.rotulos]
     todos_lideres = [r for o in listas.lideres_por_torre.values() for r in o.rotulos]
-    return {
+    fixas = {
         "situacao": _lista(listas.situacoes.rotulos),
         "criticidade": _lista(listas.criticidades.rotulos, com=[NAO_SEI]),
         "tolerancia": _lista(listas.tolerancias.rotulos, com=[NAO_SEI]),
@@ -101,22 +121,35 @@ def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]
         "funcoes": _lista(listas.funcoes.rotulos, com=[NAO_SEI]),
         "hospedagens": _lista(listas.hospedagens.rotulos, com=[NAO_SEI]),
     }
+    das_perguntas = {
+        c.chave: _lista(opcoes_da_pergunta(c.pergunta), com=[NAO_SEI])
+        for c in perguntas
+        if c.pergunta and not c.complemento and opcoes_da_pergunta(c.pergunta)
+    }
+    return fixas | das_perguntas
 
 
-def gerar(ativos: Sequence[AtivoNaPlanilha], listas: ListasDaPlanilha) -> bytes:
+def gerar(
+    ativos: Sequence[AtivoNaPlanilha],
+    listas: ListasDaPlanilha,
+    perguntas: Sequence[Coluna] = (),
+) -> bytes:
     """Gera o .xlsx do inventário: aba Ativos, aba Listas (listas suspensas) e Como preencher.
 
     O texto das células passa por `celula_de_planilha`, para o que parece fórmula não rodar
     quando o arquivo é aberto; a leitura tira essa proteção.
 
+    Args:
+        perguntas: as colunas de pergunta da ficha, depois das fixas (as que o papel lê).
     Returns:
         O conteúdo do arquivo.
     """
+    colunas = (*COLUNAS, *perguntas)
     pasta = Workbook()
     aba = pasta.active
     aba.title = ABA_DOS_ATIVOS
-    _escrever_ativos(aba, ativos)
-    _escrever_listas(pasta.create_sheet(ABA_DAS_LISTAS), aba, listas)
+    _escrever_ativos(aba, ativos, colunas)
+    _escrever_listas(pasta.create_sheet(ABA_DAS_LISTAS), aba, listas, colunas)
     instrucoes = pasta.create_sheet(ABA_DAS_INSTRUCOES)
     for i, frase in enumerate(INSTRUCOES, start=1):
         celula = instrucoes.cell(row=i, column=1, value=frase)
@@ -128,30 +161,36 @@ def gerar(ativos: Sequence[AtivoNaPlanilha], listas: ListasDaPlanilha) -> bytes:
     return saida.getvalue()
 
 
-def _escrever_ativos(aba, ativos: Sequence[AtivoNaPlanilha]) -> None:  # noqa: ANN001
-    for j, coluna in enumerate(COLUNAS, start=1):
+def _escrever_ativos(aba, ativos: Sequence[AtivoNaPlanilha], colunas: Sequence[Coluna]) -> None:  # noqa: ANN001
+    for j, coluna in enumerate(colunas, start=1):
         cabecalho = aba.cell(row=1, column=j, value=coluna.rotulo)
         cabecalho.font = Font(bold=True, color="FFFFFF")
         cabecalho.fill = _ESCURO if coluna.editavel else _CINZA
         letra = get_column_letter(j)
-        aba.column_dimensions[letra].width = max(16, len(coluna.rotulo) + 4)
+        aba.column_dimensions[letra].width = min(40, max(16, len(coluna.rotulo) + 4))
         if coluna.chave != "versao":
             # Texto: o Excel não vira "00123" em 123 nem um código em data.
             aba.column_dimensions[letra].number_format = "@"
     for i, ativo in enumerate(ativos, start=2):
-        for j, coluna in enumerate(COLUNAS, start=1):
+        for j, coluna in enumerate(colunas, start=1):
             texto = ativo.celula(coluna.chave)
             valor = ativo.versao if coluna.chave == "versao" else celula_de_planilha(texto)
-            aba.cell(row=i, column=j, value=valor or None)
+            celula = aba.cell(row=i, column=j, value=valor or None)
+            if coluna.chave in ativo.fora_da_natureza:
+                celula.fill = _NAO_VALE
     aba.freeze_panes = "D2"
-    aba.auto_filter.ref = f"A1:{get_column_letter(len(COLUNAS))}{max(len(ativos), 1) + 1}"
+    aba.auto_filter.ref = f"A1:{get_column_letter(len(colunas))}{max(len(ativos), 1) + 1}"
 
 
-def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha) -> None:  # noqa: ANN001
+def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha, colunas: Sequence[Coluna]) -> None:  # noqa: ANN001
     """Escreve a aba Listas e liga cada coluna da aba Ativos à lista dela."""
-    posicao = {c.chave: j for j, c in enumerate(COLUNAS, start=1)}
-    for j, (chave, valores) in enumerate(_colunas_da_aba_das_listas(listas).items(), start=1):
-        titulo = aba.cell(row=1, column=j, value=ROTULOS[chave])
+    posicao = {c.chave: j for j, c in enumerate(colunas, start=1)}
+    por_chave = {c.chave: c for c in colunas}
+    perguntas = [c for c in colunas if c.pergunta]
+    listas_das_colunas = _colunas_da_aba_das_listas(listas, perguntas)
+    for j, (chave, valores) in enumerate(listas_das_colunas.items(), start=1):
+        coluna = por_chave[chave]
+        titulo = aba.cell(row=1, column=j, value=coluna.rotulo)
         titulo.font = Font(bold=True)
         aba.column_dimensions[get_column_letter(j)].width = 28
         for i, valor in enumerate(valores, start=2):
@@ -164,10 +203,10 @@ def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha) -> None:  # noqa
             formula1=f"={ABA_DAS_LISTAS}!${letra}$2:${letra}${len(valores) + 1}",
             allow_blank=True,
             errorStyle="warning",
-            showErrorMessage=not (POR_CHAVE[chave].pessoa or POR_CHAVE[chave].multipla),
+            showErrorMessage=not (coluna.pessoa or coluna.multipla),
         )
-        coluna = get_column_letter(posicao[chave])
-        regra.add(f"{coluna}2:{coluna}{LIMITE_DE_LINHAS + 1}")
+        na_aba = get_column_letter(posicao[chave])
+        regra.add(f"{na_aba}2:{na_aba}{LIMITE_DE_LINHAS + 1}")
         dos_ativos.add_data_validation(regra)
 
 
