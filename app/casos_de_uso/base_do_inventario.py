@@ -73,7 +73,7 @@ from app.dominio.dependencias import (
     resumos,
 )
 from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
-from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase
+from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase, torre_aparece_nas_telas
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     herdadas,
@@ -96,6 +96,34 @@ def _agrupar(linhas: Iterable[tuple]) -> dict:
     return grupos
 
 
+def _ler_torres_nas_telas(sessao: Session) -> dict[str, str]:
+    """Lê as torres que aparecem nas telas, do id para o nome (torre ativa, dos BPs, visível)."""
+    return {
+        t.id: t.nome
+        for t in sessao.scalars(select(Torre))
+        if torre_aparece_nas_telas(t.ativo, t.business_partners)
+    }
+
+
+def _torre_nas_telas(
+    torre_do_ativo: str | None, n2: N2 | None, torres_nas_telas: Mapping[str, str]
+) -> str | None:
+    """Diz em que torre o ativo aparece nas telas (torre do N2, torre desativada, Sem torre).
+
+    Com N2, vale a torre em que o N2 está hoje: mover o N2 leva os ativos dele. O cadastro do
+    ativo não muda, e a ficha mostra a torre gravada nele.
+
+    Args:
+        torre_do_ativo: a torre gravada no ativo (`ativo.torre_id`).
+        n2: o N2 do ativo, como está hoje na tabela, ou None.
+        torres_nas_telas: as torres que aparecem nas telas, do id para o nome.
+    Returns:
+        O id da torre, ou None para "Sem torre" (torre desativada, ou o ativo sem torre).
+    """
+    torre = n2.torre_id if n2 is not None else torre_do_ativo
+    return torre if torre in torres_nas_telas else None
+
+
 def carregar_consistente(sessao: Session) -> list[AtivoNaBase]:
     """As consultas enxergam o mesmo instante: uma ligação nunca aponta para o que não foi lido."""
     conexao = sessao.get_bind()
@@ -111,7 +139,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     nomes = {a.id: a.nome for a in ativos}
     hoje = relogio.hoje()
 
-    torres = {t.id: t.nome for t in sessao.scalars(select(Torre))}
+    torres = _ler_torres_nas_telas(sessao)
     n2s = {n.id: n for n in sessao.scalars(select(N2))}
     pessoas = {i: n for i, n in sessao.execute(select(Pessoa.id, Pessoa.nome))}
     hospedagens = _agrupar(
@@ -322,6 +350,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
             else tuple(hospedagens.get(a.id, ()))
         )
         n2 = n2s.get(a.n2_id) if a.n2_id else None
+        torre_nas_telas = _torre_nas_telas(a.torre_id, n2, torres)
         resp = _respostas_com_herdadas(a)
         tecnico = pessoas.get(a.responsavel_tecnico_id)
         negocio = pessoas.get(a.responsavel_negocio_id)
@@ -464,8 +493,8 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
                 descricao=a.descricao,
                 tipo=a.tipo,
                 situacao=a.situacao,
-                torre_id=a.torre_id,
-                torre_nome=torres.get(a.torre_id),
+                torre_id=torre_nas_telas,
+                torre_nome=torres.get(torre_nas_telas),
                 n2_id=a.n2_id,
                 n2_nome=n2.nome if n2 else None,
                 owner=n2.owner if n2 else None,

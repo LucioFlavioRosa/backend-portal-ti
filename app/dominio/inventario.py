@@ -130,5 +130,14 @@ class Recorte:
         return [a for a in base if self.contem(a)]
 
 
+def torre_aparece_nas_telas(ativa: bool, dos_bps: bool) -> bool:
+    """Diz se a torre aparece nas visualizações (torre desativada, oculta, Sem torre, BPs).
+
+    A torre desativada sai de toda tela, e os ativos dela contam em "Sem torre" sem mudar o
+    cadastro. A torre dos BPs não sai por estar desativada: segue a regra própria do grupo.
+    """
+    return ativa or dos_bps
+
+
 def porcentagem(parte: int, total: int) -> int:
     return round(parte / total * 100) if total else 0

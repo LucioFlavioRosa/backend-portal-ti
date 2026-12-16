@@ -15,7 +15,7 @@ from app.banco.tabelas_organizacao import N2, Pessoa
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso import base_do_inventario, ler_telas
 from app.configuracao import obter_configuracao
-from app.dominio.inventario import AtivoNaBase, Recorte
+from app.dominio.inventario import AtivoNaBase, Recorte, torre_aparece_nas_telas
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -565,17 +565,49 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     assert [i["id"] for i in torre["sem_n2"]] == [b["id"]]
 
 
+def _ids_do_no(torre: dict) -> set[str]:
+    """Junta os ativos de um nó de torre da árvore, com e sem N2."""
+    listas = [torre["sem_n2"], *(x["ativos"] for x in torre["n2"])]
+    return {i["id"] for lista in listas for i in lista}
+
+
+def _torres_na_arvore(cliente, **params) -> dict[str, dict]:
+    """Lê a árvore da visão de negócio, com cada nó de torre pelo nome."""
+    r = cliente.get("/api/tech-for-business", params=params)
+    assert r.status_code == 200, r.text
+    return {t["torre"]: t for t in r.json()["arvore"]["torres"]}
+
+
 def _ids_na_arvore(cliente):
-    arvore = cliente.get("/api/tech-for-business").json()["arvore"]
-    return {
-        i["id"]
-        for t in arvore["torres"]
-        for lista in [t["sem_n2"], *(x["ativos"] for x in t["n2"])]
-        for i in lista
-    }
+    return {i for t in _torres_na_arvore(cliente).values() for i in _ids_do_no(t)}
 
 
-def test_g1_ativo_com_n2_movido_para_outra_torre_nao_some_da_arvore(cliente, csrf, area, sessao):
+def _ativo_na_lista(cliente, a, **params) -> dict:
+    """Acha o ativo na lista de ativos (`/api/ativos`)."""
+    r = cliente.get("/api/ativos", params=params)
+    assert r.status_code == 200, r.text
+    return next(x for x in r.json() if x["id"] == a["id"])
+
+
+def _torre_na_busca(cliente, a) -> set[str]:
+    """Lê a torre com que a busca pelo nome devolve o ativo."""
+    busca = cliente.get("/api/busca", params={"q": a["nome"]}).json()
+    return {r["torre"] for r in busca["resultados"] if r["id"] == a["id"]}
+
+
+def _abrir_as_telas(cliente):
+    """Guarda as telas no cache de leitura: a escrita seguinte precisa limpá-lo."""
+    for url in TELAS:
+        assert cliente.get(url).status_code == 200, url
+
+
+def _editar_torre(cliente, csrf, t, **mudanca):
+    corpo = {"nome": t.nome, "ativo": t.ativo, "versao": t.versao, **mudanca}
+    r = cliente.put(f"/api/organizacao/torres/{t.id}", json=corpo, headers=csrf)
+    assert r.status_code == 200, r.text
+
+
+def test_ca407_ativo_com_n2_de_outra_torre_aparece_na_torre_do_n2(cliente, csrf, area, sessao):
     t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
     n = N2(id=f"n2-{apoio.sufixo()}", torre_id=t2.id, nome="N2 Movido", owner="Owner", versao=1)
     sessao.add(n)
@@ -583,22 +615,128 @@ def test_g1_ativo_com_n2_movido_para_outra_torre_nao_some_da_arvore(cliente, csr
     a = _ativo(cliente, csrf, area, torre_id=t1.id)
     sessao.get(Ativo, a["id"]).n2_id = n.id
     sessao.flush()
-    assert a["id"] in _ids_na_arvore(cliente)
     assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
-    arvore = cliente.get("/api/tech-for-business", params={"torre": t1.id}).json()["arvore"]
-    [torre] = arvore["torres"]
+    [torre] = _torres_na_arvore(cliente, torre=t2.id).values()
     assert [x["n2"] for x in torre["n2"] if x["n_ativos"]] == ["N2 Movido"]
+    assert _ids_do_no(torre) == {a["id"]}
 
 
-def test_g1_ativo_de_torre_inativa_nao_some_da_arvore(cliente, csrf, area, sessao):
+def test_ca407_torre_desativada_some_das_telas_e_os_ativos_vao_para_sem_torre(
+    cliente, csrf, area, sessao
+):
+    t = apoio.torre(sessao)
+    n = apoio.n2(sessao, t.id)
+    a = _ativo(cliente, csrf, area, torre_id=t.id, n2_id=n.id)
+    b = _da_carga(torre_id=t.id)
+    _abrir_as_telas(cliente)
+
+    _editar_torre(cliente, csrf, t, ativo=False)
+
+    torres = _torres_na_arvore(cliente)
+    assert t.nome not in torres
+    assert {a["id"], b["id"]} <= _ids_do_no(torres["Sem torre"])
+    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
+    agrupado = cliente.get("/api/tech-for-business", params={"agrupar": "torre"}).json()
+    grupos = {g["chave"]: g for g in agrupado["agrupado"]["grupos"]}
+    assert t.nome not in grupos
+    assert a["id"] in {i["id"] for i in grupos[""]["ativos"]}
+    assert _ativo_na_lista(cliente, a)["torre_nome"] is None
+    assert _torre_na_busca(cliente, a) == {""}
+    # O cadastro do ativo não muda: a ficha mostra a torre dele.
+    assert cliente.get(f"/api/ativos/{a['id']}").json()["paisagem"]["torre_id"] == t.id
+
+    _editar_torre(cliente, csrf, t, ativo=True)
+
+    assert _ids_do_no(_torres_na_arvore(cliente)[t.nome]) == {a["id"], b["id"]}
+    assert _ativo_na_lista(cliente, a)["torre_nome"] == t.nome
+
+
+def test_ca407_recorte_pela_torre_desativada_fica_vazio(cliente, csrf, area, sessao):
     t = apoio.torre(sessao)
     a = _ativo(cliente, csrf, area, torre_id=t.id)
-    t.ativo = False
-    sessao.flush()
-    assert a["id"] in _ids_na_arvore(cliente)
-    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
-    nomes = [x["torre"] for x in cliente.get("/api/tech-for-business").json()["arvore"]["torres"]]
-    assert t.nome in nomes
+    assert a["id"] in _na_lista(cliente, torre=t.id)
+
+    _editar_torre(cliente, csrf, t, ativo=False)
+
+    for url in TELAS:
+        r = cliente.get(f"{url}{'&' if '?' in url else '?'}torre={t.id}")
+        assert r.status_code == 200, (url, r.text)
+        assert a["id"] not in r.text, url
+    assert _torres_na_arvore(cliente, torre=t.id) == {}
+
+
+def test_ca407_torre_renomeada_aparece_com_o_nome_novo_nas_telas(cliente, csrf, area, sessao):
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
+    _abrir_as_telas(cliente)
+    novo = f"Torre Renomeada {apoio.sufixo()}"
+
+    _editar_torre(cliente, csrf, t, nome=novo)
+
+    torres = _torres_na_arvore(cliente)
+    assert _ids_do_no(torres[novo]) == {a["id"]}
+    assert _ativo_na_lista(cliente, a)["torre_nome"] == novo
+    assert _torre_na_busca(cliente, a) == {novo}
+
+
+def test_ca407_lider_novo_da_torre_aparece_na_arvore(cliente, csrf, area, sessao):
+    t = apoio.torre(sessao)
+    _ativo(cliente, csrf, area, torre_id=t.id)
+    pessoa = apoio.pessoa(sessao, nome="Liderança Nova")
+    _abrir_as_telas(cliente)
+    cliente.get("/api/tech-for-business", params={"torre": t.id})
+
+    r = cliente.put(
+        f"/api/organizacao/torres/{t.id}/lider",
+        json={"pessoa_id": str(pessoa.id), "versao": t.versao},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+
+    assert _torres_na_arvore(cliente)[t.nome]["lider"] == "Liderança Nova"
+    assert _torres_na_arvore(cliente, torre=t.id)[t.nome]["lider"] == "Liderança Nova"
+
+
+def test_ca407_n2_movido_leva_os_ativos_para_a_torre_nova(cliente, csrf, area, sessao):
+    t1, t2 = apoio.torre(sessao), apoio.torre(sessao)
+    n = apoio.n2(sessao, t1.id)
+    a = _ativo(cliente, csrf, area, torre_id=t1.id, n2_id=n.id)
+    _abrir_as_telas(cliente)
+    nome = f"N2 Renomeado {apoio.sufixo()}"
+
+    r = cliente.put(
+        f"/api/organizacao/n2/{n.id}",
+        json={"torre_id": t2.id, "nome": nome, "owner": "Owner Novo", "versao": n.versao},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+
+    torres = _torres_na_arvore(cliente)
+    assert a["id"] not in _ids_do_no(torres[t1.nome])
+    [no] = [x for x in torres[t2.nome]["n2"] if x["id"] == n.id]
+    esperado = (nome, "Owner Novo")
+    assert ([i["id"] for i in no["ativos"]], no["n2"], no["owner"]) == ([a["id"]], *esperado)
+    x = _ativo_na_lista(cliente, a, torre=t2.id)
+    assert (x["torre_id"], x["n2_nome"], x["owner"]) == (t2.id, *esperado)
+    assert a["id"] not in _na_lista(cliente, torre=t1.id)
+
+
+def test_ca407_marca_de_torre_dos_bps_aparece_na_arvore(cliente, csrf, area, sessao):
+    t = apoio.torre(sessao)
+    _ativo(cliente, csrf, area, torre_id=t.id)
+    _abrir_as_telas(cliente)
+
+    _editar_torre(cliente, csrf, t, business_partners=True)
+
+    assert _torres_na_arvore(cliente)[t.nome]["bp"] is True
+
+
+@pytest.mark.parametrize(
+    ("ativa", "dos_bps", "aparece"),
+    [(True, False, True), (False, False, False), (False, True, True), (True, True, True)],
+)
+def test_ca407_so_a_torre_desativada_comum_sai_das_telas(ativa, dos_bps, aparece):
+    assert torre_aparece_nas_telas(ativa, dos_bps) is aparece
 
 
 def test_n2_apagado_depois_da_fotografia_nao_derruba_a_arvore(sessao):

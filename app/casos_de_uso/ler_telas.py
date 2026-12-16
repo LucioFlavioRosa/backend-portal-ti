@@ -44,6 +44,7 @@ from app.dominio.inventario import (
     AtivoNaBase,
     Recorte,
     porcentagem,
+    torre_aparece_nas_telas,
 )
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.plataformas import GRUPOS, plataformas, riscos
@@ -660,7 +661,11 @@ def tech_for_business(
 
 
 def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) -> Arvore:
-    """Todo ativo da base aparece: o N2 pode ter mudado de torre, e a torre pode estar inativa."""
+    """Monta a árvore torre, N2 e ativos da visão de negócio (organograma, estrutura, Sem torre).
+
+    Todo ativo da base aparece: o da torre desativada, em "Sem torre". A base já põe o ativo
+    na torre do N2, e um N2 apagado depois da fotografia sai com o nome que ela leu.
+    """
     por_n2: dict[str | None, dict[str | None, list[AtivoNaBase]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -697,7 +702,7 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             n_sem_responsavel=sum(1 for a in todos if a.sem_responsavel),
             n2=[
                 *(no(x.id, x.nome, x.owner, grupos.get(x.id, ())) for x in da_torre),
-                # O N2 foi para outra torre, ou já nem existe: o ativo diz como ele se chamava.
+                # O N2 da torre desativada, em "Sem torre", ou o N2 apagado depois da fotografia.
                 *(
                     no(k, lista[0].n2_nome or k, lista[0].owner, lista)
                     for k, lista in grupos.items()
@@ -713,7 +718,8 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
     torres = [
         montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, [])) or "", t.business_partners)
         for t in sessao.scalars(consulta)
-        if (t.ativo or t.id in por_n2 or recorte.torre == t.id)
+        if torre_aparece_nas_telas(t.ativo, t.business_partners)
+        and (t.ativo or t.id in por_n2 or recorte.torre == t.id)
         # O grupo dos BPs sem nenhum BP some da página.
         and not (t.business_partners and not n2s.get(t.id) and t.id not in por_n2)
     ]
