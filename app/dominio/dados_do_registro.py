@@ -127,7 +127,7 @@ class RegistroParaConferir:
     empresa_terceira: str | None
     #: As marcas "Não sei" que valem (`nao_sei.marcas_que_valem`).
     nao_sei: frozenset[str] = field(default_factory=frozenset)
-    #: A torre escolhida é a dos BPs: o BP toma o lugar do N2 e o BP de negócio não se aplica.
+    #: A torre escolhida é a dos BPs: o BP toma o lugar do N2.
     torre_dos_bps: bool = False
 
 
@@ -232,7 +232,7 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
         ),
         ("owner", r.owner, FALTA_OWNER),
         ("responsavel_tecnico", r.tecnico, FALTA_TECNICO),
-        ("bp", r.torre_dos_bps or bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
+        ("bp", bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
         ("responsavel_negocio", r.negocio or r.negocio_nao_se_aplica, FALTA_NEGOCIO),
         ("criticidade", bool(r.criticidade), FALTA_CRITICIDADE),
         ("tolerancia", bool(r.tolerancia), FALTA_TOLERANCIA),

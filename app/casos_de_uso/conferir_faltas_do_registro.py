@@ -116,7 +116,7 @@ def _faltas_dos_valores(
     for campo_do_id in RESPONSAVEL_INFORMADO:
         faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
     if dados.bp_n2_id is not None:
-        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id, dados.torre_id))
+        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
     faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
     faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
     return faltas
