@@ -1330,6 +1330,39 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
   os dois relatórios, que podem ser baixados. Falha inesperada num ativo sai com frase fixa: a
   exceção, que pode trazer SQL e parâmetros, fica só no log.
 
+### 15.7 Planilha de ativos (.xlsx)
+
+Todos que leem o inventário baixam o .xlsx; só o superusuário (`importa_varredura`) sobe. A
+planilha tem a aba Ativos (uma linha por ativo), a aba Listas (valores válidos, como lista
+suspensa) e a aba Como preencher. O fluxo é o da importação da varredura: simular linha a linha,
+e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
+
+- **Colunas:** Código e Versão (não editar), Nome, O que faz, Situação, Criticidade, Tempo
+  limite de parada, Camada (não editar), Código na CMDB, Acesso ou suporte, Torre, N2 ou BP,
+  Líder da torre, BP de negócio, Owner, Responsável técnico e Responsável de negócio. Ligações,
+  funções de negócio, onde roda, quem usa e documentação ficam para uma segunda versão.
+- **Linha com Código:** atualiza o ativo por `editar_registro`, com versão, histórico e autor; só
+  as colunas que a linha muda vão no pedido. Célula vazia mantém o valor. "Não sei" marca o
+  campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico e
+  negócio); "Não se aplica" vale no BP de negócio e no responsável de negócio. O que falta no
+  registro depois da mudança fica como pendência da ficha e não recusa a linha. Nome e camada de
+  ativo que existe não mudam pela planilha (a linha é recusada se mexer neles).
+- **Linha sem Código:** cria o ativo por `registrar_completo`. Exige Nome, O que faz, Torre e
+  Owner (o banco não aceita ativo sem descrição). A classificação nasce "a confirmar" (régua e
+  gestão em "Não sei", ativo na fila), a situação sem resposta se a linha não a traz, e o que
+  faltar vira pendência.
+- **Versão diferente da do portal** (alterado depois do download): só aquela linha é recusada, com
+  o motivo. Valor fora das listas, torre ou N2 desconhecidos, nome repetido, código que não existe
+  ou repetido, e Owner fora da lista de Owners também recusam só a linha.
+- **Pessoas:** por e-mail ou por nome, com a regra do responsável técnico (o e-mail acha a
+  pessoa; só o nome acha entre as pessoas sem e-mail ou cadastra; "Nome <e-mail>" cadastra com
+  e-mail). O Owner segue a regra atual do Owner: precisa estar na lista de Owners (P138).
+- **Sem mudança (CA-380):** a planilha baixada e subida sem mexer não altera nada: a simulação e
+  a aplicação dão `sem_mudanca` em cada linha, sem nova versão nem histórico.
+- **Proteção:** texto que parece fórmula sai com apóstrofo no download e no relatório
+  (`celula_de_planilha`), e a leitura tira o apóstrofo. Fórmula da planilha vale pelo último valor
+  calculado. Limites: 10 MB e 2000 linhas de dados.
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem
