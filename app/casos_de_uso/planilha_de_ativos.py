@@ -66,11 +66,10 @@ def carregar_rotulos(sessao: Session) -> Rotulos:
 def ativo_na_planilha(a: Ativo, r: Rotulos, torre_dos_bps: TorreDosBps) -> AtivoNaPlanilha:
     """Dá o ativo com os rótulos que a planilha mostra (linha do download, base da comparação).
 
-    O BP de negócio só vale fora da torre dos BPs, que usa o BP no lugar do N2: o gravado
-    que não vale mais aparece vazio, como a ficha o lê.
+    O BP de negócio gravado que não vale mais (torre que perdeu a marca) aparece vazio, como
+    a ficha o lê.
     """
-    na_torre_dos_bps = torre_dos_bps.e_a_torre(a.torre_id)
-    bp = torre_dos_bps.bp_que_vale(a.torre_id, a.bp_n2_id)
+    bp = torre_dos_bps.bp_que_vale(a.bp_n2_id)
     return AtivoNaPlanilha.de(
         codigo=a.codigo,
         versao=a.versao,
@@ -86,7 +85,7 @@ def ativo_na_planilha(a: Ativo, r: Rotulos, torre_dos_bps: TorreDosBps) -> Ativo
         n2=r.n2.get(a.n2_id or "", ""),
         lider=r.lideres.get(a.lider_da_torre_id, "") if a.lider_da_torre_id else "",
         bp=r.n2.get(bp or "", ""),
-        bp_nao_se_aplica=a.bp_nao_se_aplica and not na_torre_dos_bps,
+        bp_nao_se_aplica=a.bp_nao_se_aplica,
         owner=r.pessoas.get(a.owner_id) if a.owner_id else None,
         tecnico=r.pessoas.get(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
         negocio=r.pessoas.get(a.responsavel_negocio_id) if a.responsavel_negocio_id else None,
