@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoHospedagem, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
-    CamadaArquitetura,
     Criticidade,
     Funcao,
     Hospedagem,
@@ -55,7 +54,6 @@ class Rotulos:
     n2: dict[str, str]
     lideres: dict[UUID, str]
     situacoes: dict[str, str]
-    camadas: dict[str, str]
     pessoas: dict[UUID, PessoaDaPlanilha]
     #: Função de negócio → nome, na ordem do Mapa de Capabilities.
     funcoes: dict[str, str] = field(default_factory=dict)
@@ -145,9 +143,6 @@ def carregar_rotulos(sessao: Session) -> Rotulos:
         n2=dict(sessao.execute(select(N2.id, N2.nome)).all()),
         lideres=dict(sessao.execute(select(LiderDaTorre.id, LiderDaTorre.nome_atual)).all()),
         situacoes=dict(sessao.execute(select(SituacaoAtivo.codigo, SituacaoAtivo.rotulo)).all()),
-        camadas=dict(
-            sessao.execute(select(CamadaArquitetura.codigo, CamadaArquitetura.rotulo)).all()
-        ),
         pessoas={
             i: PessoaDaPlanilha(nome, email)
             for i, nome, email in sessao.execute(select(Pessoa.id, Pessoa.nome, Pessoa.email))
@@ -180,7 +175,6 @@ def ativo_na_planilha(
         situacao=r.situacoes.get(a.situacao, a.situacao),
         criticidade=a.criticidade or "",
         tolerancia=a.tolerancia or "",
-        camada=r.camadas.get(a.camada_arquitetura or "", ""),
         cmdb_codigo=a.cmdb_codigo or "",
         acesso=_rotulo_do_canal(a.acesso_canal),
         torre=r.torres.get(a.torre_id or "", ""),
@@ -245,6 +239,9 @@ def colunas_das_perguntas_do_papel(
 ) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
     """Lê as colunas de pergunta que o papel lê e as restritas (perfil, permissão, visibilidade).
 
+    São só as perguntas do modal de registro (`colunas_das_perguntas`), seja qual for o resto
+    do catálogo.
+
     Returns:
         As colunas que o papel lê e grava, e as das perguntas restritas que ele não lê.
     """
@@ -269,16 +266,12 @@ def carregar_listas(sessao: Session) -> ListasDaPlanilha:
         .order_by(LiderDaTorre.ordem)
     )
     n2 = sessao.execute(select(N2.torre_id, N2.nome, N2.id).order_by(N2.ordem, N2.nome)).all()
-    camadas = select(CamadaArquitetura.rotulo, CamadaArquitetura.codigo).order_by(
-        CamadaArquitetura.rotulo
-    )
     itens_dos_bps = ler_torre_dos_bps(sessao).itens
     return ListasDaPlanilha(
         situacoes=Opcoes.de("Situação", sessao.execute(situacoes).tuples()),
         criticidades=Opcoes.de("Criticidade", sessao.execute(criticidades).tuples()),
         tolerancias=Opcoes.de("Tempo limite de parada", sessao.execute(tolerancias).tuples()),
         torres=Opcoes.de("Torre", sessao.execute(torres).tuples()),
-        camadas=Opcoes.de("Camada", sessao.execute(camadas).tuples()),
         n2_por_torre=_opcoes_por_torre("N2 ou BP", n2),
         lideres_por_torre=_opcoes_por_torre(
             "Líder da torre", ((t, n, str(i)) for t, n, i in sessao.execute(lideres))

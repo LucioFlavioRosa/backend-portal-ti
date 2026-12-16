@@ -81,7 +81,6 @@ def _linha_nova(
     autor: UsuarioAtual,
 ) -> p.ItemDaPlanilha:
     p.conferir_linha_nova(celulas)
-    camada = p.camada_da_linha(celulas, contexto.listas)
     # Sem natureza (a confirmar), só valem as perguntas que valem para todas.
     fora = p.fora_da_natureza(contexto.perguntas, ContextoDoAtivo())
     editaveis = [*p.EDITAVEIS, *(c.chave for c in contexto.perguntas if c.chave not in fora)]
@@ -91,9 +90,7 @@ def _linha_nova(
     )
     contexto.conferir_a_simulacao(numero, chaves, gravacao)
     corpo = RegistroDeAtivo.model_validate(p.corpo_do_ativo_novo(celulas["nome"], gravacao))
-    ficha = registrar_completo(sessao, corpo, autor, como_pendencia=True)
-    # A camada é a que a pessoa escolheu: o registro só sabe calculá-la pela classificação.
-    sessao.get(Ativo, ficha.id).camada_arquitetura = camada
+    registrar_completo(sessao, corpo, autor, como_pendencia=True)
     rotulos = p.rotulos_das_colunas([*chaves, "nome"], contexto.perguntas)
     aviso = p.aviso_das_perguntas_ignoradas(celulas, contexto.perguntas, fora)
     return p.ItemDaPlanilha(numero, None, celulas["nome"], p.CRIA, rotulos, aviso=aviso)
@@ -212,8 +209,13 @@ def _uma_linha(
     contexto: _Contexto,
     repetidos: set[str],
     autor: UsuarioAtual,
+    aviso: str | None = None,
 ) -> p.ItemDaPlanilha:
-    """Roda uma linha no savepoint dela: recusada ou sem mudança desfazem, as outras ficam."""
+    """Roda uma linha no savepoint dela: recusada ou sem mudança desfazem, as outras ficam.
+
+    Args:
+        aviso: as colunas ignoradas que a linha preencheu; vai no item que não é recusado.
+    """
     ponto = sessao.begin_nested()
     try:
         if numero in contexto.recusadas:
@@ -238,7 +240,7 @@ def _uma_linha(
         _log.exception("Falha ao gravar a linha %s da planilha de ativos", numero)
         return _recusada(numero, celulas, ERRO_NA_LINHA)
     ponto.commit()
-    return item
+    return item.com_aviso(aviso)
 
 
 def _rodar(
@@ -249,14 +251,26 @@ def _rodar(
     aplicar: bool,
     simulado: dict | None = None,
 ) -> Rodada:
-    """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim."""
+    """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim.
+
+    A coluna que a planilha não usa (Camada, pergunta fora do modal, coluna a mais) é
+    ignorada; a linha que a preencheu leva o aviso.
+    """
     cabecalho, linhas = arquivo_xlsx_de_ativos.ler(conteudo)
     contexto = _Contexto(sessao, autor, simulado)
     indices = p.indices_do_cabecalho(cabecalho, (*contexto.perguntas, *contexto.restritas))
-    lidas = [(n, p.celulas_da_linha(indices, v)) for n, v in linhas]
-    repetidos = p.codigos_repetidos(c["codigo"] for _, c in lidas if c["codigo"])
+    ignoradas = p.colunas_ignoradas(cabecalho, indices)
+    lidas = [
+        (n, p.celulas_da_linha(indices, v), p.celulas_da_linha(ignoradas, v)) for n, v in linhas
+    ]
+    repetidos = p.codigos_repetidos(c["codigo"] for _, c, _ in lidas if c["codigo"])
     rodada = sessao.begin_nested()
-    itens = [_uma_linha(sessao, n, c, contexto, repetidos, autor) for n, c in lidas]
+    itens = [
+        _uma_linha(
+            sessao, n, c, contexto, repetidos, autor, p.aviso_das_colunas_ignoradas(fora)
+        )
+        for n, c, fora in lidas
+    ]
     if aplicar:
         rodada.commit()
     else:

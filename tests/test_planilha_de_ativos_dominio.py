@@ -39,7 +39,6 @@ def _ativo(**ajustes) -> AtivoNaPlanilha:
         "situacao": "Em uso",
         "criticidade": "Alta",
         "tolerancia": "Até 1 dia",
-        "camada": "Aplicação",
         "cmdb_codigo": "CI0001",
         "acesso": "ServiceNow",
         "torre": "Infra",
@@ -159,13 +158,36 @@ def test_nao_se_aplica_do_bp_aparece_no_download_e_volta_igual():
     assert p.colunas_mudadas(ativo, ativo.celulas()) == []
 
 
-def test_nome_e_camada_de_ativo_que_existe_so_leitura():
+def test_nome_de_ativo_que_existe_so_leitura():
     ativo = _ativo()
     p.conferir_so_leitura(ativo, ativo.celulas())
     with pytest.raises(RegraViolada, match="nome não muda"):
         p.conferir_so_leitura(ativo, ativo.celulas() | {"nome": "Outro nome"})
-    with pytest.raises(RegraViolada, match="camada muda pela reclassificação"):
-        p.conferir_so_leitura(ativo, ativo.celulas() | {"camada": "Dados"})
+
+
+def test_ca406_sem_coluna_camada_e_com_ela_numa_planilha_antiga():
+    assert "camada" not in p.POR_CHAVE
+    rotulos = [c.rotulo for c in p.COLUNAS]
+    antigo = [*rotulos, "Camada (não editar)", "Pergunta que saiu (a2)", "", "Notas"]
+    indices = p.indices_do_cabecalho(antigo)
+    ignoradas = p.colunas_ignoradas(antigo, indices)
+    assert ignoradas == {
+        "Camada (não editar)": len(rotulos),
+        "Pergunta que saiu (a2)": len(rotulos) + 1,
+        "Notas": len(rotulos) + 3,
+    }
+    linha = [""] * len(rotulos) + ["Dados", "", "", "minha nota"]
+    aviso = p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, linha))
+    assert "Camada (não editar)" in aviso and "Notas" in aviso
+    assert "(a2)" not in aviso, "a coluna vazia na linha não entra no aviso"
+    assert p.aviso_das_colunas_ignoradas(p.celulas_da_linha(ignoradas, [""] * 30)) is None
+
+
+def test_ca406_o_aviso_das_ignoradas_se_junta_ao_aviso_da_linha():
+    item = ItemDaPlanilha(2, None, "Novo", p.CRIA, aviso="Primeiro.")
+    assert item.com_aviso(None) is item
+    assert item.com_aviso("Segundo.").aviso == "Primeiro. Segundo."
+    assert ItemDaPlanilha(3, "a", "A", p.SEM_MUDANCA).com_aviso("Só.").aviso == "Só."
 
 
 def test_ca383_versao_diferente_da_do_portal_e_recusada_com_o_motivo():
@@ -290,25 +312,19 @@ def test_responsavel_novo_vai_por_nome_e_email_para_a_ficha_cadastrar():
 # -- linha nova (CA-382) -------------------------------------------------------------------------
 
 
-def test_ca382_linha_nova_exige_so_nome_camada_e_o_que_faz():
-    minima = {"nome": "Sistema Novo", "camada": "Aplicação", "descricao": "Faz algo útil"}
+def test_ca405_linha_nova_exige_so_nome_e_o_que_faz():
+    minima = {"nome": "Sistema Novo", "descricao": "Faz algo útil"}
     p.conferir_linha_nova(minima)
     p.conferir_linha_nova(minima | {"torre": "", "owner": ""})
-    with pytest.raises(RegraViolada, match="sem Camada, O que faz"):
+    with pytest.raises(RegraViolada, match="sem O que faz") as recusa:
         p.conferir_linha_nova({"nome": "Sistema Novo"})
-    with pytest.raises(RegraViolada, match="sem Camada"):
-        p.conferir_linha_nova(minima | {"camada": "Não sei"})
+    assert "Camada" not in str(recusa.value)
+    with pytest.raises(RegraViolada, match="sem Nome"):
+        p.conferir_linha_nova(minima | {"nome": "Não sei"})
     with pytest.raises(RegraViolada, match="ao menos 5"):
         p.conferir_linha_nova(minima | {"descricao": "abc"})
     with pytest.raises(RegraViolada, match="Versão só vale"):
         p.conferir_linha_nova(minima | {"versao": "2"})
-
-
-def test_ca382_a_camada_da_linha_nova_vira_o_codigo_da_lista():
-    listas = replace(_listas(), camadas=Opcoes.de("Camada", [("Aplicação", "app")]))
-    assert p.camada_da_linha({"camada": "aplicacao"}, listas) == "app"
-    with pytest.raises(RegraViolada, match="Camada"):
-        p.camada_da_linha({"camada": "Foguete"}, listas)
 
 
 def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
@@ -342,40 +358,51 @@ def test_ca400_varias_escolhas_valem_sem_ordem_caixa_nem_acento():
 # -- as perguntas da ficha (CA-401, CA-402) ------------------------------------------------------
 
 
-def _colunas_das_perguntas():
+def _colunas_das_perguntas(**ajustes):
+    """As colunas de pergunta do catálogo antigo, que tem perguntas ativas fora do modal.
+
+    Args:
+        ajustes: o id da pergunta e os campos que mudam nela (destino, restrita_a).
+    """
     from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042
 
     # O rótulo do complemento da o2 vem de uma migration, não do perguntas.json.
-    catalogo = [
-        replace(q, rotulo_do_complemento="Qual empresa terceira?") if q.id == "o2" else q
-        for q in CATALOGO_ANTES_DA_0042
-    ]
+    ajustes = {"o2": {"rotulo_do_complemento": "Qual empresa terceira?"}} | ajustes
+    catalogo = [replace(q, **ajustes.get(q.id, {})) for q in CATALOGO_ANTES_DA_0042]
     return p.colunas_das_perguntas(catalogo)
 
 
-def test_ca401_uma_coluna_por_pergunta_sem_retirada_nem_dependencias_e_o_complemento_ao_lado():
+def test_ca404_so_as_perguntas_do_modal_sem_integracoes_e_o_complemento_ao_lado():
     colunas = _colunas_das_perguntas()
     chaves = [c.chave for c in colunas]
-    assert "pergunta_o2" in chaves and "pergunta_d2" not in chaves and "pergunta_o6" not in chaves
-    assert chaves.index("complemento_o2") == chaves.index("pergunta_o2") + 1
+    assert chaves == [
+        "pergunta_o2", "complemento_o2", "pergunta_s4", "pergunta_o3", "pergunta_i8",
+        "pergunta_i10",
+    ]  # fmt: skip
     assert next(c for c in colunas if c.chave == "complemento_o2").nao_sei == "empresa_terceira"
 
 
+def test_ca404_a_pergunta_do_modal_retirada_no_catalogo_fica_fora():
+    chaves = [c.chave for c in _colunas_das_perguntas(i8={"destino": "retirada"})]
+    assert "pergunta_i8" not in chaves and "pergunta_o3" in chaves
+
+
 def test_ca402_a_restrita_so_fica_com_o_papel_de_restrita_a():
-    colunas = _colunas_das_perguntas()
+    restrita = {"destino": "restrita", "restrita_a": ("superusuario",)}
+    colunas = _colunas_das_perguntas(o3=restrita)
     lidas, restritas = p.colunas_que_o_papel_le(colunas, "comum")
-    assert "pergunta_o9" in {c.chave for c in restritas}
-    assert "pergunta_o9" not in {c.chave for c in lidas}
-    celulas = {"pergunta_o9": "Até R$ 100 mil"}
+    assert "pergunta_o3" in {c.chave for c in restritas}
+    assert "pergunta_o3" not in {c.chave for c in lidas}
+    celulas = {"pergunta_o3": "2031-07"}
     with pytest.raises(NaoAutorizado) as recusa:
         p.conferir_colunas_restritas(celulas, restritas)
     assert str(recusa.value) == p.COLUNA_QUE_O_PAPEL_NAO_GRAVA
-    assert "o9" not in str(recusa.value)
-    p.conferir_colunas_restritas({"pergunta_o9": ""}, restritas)  # vazia não recusa
-    p.conferir_colunas_restritas(celulas, [c for c in lidas if c.chave != "pergunta_o9"])
+    assert "o3" not in str(recusa.value)
+    p.conferir_colunas_restritas({"pergunta_o3": ""}, restritas)  # vazia não recusa
+    p.conferir_colunas_restritas(celulas, [c for c in lidas if c.chave != "pergunta_o3"])
     lidas, restritas = p.colunas_que_o_papel_le(colunas, "superusuario")
-    assert "pergunta_o9" in {c.chave for c in lidas} and not restritas
-    p.conferir_colunas_restritas(celulas, restritas)  # o superusuário grava a o9
+    assert "pergunta_o3" in {c.chave for c in lidas} and not restritas
+    p.conferir_colunas_restritas(celulas, restritas)  # o superusuário grava a o3
 
 
 def test_ca401_complemento_sem_resposta_pede_a_resposta_antes():
