@@ -371,23 +371,36 @@ def _com_colunas_antigas(conteudo: bytes, por_codigo: dict[str, dict[str, str]])
     return saida.getvalue()
 
 
-def _simular_e_aplicar_sem_vazar(cliente, csrf, conteudo, codigo: str, proibidos) -> dict:
-    """Simula e aplica; nos dois resultados e relatórios, a linha tem o aviso genérico e
-    nenhum dos textos `proibidos` aparece. Dá o item da linha na aplicação."""
+def _conferir_sem_vazar(cliente, iid, de: str, resultado, codigo: str, proibidos) -> dict:
+    """Confere um resultado e o CSV dele: 200, a linha com o aviso genérico e nenhum texto
+    `proibido` (texto, código e resposta da restrita). Dá o item da linha."""
+    item = _itens(resultado)[codigo]
+    assert item["aviso"] == p.COLUNAS_IGNORADAS_SEM_NOME, de
+    relatorio = cliente.get(f"/api/ativos/planilha/{iid}/relatorio?de={de}")
+    assert relatorio.status_code == 200, de
+    csv = relatorio.content.decode("utf-8-sig")
+    linha = next(li for li in csv.splitlines() if f";{codigo};" in li)
+    assert p.COLUNAS_IGNORADAS_SEM_NOME in linha, de
+    for vazou in (resultado.text, csv):
+        assert not [x for x in proibidos if x in vazou], f"a pergunta restrita vaza em {de}"
+    return item
+
+
+def _simular_e_aplicar_sem_vazar(
+    cliente, csrf, conteudo, codigo: str, proibidos
+) -> tuple[dict, dict]:
+    """Simula e confere o sigilo antes de aplicar; aplica e confere de novo.
+
+    Returns:
+        O item da linha na simulação e na aplicação.
+    """
     sim = _subir(cliente, csrf, conteudo)
     assert sim.status_code == 201, sim.text
-    aplicado = _aplicar(cliente, csrf, sim.json()["id"], conteudo)
+    iid = sim.json()["id"]
+    simulado = _conferir_sem_vazar(cliente, iid, "simulacao", sim, codigo, proibidos)
+    aplicado = _aplicar(cliente, csrf, iid, conteudo)
     assert aplicado.status_code == 200, aplicado.text
-    for de, resultado in (("simulacao", sim), ("aplicacao", aplicado)):
-        assert _itens(resultado)[codigo]["aviso"] == p.COLUNAS_IGNORADAS_SEM_NOME, de
-        relatorio = cliente.get(f"/api/ativos/planilha/{sim.json()['id']}/relatorio?de={de}")
-        assert relatorio.status_code == 200, de
-        csv = relatorio.content.decode("utf-8-sig")
-        linha = next(li for li in csv.splitlines() if f";{codigo};" in li)
-        assert p.COLUNAS_IGNORADAS_SEM_NOME in linha, de
-        for vazou in (resultado.text, csv):
-            assert not [x for x in proibidos if x in vazou], f"a pergunta restrita vaza em {de}"
-    return _itens(aplicado)[codigo]
+    return simulado, _conferir_sem_vazar(cliente, iid, "aplicacao", aplicado, codigo, proibidos)
 
 
 @pytest.mark.parametrize(
@@ -407,10 +420,10 @@ def test_ca406_restrita_fora_do_modal_numa_planilha_antiga_e_ignorada_sem_vazar(
         _editar(_baixar(cliente), {a["codigo"]: {"cmdb_codigo": "CI-ANTIGA"}}),
         {a["codigo"]: {f"{texto} (o9)": "Até R$ 100 mil"}},
     )
-    item = _simular_e_aplicar_sem_vazar(
+    for item in _simular_e_aplicar_sem_vazar(
         cliente, csrf, conteudo, a["codigo"], (texto, "o9", "Até R$ 100 mil")
-    )
-    assert item["acao"] == "atualiza" and item["campos"] == ["Código na CMDB"], item
+    ):
+        assert item["acao"] == "atualiza" and item["campos"] == ["Código na CMDB"], item
     assert _resposta(sessao, a["codigo"], "o9") is None
     sessao.expire_all()
     cmdb = sessao.scalar(select(Ativo.cmdb_codigo).where(Ativo.codigo == a["codigo"]))
@@ -464,10 +477,10 @@ def test_ca406_cabecalho_antigo_de_restrita_do_modal_com_texto_mudado_e_ignorado
         _editar(_baixar(cliente), {a["codigo"]: {"cmdb_codigo": "CI-O3"}}),
         {a["codigo"]: {antigo: "2031-07"}},
     )
-    item = _simular_e_aplicar_sem_vazar(
+    for item in _simular_e_aplicar_sem_vazar(
         cliente, csrf, conteudo, a["codigo"], ("Texto antigo", "o3", "2031-07")
-    )
-    assert item["acao"] == "atualiza" and item["campos"] == ["Código na CMDB"], item
+    ):
+        assert item["acao"] == "atualiza" and item["campos"] == ["Código na CMDB"], item
     assert _resposta(sessao, a["codigo"], "o3") is None
     sessao.expire_all()
     cmdb = sessao.scalar(select(Ativo.cmdb_codigo).where(Ativo.codigo == a["codigo"]))
