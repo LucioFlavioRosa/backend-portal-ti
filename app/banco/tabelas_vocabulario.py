@@ -138,7 +138,7 @@ class BlocoDeCapability(_CaixaDoMapa, Tabela):
 class Funcao(_CaixaDoMapa, Tabela):
     """Subdivisão do Mapa de funções (função de negócio, caixa); editada na aplicação.
 
-    O nome é único dentro da divisão, não no mapa todo.
+    O banco só garante o nome único dentro da divisão; a aplicação o confere no mapa todo.
     """
 
     __tablename__ = "funcao"

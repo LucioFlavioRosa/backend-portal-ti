@@ -44,13 +44,20 @@ from app.esquemas.organizacao import Movimento
 
 ORDEM_DA_DIVISAO = (BlocoDeCapability.ordem, BlocoDeCapability.id)
 ORDEM_DA_SUBDIVISAO = (Funcao.ordem, Funcao.id)
-#: Serializa quem gera id novo: o próximo `Pnnn` e o código livre da divisão.
+#: Serializa quem gera id novo (o próximo `Pnnn`, o código livre da divisão) e quem confere
+#: se o nome da subdivisão está livre no mapa.
 _TRAVA_DOS_IDS = "mapa_de_funcoes_ids"
 
 _DIVISAO_REPETIDA = "Já existe uma divisão com este nome. Use outro nome ou edite a existente."
 _SUBDIVISAO_REPETIDA = (
-    "Já existe uma subdivisão com este nome nesta divisão. Use outro nome ou edite a existente."
+    "Já existe uma subdivisão com este nome no Mapa de funções. "
+    "Use outro nome ou edite a existente."
 )
+#: Singular e plural do que impede excluir a caixa, na frase do 409.
+_ROTULOS_DO_QUE_IMPEDE = {
+    "ativos": ("ativo", "ativos"),
+    "subdivisoes": ("subdivisão", "subdivisões"),
+}
 _DIVISAO_NAO_ENCONTRADA = "Divisão não encontrada."
 _SUBDIVISAO_NAO_ENCONTRADA = "Subdivisão não encontrada."
 _ESCOLHA_A_DIVISAO = "Escolha uma divisão do Mapa de funções."
@@ -171,10 +178,20 @@ def remover(sessao: Session, nivel: Nivel, id: str) -> None:
     """
     registro = _achar(sessao, nivel, id, trava=True)
     if isinstance(registro, Funcao):
-        remover_vazia(sessao, registro, "Esta subdivisão", ativos=_ativos_ligados(sessao, id))
-        return
-    subdivisoes = contar(sessao, select(func.count()).where(Funcao.bloco_id == id))
-    remover_vazia(sessao, registro, "Esta divisão", subdivisoes=subdivisoes)
+        quem, chegou = "Esta subdivisão", "um ativo"
+        ligados = {"ativos": _ativos_ligados(sessao, id)}
+    else:
+        quem, chegou = "Esta divisão", "uma subdivisão"
+        ligados = {"subdivisoes": contar(sessao, select(func.count()).where(Funcao.bloco_id == id))}
+    remover_vazia(
+        sessao,
+        registro,
+        quem,
+        chegou=chegou,
+        contagem_na_resposta=True,
+        rotulos=_ROTULOS_DO_QUE_IMPEDE,
+        **ligados,
+    )
 
 
 # -- subdivisões --------------------------------------------------------------------------------
@@ -187,10 +204,11 @@ def cadastrar_subdivisao(sessao: Session, dados: SubdivisaoNova) -> SubdivisaoSa
 
     Raises:
         RegraViolada: a divisão não existe.
-        Conflito: a divisão já tem subdivisão com o nome, sem diferenciar caixa e acento.
+        Conflito: alguma subdivisão do mapa, de qualquer divisão, já tem o nome, sem
+            diferenciar caixa, acento e espaços.
     """
     _exigir_divisao(sessao, dados.divisao_id)
-    _travar_os_ids(sessao)
+    _exigir_nome_livre(sessao, nome_normalizado(dados.nome))
     registro = Funcao(
         id=_proximo_id_de_funcao(sessao),
         bloco_id=dados.divisao_id,
@@ -207,14 +225,17 @@ def editar_subdivisao(sessao: Session, id: str, dados: SubdivisaoEdicao) -> Subd
     """Renomeia a subdivisão ou a muda de divisão, com versão otimista (editar, mover, grupo).
 
     O id não muda: os ativos ligados vão junto para a outra divisão, onde a subdivisão entra
-    no fim.
+    no fim. O nome novo não pode ser o de outra subdivisão do mapa; o nome que não muda fica,
+    mesmo que já se repita (o "Controle de execução" da carga, P142).
 
     Raises:
         NaoEncontrado: a subdivisão não existe.
-        Conflito: versão desatualizada, ou o nome já está na divisão de destino.
+        Conflito: versão desatualizada, ou o nome já é de outra subdivisão do mapa.
         RegraViolada: a divisão de destino não existe.
     """
     registro = para_editar(sessao, Funcao, id, dados.versao)
+    if nome_normalizado(dados.nome) != registro.nome_normalizado:
+        _exigir_nome_livre(sessao, nome_normalizado(dados.nome))
     nova_ordem = None
     if dados.divisao_id != registro.bloco_id:
         _exigir_divisao(sessao, dados.divisao_id)
@@ -395,6 +416,20 @@ def _achar(
     if registro is None:
         raise NaoEncontrado(nao_achada)
     return registro
+
+
+def _exigir_nome_livre(sessao: Session, normalizado: str) -> None:
+    """Recusa o nome de subdivisão que outra do mapa já tem, em qualquer divisão.
+
+    A planilha acha a função pelo nome no mapa todo; nome repetido a deixaria ambígua. A
+    trava dos ids serializa quem cadastra e renomeia, e o índice por divisão segura o resto.
+
+    Raises:
+        Conflito: o nome normalizado já está no mapa.
+    """
+    _travar_os_ids(sessao)
+    if sessao.scalar(select(exists().where(Funcao.nome_normalizado == normalizado))):
+        raise Conflito(_SUBDIVISAO_REPETIDA)
 
 
 def _exigir_divisao(sessao: Session, divisao_id: str) -> None:

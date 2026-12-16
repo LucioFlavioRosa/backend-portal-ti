@@ -130,9 +130,10 @@ As duas tabelas ganham `versao int` (versão otimista), `atualizado_em timestamp
 `dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha). A 0058 repete a regra em SQL
 (`mapa_nome_normalizado`) para as linhas de hoje e num gatilho `before insert` que preenche a
 coluna só quando ela chega nula, como na carga da 0043. Índices únicos: `bloco_de_capability_nome_unico
-(nome_normalizado)` e `funcao_nome_unico_na_divisao (bloco_id, nome_normalizado)`; entre
-divisões o nome da função pode repetir (hoje "Controle de execução" está em `operacao` e
-`campo`). `painel_app` ganha `insert, update, delete` nas duas; a chave estrangeira de `funcao`,
+(nome_normalizado)` e `funcao_nome_unico_na_divisao (bloco_id, nome_normalizado)`. A
+aplicação vai além do índice: nome novo ou renomeado de função não repete o de nenhuma outra
+do mapa (a conferência roda sob a trava `mapa_de_funcoes_ids`). O índice não é global porque
+a carga já repete "Controle de execução" em `operacao` (P075) e `campo` (P082) (P143). `painel_app` ganha `insert, update, delete` nas duas; a chave estrangeira de `funcao`,
 `ativo_funcao` e `ativo_impacto_funcao` barra apagar o que está em uso. Ids novos: divisão =
 código do nome (com `-2`, `-3`), e `area` = o id; função = próximo `Pnnn`.
 

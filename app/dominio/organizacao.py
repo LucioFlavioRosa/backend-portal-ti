@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
 
 from app.dominio.erros import RegraViolada
 
@@ -37,14 +38,19 @@ _LIGADOS = {
     "n2": ("N2", "N2"),
     "lideres": ("líder", "líderes"),
     "acessos": ("acesso concedido", "acessos concedidos"),
-    "ativos": ("ativo", "ativos"),
-    "subdivisoes": ("subdivisão", "subdivisões"),
 }
 
 
-def o_que_impede_remover(quem: str, **ligados: int) -> str | None:
-    """Só caixa vazia se remove. Sistema desativado também conta: ele segue ligado a ela."""
-    partes = [f"{n} {_LIGADOS[chave][n != 1]}" for chave, n in ligados.items() if n]
+def o_que_impede_remover(
+    quem: str, rotulos: Mapping[str, tuple[str, str]] | None = None, **ligados: int
+) -> str | None:
+    """Só caixa vazia se remove. Sistema desativado também conta: ele segue ligado a ela.
+
+    Args:
+        rotulos: singular e plural de cada chave de `ligados`; sem ele, os da Organização.
+    """
+    rotulos = rotulos or _LIGADOS
+    partes = [f"{n} {rotulos[chave][n != 1]}" for chave, n in ligados.items() if n]
     if not partes:
         return None
     lista = partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]

@@ -26,6 +26,10 @@ SUBDIVISOES = "/api/funcoes/subdivisoes"
 _0058 = (
     Path(__file__).resolve().parents[1] / "app/banco/migrations/0058_mapa_de_funcoes_editavel.sql"
 ).read_text("utf-8")
+_0043 = (
+    Path(__file__).resolve().parents[1]
+    / "app/banco/migrations/0043_vocabulario_do_registro_igual_ao_html.sql"
+).read_text("utf-8")
 
 DIVISOES_DE_HOJE = [
     "estrategia",
@@ -136,6 +140,22 @@ def test_ca410_a_0058_preenche_o_nome_normalizado_e_rodar_de_novo_nao_muda_nada(
     assert conexao.scalar(text("select nome_normalizado from funcao where id = 'P034'")) == (
         "retencao e fidelizacao"
     )
+
+
+def test_ca410_a_0043_rodada_de_novo_depois_da_0058_ganha_o_nome_normalizado(conexao):
+    """A carga que insere sem `nome_normalizado` (0043) ganha o da regra pelo gatilho."""
+    conexao.execute(text("delete from funcao where bloco_id = 'tecnicas'"))
+    conexao.execute(text("delete from bloco_de_capability where id = 'tecnicas'"))
+    conexao.exec_driver_sql(_0043)
+    conexao.exec_driver_sql(_0058)
+    linhas = conexao.execute(
+        text(
+            "select nome, nome_normalizado from funcao where bloco_id = 'tecnicas' union all "
+            "select nome, nome_normalizado from bloco_de_capability where id = 'tecnicas'"
+        )
+    ).all()
+    assert len(linhas) == 13
+    assert all(normalizado == nome_normalizado(nome) for nome, normalizado in linhas)
 
 
 # -- CA-411: criar divisão e subdivisão -----------------------------------------------------------
@@ -352,17 +372,17 @@ def test_ca414_quem_nao_administra_dicionarios_recebe_403(cliente, sessao, metod
     assert cliente.request(metodo.upper(), caminho, json={}, headers=csrf).status_code == 403
 
 
-def test_ca414_nome_repetido_no_mesmo_nivel_recebe_409(cliente, adm):
+def test_ca414_nome_repetido_recebe_409_divisao_entre_divisoes_subdivisao_no_mapa_todo(
+    cliente, adm
+):
     r = cliente.post(DIVISOES, json={"nome": "  estrategia E   PLANEJAMENTO "}, headers=adm)
     assert r.status_code == 409 and "divisão" in r.json()["detalhe"]
     corpo = {"divisao_id": "estrategia", "nome": "NOVOS NEGOCIOS", "grupo": None}
     r = cliente.post(SUBDIVISOES, json=corpo, headers=adm)
     assert r.status_code == 409 and "subdivisão" in r.json()["detalhe"]
-    # Em outra divisão, o mesmo nome passa.
-    assert (
-        cliente.post(SUBDIVISOES, json=corpo | {"divisao_id": "canais"}, headers=adm).status_code
-        == 201
-    )
+    # Em outra divisão também: a planilha acha a função pelo nome no mapa todo.
+    r = cliente.post(SUBDIVISOES, json=corpo | {"divisao_id": "canais"}, headers=adm)
+    assert r.status_code == 409 and "Mapa de funções" in r.json()["detalhe"]
 
     divisao = _divisao(cliente, adm)
     r = cliente.put(
@@ -373,11 +393,33 @@ def test_ca414_nome_repetido_no_mesmo_nivel_recebe_409(cliente, adm):
     assert r.status_code == 409
     sub = _subdivisao(cliente, adm, "estrategia")
     assert _editar_subdivisao(cliente, adm, sub, nome="Gestão Orçamentária").status_code == 409
-    # Mudar para a divisão onde o nome já existe também é repetir.
-    nome_de_canais = _subdivisao(cliente, adm, "canais", nome="Nome só em canais")
-    assert _editar_subdivisao(cliente, adm, sub, nome=nome_de_canais["nome"]).status_code == 200
-    sub = next(s for s in _no_mapa(cliente, "estrategia")["subdivisoes"] if s["id"] == sub["id"])
-    assert _editar_subdivisao(cliente, adm, sub, divisao_id="canais").status_code == 409
+    assert _editar_subdivisao(cliente, adm, sub, nome="novos  negócios").status_code == 409
+    # Mudar só a caixa do próprio nome não é repetir.
+    r = _editar_subdivisao(cliente, adm, sub, nome=sub["nome"].upper())
+    assert r.status_code == 200, r.text
+
+
+def test_ca414_o_nome_repetido_da_carga_fica_e_ninguem_mais_o_usa(cliente, adm):
+    """P075 (Operação) e P082 (Serviço de campo) já se chamam "Controle de execução"."""
+    repetidas = [
+        s
+        for d in _mapa(cliente)["divisoes"]
+        for s in d["subdivisoes"]
+        if s["nome"].lower() == "controle de execução"
+    ]
+    assert sorted(s["id"] for s in repetidas) == ["P075", "P082"]
+    # A que já se repete segue editável sem trocar o nome.
+    r = _editar_subdivisao(cliente, adm, repetidas[0], grupo="Grupo novo")
+    assert r.status_code == 200, r.text
+    # Ninguém cria nem renomeia para ele.
+    r = cliente.post(
+        SUBDIVISOES,
+        json={"divisao_id": "canais", "nome": "Controle de Execucao", "grupo": None},
+        headers=adm,
+    )
+    assert r.status_code == 409
+    sub = _subdivisao(cliente, adm, "canais")
+    assert _editar_subdivisao(cliente, adm, sub, nome="controle de execução").status_code == 409
 
 
 def test_ca414_edicao_sobre_versao_antiga_recebe_409(cliente, adm):

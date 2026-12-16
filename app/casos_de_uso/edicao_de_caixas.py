@@ -6,6 +6,7 @@ subdivisão): todas têm `versao`, `atualizado_em` e, as que se ordenam, `ordem`
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -53,25 +54,38 @@ def contar(sessao: Session, consulta) -> int:  # noqa: ANN001
     return sessao.scalar(consulta) or 0
 
 
-def remover_vazia(sessao: Session, registro, quem: str, **ligados: int) -> None:  # noqa: ANN001
+def remover_vazia(  # noqa: PLR0913
+    sessao: Session,
+    registro,  # noqa: ANN001
+    quem: str,
+    *,
+    chegou: str = "um sistema",
+    contagem_na_resposta: bool = False,
+    rotulos: Mapping[str, tuple[str, str]] | None = None,
+    **ligados: int,
+) -> None:
     """Apaga a caixa sem nada ligado; com algo ligado, recusa dizendo quanto (excluir, apagar).
 
     Args:
         quem: o sujeito da frase, "Esta torre", "Esta subdivisão".
-        ligados: a contagem de cada coisa ligada, pelas chaves de `o_que_impede_remover`.
+        chegou: o que se ligou na corrida entre contar e apagar, "um sistema", "um ativo".
+        contagem_na_resposta: põe a contagem de cada coisa no corpo do 409 (`{"ativos": 2}`).
+        rotulos: singular e plural de cada chave de `ligados`; sem ele, os da Organização.
+        ligados: a contagem de cada coisa ligada.
     Raises:
-        Conflito: algo ligado; a resposta leva a contagem de cada coisa (`{"ativos": 2}`).
+        Conflito: algo ligado.
     """
-    impedimento = o_que_impede_remover(quem, **ligados)
+    impedimento = o_que_impede_remover(quem, rotulos, **ligados)
     if impedimento:
-        raise Conflito(impedimento, dados={chave: n for chave, n in ligados.items() if n})
+        dados = {chave: n for chave, n in ligados.items() if n} if contagem_na_resposta else None
+        raise Conflito(impedimento, dados=dados)
     try:
         with sessao.begin_nested():
             sessao.delete(registro)
             sessao.flush()
     except IntegrityError as erro:
         # Alguém ligou algo entre a contagem e a remoção.
-        raise Conflito(f"{quem} acabou de receber uma ligação. Recarregue a página.") from erro
+        raise Conflito(f"{quem} acabou de receber {chegou}. Recarregue a página.") from erro
 
 
 def trocar_com_a_vizinha(  # noqa: PLR0913
