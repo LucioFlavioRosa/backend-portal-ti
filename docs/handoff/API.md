@@ -457,6 +457,23 @@ objetos (só detalhes), itens, total_de_itens}`. `itens` traz até 2.000 linhas 
 (`{tipo: linha|ativo, linha, ativo, alvo, valor, fonte, coletado_em, objetos, resultado, motivo}`),
 sem a evidência; o CSV traz todas.
 
+
+## Planilha de ativos (.xlsx)
+
+REGRAS §15.7. Baixar é de quem lê o inventário; subir, simular e aplicar são só de `importa_varredura`
+(a bandeira da importação da varredura, que só o superusuário tem). As rotas ficam antes de
+`/api/ativos/{id}` no app: `planilha` não é um id.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| GET | `/api/ativos/planilha` | `le_inventario` | o inventário em .xlsx (`Content-Disposition: attachment; filename="ativos-AAAA-MM-DD.xlsx"`). Abas **Ativos** (uma linha por ativo), **Listas** (valores válidos, ligados como lista suspensa) e **Como preencher**. Colunas da aba Ativos, nesta ordem: `Código (não editar)`, `Versão (não editar)`, `Nome`, `O que faz`, `Situação`, `Criticidade`, `Tempo limite de parada`, `Camada (não editar)`, `Código na CMDB`, `Acesso ou suporte`, `Torre`, `N2 ou BP`, `Líder da torre`, `BP de negócio`, `Owner`, `Responsável técnico`, `Responsável de negócio` |
+| POST | `/api/ativos/planilha/simulacao` | `importa_varredura` | multipart `arquivo` (.xlsx, até 10 MB e 2000 linhas de dados). **Simula** (nada muda nas fichas), guarda o histórico e devolve 201 `{id, linhas, resumo: {atualiza, cria, sem_mudanca, recusada}, itens: [{linha, codigo\|null, nome, acao, campos: [cabeçalhos], motivo\|null}], situacao, aplicar_ate}`. `acao` é `atualiza`, `cria`, `sem_mudanca` ou `recusada`. 422: não é .xlsx, sem a aba Ativos, cabeçalho mudado ou faltando (diz qual coluna), mais de 2000 linhas, vazio ou acima de 10 MB |
+| POST | `/api/ativos/planilha/{iid}/aplicacao` | `importa_varredura` | multipart `arquivo`: o mesmo da simulação (SHA-256 igual, senão 422), simulado há até 24 horas (senão 422) e ainda não aplicado (senão 409). Aplica pelos casos de uso da ficha e devolve a mesma forma, com o resultado da aplicação e `situacao: "aplicada"`. Uma importação por vez (trava no banco) |
+| GET | `/api/ativos/planilha/importacoes` | `importa_varredura` | o histórico das planilhas, da mais nova à mais velha, até 50: `[{id, nome_do_arquivo, tamanho, linhas, situacao, simulada_por, simulada_em, aplicada_por, aplicada_em, resumo}]` |
+| GET | `/api/ativos/planilha/{iid}/relatorio?de=simulacao\|aplicacao` | `importa_varredura` | o relatório em CSV (`attachment`): `linha;codigo;nome;acao;campos;motivo`. Sem aplicação, `de=aplicacao` é 404 |
+
+O histórico é o da importação da varredura (a mesma tabela, tipo `planilha`); `GET
+/api/importacoes-da-varredura` não lista a planilha.
 ## Leituras
 
 Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência

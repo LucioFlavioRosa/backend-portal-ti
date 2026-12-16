@@ -168,6 +168,11 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/identificadores"): "mantem_identificadores",
     # Só serve a quem edita identificadores: o superusuário e o perfil Owner.
     ("GET", "/api/identificadores/tipos"): REGISTRA,
+    ("GET", "/api/ativos/planilha"): "le_inventario",
+    ("POST", "/api/ativos/planilha/simulacao"): "importa_varredura",
+    ("POST", "/api/ativos/planilha/{iid}/aplicacao"): "importa_varredura",
+    ("GET", "/api/ativos/planilha/importacoes"): "importa_varredura",
+    ("GET", "/api/ativos/planilha/{iid}/relatorio"): "importa_varredura",
     ("POST", "/api/importacoes-da-varredura"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura/{iid}"): "importa_varredura",

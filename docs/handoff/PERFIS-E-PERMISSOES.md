@@ -77,7 +77,7 @@ superusuário. O comum só lê.
 | `PATCH /ativos/{id}/paisagem`: campos, responsáveis, torre e N2 já cadastrados (o Owner, só o superusuário troca) | `/organizacao/*`: torres, N2, mover, remover, líder, business partners, marcar a torre dos BPs e a prévia da troca, pessoas, pessoas do diretório |
 | `PUT /ativos/{id}/funcoes`, `/hospedagem`, `/tecnologias` (ligar), `/dependencias`, `/uso` | `POST`/`PATCH`/`DELETE /tecnologias`, pré-checagem; `PUT /tecnologias/{tid}/radar` |
 | `PUT /ativos/{id}/respostas/{q}` (restrita: só superusuário), `POST .../evidencias` | `/acessos*`, `/acessos/papeis`, `/acessos/do-diretorio` |
-| `POST .../classificacao`, `POST .../reclassificacoes`, `POST .../desativacao` | `/importacoes-da-varredura*` |
+| `POST .../classificacao`, `POST .../reclassificacoes`, `POST .../desativacao` | `/importacoes-da-varredura*` e a planilha de ativos: subir, simular, aplicar, histórico e relatório (`/ativos/planilha*`, `importa_varredura`); baixar o .xlsx é de quem lê o inventário |
 | divergência: resolução e correção; varredura: confirmação e descarte | `GET /identificadores` (o mapa de todos os ativos) |
 | `POST`/`DELETE .../excecoes` (a exceção é registro do ativo) | |
 | `GET`/`POST`/`DELETE .../identificadores` | |

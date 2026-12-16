@@ -125,10 +125,13 @@ def avisos_do_owner(
     return [FaltaSaida(campo="owner", detalhe=OWNER_SEM_EMAIL)] if sem_quem_edite else []
 
 
-def _faltas_dos_valores(
+def faltas_dos_valores(
     sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
 ) -> list[Falta]:
-    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner)."""
+    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner).
+
+    Só o que veio errado: o que não veio é falta do registro, que `faltas_do_corpo` soma.
+    """
     faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
     for campo_do_id in RESPONSAVEL_INFORMADO:
         faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
@@ -194,7 +197,7 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
         aceita_gestao_nao_sei=True,
     )
     return na_ordem_do_modal(
-        [*da_classificacao, *do_modal, *_faltas_dos_valores(sessao, dados, autor)]
+        [*da_classificacao, *do_modal, *faltas_dos_valores(sessao, dados, autor)]
     )
 
 

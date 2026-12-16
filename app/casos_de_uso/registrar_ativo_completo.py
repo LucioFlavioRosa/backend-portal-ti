@@ -8,7 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.conferir_faltas_do_registro import conferir_blocos_da_ficha, faltas_do_corpo
+from app.casos_de_uso.conferir_faltas_do_registro import (
+    conferir_blocos_da_ficha,
+    faltas_do_corpo,
+    faltas_dos_valores,
+)
 from app.casos_de_uso.editar_paisagem import editar_paisagem
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
 from app.casos_de_uso.registrar_ativo import (
@@ -62,7 +66,13 @@ CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
 )
 
 
-def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> Ficha:
+def registrar_completo(
+    sessao: Session,
+    dados: RegistroDeAtivo,
+    autor: UsuarioAtual,
+    *,
+    como_pendencia: bool = False,
+) -> Ficha:
     """Registra o ativo e a ficha num passo (fluxo único, modal, cadastro completo, novo ativo).
 
     Cada bloco grava pelo mesmo miolo da sua rota individual, com as mesmas mensagens e
@@ -71,6 +81,9 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
 
     Args:
         dados: o corpo do registro, com os blocos da ficha opcionais.
+        como_pendencia: o que falta no registro não recusa o ativo: vira pendência da ficha
+            (planilha de ativos). Valor inválido, Owner fora da lista e nome repetido
+            continuam recusando.
     Returns:
         A ficha do ativo novo.
     Raises:
@@ -80,7 +93,11 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
     """
     exigir_pode_registrar(autor)
     # A regra única, antes de qualquer escrita: a pré-checagem chama a mesma.
-    faltas = faltas_do_corpo(sessao, dados, autor)
+    faltas = (
+        faltas_dos_valores(sessao, dados, autor)
+        if como_pendencia
+        else faltas_do_corpo(sessao, dados, autor)
+    )
     if faltas:
         raise RegraViolada.das_faltas(faltas)
     dados = com_o_owner_de_quem_registra(sessao, dados, autor)
@@ -89,7 +106,9 @@ def registrar_completo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAt
     link = _link_da_documentacao(dados)
     # O savepoint desfaz o ativo inteiro mesmo quando quem chama não desfaz a transação.
     with sessao.begin_nested():
-        a = registrar(sessao, dados, autor, ativo_id=ativo_id, depois=_o_ativo)
+        a = registrar(
+            sessao, dados, autor, ativo_id=ativo_id, depois=_o_ativo, como_pendencia=como_pendencia
+        )
         paisagem = dados.model_fields_set.intersection(CAMPOS_DA_PAISAGEM_NO_REGISTRO)
         if paisagem:
             campos = {c: getattr(dados, c) for c in paisagem}

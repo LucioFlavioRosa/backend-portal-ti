@@ -115,6 +115,26 @@ PARECE_TECNOLOGIA = (
 
 
 TETO_DE_PARECIDOS = 5
+#: O status que a carga dá a quem ninguém respondeu; o registro pela planilha o usa.
+SITUACAO_A_CONFIRMAR = "confirmar"
+
+
+def _situacao_do_registro(situacao: str | None, como_pendencia: bool) -> str:
+    """Confere o status do registro (situação, estado); em pendência, sem status vira "a confirmar".
+
+    Raises:
+        RegraViolada: o status não está entre as opções da lista.
+    """
+    if como_pendencia:
+        situacao = situacao or SITUACAO_A_CONFIRMAR
+    if situacao in SITUACOES_DO_REGISTRO or (como_pendencia and situacao == SITUACAO_A_CONFIRMAR):
+        return situacao
+    raise RegraViolada("Escolha o status entre as opções da lista.")
+
+
+def _exige_funcao(natureza: str | None, nao_sei: set[str], como_pendencia: bool) -> bool:
+    """Diz se o registro precisa de uma função de negócio agora (em pendência, não precisa)."""
+    return not como_pendencia and exige_funcao(natureza, nao_sei)
 
 
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
@@ -819,6 +839,7 @@ def registrar[T](
     *,
     ativo_id: UUID | None = None,
     depois: Callable[[Session, Ativo, UsuarioAtual], T] = concluir_registro,
+    como_pendencia: bool = False,
 ) -> T:
     """Registra o ativo novo (cadastrar, criar ativo, Owner escolhido, Camada 1).
 
@@ -832,6 +853,9 @@ def registrar[T](
             o banco escolhe.
         depois: o passo final, com o ativo já gravado (`flush` feito). O padrão,
             `concluir_registro`, reaplica os derivados e devolve a ficha.
+        como_pendencia: o que ainda não foi respondido nasce como pendência da ficha: o
+            status sem resposta ("a confirmar") e as funções de negócio vazias passam. É o
+            registro pela planilha; o modal pede tudo.
     Returns:
         O que `depois` devolve: a ficha, no padrão.
     Raises:
@@ -842,8 +866,7 @@ def registrar[T](
     # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes. O Owner
     # digitado chega por `registrar_completo`, que o resolve pela paisagem, como o técnico.
     conferir_pessoa_escolhida(sessao, dados.owner_id, "owner")
-    if dados.situacao not in SITUACOES_DO_REGISTRO:
-        raise RegraViolada("Escolha o status entre as opções da lista.")
+    situacao = _situacao_do_registro(dados.situacao, como_pendencia)
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
@@ -866,7 +889,7 @@ def registrar[T](
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
     nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
-    conferir_funcoes(sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei))
+    conferir_funcoes(sessao, funcoes, exige_uma=_exige_funcao(c.natureza, nao_sei, como_pendencia))
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
@@ -891,7 +914,7 @@ def registrar[T](
         instancia_propria=dados.instancia_propria,
         descricao=dados.descricao.strip(),
         tipo="sistema",
-        situacao=dados.situacao,
+        situacao=situacao,
         torre_id=dados.torre_id,
         camada_arquitetura=calc.camada,
         natureza=c.natureza,

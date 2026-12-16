@@ -1,0 +1,319 @@
+"""Importar a planilha de ativos: simular linha a linha e só então aplicar.
+
+Cada linha grava pelos casos de uso da ficha (`editar_registro`, `registrar_completo`), com
+autor e histórico. A simulação roda tudo e desfaz no fim; a aplicação confirma. O histórico
+é o da importação da varredura, com o tipo `planilha`, e vale a mesma regra: só se aplica o
+mesmo arquivo simulado, uma vez, em até 24 horas.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from uuid import UUID
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import Ativo, ImportacaoDaVarredura
+from app.casos_de_uso import arquivo_xlsx_de_ativos
+from app.casos_de_uso import importar_pela_tela as tela
+from app.casos_de_uso.editar_registro import editar_registro
+from app.casos_de_uso.planilha_de_ativos import (
+    ativo_na_planilha,
+    carregar_listas,
+    carregar_rotulos,
+)
+from app.casos_de_uso.registrar_ativo_completo import registrar_completo
+from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
+from app.dominio import arquivo_da_varredura as regra
+from app.dominio import planilha_de_ativos as p
+from app.dominio.erros import Conflito, NaoAutorizado, NaoEncontrado, RegraViolada
+from app.dominio.identidade import UsuarioAtual
+from app.esquemas.ativos import RegistroDeAtivo, RegistroEdicao
+from app.esquemas.planilha_de_ativos import (
+    ContagemDaPlanilha,
+    ImportacaoDaPlanilhaResumo,
+    ImportacaoDaPlanilhaSaida,
+    ItemDaPlanilhaSaida,
+)
+
+TIPO = "planilha"
+ERRO_NA_LINHA = "Erro ao gravar esta linha; o detalhe está no log. Avise o suporte."
+VALOR_INVALIDO = (
+    "Valor inválido na linha: confira o nome das pessoas (ao menos 2 caracteres) e o "
+    "formato do e-mail (nome@empresa.com.br)."
+)
+
+MUDOU_DEPOIS = "O ativo mudou depois da simulação. Simule de novo e confira antes de aplicar."
+
+_log = logging.getLogger(__name__)
+
+#: O resultado de uma rodada: as linhas lidas, os itens e a versão de cada ativo que a rodada leu.
+Rodada = tuple[int, list[p.ItemDaPlanilha], dict[str, int]]
+
+
+def _edicao(a: Ativo, gravacao: p.Gravacao) -> RegistroEdicao:
+    """Monta o pedido de edição só com o que a linha muda; a marca que ganhou valor sai."""
+    campos = dict(gravacao.campos)
+    if gravacao.marcas:
+        marcas = (set(a.campos_nao_sei or ()) - gravacao.respondidos) | gravacao.marcas
+        campos["campos_nao_sei"] = sorted(marcas)
+    return RegistroEdicao(versao=a.versao, **campos)
+
+
+def _linha_nova(
+    sessao: Session,
+    numero: int,
+    celulas: dict[str, str],
+    listas: p.ListasDaPlanilha,
+    autor: UsuarioAtual,
+) -> p.ItemDaPlanilha:
+    p.conferir_linha_nova(celulas)
+    camada = p.camada_da_linha(celulas, listas)
+    chaves = [c for c in p.EDITAVEIS if celulas.get(c)]
+    gravacao = p.gravacao_da_linha(chaves, celulas, listas, torre_atual=None)
+    corpo = RegistroDeAtivo.model_validate(p.corpo_do_ativo_novo(celulas["nome"], gravacao))
+    ficha = registrar_completo(sessao, corpo, autor, como_pendencia=True)
+    # A camada é a que a pessoa escolheu: o registro só sabe calculá-la pela classificação.
+    sessao.get(Ativo, ficha.id).camada_arquitetura = camada
+    return p.ItemDaPlanilha(
+        numero, None, celulas["nome"], p.CRIA, p.rotulos_das_colunas([*chaves, "nome"])
+    )
+
+
+def _linha_de_ativo(
+    sessao: Session,
+    numero: int,
+    celulas: dict[str, str],
+    contexto: _Contexto,
+    autor: UsuarioAtual,
+) -> p.ItemDaPlanilha:
+    a = sessao.scalar(
+        select(Ativo)
+        .where(Ativo.codigo == celulas["codigo"])
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if a is None:
+        raise RegraViolada(p.CODIGO_NAO_ENCONTRADO, campo="codigo")
+    contexto.versoes_vistas[a.codigo] = a.versao
+    if (
+        contexto.versoes_simuladas is not None
+        and contexto.versoes_simuladas.get(a.codigo) != a.versao
+    ):
+        raise RegraViolada(MUDOU_DEPOIS, campo="versao")
+    atual = ativo_na_planilha(a, contexto.rotulos, contexto.torre_dos_bps)
+    p.conferir_versao(a.versao, celulas)
+    p.conferir_so_leitura(atual, celulas)
+    mudadas = p.colunas_mudadas(atual, celulas)
+    if not mudadas:
+        return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.SEM_MUDANCA)
+    gravacao = p.gravacao_da_linha(mudadas, celulas, contexto.listas, torre_atual=a.torre_id)
+    editar_registro(sessao, a.id, _edicao(a, gravacao), autor, como_pendencia=True)
+    return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.ATUALIZA, p.rotulos_das_colunas(mudadas))
+
+
+class _Contexto:
+    """O que as linhas consultam várias vezes: as listas, os nomes e a torre dos BPs."""
+
+    def __init__(self, sessao: Session, simulado: dict | None = None) -> None:
+        """Lê as listas; ao aplicar, `simulado` é o resultado guardado da simulação.
+
+        Na aplicação só roda o que a simulação aprovou: a linha recusada continua recusada, e o
+        ativo que mudou de versão depois da simulação é recusado.
+        """
+        self.listas = carregar_listas(sessao)
+        self.rotulos = carregar_rotulos(sessao)
+        self.torre_dos_bps = ler_torre_dos_bps(sessao)
+        self.versoes_vistas: dict[str, int] = {}
+        self.versoes_simuladas = simulado["versoes"] if simulado else None
+        self.recusadas = {
+            i["linha"]: i["motivo"]
+            for i in (simulado or {"itens": []})["itens"]
+            if i["acao"] == p.RECUSADA
+        }
+
+
+def _recusada(numero: int, celulas: dict[str, str], motivo: str) -> p.ItemDaPlanilha:
+    return p.ItemDaPlanilha(
+        numero, celulas["codigo"] or None, celulas["nome"], p.RECUSADA, motivo=motivo
+    )
+
+
+def _uma_linha(
+    sessao: Session,
+    numero: int,
+    celulas: dict[str, str],
+    contexto: _Contexto,
+    repetidos: set[str],
+    autor: UsuarioAtual,
+) -> p.ItemDaPlanilha:
+    """Roda uma linha no savepoint dela: recusada ou sem mudança desfazem, as outras ficam."""
+    ponto = sessao.begin_nested()
+    try:
+        if numero in contexto.recusadas:
+            raise RegraViolada(contexto.recusadas[numero])
+        if celulas["codigo"] in repetidos:
+            raise RegraViolada(p.CODIGO_REPETIDO, campo="codigo")
+        if celulas["codigo"]:
+            item = _linha_de_ativo(sessao, numero, celulas, contexto, autor)
+        else:
+            item = _linha_nova(sessao, numero, celulas, contexto.listas, autor)
+        sessao.flush()
+    except (RegraViolada, Conflito, NaoEncontrado, NaoAutorizado) as erro:
+        ponto.rollback()
+        return _recusada(numero, celulas, str(erro))
+    except ValidationError:
+        ponto.rollback()
+        return _recusada(numero, celulas, VALOR_INVALIDO)
+    except Exception:  # noqa: BLE001 - uma linha com erro não para as outras
+        ponto.rollback()
+        # Frase fixa: a exceção pode trazer SQL e parâmetros, e o relatório vai para a tela.
+        _log.exception("Falha ao gravar a linha %s da planilha de ativos", numero)
+        return _recusada(numero, celulas, ERRO_NA_LINHA)
+    ponto.commit()
+    return item
+
+
+def _rodar(
+    sessao: Session,
+    conteudo: bytes,
+    autor: UsuarioAtual,
+    *,
+    aplicar: bool,
+    simulado: dict | None = None,
+) -> Rodada:
+    """Roda a planilha linha a linha; sem `aplicar`, desfaz tudo no fim."""
+    cabecalho, linhas = arquivo_xlsx_de_ativos.ler(conteudo)
+    indices = p.indices_do_cabecalho(cabecalho)
+    lidas = [(n, p.celulas_da_linha(indices, v)) for n, v in linhas]
+    repetidos = p.codigos_repetidos(c["codigo"] for _, c in lidas if c["codigo"])
+    rodada = sessao.begin_nested()
+    contexto = _Contexto(sessao, simulado)
+    itens = [_uma_linha(sessao, n, c, contexto, repetidos, autor) for n, c in lidas]
+    if aplicar:
+        rodada.commit()
+    else:
+        rodada.rollback()
+    return len(lidas), itens, contexto.versoes_vistas
+
+
+def _resultado(itens: list[p.ItemDaPlanilha], versoes: dict[str, int]) -> dict:
+    """O resultado guardado no histórico; as `versoes` só servem para conferir a aplicação."""
+    return {
+        "resumo": p.resumo_dos_itens(itens),
+        "itens": [i.como_dicionario() for i in itens],
+        "versoes": versoes,
+    }
+
+
+# -- o que a tela chama ----------------------------------------------------------------------
+
+
+def simular(
+    sessao: Session, nome: str | None, conteudo: bytes, usuario: UsuarioAtual
+) -> ImportacaoDaPlanilhaSaida:
+    """Simula a planilha sem gravar nas fichas e guarda o relatório no histórico (simulação).
+
+    Raises:
+        RegraViolada: arquivo vazio, grande demais, que não é .xlsx, com cabeçalho mudado, ou
+            com mais linhas que o teto.
+    """
+    regra.conferir_tamanho(len(conteudo))
+    linhas, itens, versoes = _rodar(sessao, conteudo, usuario, aplicar=False)
+    registro = tela.guardar_simulacao(
+        sessao,
+        TIPO,
+        nome,
+        conteudo,
+        linhas,
+        _resultado(itens, versoes),
+        p.relatorio_em_csv(itens),
+        usuario,
+    )
+    return ler(sessao, registro.id)
+
+
+def aplicar(
+    sessao: Session, id: UUID, conteudo: bytes, usuario: UsuarioAtual
+) -> ImportacaoDaPlanilhaSaida:
+    """Aplica o mesmo arquivo que foi simulado (aplicar planilha, confirmar, gravar em lote).
+
+    Só roda o que a simulação aprovou: a linha recusada continua recusada, e o ativo que
+    mudou de versão depois da simulação é recusado, sem gravar. O resultado vale o da aplicação,
+    que fica guardado ao lado.
+
+    Raises:
+        NaoEncontrado: a importação não existe ou não é de planilha.
+        Conflito: já foi aplicada.
+        RegraViolada: arquivo diferente do simulado, simulação com mais de 24 horas ou
+            arquivo inválido.
+    """
+    regra.conferir_tamanho(len(conteudo))
+    registro = tela.abrir_para_aplicar(
+        sessao, id, hashlib.sha256(conteudo).hexdigest(), planilha=True
+    )
+    _, itens, versoes = _rodar(
+        sessao, conteudo, usuario, aplicar=True, simulado=registro.resumo_da_simulacao
+    )
+    tela.guardar_aplicacao(registro, _resultado(itens, versoes), p.relatorio_em_csv(itens), usuario)
+    sessao.flush()
+    return ler(sessao, registro.id)
+
+
+def _vigente(registro: ImportacaoDaVarredura) -> dict:
+    """O resultado que vale: o da aplicação, se houve; senão, o da simulação."""
+    return registro.resumo_da_aplicacao or registro.resumo_da_simulacao
+
+
+def ler(sessao: Session, id: UUID) -> ImportacaoDaPlanilhaSaida:
+    """Lê uma importação de planilha com o resultado vigente (itens por linha, resumo).
+
+    Raises:
+        NaoEncontrado: a importação não existe ou não é de planilha.
+    """
+    consulta = tela.com_nomes(planilha=True).where(ImportacaoDaVarredura.id == id)
+    linha = sessao.execute(consulta).first()
+    if linha is None:
+        raise NaoEncontrado("Importação não encontrada.")
+    registro = linha[0]
+    resultado = _vigente(registro)
+    return ImportacaoDaPlanilhaSaida(
+        id=registro.id,
+        linhas=registro.linhas,
+        resumo=ContagemDaPlanilha(**resultado["resumo"]),
+        itens=[ItemDaPlanilhaSaida(**i) for i in resultado["itens"]],
+        situacao=registro.situacao,
+        aplicar_ate=(
+            registro.simulada_em + regra.VALIDADE_DA_SIMULACAO
+            if registro.situacao == "simulada"
+            else None
+        ),
+    )
+
+
+def listar(sessao: Session, limite: int = 50) -> list[ImportacaoDaPlanilhaResumo]:
+    """Lista o histórico das planilhas importadas, da mais nova à mais velha (histórico)."""
+    consulta = (
+        tela.com_nomes(planilha=True)
+        .order_by(ImportacaoDaVarredura.simulada_em.desc())
+        .limit(limite)
+    )
+    return [
+        ImportacaoDaPlanilhaResumo(
+            **tela.linha_do_historico(r, simulou, aplicou),
+            resumo=ContagemDaPlanilha(**_vigente(r)["resumo"]),
+        )
+        for r, simulou, aplicou in sessao.execute(consulta)
+    ]
+
+
+def relatorio(sessao: Session, id: UUID, de: str) -> tuple[str, bytes]:
+    """Dá o CSV da simulação ou da aplicação da planilha, para baixar (relatório, motivos).
+
+    Raises:
+        NaoEncontrado: a importação não existe, ou ainda não foi aplicada (`de=aplicacao`).
+    """
+    return tela.relatorio(sessao, id, de, planilha=True)

@@ -19,6 +19,8 @@ dependencies = [
     "azure-storage-blob>=12.20",
     # `UploadFile` depende disto.
     "python-multipart>=0.0.9",
+    # A planilha de ativos (.xlsx): gerar o download e ler o arquivo que sobe.
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
