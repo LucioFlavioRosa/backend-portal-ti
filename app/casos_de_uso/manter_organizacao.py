@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.inventario import LiderNaBase
 from app.dominio.organizacao import codigo_do_nome, o_que_impede_remover
 from app.dominio.politica import e_superusuario
 from app.dominio.torre_dos_bps import FALTA_A_TORRE_DOS_BPS
@@ -87,14 +89,19 @@ def lideres_por_torre(sessao: Session) -> dict[str, list[LiderDaTorreSaida]]:
     return lideres
 
 
-def nome_do_lider(lideres: list[LiderDaTorreSaida]) -> str | None:
+def nome_do_lider(
+    lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: str | None = None
+) -> str | None:
     """Diz o nome do líder da torre (líder, liderança, subtítulo do organograma).
 
+    Args:
+        lideres: os líderes em vigor da torre, os da Administração ou os da fotografia da base.
+        sem_lider: o que devolver sem nenhum líder.
     Returns:
-        Os nomes dos líderes em vigor, unidos por " · "; nulo sem nenhum. O texto antigo
+        Os nomes dos líderes em vigor, unidos por " · "; `sem_lider` sem nenhum. O texto antigo
         de `torre.lider` não aparece mais (P98).
     """
-    return " · ".join(x.nome for x in lideres) or None
+    return " · ".join(x.nome for x in lideres) or sem_lider
 
 
 def _em_vigor(consulta):  # noqa: ANN001, ANN202

@@ -17,11 +17,10 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Hashable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Hashable
 from typing import Any
 
-from app.dominio.inventario import AtivoNaBase, BaseDoInventario, EstruturaDaBase
+from app.dominio.inventario import BaseDoInventario, EstruturaDaBase
 
 #: `torre` e `situacao` são livres na URL, e a chave vem delas: o teto limita a memória.
 TETO_DE_TELAS = 128
@@ -29,7 +28,7 @@ PISO_ENTRE_REMONTAGENS = 3.0
 
 
 class Fotografia:
-    def __init__(self, base: Sequence[AtivoNaBase], montada_em: float, geracao: int) -> None:
+    def __init__(self, base: BaseDoInventario, montada_em: float, geracao: int) -> None:
         self.base = base
         self.montada_em = montada_em
         self.geracao = geracao
@@ -38,9 +37,9 @@ class Fotografia:
         self._trava = threading.Lock()
 
     @property
-    def estrutura(self) -> EstruturaDaBase | None:
+    def estrutura(self) -> EstruturaDaBase:
         """Diz a estrutura lida com os ativos desta fotografia (torres, N2, líderes)."""
-        return self.base.estrutura if isinstance(self.base, BaseDoInventario) else None
+        return self.base.estrutura
 
     def tela(self, chave: Hashable, montar: Callable[[], Any]) -> Any:
         with self._trava:
@@ -61,18 +60,6 @@ class Fotografia:
                 if len(self._telas) < TETO_DE_TELAS:
                     self._telas[chave] = valor
             return valor
-
-
-@dataclass(frozen=True)
-class _Pedido:
-    """Guarda quando o pedido leu a estrutura e o que leu (pedido, impressão, atraso)."""
-
-    lido_em: float
-    estrutura: EstruturaDaBase | None
-
-    def serve(self, foto: Fotografia) -> bool:
-        """Diz se a fotografia serve ao pedido: a mesma estrutura, ou montada depois de lê-la."""
-        return foto.estrutura == self.estrutura or foto.montada_em > self.lido_em
 
 
 class CacheDeLeituras:
@@ -98,8 +85,8 @@ class CacheDeLeituras:
         with self._trava:
             self._geracao += 1
 
-    def _vale(self, foto: Fotografia, geracao: int, pedido: _Pedido) -> bool:
-        if not pedido.serve(foto):
+    def _vale(self, foto: Fotografia, geracao: int, estrutura: EstruturaDaBase | None) -> bool:
+        if foto.estrutura != estrutura:
             return False
         idade = self._relogio() - foto.montada_em
         return idade < self._piso or (foto.geracao == geracao and idade < self._ttl)
@@ -110,14 +97,15 @@ class CacheDeLeituras:
 
     def fotografia(
         self,
-        carregar: Callable[[], Sequence[AtivoNaBase]],
+        carregar: Callable[[], BaseDoInventario],
         ler_estrutura: Callable[[], EstruturaDaBase | None] = lambda: None,
     ) -> Fotografia:
         """Devolve a fotografia da base que ainda vale, ou monta outra (cache, piso, estrutura).
 
-        A estrutura mudada vence o piso e o TTL, também na réplica que não recebeu a escrita. A
-        fotografia montada depois que o pedido leu a estrutura serve a ele, mesmo diferente: o
-        pedido atrasado não troca a fotografia nova por outra.
+        A estrutura mudada vence o piso e o TTL, também na réplica que não recebeu a escrita. Só
+        serve a fotografia com a estrutura que o pedido leu. Quem achou outra relê a estrutura
+        depois de pegar a trava: o pedido atrasado aceita a fotografia nova que outro publicou, e
+        a fotografia velha publicada depois da leitura não passa.
 
         Args:
             carregar: monta a base do inventário, com a estrutura lida no mesmo instante.
@@ -125,17 +113,20 @@ class CacheDeLeituras:
         """
         if not self.ligado:
             return Fotografia(carregar(), self._relogio(), 0)
-        pedido = _Pedido(self._relogio(), ler_estrutura())
+        estrutura = ler_estrutura()
         foto, geracao = self._atual()
-        if foto is not None and pedido.serve(foto):
-            if self._vale(foto, geracao, pedido) or not self._remontando.acquire(blocking=False):
+        outra = foto is not None and foto.estrutura != estrutura
+        if foto is not None and not outra:
+            if self._vale(foto, geracao, estrutura) or not self._remontando.acquire(blocking=False):
                 return foto
         else:
             self._remontando.acquire()
         try:
+            if outra:
+                estrutura = ler_estrutura()
             foto, geracao = self._atual()
             # Quem esperou a trava pode encontrar pronto o que ia montar.
-            if foto is not None and self._vale(foto, geracao, pedido):
+            if foto is not None and self._vale(foto, geracao, estrutura):
                 return foto
             # A hora e a geração são de ANTES de ler: escrita durante a leitura deixa a foto velha.
             montada_em = self._relogio()

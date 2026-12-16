@@ -141,6 +141,14 @@ def torre_aparece_nas_telas(ativa: bool, dos_bps: bool) -> bool:
 
 @dataclass(frozen=True)
 class TorreNaBase:
+    """Guarda a torre como a fotografia a leu (torre, área, desativada, ordem, BPs).
+
+    Args:
+        ativa: False quando a Administração desativou a torre; ela some das telas.
+        ordem: posição definida na Administração, a ordem das torres nas telas.
+        dos_bps: True na torre marcada como a dos BPs, que tem regra própria de visibilidade.
+    """
+
     id: str
     nome: str
     ativa: bool
@@ -150,6 +158,14 @@ class TorreNaBase:
 
 @dataclass(frozen=True)
 class N2NaBase:
+    """Guarda o N2 como a fotografia o leu (N2, subárea, gerência, Owner, ordem).
+
+    Args:
+        torre_id: a torre atual do N2; os ativos do N2 vão com ele quando muda de torre.
+        owner: o nome do Owner do N2, ou None sem Owner.
+        ordem: posição definida na Administração dentro da torre.
+    """
+
     id: str
     torre_id: str
     nome: str
@@ -159,7 +175,12 @@ class N2NaBase:
 
 @dataclass(frozen=True)
 class LiderNaBase:
-    #: O nome da pessoa que lidera; sem pessoa, o nome gravado no líder.
+    """Guarda um líder em vigor da torre como a fotografia o leu (líder, responsável, gestor).
+
+    Args:
+        nome: o nome da pessoa que lidera; sem pessoa, o nome gravado no líder.
+    """
+
     torre_id: str
     nome: str
 

@@ -184,19 +184,36 @@ def carregar_consistente(sessao: Session) -> BaseDoInventario:
     """
     conexao = sessao.get_bind()
     if not isinstance(conexao, Engine):
-        # Já dentro de uma transação aberta por quem chamou (os testes).
-        return BaseDoInventario(carregar(sessao), ler_estrutura(sessao))
+        # Na transação de quem chamou (os testes), com o isolamento dela.
+        return _com_a_estrutura(sessao)
     with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
-        estrutura = ler_estrutura(s)
-        return BaseDoInventario(carregar(s), estrutura)
+        return _com_a_estrutura(s)
 
 
-def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
+def _com_a_estrutura(sessao: Session) -> BaseDoInventario:
+    """Lê a estrutura uma vez e monta os ativos com ela mesma (fotografia, torre, N2)."""
+    estrutura = ler_estrutura(sessao)
+    return BaseDoInventario(carregar(sessao, estrutura=estrutura), estrutura)
+
+
+def _a_de_agora_sem(sessao: Session, estrutura: EstruturaDaBase | None) -> EstruturaDaBase:
+    """Devolve a estrutura dada ou, sem ela, lê a de agora (estrutura, padrão, fotografia)."""
+    return estrutura if estrutura is not None else ler_estrutura(sessao)
+
+
+def carregar(
+    sessao: Session, relogio: Relogio = _SISTEMA, estrutura: EstruturaDaBase | None = None
+) -> list[AtivoNaBase]:
+    """Monta os ativos da base, cada um na torre e no N2 da estrutura (base, inventário, telas).
+
+    Args:
+        estrutura: a estrutura que vai junto com os ativos; sem ela, lê a de agora.
+    """
     ativos = list(sessao.scalars(select(Ativo).order_by(Ativo.nome)))
     nomes = {a.id: a.nome for a in ativos}
     hoje = relogio.hoje()
 
-    estrutura = ler_estrutura(sessao)
+    estrutura = _a_de_agora_sem(sessao, estrutura)
     torres = estrutura.nomes_das_torres_nas_telas()
     n2s = {n.id: n for n in estrutura.n2s}
     pessoas = {i: n for i, n in sessao.execute(select(Pessoa.id, Pessoa.nome))}
@@ -241,9 +258,7 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
         ).all()
     )
     torre_dos_bps = ler_torre_dos_bps(sessao)
-    torres_com_lider = set(
-        sessao.scalars(select(LiderDaTorre.torre_id).where(LiderDaTorre.ativo).distinct())
-    )
+    torres_com_lider = {x.torre_id for x in estrutura.lideres}
 
     excecoes: dict[UUID, dict[UUID, list]] = defaultdict(lambda: defaultdict(list))
     for ativo_id, tecnologia_id, ate in sessao.execute(

@@ -24,7 +24,7 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
 )
 from app.casos_de_uso import simular_parada
-from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS
+from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, nome_do_lider
 from app.dominio.avaliacao import cobertura
 from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
@@ -38,6 +38,7 @@ from app.dominio.inventario import (
     AtivoNaBase,
     BaseDoInventario,
     EstruturaDaBase,
+    LiderNaBase,
     N2NaBase,
     Recorte,
     porcentagem,
@@ -689,9 +690,9 @@ def _arvore(
     n2s: dict[str, list[N2NaBase]] = defaultdict(list)
     for x in estrutura.n2s:
         n2s[x.torre_id].append(x)
-    lideres: dict[str, list[str]] = defaultdict(list)
+    lideres: dict[str, list[LiderNaBase]] = defaultdict(list)
     for x in estrutura.lideres:
-        lideres[x.torre_id].append(x.nome)
+        lideres[x.torre_id].append(x)
 
     def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
         return N2NaArvore(
@@ -729,7 +730,7 @@ def _arvore(
         )
 
     torres = [
-        montar(t.id, t.nome, " · ".join(lideres.get(t.id, ())), t.dos_bps)
+        montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, ()), sem_lider=""), t.dos_bps)
         for t in estrutura.torres
         if recorte.torre in (TODAS_AS_TORRES, t.id)
         and torre_aparece_nas_telas(t.ativa, t.dos_bps)

@@ -51,7 +51,7 @@ class Carga:
 
     def __call__(self):
         self.n += 1
-        return [self.n]
+        return BaseDoInventario([self.n], None)
 
 
 def _cache(ttl=10, piso=3):
@@ -135,10 +135,27 @@ def test_ca407_pedido_atrasado_nao_troca_a_fotografia_nova():
         assert c.fotografia(banco.carga, banco.ler).base == [2]
         return "v1"
 
+    leituras = iter([leu_v1_e_atrasou, banco.ler])
     r.agora = 0.5
-    foto = c.fotografia(banco.carga, leu_v1_e_atrasou)
+    foto = c.fotografia(banco.carga, lambda: next(leituras)())
     assert (foto.base, foto.estrutura, banco.cargas) == ([2], "v2", 2)
     assert c.fotografia(banco.carga, banco.ler).base == [2]
+
+
+def test_ca407_pedido_que_leu_a_estrutura_nova_nao_aceita_a_fotografia_velha():
+    c, r, _ = _cache()
+    banco = Banco()
+
+    def outro_publica_v1_e_a_estrutura_muda():
+        # Outro pedido leu v1 e publica a fotografia v1 depois que este já começou a ler.
+        r.agora = 1
+        assert c.fotografia(banco.carga, banco.ler).estrutura == "v1"
+        banco.estrutura = "v2"
+        return banco.ler()
+
+    leituras = iter([outro_publica_v1_e_a_estrutura_muda, banco.ler])
+    foto = c.fotografia(banco.carga, lambda: next(leituras)())
+    assert (foto.base, foto.estrutura, banco.cargas) == ([2], "v2", 2)
 
 
 def test_muitas_escritas_nao_remontam_mais_do_que_o_piso():
@@ -309,7 +326,7 @@ def test_base_e_lida_numa_foto_so_do_banco(monkeypatch):
     engine = create_engine(URL, pool_size=1, max_overflow=0)
     vistos = []
 
-    def carregar(s):
+    def carregar(s, **_):
         vistos.append(s.scalar(text("show transaction_isolation")))
         return []
 
@@ -329,7 +346,7 @@ def test_base_e_lida_numa_foto_so_do_banco(monkeypatch):
 def test_quem_espera_a_tela_nao_segura_conexao(monkeypatch):
     """Medido na etapa 9: com 10 conexões, a API parava com a CPU em zero até o tempo limite."""
     engine = create_engine(URL, pool_size=1, max_overflow=0, pool_timeout=3)
-    monkeypatch.setattr(leituras.base_do_inventario, "carregar", lambda _s: [])
+    monkeypatch.setattr(leituras.base_do_inventario, "carregar", lambda _s, **_: [])
     cache = CacheDeLeituras(100)
     recorte = Recorte()
     montando, liberar = threading.Event(), threading.Event()

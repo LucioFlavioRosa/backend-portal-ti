@@ -490,8 +490,9 @@ telas leva a estrutura lida no mesmo instante dos ativos, cada pedido lê a estr
 (uma consulta), e a estrutura diferente força outra fotografia. A árvore e o agrupado tiram
 torre, N2 e líder só da fotografia: no pior caso a tela sai alguns segundos atrasada, sem
 perder ativo. `?agrupar=torre` vem na ordem da Administração, com "sem torre" por último.
-`GET /api/inicio` devolve também `fichas_a_completar[].torre_id` e `.n2_id` (nulos em "Sem
-torre" e "sem N2"), que distinguem dois grupos de mesmo nome.
+`GET /api/inicio` devolve também `fichas_a_completar[].torre_id` e `.n2_id`, que distinguem dois
+grupos de mesmo nome. `torre_id` é nulo em "Sem torre". `n2_id` é nulo só no ativo sem N2: no N2
+de torre desativada, `torre_id` vem nulo e `n2_id` vem preenchido.
 
 | Método | Rota | O que devolve |
 |---|---|---|

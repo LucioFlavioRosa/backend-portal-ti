@@ -32,6 +32,7 @@ from tests.test_uma_base_so import (
     _a,
     _ativo,
     _cache_limpo,
+    _com_funcao,
     _da_carga,
     _ids_em_uso,
     _instalado,
@@ -213,8 +214,9 @@ def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, cs
             "quemDentro": "mesmo",
         },
     )
+    _com_funcao(cliente, csrf, pai, sessao)
     telas = [
-        *(url for url in TELAS if not url.startswith(("/api/busca", "/api/capabilities"))),
+        *(url for url in TELAS if not url.startswith("/api/busca")),
         f"/api/busca?q={pai['nome']}",
     ]
     for url in telas:
@@ -227,7 +229,7 @@ def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, cs
 
     _editar_torre(cliente, csrf, t, ativo=False)
 
-    for url in [*telas, "/api/capabilities"]:
+    for url in telas:
         r = cliente.get(_com_torre(url, t.id))
         assert r.status_code == 200, (url, r.text)
         assert pai["id"] not in r.text, url
@@ -496,6 +498,87 @@ def test_ca407_impressao_da_estrutura_muda_com_commits_fora_de_ordem():
         with Session(engine) as s:
             s.execute(delete(Torre).where(Torre.id.in_(ids)))
             s.commit()
+        engine.dispose()
+
+
+def _vezes_na_arvore(base, ativo_id) -> dict[str, int]:
+    """Conta em que nó de torre da árvore o ativo aparece, e quantas vezes."""
+    arvore = ler_telas._arvore(base.estrutura, list(base), Recorte())
+    vezes = {
+        t.torre: sum(
+            str(i.id) == ativo_id for i in [*t.sem_n2, *(i for x in t.n2 for i in x.ativos)]
+        )
+        for t in arvore.torres
+    }
+    return {torre: n for torre, n in vezes.items() if n}
+
+
+def test_ca407_desativar_durante_a_carga_nao_mistura_estrutura_e_ativos(monkeypatch):
+    """Outra conexão confirma no meio da carga: os ativos saem da mesma foto que a estrutura.
+
+    A outra conexão cria um N2 na torre, passa o ativo para ele e desativa a torre. Sem o
+    REPEATABLE READ, os ativos lidos depois apontariam para um N2 que a estrutura não tem.
+    """
+    engine = create_engine(URL)
+    s = apoio.sufixo()
+    torre, antigo, novo = f"torre-{s}", f"torre-{s}-antigo", f"torre-{s}-novo"
+    ativo_id = None
+    ler_estrutura = base_do_inventario.ler_estrutura
+
+    def outra_conexao_confirma():
+        with Session(engine) as outra:
+            outra.add(N2(id=novo, torre_id=torre, nome=f"N2 {s} novo", versao=1))
+            outra.flush()
+            ativo = outra.get(Ativo, ativo_id)
+            ativo.n2_id = novo
+            outra.get(Torre, torre).ativo = False
+            outra.commit()
+
+    def le_e_para(sessao):
+        estrutura = ler_estrutura(sessao)
+        monkeypatch.setattr(base_do_inventario, "ler_estrutura", ler_estrutura)
+        outra_conexao_confirma()
+        return estrutura
+
+    try:
+        with Session(engine) as inicio:
+            inicio.add(Torre(id=torre, nome=f"Torre {s}", ativo=True, versao=1))
+            inicio.flush()
+            inicio.add(N2(id=antigo, torre_id=torre, nome=f"N2 {s}", versao=1))
+            inicio.flush()
+            ativo = Ativo(
+                codigo=f"T-{s}",
+                nome=f"Sistema {s}",
+                nome_normalizado=f"sistema {s}",
+                descricao="Faz o trabalho de teste",
+                situacao="em-uso",
+                torre_id=torre,
+                n2_id=antigo,
+            )
+            inicio.add(ativo)
+            inicio.commit()
+            ativo_id = ativo.id
+        monkeypatch.setattr(base_do_inventario, "ler_estrutura", le_e_para)
+
+        with Session(engine) as leitura:
+            base = base_do_inventario.carregar_consistente(leitura)
+
+        [a] = [x for x in base if x.id == ativo_id]
+        assert (a.n2_id, a.torre_id) == (antigo, torre)
+        assert a.n2_id in {n.id for n in base.estrutura.n2s}
+        assert _vezes_na_arvore(base, str(ativo_id)) == {f"Torre {s}": 1}
+
+        with Session(engine) as leitura:
+            depois = base_do_inventario.carregar_consistente(leitura)
+        [a] = [x for x in depois if x.id == ativo_id]
+        assert (a.n2_id, a.torre_id) == (novo, None)
+        assert _vezes_na_arvore(depois, str(ativo_id)) == {"Sem torre": 1}
+    finally:
+        with Session(engine) as fim:
+            fim.execute(delete(Ativo).where(Ativo.codigo == f"T-{s}"))
+            fim.execute(delete(N2).where(N2.torre_id == torre))
+            fim.execute(delete(Torre).where(Torre.id == torre))
+            fim.commit()
         engine.dispose()
 
 

@@ -5,7 +5,7 @@ A permissão roda antes: a tela guardada é a mesma para todo mundo que lê.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -26,7 +26,7 @@ from app.dominio.inventario import (
     BASE_PADRAO,
     TODAS_AS_SITUACOES,
     TODAS_AS_TORRES,
-    AtivoNaBase,
+    BaseDoInventario,
     EstruturaDaBase,
     Recorte,
 )
@@ -91,7 +91,7 @@ def _fotografia(sessao: Session, cache: CacheDeLeituras) -> Fotografia:
     )
 
 
-def base_guardada(sessao: Session, cache: CacheDeLeituras) -> Sequence[AtivoNaBase]:
+def base_guardada(sessao: Session, cache: CacheDeLeituras) -> BaseDoInventario:
     return _fotografia(sessao, cache).base
 
 
@@ -100,7 +100,7 @@ def tela(
     cache: CacheDeLeituras,
     recorte: Recorte,
     chave: Hashable,
-    montar: Callable[[Sequence[AtivoNaBase]], object],
+    montar: Callable[[BaseDoInventario], object],
 ) -> Response:
     """Guarda o JSON pronto: serializar a lista inteira também pesa."""
     foto = _fotografia(sessao, cache)
