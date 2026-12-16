@@ -5,17 +5,32 @@ calculava a posição do fim enquanto a reordenação renumerava, e duas caixas 
 mesma posição; e duas reordenações liam a fila velha e uma se perdia.
 """
 
+import io
 import threading
+import time
+from collections.abc import Callable
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from openpyxl import load_workbook
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.banco.tabelas_ativos import AtivoFuncao
+from app.banco.tabelas_vocabulario import Funcao
+from app.casos_de_uso import (
+    exportar_planilha_de_ativos,
+    importar_planilha_de_ativos,
+    planilha_de_ativos,
+    provisionar_usuario,
+)
 from app.casos_de_uso import manter_mapa_de_funcoes as caso
-from app.esquemas.mapa_de_funcoes import DivisaoNova, SubdivisaoNova
+from app.dominio import planilha_de_ativos as p
+from app.esquemas.mapa_de_funcoes import DivisaoNova, SubdivisaoEdicao, SubdivisaoNova
 from app.esquemas.organizacao import Movimento
 from tests import apoio_de_ativos as apoio
-from tests.test_catalogo_em_paralelo import _engine, _esperou_por_lock
+from tests.test_catalogo_em_paralelo import _engine
+from tests.test_planilha_de_ativos import _rotulo
 
 
 @pytest.fixture
@@ -47,14 +62,36 @@ def _subdivisoes(divisao_id: str) -> list[tuple[str, int, int]]:
         ]
 
 
+def _pid(s: Session) -> int:
+    return s.execute(text("select pg_backend_pid()")).scalar_one()
+
+
+def _esperou_por(quem_espera: Callable[[], int | None], quem_trava: int) -> bool:
+    """Prova que a conexão `quem_espera` está presa atrás de `quem_trava`, e não de outra."""
+    limite = time.monotonic() + 5
+    while time.monotonic() < limite:
+        pid = quem_espera()
+        if pid is not None:
+            with _engine.connect() as c:
+                bloqueadores = c.execute(
+                    text("select pg_blocking_pids(:p)"), {"p": pid}
+                ).scalar_one()
+            if quem_trava in bloqueadores:
+                return True
+        time.sleep(0.05)
+    return False
+
+
 def _em_paralelo(primeira, segunda) -> dict[str, object]:
     """Roda `primeira` sem comitar, `segunda` numa thread, e prova que a segunda esperou."""
     desfecho: dict[str, object] = {}
     s1 = Session(bind=_engine)
     primeira(s1)
+    pid_da_primeira = _pid(s1)
 
     def rodar() -> None:
         with Session(bind=_engine) as s2:
+            desfecho["pid"] = _pid(s2)
             try:
                 desfecho["resultado"] = segunda(s2)
                 s2.commit()
@@ -64,11 +101,14 @@ def _em_paralelo(primeira, segunda) -> dict[str, object]:
     t = threading.Thread(target=rodar)
     t.start()
     try:
-        assert _esperou_por_lock(prazo_segundos=3), "a segunda escrita não esperou a primeira"
+        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_primeira), (
+            "a segunda escrita não esperou a primeira"
+        )
     finally:
         s1.commit()
         s1.close()
         t.join(timeout=10)
+    assert not t.is_alive(), "a segunda escrita não terminou"
     return desfecho
 
 
@@ -103,3 +143,153 @@ def test_duas_reordenacoes_ao_mesmo_tempo_nao_perdem_movimento_nem_versao(fila):
     depois = _subdivisoes(divisao_id)
     assert [i for i, _, _ in depois] == [b, c, a]
     assert next(v for i, _, v in depois if i == a) == versao_de_a + 2
+
+
+# -- planilha: download e importação ao mesmo tempo que o mapa --------------------------------
+
+
+def _ativo_comitado(c, id: str, nome: str, funcao: str) -> str:
+    codigo = f"T-{uuid4().hex[:8]}"
+    c.execute(
+        text(
+            "insert into ativo (id, codigo, nome, nome_normalizado, descricao, situacao, versao, "
+            "funcoes_confirmadas) values "
+            "(:id, :codigo, :nome, lower(:nome), 'Ativo do teste do mapa', 'em-uso', 1, true)"
+        ),
+        {"id": id, "codigo": codigo, "nome": nome},
+    )
+    c.execute(
+        text("insert into ativo_funcao (ativo_id, funcao_id) values (:a, :f)"),
+        {"a": id, "f": funcao},
+    )
+    return codigo
+
+
+@pytest.fixture
+def ativos_da_p075():
+    """Dois ativos comitados ligados à P075 (id do primeiro < id do segundo) e um superusuário."""
+    ids = sorted(str(uuid4()) for _ in range(2))
+    with _engine.begin() as c:
+        p075 = c.execute(text("select * from funcao where id = 'P075'")).mappings().one()
+        # Pela ordem do nome, a planilha traz o de id maior primeiro.
+        codigos = [
+            _ativo_comitado(c, ids[0], f"Zeta {apoio.sufixo()}", "P075"),
+            _ativo_comitado(c, ids[1], f"Alfa {apoio.sufixo()}", "P075"),
+        ]
+    with Session(bind=_engine, expire_on_commit=False) as s:
+        usuario = apoio.usuario_com_papel(s, "superusuario")
+        s.commit()
+        autor = provisionar_usuario.carregar(s, usuario.id)
+    yield ids, codigos, autor
+    with _engine.begin() as c:
+        c.execute(text("set local session_replication_role = replica"))
+        for tabela in ("ativo_evento", "ativo_auditoria", "ativo_funcao"):
+            c.execute(
+                text(f"delete from {tabela} where ativo_id = any(cast(:i as uuid[]))"),  # noqa: S608
+                {"i": ids},
+            )
+        c.execute(text("delete from ativo where id = any(cast(:i as uuid[]))"), {"i": ids})
+        c.execute(
+            text(
+                "update funcao set nome = :nome, nome_normalizado = :nome_normalizado, "
+                "versao = :versao, atualizado_em = :atualizado_em where id = 'P075'"
+            ),
+            dict(p075),
+        )
+        c.execute(text("delete from usuario_escopo where usuario_id = :u"), {"u": usuario.id})
+        c.execute(text("delete from usuario where id = :u"), {"u": usuario.id})
+
+
+def _linha(conteudo: bytes, codigo: str) -> dict[str, str]:
+    aba = load_workbook(io.BytesIO(conteudo))[p.ABA_DOS_ATIVOS]
+    cabecalho = [c.value for c in aba[1]]
+    for linha in aba.iter_rows(min_row=2, values_only=True):
+        celulas = dict(zip(cabecalho, linha, strict=False))
+        if celulas[_rotulo("codigo")] == codigo:
+            return celulas
+    raise AssertionError(codigo)
+
+
+def test_download_durante_a_renomeacao_nao_mistura_nome_velho_e_versao_nova(
+    ativos_da_p075, monkeypatch
+):
+    """A outra conexão renomeia a P075 e comita entre a leitura dos nomes e a dos ativos."""
+    _ids, (codigo, _), autor = ativos_da_p075
+    nome_velho = None
+    original = planilha_de_ativos._funcoes_por_nome
+
+    def ler_e_renomear(s):
+        nonlocal nome_velho
+        nomes = original(s)
+        if nome_velho is None:
+            with Session(bind=_engine) as outra:
+                p075 = outra.get(Funcao, "P075")
+                nome_velho = p075.nome
+                caso.editar_subdivisao(
+                    outra,
+                    "P075",
+                    SubdivisaoEdicao(
+                        divisao_id=p075.bloco_id,
+                        nome="Controle operacional",
+                        grupo=p075.grupo,
+                        versao=p075.versao,
+                    ),
+                    autor,
+                )
+                outra.commit()
+        return nomes
+
+    monkeypatch.setattr(planilha_de_ativos, "_funcoes_por_nome", ler_e_renomear)
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    monkeypatch.undo()
+
+    linha = _linha(conteudo, codigo)
+    funcao, versao = linha[_rotulo("funcoes")], int(linha[_rotulo("versao")])
+    assert (funcao, versao) in {(nome_velho, 1), ("Controle operacional", 2)}, linha
+    with Session(bind=_engine) as s:
+        _, itens, _ = importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=True)
+        ligadas = set(
+            s.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == _ids[0]))
+        )
+        s.rollback()
+    assert ligadas == {"P075"}, itens
+
+
+def test_a_importacao_trava_os_ativos_pela_ordem_do_id(ativos_da_p075):
+    """Como a reorganização do mapa: quem espera o primeiro ainda não segura o segundo."""
+    (primeiro, segundo), _codigos, autor = ativos_da_p075
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    desfecho: dict[str, object] = {}
+    trava = _engine.connect()
+    transacao = trava.begin()
+    trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+    pid_da_trava = trava.execute(text("select pg_backend_pid()")).scalar_one()
+
+    def importar() -> None:
+        with Session(bind=_engine) as s:
+            desfecho["pid"] = _pid(s)
+            try:
+                desfecho["resultado"] = importar_planilha_de_ativos._rodar(
+                    s, conteudo, autor, aplicar=False
+                )
+            except Exception as erro:  # noqa: BLE001
+                desfecho["resultado"] = erro
+            s.rollback()
+
+    t = threading.Thread(target=importar)
+    t.start()
+    try:
+        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_trava)
+        with _engine.connect() as c, c.begin():
+            livre = c.execute(
+                text("select 1 from ativo where id = :a for update nowait"), {"a": segundo}
+            ).scalar_one()
+        assert livre == 1
+    finally:
+        transacao.rollback()
+        trava.close()
+        t.join(timeout=10)
+    assert not t.is_alive()
+    assert not isinstance(desfecho["resultado"], Exception), desfecho

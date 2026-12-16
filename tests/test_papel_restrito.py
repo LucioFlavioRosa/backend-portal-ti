@@ -275,6 +275,21 @@ def test_ca410_so_a_aplicacao_escreve_no_mapa_de_funcoes(sessao_restrita):
         )
     ).scalars()
     assert set(escrita) == {"painel_app"}
+    # Exatamente o que a 0058 concede, objeto a objeto, sem `setval` nem apagar retirado.
+    concedido = sessao_restrita.execute(
+        text(
+            "select c.relname, case when a.grantee = 0 then 'public' "
+            "else a.grantee::regrole::text end, a.privilege_type "
+            "from pg_class c, aclexplode(c.relacl) a "
+            "where c.relname in ('funcao_numero_seq', 'codigo_retirado') "
+            "and a.grantee <> c.relowner"
+        )
+    ).all()
+    assert sorted(concedido) == [
+        ("codigo_retirado", "painel_app", "INSERT"),
+        ("codigo_retirado", "painel_app", "SELECT"),
+        ("funcao_numero_seq", "painel_app", "USAGE"),
+    ]
     publico = sessao_restrita.execute(
         text(
             "select count(*) from pg_proc where proname like 'mapa\\_%' "

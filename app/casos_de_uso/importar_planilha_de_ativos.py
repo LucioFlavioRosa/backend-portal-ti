@@ -243,6 +243,19 @@ def _uma_linha(
     return item.com_aviso(aviso)
 
 
+def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
+    """Trava os ativos da planilha de uma vez, pela ordem do id (trava, impasse, deadlock).
+
+    É a ordem de quem reorganiza o Mapa de funções: sem ela, a planilha travava na ordem das
+    linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
+    arquivo no relatório.
+    """
+    if codigos:
+        sessao.execute(
+            select(Ativo.id).where(Ativo.codigo.in_(codigos)).order_by(Ativo.id).with_for_update()
+        )
+
+
 def _rodar(
     sessao: Session,
     conteudo: bytes,
@@ -264,6 +277,7 @@ def _rodar(
         (n, p.celulas_da_linha(indices, v), p.celulas_da_linha(ignoradas, v)) for n, v in linhas
     ]
     repetidos = p.codigos_repetidos(c["codigo"] for _, c, _ in lidas if c["codigo"])
+    _travar_na_ordem_do_id(sessao, {c["codigo"] for _, c, _ in lidas if c["codigo"]})
     rodada = sessao.begin_nested()
     itens = [
         _uma_linha(

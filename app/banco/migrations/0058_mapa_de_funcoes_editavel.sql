@@ -6,6 +6,10 @@
 -- a mesma regra com que a planilha acha a função pelo nome. Aqui ela é repetida em SQL (como
 -- na 0051: a infra não tem `unaccent`) para preencher as linhas de hoje e, por gatilho, a linha
 -- que outra migration inserir sem ela (a 0043 rodada de novo, por exemplo).
+--
+-- Reaplicar a 0043 depois de editar o mapa pela aplicação NÃO é suportado: ela insere de novo
+-- `tecnicas` e `T001` a `T012` e renomeia P034, P045, P057 e P061, mesmo o que foi excluído
+-- (e guardado em `codigo_retirado`) ou renomeado. A exclusão tolera o código já retirado.
 
 create or replace function mapa_espacos_colapsados(texto text) returns text
 language sql immutable as $f$

@@ -8,6 +8,7 @@ se liga à subdivisão por "Para que serve" (`ativo_funcao`) e pelo impacto de p
 from __future__ import annotations
 
 from sqlalchemy import delete, exists, func, or_, select, true, union, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
@@ -16,6 +17,7 @@ from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoImpactoFuncao
 from app.banco.tabelas_vocabulario import BlocoDeCapability, CodigoRetirado, Funcao
 from app.casos_de_uso.edicao_de_ativo import anotar_no_historico
 from app.casos_de_uso.edicao_de_caixas import (
+    ALGUEM_ALTEROU,
     carimbar,
     contar,
     para_editar,
@@ -195,8 +197,9 @@ def remover(sessao: Session, nivel: Nivel, id: str) -> None:
         rotulos=_ROTULOS_DO_QUE_IMPEDE,
         **ligados,
     )
-    sessao.add(CodigoRetirado(nivel=retirado, id=id))
-    sessao.flush()
+    # O código já retirado volta a existir se alguém reaplica a 0043 (não suportado depois de
+    # editar o mapa): a segunda exclusão não falha por isso.
+    sessao.execute(insert(CodigoRetirado).values(nivel=retirado, id=id).on_conflict_do_nothing())
 
 
 # -- subdivisões --------------------------------------------------------------------------------
@@ -236,7 +239,8 @@ def editar_subdivisao(
     no fim. O nome novo não pode ser o de outra subdivisão do mapa; o nome que não muda fica,
     mesmo que já se repita (o "Controle de execução" da carga, P143). Mudar o nome ou a
     divisão dá versão nova a cada ativo ligado: a linha da planilha baixada antes, que diz a
-    função pelo nome, passa a ser recusada como desatualizada.
+    função pelo nome, passa a ser recusada como desatualizada, e o histórico de cada um diz
+    por quê (`funcao_renomeada` ou `funcao_movida`).
 
     Raises:
         NaoEncontrado: a subdivisão não existe.
@@ -244,16 +248,21 @@ def editar_subdivisao(
         RegraViolada: a divisão de destino não existe.
     """
     _travar_o_mapa(sessao)
+    # Sob a trava do mapa ninguém mais muda a caixa: confere tudo antes de tocar nos ativos.
     atual = sessao.get(Funcao, id)
-    if atual is not None and (dados.nome != atual.nome or dados.divisao_id != atual.bloco_id):
-        _versao_nova_aos_ativos(sessao, id, autor)
-    registro = para_editar(sessao, Funcao, id, dados.versao)
-    if nome_normalizado(dados.nome) != registro.nome_normalizado:
+    if atual is None:
+        raise NaoEncontrado(_SUBDIVISAO_NAO_ENCONTRADA)
+    if atual.versao != dados.versao:
+        raise Conflito(ALGUEM_ALTEROU)
+    if nome_normalizado(dados.nome) != atual.nome_normalizado:
         _exigir_nome_livre(sessao, nome_normalizado(dados.nome))
-    nova_ordem = None
-    if dados.divisao_id != registro.bloco_id:
+    muda_de_divisao = dados.divisao_id != atual.bloco_id
+    if muda_de_divisao:
         _exigir_divisao(sessao, dados.divisao_id)
-        nova_ordem = _fim_da_divisao(sessao, dados.divisao_id)
+    if dados.nome != atual.nome or muda_de_divisao:
+        _avisar_os_ativos(sessao, atual, dados, autor)
+    registro = para_editar(sessao, Funcao, id, dados.versao)
+    nova_ordem = _fim_da_divisao(sessao, dados.divisao_id) if muda_de_divisao else None
 
     def mudanca() -> None:
         registro.bloco_id = dados.divisao_id
@@ -353,19 +362,36 @@ def _ligacoes():  # noqa: ANN202
     ).subquery()
 
 
-def _versao_nova_aos_ativos(sessao: Session, id: str, autor: UsuarioAtual) -> None:
-    """Dá versão nova a cada ativo ligado à subdivisão, por qualquer das duas ligações.
+def _avisar_os_ativos(
+    sessao: Session, atual: Funcao, dados: SubdivisaoEdicao, autor: UsuarioAtual
+) -> None:
+    """Dá versão nova e um evento no histórico a cada ativo ligado à subdivisão editada.
 
-    Trava os ativos antes da caixa, na ordem de quem edita um ativo e liga a função.
+    Vale para as duas ligações. Trava os ativos antes da caixa, pela ordem do id, a mesma de
+    quem edita um ativo e da planilha. O evento é `funcao_renomeada` quando o nome muda e
+    `funcao_movida` quando só a divisão muda.
     """
+    partes = []
+    if dados.nome != atual.nome:
+        partes.append(f"renomeada para “{dados.nome}”")
+    if dados.divisao_id != atual.bloco_id:
+        de, para = (sessao.get(BlocoDeCapability, d) for d in (atual.bloco_id, dados.divisao_id))
+        partes.append(f"passou da divisão “{de.nome}” para “{para.nome}”")
+    tipo = "funcao_renomeada" if dados.nome != atual.nome else "funcao_movida"
+    texto = (
+        f"Função de negócio “{atual.nome}” {' e '.join(partes)}, "
+        f"na reorganização do Mapa de funções por {autor.nome}."
+    )
     marcar_autor_na_sessao(sessao, autor.id)
     ligacoes = _ligacoes()
-    ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == id)
+    ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == atual.id)
     for a in sessao.scalars(
         select(Ativo).where(Ativo.id.in_(ligados)).order_by(Ativo.id).with_for_update()
     ):
         carimbar(a)
-    sessao.flush()
+        anotar_no_historico(
+            sessao, a, autor, tipo, texto, {"funcao": atual.id, "divisao": dados.divisao_id}
+        )
 
 
 def _ativos_ligados(sessao: Session, id: str) -> int:

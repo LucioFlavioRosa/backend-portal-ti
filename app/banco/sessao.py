@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import Annotated
 
@@ -15,6 +15,20 @@ from app.configuracao import obter_configuracao
 
 class Tabela(DeclarativeBase):
     """Base de todas as tabelas."""
+
+
+def ler_num_instante[T](sessao: Session, ler: Callable[[Session], T]) -> T:
+    """Roda a leitura numa transação REPEATABLE READ própria (instantâneo, foto, consistente).
+
+    Todas as consultas de `ler` enxergam o mesmo instante do banco: uma ligação nunca aponta
+    para o que foi lido antes de outra pessoa mudar. Quando a sessão já está presa a uma
+    conexão aberta por quem chamou (os testes), lê nela mesma.
+    """
+    conexao = sessao.get_bind()
+    if not isinstance(conexao, Engine):
+        return ler(sessao)
+    with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
+        return ler(s)
 
 
 #: Separa "sem senha porque a identidade autentica" de "sem senha no Postgres local".

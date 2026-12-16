@@ -10,9 +10,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.banco.sessao import ler_num_instante
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoFuncao,
@@ -98,12 +99,7 @@ def _agrupar(linhas: Iterable[tuple]) -> dict:
 
 def carregar_consistente(sessao: Session) -> list[AtivoNaBase]:
     """As consultas enxergam o mesmo instante: uma ligação nunca aponta para o que não foi lido."""
-    conexao = sessao.get_bind()
-    if not isinstance(conexao, Engine):
-        # Já dentro de uma transação aberta por quem chamou (os testes).
-        return carregar(sessao)
-    with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
-        return carregar(s)
+    return ler_num_instante(sessao, carregar)
 
 
 def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:

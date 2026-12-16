@@ -17,11 +17,13 @@ from sqlalchemy import select, text
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoAuditoria,
+    AtivoEvento,
     AtivoFuncao,
     AtivoImpactoFuncao,
     SeloAprovacao,
     SeloQuebra,
 )
+from app.banco.tabelas_vocabulario import Funcao
 from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, _engine, cliente, sessao  # noqa: F401
@@ -508,13 +510,21 @@ def test_planilha_antiga_nao_troca_p075_por_p082_depois_de_renomear_p075(cliente
 def test_id_excluido_nao_volta_e_o_pedido_antigo_nao_cai_na_caixa_nova(cliente, adm):
     """A subdivisão nova não herda o id da excluída; a divisão nova, nem o código."""
     divisao = _divisao(cliente, adm, "Divisão Que Sai")
-    sub = _subdivisao(cliente, adm, divisao["id"], "Subdivisão que sai")
     destino = _subdivisao(cliente, adm, divisao["id"])
+    # A excluída é a de maior `P`: o `max + 1` de antes daria o id dela de novo.
+    sub = _subdivisao(cliente, adm, divisao["id"], "Subdivisão que sai")
+    numeros = [
+        int(s["id"][1:])
+        for d in _mapa(cliente)["divisoes"]
+        for s in d["subdivisoes"]
+        if re.fullmatch(r"P\d+", s["id"])
+    ]
+    assert int(sub["id"][1:]) == max(numeros)
     ativo = apoio.registrar(cliente, adm, funcoes=[destino["id"]])
     assert cliente.delete(f"{SUBDIVISOES}/{sub['id']}", headers=adm).status_code == 204
 
     nova = _subdivisao(cliente, adm, divisao["id"], "Subdivisão que sai")
-    assert nova["id"] != sub["id"] and nova["versao"] == 1
+    assert int(nova["id"][1:]) > int(sub["id"][1:]) and nova["versao"] == 1
     assert _editar_subdivisao(cliente, adm, sub, nome="Pedido antigo").status_code == 404
     r = _transferir(cliente, adm, destino["id"], ativo["id"], sub["id"])
     assert r.status_code == 422, r.text
@@ -646,3 +656,60 @@ def test_subdivisao_sem_grupo_no_corpo_nasce_sem_grupo(cliente, adm):
     )
     assert r.status_code == 201, r.text
     assert r.json()["grupo"] is None
+
+
+def test_renomear_e_mudar_de_divisao_explicam_a_versao_nova_no_historico(cliente, sessao, adm):
+    origem, outra = _divisao(cliente, adm, "Divisão de Origem"), _divisao(cliente, adm, "Outra")
+    sub = _subdivisao(cliente, adm, origem["id"], "Nome de antes")
+    ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
+
+    r = _editar_subdivisao(cliente, adm, sub, nome="Nome de depois")
+    assert r.status_code == 200, r.text
+    r = _editar_subdivisao(cliente, adm, r.json(), divisao_id=outra["id"])
+    assert r.status_code == 200, r.text
+
+    eventos = [
+        (i["tipo"], i["texto"])
+        for i in cliente.get(f"/api/ativos/{ativo['id']}/historico").json()
+        if i["tipo"] in ("funcao_renomeada", "funcao_movida")
+    ]
+    assert sorted(t for t, _ in eventos) == ["funcao_movida", "funcao_renomeada"]
+    textos = dict(eventos)
+    assert "“Nome de antes” renomeada para “Nome de depois”" in textos["funcao_renomeada"]
+    assert "da divisão “Divisão de Origem” para “Outra”" in textos["funcao_movida"]
+    assert "na reorganização do Mapa de funções por" in textos["funcao_movida"]
+    sessao.expire_all()
+    evento = sessao.scalars(
+        select(AtivoEvento).where(
+            AtivoEvento.ativo_id == ativo["id"], AtivoEvento.tipo == "funcao_renomeada"
+        )
+    ).one()
+    assert evento.por is not None
+
+
+def test_edicao_recusada_nao_toca_nos_ativos(cliente, sessao, adm):
+    """Versão velha, nome repetido ou divisão inexistente: 409/422 antes da versão nova."""
+    divisao = _divisao(cliente, adm)
+    sub = _subdivisao(cliente, adm, divisao["id"])
+    ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
+    versao = sessao.get(Ativo, ativo["id"]).versao
+    for mudanca, codigo in (
+        ({"nome": "Outro nome", "versao": sub["versao"] + 1}, 409),
+        ({"nome": "Lojas"}, 409),
+        ({"divisao_id": "nao-existe"}, 422),
+    ):
+        assert _editar_subdivisao(cliente, adm, sub, **mudanca).status_code == codigo
+    sessao.expire_all()
+    assert sessao.get(Ativo, ativo["id"]).versao == versao
+
+
+def test_excluir_de_novo_o_codigo_que_a_0043_ressuscitou_nao_falha(cliente, sessao, adm):
+    """Reaplicar a 0043 depois de editar o mapa não é suportado, mas não quebra a exclusão."""
+    assert cliente.delete(f"{SUBDIVISOES}/T012", headers=adm).status_code == 204
+    sessao.connection().exec_driver_sql(_0043)
+    assert sessao.get(Funcao, "T012") is not None
+    assert cliente.delete(f"{SUBDIVISOES}/T012", headers=adm).status_code == 204
+    retirados = sessao.execute(
+        text("select count(*) from codigo_retirado where id = 'T012'")
+    ).scalar_one()
+    assert retirados == 1
