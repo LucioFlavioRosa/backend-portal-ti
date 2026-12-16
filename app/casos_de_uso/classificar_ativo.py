@@ -25,7 +25,7 @@ from app.casos_de_uso.edicao_de_ativo import (
 from app.casos_de_uso.editar_paisagem import trocar_hospedagens
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
 from app.casos_de_uso.ler_ficha import (
-    alvo_da_edicao,
+    alvo_do_autor,
     buscar_ativo,
     esta_na_fila,
     montar_ficha,
@@ -187,7 +187,7 @@ def listar_fila(sessao: Session) -> list[ItemDaFila]:
 
 def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if not esta_na_fila(a):
         raise Conflito(FORA_DA_FILA)
     calc = calcular_classificacao(
@@ -289,7 +289,7 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
         RegraViolada: a reclassificação leva os sistemas que usam o componente.
     """
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if dados.sistemas_que_usam:
         raise RegraViolada(
             "A reclassificação não leva os sistemas que usam o componente: "
@@ -324,7 +324,7 @@ def reclassificar_pela_divergencia(
         NaoAutorizado: quem chama não pode reclassificar este ativo.
         RegraViolada: o ativo não tem triagem para completar.
     """
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     guardadas = dict(a.respostas_do_registro or {})
     produto = produto_vigente(guardadas.pop("produto", None) or {})
     vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))

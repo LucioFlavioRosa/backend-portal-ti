@@ -16,7 +16,7 @@ from app.armazenamento import blob
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, Evidencia
 from app.casos_de_uso.ler_ficha import (
-    alvo_da_edicao,
+    alvo_do_autor,
     buscar_ativo,
     catalogo_de_perguntas,
     contexto_lido,
@@ -53,7 +53,7 @@ def conferir_quem_anexa(sessao: Session, a: Ativo, pergunta_id: str, autor: Usua
         NaoAutorizado: a pessoa não edita este ativo, ou a pergunta é restrita.
         RegraViolada: a pergunta saiu da ficha ou não vale para a natureza do ativo.
     """
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     pergunta_que_vale(sessao, pergunta_id, contexto_lido(sessao, a), autor)
 
 

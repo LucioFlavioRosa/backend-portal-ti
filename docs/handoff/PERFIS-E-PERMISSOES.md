@@ -30,9 +30,11 @@ datas". Fechar essa falha é o principal ganho do back.
 
 - **Owner do ativo (P106, e a regra do técnico).** É a pessoa do campo Owner do ativo
   (`ativo.owner_id`), escolhida entre as pessoas cadastradas ou digitada (nome, e-mail
-  opcional), como o responsável técnico. Edita o ativo a conta ligada a ela
-  (`pessoa.usuario_id`) ou cujo e-mail de login (`preferred_username`, ou `email`, ou `upn`
-  do token, guardado em `usuario.email`) é o e-mail dela, sem caixa nem espaço nas pontas. O
+  opcional), como o responsável técnico. Uma fonte só por pessoa: ligada a uma conta
+  (`pessoa.usuario_id`), só essa conta edita o ativo e o e-mail não é consultado; sem conta ligada,
+  edita a conta cujo e-mail de login (`preferred_username`, ou `email`, ou `upn`
+  do token, guardado em `usuario.email`) é o e-mail dela, sem caixa nem espaço nas pontas, e nesse
+  primeiro casamento a ligação é gravada em `pessoa.usuario_id` (risco residual: P139). O
   perfil da conta não conta: a conta Comum que entra depois com esse e-mail edita os ativos
   dela, sem o superusuário conceder o perfil. A conta precisa estar ativa, com papel e acesso
   não vencido. Um Owner por ativo. Nunca pelo nome: um homônimo não é Owner. Pessoa sem

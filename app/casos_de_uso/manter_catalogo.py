@@ -28,7 +28,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     quebrar_selo,
     quebrar_selo_dos_dependentes,
 )
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.casos_de_uso.sugestoes_da_varredura import ALVO_TECNOLOGIA, registrar_descarte
 from app.dominio.catalogo import (
     FONTE_DA_PROPOSTA,
@@ -87,9 +87,7 @@ def _proposta(sessao: Session, t: Tecnologia, relogio: Relogio) -> str | None:
         )
     )
     suportadas = [p for p, e in irmas if situacao_de_suporte(p, e, hoje) == "suportado"]
-    return proposta_de_radar(
-        t.fim_suporte_padrao, t.fim_suporte_estendido, hoje, irmas=suportadas
-    )
+    return proposta_de_radar(t.fim_suporte_padrao, t.fim_suporte_estendido, hoje, irmas=suportadas)
 
 
 def pre_checar(sessao: Session, produto: str, versao: str) -> PreChecagemSaida:
@@ -388,7 +386,7 @@ def aceitar_excecao(
 ) -> Ficha:
     """Vale também antes da ligação: é ela que libera ligar uma tecnologia proibida."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     # Sem trava na tecnologia: travá-la depois do ativo poria a decisão de radar na fila de
     # quem segura o ativo (`test_catalogo_em_paralelo`). Uma exclusão confirmada no meio deixa,
     # no máximo, uma exceção sem efeito numa tecnologia que nenhum ativo usa.
@@ -426,7 +424,7 @@ def aceitar_excecao(
 
 def revogar_excecao(sessao: Session, id: UUID, eid: UUID, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     e = sessao.get(ExcecaoDeTecnologia, eid)
     if e is None or e.ativo_id != a.id or e.revogada_em is not None:
         raise NaoEncontrado("Registro não encontrado.")

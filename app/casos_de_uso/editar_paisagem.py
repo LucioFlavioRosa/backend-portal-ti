@@ -33,7 +33,7 @@ from app.casos_de_uso.edicao_de_ativo import (
     tirar_nao_sei_dos_respondidos,
 )
 from app.casos_de_uso.elevar_profundidade import elevar_o_ativo
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.dados_do_registro import FALTA_OWNER, conferir_nao_se_aplica, conferir_textos
@@ -155,7 +155,7 @@ def exigir_quem_edita_a_paisagem(
     Raises:
         NaoAutorizado: sem a edição da ficha, ou troca do Owner por quem não é superusuário.
     """
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if _troca_o_owner(a, dados) and not e_superusuario(autor):
         raise NaoAutorizado(SO_O_SUPERUSUARIO_TROCA_O_OWNER)
 
@@ -376,9 +376,7 @@ def _conferir_valores(sessao: Session, a: Ativo, dados: PaisagemEdicao, enviados
         n2 = sessao.get(N2, dados.n2_id)
         torre = dados.torre_id if "torre_id" in enviados else a.torre_id
         if n2 is None or n2.torre_id != torre:
-            raise RegraViolada(
-                ler_torre_dos_bps(sessao).frase_do_item(torre), campo="n2"
-            )
+            raise RegraViolada(ler_torre_dos_bps(sessao).frase_do_item(torre), campo="n2")
 
 
 def _aplicar_responsabilidade(
@@ -551,7 +549,7 @@ def desativar(
 ) -> Ficha:
     """Nada se apaga: a situação muda e o histórico fica, com o motivo e o substituto."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if a.situacao == "desativado":
         raise Conflito("Este ativo já está descontinuado.")
     conferir_versao(a, versao)

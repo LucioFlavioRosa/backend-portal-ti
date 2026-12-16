@@ -28,7 +28,7 @@ from app.banco.tabelas_ativos import (
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.ler_ficha import (
-    alvo_da_edicao,
+    alvo_do_autor,
     buscar_ativo,
     catalogo_de_perguntas,
     montar_ficha,
@@ -82,9 +82,9 @@ def _travar_provedores(sessao: Session, id: UUID, itens: list[ItemDaVarredura] |
 
 
 def _para_editar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) -> Ativo:
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, buscar_ativo(sessao, id)))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, buscar_ativo(sessao, id), autor))
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if a.versao != versao:
         raise Conflito(DESATUALIZADA)
     marcar_autor_na_sessao(sessao, autor.id)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
@@ -77,6 +78,7 @@ from app.dominio.perguntas import (
 from app.dominio.politica import (
     OWNER_SEM_EMAIL,
     AlvoDaEdicao,
+    e_owner_do_ativo,
     owner_sem_quem_edite,
     pode_editar_ficha,
 )
@@ -335,6 +337,27 @@ def _aviso_do_owner_sem_email(owner: Pessoa | None) -> list[Pendencia]:
     return [Pendencia(tipo="aviso", chave="owner_sem_email", texto=OWNER_SEM_EMAIL, campo="owner")]
 
 
+def alvo_do_autor(sessao: Session, a: Ativo, autor: UsuarioAtual) -> AlvoDaEdicao:
+    """Monta o alvo da permissão para quem pede e liga o Owner à conta no primeiro casamento.
+
+    A pessoa do Owner sem conta ligada e com o e-mail de login de `autor` passa a ficar ligada
+    a ele (`pessoa.usuario_id`): depois disso só essa conta é o Owner, e trocar o e-mail da
+    conta não leva o direito. Conta já ligada a outra pessoa não casa pelo e-mail.
+
+    Args:
+        autor: a conta que pede; só ela pode ser ligada.
+    """
+    owner = _pessoa(sessao, a.owner_id)
+    alvo = alvo_da_edicao(sessao, a)
+    if owner is None or owner.usuario_id is not None or not e_owner_do_ativo(autor, alvo):
+        return alvo
+    if sessao.scalar(select(Pessoa.id).where(Pessoa.usuario_id == autor.id)) is not None:
+        return replace(alvo, email_owner=None)
+    owner.usuario_id = autor.id
+    sessao.flush()
+    return replace(alvo, usuario_owner=autor.id)
+
+
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
     """Monta o ativo para a permissão (alvo, conta e e-mail do Owner, edição, selo)."""
     owner = _pessoa(sessao, a.owner_id)
@@ -406,9 +429,7 @@ def contexto_lido(sessao: Session, a: Ativo) -> ContextoDoAtivo:
     return contexto_do_ativo(a, _hospedagens_de(sessao, a), pai.nome if pai else None)
 
 
-def _fonte(
-    a: Ativo, triagem: Triagem | None, hospedagens: tuple[str, ...]
-) -> FonteDosDerivados:
+def _fonte(a: Ativo, triagem: Triagem | None, hospedagens: tuple[str, ...]) -> FonteDosDerivados:
     return FonteDosDerivados(
         triagem=tuple(triagem.respostas) if triagem else (),
         origens=tuple(triagem.origens) if triagem else (),
@@ -500,7 +521,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     calculadas = resumos(grafo.ligacoes, grafo.funcoes, marcas)
     owner = sessao.scalar(select(N2.owner).where(N2.id == a.n2_id)) if a.n2_id else None
 
-    alvo = alvo_da_edicao(sessao, a)
+    alvo = alvo_do_autor(sessao, a, usuario)
     edita = pode_editar_ficha(usuario, alvo)
     do_catalogo = consultar_catalogo.da_ficha(sessao, a, hospedagens)
     ferramenta = respostas.get(FERRAMENTA_DA_AUTOMACAO.id)
@@ -853,11 +874,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
-        identificadores=(
-            consultar_identificadores.do_ativo(sessao, a.id)
-            if edita
-            else None
-        ),
+        identificadores=(consultar_identificadores.do_ativo(sessao, a.id) if edita else None),
         a_confirmar=consultar_varredura.a_confirmar(
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),

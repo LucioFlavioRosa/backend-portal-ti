@@ -61,6 +61,16 @@ def test_ca279_owner_nao_edita_o_ativo_de_outro_owner():
     assert not pode_editar_ficha(pessoa(OWNER), AlvoDaEdicao(email_owner="outra@exemplo.invalid"))
 
 
+def test_ca385_pessoa_ligada_a_uma_conta_so_essa_conta_edita_e_o_e_mail_nao_conta():
+    """Uma fonte só: com `usuario_owner`, o e-mail igual de outra conta (ou o da própria,
+    com a pessoa ligada a outra) não dá a edição, e a ligada edita sem e-mail algum."""
+    ligada, outra = pessoa(COMUM), pessoa(COMUM)
+    for email in (None, "", "outro@exemplo.invalid", outra.email):
+        alvo = AlvoDaEdicao(usuario_owner=ligada.id, email_owner=email)
+        assert pode_editar_ficha(ligada, alvo), email
+        assert not pode_editar_ficha(outra, alvo), email
+
+
 def test_ca366_o_e_mail_de_login_e_o_da_pessoa_do_owner_sem_caixa_nem_espaco():
     """A conta que entra depois com o e-mail da pessoa digitada é o Owner, sem conta ligada."""
     u = pessoa(COMUM)
@@ -119,9 +129,8 @@ def test_ca368_acesso_vencido_nao_edita_nem_pelo_e_mail():
 def test_ca369_owner_sem_quem_edite_so_com_owner_sem_email_e_sem_conta(
     tem_owner, email, usuario_id, esperado
 ):
-    assert (
-        owner_sem_quem_edite(tem_owner=tem_owner, email=email, usuario_id=usuario_id) is esperado
-    )
+    assert owner_sem_quem_edite(tem_owner=tem_owner, email=email, usuario_id=usuario_id) is esperado
+
 
 @pytest.mark.parametrize("papel", [COMUM, OWNER])
 def test_ca279_so_o_owner_do_ativo_e_o_superusuario_aprovam_o_selo(papel):

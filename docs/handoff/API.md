@@ -306,9 +306,10 @@ perfil Owner a um superusuário.".
 | POST | `/api/ativos/{id}/documentacao/arquivo` | edição | **DOC-1:** `multipart` com `arquivo` e `versao_atual`. Guarda o arquivo no Blob como evidência da i10 (tipos, tamanho e conferência dos bytes da evidência: 422; corpo acima do teto do upload: 413) e cria a versão seguinte como `arquivo`. Depois do envio, o ativo é travado e a permissão (403), a i10 e o número (409) são conferidos de novo, antes de gravar a evidência; qualquer recusa depois do envio apaga o arquivo do Blob. Devolve 201 com `{atual, anteriores}`. Grava só o evento `documentacao`, sem o "Evidência anexada". O download é o da evidência |
 
 **edição** é superusuário ou o Owner daquele ativo (`politica.pode_editar_ficha`): a conta
-ligada à pessoa de `owner_id` (`pessoa.usuario_id`) ou cujo e-mail de login (a alegação
+ligada à pessoa de `owner_id` (`pessoa.usuario_id`; ligada, só ela e o e-mail não é consultado) ou, se a pessoa
+não tem conta ligada, cujo e-mail de login (a alegação
 `preferred_username`, ou `email`, ou `upn` do token, guardada em `usuario.email`) é o e-mail
-dessa pessoa, sem caixa nem espaço nas pontas, com a conta ativa e o acesso em vigor. O perfil
+dessa pessoa (e a ligação é gravada nesse primeiro casamento), sem caixa nem espaço nas pontas, com a conta ativa e o acesso em vigor. O perfil
 não conta: a conta Comum que entra depois com o e-mail da pessoa já edita. Pessoa sem e-mail
 nem conta não dá permissão a ninguém além do superusuário, os responsáveis técnico e de negócio
 não dão edição, e a ligação nunca é pelo nome: um homônimo não é Owner. O e-mail é único no

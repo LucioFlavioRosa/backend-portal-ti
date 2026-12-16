@@ -20,9 +20,7 @@ DESCONTINUADO_SEGUE_EDITAVEL = True
 
 #: A pendência da ficha quando ninguém além do superusuário consegue editar o ativo.
 OWNER_SEM_EMAIL = "Owner sem e-mail: ninguém além do superusuário edita"
-SO_O_OWNER = (
-    "Só o Owner deste ativo, ou um superusuário, altera esta ficha. Peça a um deles."
-)
+SO_O_OWNER = "Só o Owner deste ativo, ou um superusuário, altera esta ficha. Peça a um deles."
 SO_O_OWNER_APROVA = (
     "Só o Owner deste ativo, ou um superusuário, aprova o selo. "
     "Peça a um deles a conferência da ficha."
@@ -93,15 +91,16 @@ def mesmo_email(a: str | None, b: str | None) -> bool:
 def e_owner_do_ativo(u: UsuarioAtual, alvo: AlvoDaEdicao) -> bool:
     """Diz se a pessoa é o Owner deste ativo (dono, owner_id, edição própria, e-mail de login).
 
-    É o Owner a conta ativa e em vigor que é a ligada à pessoa do campo Owner, ou cujo e-mail
-    de login (a alegação do token guardada em `usuario.email`) é o e-mail dessa pessoa. O
-    perfil não conta: quem é Owner de um ativo o edita mesmo antes de receber o perfil Owner.
-    Nunca pelo nome: pessoa sem e-mail nem conta, ou homônimo, não é o Owner.
+    Uma fonte só por pessoa: se ela está ligada a uma conta, só essa conta é o Owner e o
+    e-mail não é consultado; se não está, é o Owner a conta cujo e-mail de login (a alegação
+    do token guardada em `usuario.email`) é o e-mail da pessoa, e quem monta o alvo grava a
+    ligação nessa primeira vez. A conta precisa estar ativa e em vigor. O perfil não conta:
+    quem é Owner de um ativo o edita mesmo antes de receber o perfil Owner. Nunca pelo nome.
     """
     if u.papel is None or not u.ativo or u.acesso_vencido():
         return False
-    if alvo.usuario_owner is not None and u.id == alvo.usuario_owner:
-        return True
+    if alvo.usuario_owner is not None:
+        return u.id == alvo.usuario_owner
     return mesmo_email(u.email, alvo.email_owner)
 
 

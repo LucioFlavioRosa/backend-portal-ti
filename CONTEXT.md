@@ -312,8 +312,9 @@ como sem resposta, até alguém completar.
 A pessoa do campo "Owner" do ativo (`ativo.owner_id`), com qualquer perfil de conta. Segue a
 mesma regra do responsável técnico: é escolhida entre as pessoas cadastradas ou digitada
 (nome, e-mail opcional), e a digitada entra no cadastro de pessoas. Edita aquele ativo e
-aprova o selo a conta ligada a ela (`pessoa.usuario_id`) ou cujo e-mail de login é o e-mail
-dela, sem diferença de caixa; a conta que entra depois com esse e-mail já edita, sem receber
+aprova o selo uma fonte só por pessoa: se ela está ligada a uma conta (`pessoa.usuario_id`), só essa
+conta; se não, a conta cujo e-mail de login é o e-mail dela, sem diferença de caixa, e nesse primeiro
+casamento a ligação é gravada, para trocar o e-mail da conta não levar o direito; a conta que entra depois com esse e-mail já edita, sem receber
 o perfil Owner. Pessoa sem e-mail nem conta não dá edição a ninguém: só o superusuário edita,
 e a ficha avisa (P137). Quem tem o perfil Owner e registra vira o Owner do ativo novo; o
 superusuário que registra escolhe ou digita o Owner; depois, só o superusuário troca. A
