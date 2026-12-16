@@ -79,6 +79,7 @@ from app.dominio.politica import (
     OWNER_SEM_EMAIL,
     AlvoDaEdicao,
     e_owner_do_ativo,
+    exigir_edicao_da_ficha,
     owner_sem_quem_edite,
     pode_editar_ficha,
 )
@@ -356,6 +357,20 @@ def alvo_do_autor(sessao: Session, a: Ativo, autor: UsuarioAtual) -> AlvoDaEdica
     owner.usuario_id = autor.id
     sessao.flush()
     return replace(alvo, usuario_owner=autor.id)
+
+
+def travar_para_editar(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ativo:
+    """Trava o ativo e confere que o autor pode editá-lo (permissão, bloqueio, edição da ficha).
+
+    A trava vem antes da permissão: a troca do Owner não passa entre conferir e gravar.
+
+    Raises:
+        NaoEncontrado: o ativo não existe.
+        NaoAutorizado: o autor não é superusuário nem o Owner do ativo.
+    """
+    a = buscar_ativo(sessao, id, trava=True)
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
+    return a
 
 
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:

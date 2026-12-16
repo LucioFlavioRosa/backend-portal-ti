@@ -15,7 +15,7 @@ from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
 from app.banco.tabelas_vocabulario import TipoDeIdentificador as TipoNoBanco
 from app.casos_de_uso.consultar_identificadores import do_ativo, outros_ativos
-from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import (
@@ -57,8 +57,7 @@ def adicionar(
     sessao: Session, ativo_id: UUID, dados: IdentificadorEntrada, autor: UsuarioAtual
 ) -> IdentificadorCriado:
     # Travado: a troca de responsável não passa entre a permissão e a gravação.
-    a = buscar_ativo(sessao, ativo_id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
+    a = travar_para_editar(sessao, ativo_id, autor)
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
     normalizado = normalizar(valor)
@@ -104,8 +103,7 @@ def adicionar(
 
 
 def remover(sessao: Session, ativo_id: UUID, iid: UUID, autor: UsuarioAtual) -> None:
-    a = buscar_ativo(sessao, ativo_id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
+    a = travar_para_editar(sessao, ativo_id, autor)
     item = sessao.get(AtivoIdentificador, iid)
     if item is None or item.ativo_id != a.id:
         raise NaoEncontrado("Registro não encontrado.")
