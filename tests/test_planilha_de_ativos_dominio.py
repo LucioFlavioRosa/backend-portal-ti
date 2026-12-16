@@ -324,6 +324,21 @@ def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
     assert corpo["nome"] == "Sistema Novo" and corpo["torre_id"] == "infra"
 
 
+def test_ca400_o_fornecedor_do_ativo_novo_vai_nas_respostas_do_registro():
+    celulas = {"fornecedor": "Fornecedor X"}
+    g = p.gravacao_da_linha(["fornecedor"], celulas, _listas(), torre_atual=None)
+    corpo = p.corpo_do_ativo_novo("Sistema Novo", g)
+    assert corpo["respostas_do_registro"] == {"campo": "ns", "fornecedor": "Fornecedor X"}
+    assert "fornecedor" not in corpo
+
+
+def test_ca400_varias_escolhas_valem_sem_ordem_caixa_nem_acento():
+    ativo = _ativo(funcoes="Faturamento; Cobrança")
+    celulas = ativo.celulas() | {"funcoes": "cobranca ;FATURAMENTO"}
+    assert p.colunas_mudadas(ativo, celulas) == []
+    assert p.colunas_mudadas(ativo, ativo.celulas() | {"funcoes": "Cobrança"}) == ["funcoes"]
+
+
 # -- o relatório ---------------------------------------------------------------------------------
 
 

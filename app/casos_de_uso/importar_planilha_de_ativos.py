@@ -22,6 +22,7 @@ from app.casos_de_uso import importar_pela_tela as tela
 from app.casos_de_uso.editar_registro import editar_registro
 from app.casos_de_uso.planilha_de_ativos import (
     ativo_na_planilha,
+    carregar_escolhas,
     carregar_listas,
     carregar_rotulos,
 )
@@ -104,7 +105,9 @@ def _linha_de_ativo(
         and contexto.versoes_simuladas.get(a.codigo) != a.versao
     ):
         raise RegraViolada(MUDOU_DEPOIS, campo="versao")
-    atual = ativo_na_planilha(a, contexto.rotulos, contexto.torre_dos_bps)
+    atual = ativo_na_planilha(
+        a, contexto.rotulos, contexto.torre_dos_bps, carregar_escolhas(sessao, [a.id])
+    )
     p.conferir_versao(a.versao, celulas)
     p.conferir_so_leitura(atual, celulas)
     mudadas = p.colunas_mudadas(atual, celulas)

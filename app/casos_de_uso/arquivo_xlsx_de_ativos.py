@@ -22,6 +22,7 @@ from app.dominio.planilha_de_ativos import (
     LIMITE_DE_LINHAS,
     NAO_SE_APLICA,
     NAO_SEI,
+    POR_CHAVE,
     ROTULOS,
     AtivoNaPlanilha,
     ListasDaPlanilha,
@@ -97,6 +98,8 @@ def _colunas_da_aba_das_listas(listas: ListasDaPlanilha) -> dict[str, list[str]]
         "bp": _lista(listas.bps.rotulos, com=[NAO_SEI, NAO_SE_APLICA]),
         "tecnico": [NAO_SEI],
         "negocio": [NAO_SEI, NAO_SE_APLICA],
+        "funcoes": _lista(listas.funcoes.rotulos, com=[NAO_SEI]),
+        "hospedagens": _lista(listas.hospedagens.rotulos, com=[NAO_SEI]),
     }
 
 
@@ -154,13 +157,14 @@ def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha) -> None:  # noqa
         for i, valor in enumerate(valores, start=2):
             aba.cell(row=i, column=j, value=celula_de_planilha(valor))
         letra = get_column_letter(j)
-        # Aviso, não bloqueio: N2 e líder valem por torre, e nome de pessoa se digita.
+        # Aviso, não bloqueio: N2 e líder valem por torre, nome de pessoa se digita, e a
+        # célula de várias escolhas junta itens da lista.
         regra = DataValidation(
             type="list",
             formula1=f"={ABA_DAS_LISTAS}!${letra}$2:${letra}${len(valores) + 1}",
             allow_blank=True,
             errorStyle="warning",
-            showErrorMessage=chave not in ("owner", "tecnico", "negocio"),
+            showErrorMessage=not (POR_CHAVE[chave].pessoa or POR_CHAVE[chave].multipla),
         )
         coluna = get_column_letter(posicao[chave])
         regra.add(f"{coluna}2:{coluna}{LIMITE_DE_LINHAS + 1}")

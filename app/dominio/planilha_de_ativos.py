@@ -38,6 +38,20 @@ ACOES = (ATUALIZA, CRIA, SEM_MUDANCA, RECUSADA)
 
 #: Como pedir acesso ou suporte: o rótulo da célula e o código que a ficha grava.
 CANAIS_DE_ACESSO = {"ServiceNow": "servicenow", "Outro canal": "outros"}
+#: O que separa as escolhas numa célula de várias escolhas (funções de negócio, onde roda).
+SEPARADOR = ";"
+#: As colunas de texto que vão para a ficha com o mesmo nome de campo.
+TEXTOS_DA_FICHA = frozenset(
+    {
+        "descricao",
+        "cmdb_codigo",
+        "familia",
+        "fornecedor",
+        "acesso_outro_canal",
+        "acesso_suporte_url",
+        "tecnologias_texto",
+    }
+)
 
 VERSAO_VELHA = (
     "Alterado no portal depois do download. Baixe a planilha de novo e refaça a mudança "
@@ -85,6 +99,8 @@ class Coluna:
     #: Aceita "Não se aplica" (BP de negócio e responsável de negócio).
     nao_se_aplica: bool = False
     pessoa: bool = False
+    #: Várias escolhas da lista numa célula, separadas por `SEPARADOR` (a ordem não conta).
+    multipla: bool = False
 
 
 COLUNAS = (
@@ -111,6 +127,13 @@ COLUNAS = (
         nao_se_aplica=True,
         pessoa=True,
     ),
+    Coluna("familia", "Família", texto_livre=True, nao_sei="familia"),
+    Coluna("fornecedor", "Fornecedor", texto_livre=True, nao_sei="fornecedor"),
+    Coluna("acesso_outro_canal", "Outro canal de acesso", texto_livre=True),
+    Coluna("acesso_suporte_url", "Link de acesso ou suporte", texto_livre=True),
+    Coluna("tecnologias_texto", "Tecnologias", texto_livre=True),
+    Coluna("funcoes", "Funções de negócio", nao_sei="funcoes", multipla=True),
+    Coluna("hospedagens", "Onde roda", nao_sei="onde_roda", multipla=True),
 )
 POR_CHAVE = {c.chave: c for c in COLUNAS}
 ROTULOS = {c.chave: c.rotulo for c in COLUNAS}
@@ -235,6 +258,23 @@ def _mesma_opcao(a: str, b: str) -> bool:
     return nome_normalizado(a) == nome_normalizado(b)
 
 
+def escolhas_da_celula(texto: str) -> list[str]:
+    """Separa as escolhas de uma célula de várias escolhas (lista, ponto e vírgula, partes)."""
+    return [parte.strip() for parte in texto.split(SEPARADOR) if parte.strip()]
+
+
+def celula_das_escolhas(rotulos: Iterable[str]) -> str:
+    """Junta as escolhas numa célula, separadas por "; " (funções de negócio, onde roda)."""
+    return f"{SEPARADOR} ".join(rotulos)
+
+
+def _mesmas_escolhas(a: str, b: str) -> bool:
+    def normalizadas(texto: str) -> set[str]:
+        return {nome_normalizado(x) for x in escolhas_da_celula(texto)}
+
+    return normalizadas(a) == normalizadas(b)
+
+
 # -- o ativo como a planilha o mostra ---------------------------------------------------------
 
 
@@ -319,6 +359,8 @@ class AtivoNaPlanilha:
         if coluna.pessoa:
             return self._mesma_pessoa(chave, texto)
         atual = self.celula(chave)
+        if coluna.multipla:
+            return _mesmas_escolhas(atual, texto)
         return _mesmo_texto(atual, texto) if coluna.texto_livre else _mesma_opcao(atual, texto)
 
     def _mesma_pessoa(self, chave: str, texto: str) -> bool:
@@ -424,6 +466,14 @@ class Opcoes:
             )
         return achados[0]
 
+    def achar_varias(self, texto: str) -> list[str]:
+        """Dá os códigos das escolhas da célula, sem repetir (várias escolhas, `SEPARADOR`).
+
+        Raises:
+            RegraViolada: uma das escolhas não está na lista, ou se repete nela.
+        """
+        return list(dict.fromkeys(self.achar(parte) for parte in escolhas_da_celula(texto)))
+
 
 @dataclass(frozen=True)
 class ListasDaPlanilha:
@@ -443,6 +493,10 @@ class ListasDaPlanilha:
     pessoas_por_email: Mapping[str, str]
     #: As camadas de arquitetura: só a linha nova as escolhe.
     camadas: Opcoes = field(default_factory=lambda: Opcoes("Camada"))
+    #: As funções de negócio (caixas do Mapa de Capabilities), pelo nome.
+    funcoes: Opcoes = field(default_factory=lambda: Opcoes(ROTULOS["funcoes"]))
+    #: Onde roda, sem o "Sem resposta" (`confirmar`), que não se escolhe.
+    hospedagens: Opcoes = field(default_factory=lambda: Opcoes(ROTULOS["hospedagens"]))
 
 
 @dataclass(frozen=True)
@@ -547,8 +601,12 @@ def _traduzir(
     campos: dict[str, Any],
 ) -> None:
     """Põe em `campos` o valor de uma célula, conferido na lista da coluna."""
-    if chave in ("descricao", "cmdb_codigo"):
+    if chave in TEXTOS_DA_FICHA:
         campos[chave] = texto
+    elif chave == "funcoes":
+        campos["funcoes"] = listas.funcoes.achar_varias(texto)
+    elif chave == "hospedagens":
+        campos["hospedagens"] = listas.hospedagens.achar_varias(texto)
     elif chave == "situacao":
         campos["situacao"] = listas.situacoes.achar(texto)
     elif chave == "criticidade":
@@ -630,11 +688,16 @@ def corpo_do_ativo_novo(nome: str, gravacao: Gravacao) -> dict[str, Any]:
     """Monta o corpo do registro do ativo novo: o que a linha trouxe e a classificação a confirmar.
 
     A situação que a linha não traz fica sem resposta, e o que ela marca "Não sei" vai em
-    `campos_nao_sei`.
+    `campos_nao_sei`. O fornecedor vai nas respostas do registro, como o modal o manda.
     """
+    campos = dict(gravacao.campos)
+    respostas = dict(CLASSIFICACAO_A_CONFIRMAR["respostas_do_registro"])
+    if "fornecedor" in campos:
+        respostas["fornecedor"] = campos.pop("fornecedor")
     return {
         **CLASSIFICACAO_A_CONFIRMAR,
-        **gravacao.campos,
+        **campos,
+        "respostas_do_registro": respostas,
         "nome": nome,
         "situacao": gravacao.campos.get("situacao"),
         "campos_nao_sei": sorted(gravacao.marcas),

@@ -308,6 +308,116 @@ def test_ca382_camada_fora_da_lista_recusa_so_a_linha_nova(cliente, csrf, area):
     assert item["acao"] == "recusada" and "Camada" in item["motivo"]
 
 
+# -- CA-400: campos de valor único e de várias escolhas -----------------------------------------
+
+
+def _funcoes(sessao, codigo) -> set[str]:
+    from app.banco.tabelas_ativos import AtivoFuncao
+
+    a = sessao.scalar(select(Ativo).where(Ativo.codigo == codigo))
+    return set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
+
+
+def _hospedagens(sessao, codigo) -> set[str]:
+    from app.banco.tabelas_ativos import AtivoHospedagem
+
+    a = sessao.scalar(select(Ativo).where(Ativo.codigo == codigo))
+    consulta = select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id)
+    return set(sessao.scalars(consulta))
+
+
+def _duas_funcoes(sessao) -> list[tuple[str, str]]:
+    from app.banco.tabelas_vocabulario import Funcao
+
+    return list(sessao.execute(select(Funcao.id, Funcao.nome).order_by(Funcao.id).limit(2)))
+
+
+def test_ca400_campos_de_valor_unico_gravam_como_pela_ficha(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    novos = {
+        "familia": "Família de Teste",
+        "fornecedor": "Fornecedor de Teste",
+        "acesso_suporte_url": "https://suporte.exemplo.invalid/pedir",
+        "acesso_outro_canal": "Portal do fornecedor",
+        "tecnologias_texto": "Java, Postgres",
+    }
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: novos})
+    sim = _subir(cliente, csrf, conteudo)
+    item = _itens(sim)[a["codigo"]]
+    assert item["acao"] == "atualiza", item
+    assert set(item["campos"]) == {_rotulo(c) for c in novos}
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    sessao.expire_all()
+    gravado = sessao.scalar(select(Ativo).where(Ativo.codigo == a["codigo"]))
+    assert gravado.familia == "Família de Teste"
+    assert gravado.respostas_do_registro["fornecedor"] == "Fornecedor de Teste"
+    assert gravado.acesso_suporte_url == "https://suporte.exemplo.invalid/pedir"
+    assert gravado.acesso_outro_canal == "Portal do fornecedor"
+    assert gravado.tecnologias_texto == "Java, Postgres"
+    de_novo = _subir(cliente, csrf, _baixar(cliente))
+    assert _itens(de_novo)[a["codigo"]]["acao"] == "sem_mudanca"
+
+
+def test_ca400_funcoes_e_onde_roda_em_uma_celula_separadas_por_ponto_e_virgula(
+    cliente, csrf, area, sessao
+):
+    a = _ativo(cliente, csrf, area)
+    (id1, nome1), (id2, nome2) = _duas_funcoes(sessao)
+    conteudo = _editar(
+        _baixar(cliente),
+        {
+            a["codigo"]: {
+                "funcoes": f"{nome1.upper()} ; {nome2}",
+                "hospedagens": "SaaS do fornecedor;assinatura azure da aegea",
+            }
+        },
+    )
+    pasta = load_workbook(io.BytesIO(conteudo))
+    listas = [c.value for c in pasta["Listas"][1]]
+    assert _rotulo("funcoes") in listas and _rotulo("hospedagens") in listas
+    sim = _subir(cliente, csrf, conteudo)
+    item = _itens(sim)[a["codigo"]]
+    assert item["acao"] == "atualiza", item
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    sessao.expire_all()
+    assert _funcoes(sessao, a["codigo"]) == {id1, id2}
+    assert _hospedagens(sessao, a["codigo"]) == {"saas", "azure"}
+    gravado = sessao.scalar(select(Ativo).where(Ativo.codigo == a["codigo"]))
+    assert gravado.funcoes_confirmadas and gravado.hospedagem_confirmada
+    de_novo = _subir(cliente, csrf, _baixar(cliente))
+    assert _itens(de_novo)[a["codigo"]]["acao"] == "sem_mudanca"
+
+
+def test_ca400_nao_sei_nas_funcoes_e_em_onde_roda_marca_o_campo(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    conteudo = _editar(
+        _baixar(cliente), {a["codigo"]: {"funcoes": "Não sei", "hospedagens": "não sei"}}
+    )
+    sim = _subir(cliente, csrf, conteudo)
+    assert _itens(sim)[a["codigo"]]["acao"] == "atualiza", _itens(sim)[a["codigo"]]
+    assert _aplicar(cliente, csrf, sim.json()["id"], conteudo).status_code == 200
+    sessao.expire_all()
+    marcas = sessao.scalar(select(Ativo.campos_nao_sei).where(Ativo.codigo == a["codigo"]))
+    assert {"funcoes", "onde_roda"} <= set(marcas)
+    assert _funcoes(sessao, a["codigo"]) == set()
+    de_novo = _subir(cliente, csrf, _baixar(cliente))
+    assert _itens(de_novo)[a["codigo"]]["acao"] == "sem_mudanca"
+
+
+@pytest.mark.parametrize(
+    ("chave", "texto"),
+    [("funcoes", "Função que não existe"), ("hospedagens", "SaaS do fornecedor; Nuvem pirata")],
+)
+def test_ca400_valor_fora_da_lista_recusa_a_linha_com_o_motivo(
+    cliente, csrf, area, sessao, chave, texto
+):
+    a = _ativo(cliente, csrf, area)
+    conteudo = _editar(_baixar(cliente), {a["codigo"]: {chave: texto}})
+    item = _itens(_subir(cliente, csrf, conteudo))[a["codigo"]]
+    assert item["acao"] == "recusada"
+    assert _rotulo(chave) in item["motivo"] and "não está na lista" in item["motivo"]
+
+
 # -- CA-383: a linha recusada sozinha, com o motivo -------------------------------------------
 
 
