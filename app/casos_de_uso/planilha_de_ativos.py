@@ -36,12 +36,15 @@ from app.dominio.planilha_de_ativos import (
     fora_da_natureza,
 )
 from app.dominio.torre_dos_bps import TorreDosBps
+from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 
 #: Estas situações a planilha não aceita: descontinuar é por `POST /desativacao`, e "a
 #: confirmar" é a falta de resposta, que não se escolhe.
 SITUACOES_FORA_DA_LISTA = frozenset({"desativado", "confirmar"})
 #: O "Sem resposta" de onde roda: é a falta de resposta, não se escolhe.
 HOSPEDAGEM_SEM_RESPOSTA = "confirmar"
+#: Os textos livres da paisagem que vêm do ativo com o mesmo nome da coluna.
+TEXTOS_DA_PAISAGEM = ("familia", "acesso_outro_canal", "acesso_suporte_url", "tecnologias_texto")
 
 
 @dataclass(frozen=True)
@@ -71,14 +74,17 @@ class EscolhasDosAtivos:
 
 
 def carregar_escolhas(sessao: Session, ids: Iterable[UUID] | None = None) -> EscolhasDosAtivos:
-    """Lê as funções de negócio, onde roda e as respostas da ficha dos ativos (escolhas).
+    """Lê funções de negócio, onde roda e respostas da ficha (escolhas, seleções, respondidas).
+
+    A sugestão da varredura não conta como resposta, como na ficha: fica fora até uma pessoa
+    confirmar.
 
     Args:
         ids: os ativos a ler; nulo lê todos (download).
     """
     ids = None if ids is None else list(ids)
     respostas: dict[UUID, dict[str, Resposta]] = {}
-    consulta = select(Resposta)
+    consulta = select(Resposta).where(Resposta.origem.is_distinct_from(ORIGEM_DA_VARREDURA))
     if ids is not None:
         consulta = consulta.where(Resposta.ativo_id.in_(ids))
     for r in sessao.scalars(consulta):
@@ -166,8 +172,6 @@ def ativo_na_planilha(
         perguntas: as colunas de pergunta da ficha que a planilha tem (as que o papel lê).
     """
     bp = torre_dos_bps.bp_que_vale(a.bp_n2_id)
-    funcoes = escolhas.funcoes.get(a.id, []) if a.funcoes_confirmadas else []
-    hospedagens = escolhas.hospedagens.get(a.id, []) if a.hospedagem_confirmada else []
     return AtivoNaPlanilha.de(
         codigo=a.codigo,
         versao=a.versao,
@@ -184,22 +188,33 @@ def ativo_na_planilha(
         lider=r.lideres.get(a.lider_da_torre_id, "") if a.lider_da_torre_id else "",
         bp=r.n2.get(bp or "", ""),
         bp_nao_se_aplica=a.bp_nao_se_aplica,
-        owner=r.pessoas.get(a.owner_id) if a.owner_id else None,
-        tecnico=r.pessoas.get(a.responsavel_tecnico_id) if a.responsavel_tecnico_id else None,
-        negocio=r.pessoas.get(a.responsavel_negocio_id) if a.responsavel_negocio_id else None,
+        owner=r.pessoas.get(a.owner_id),
+        tecnico=r.pessoas.get(a.responsavel_tecnico_id),
+        negocio=r.pessoas.get(a.responsavel_negocio_id),
         negocio_nao_se_aplica=a.responsavel_negocio_nao_se_aplica,
-        familia=a.familia or "",
-        fornecedor=(a.respostas_do_registro or {}).get("fornecedor") or "",
-        acesso_outro_canal=a.acesso_outro_canal or "",
-        acesso_suporte_url=a.acesso_suporte_url or "",
-        tecnologias_texto=a.tecnologias_texto or "",
-        funcoes=celula_das_escolhas(_na_ordem(r.funcoes, funcoes)),
-        hospedagens=celula_das_escolhas(_na_ordem(r.hospedagens, hospedagens)),
+        **_textos_da_paisagem(a),
+        **_escolhas_confirmadas(a, r, escolhas),
         marcas=frozenset(a.campos_nao_sei or ()),
         perguntas=perguntas,
         respostas=_celulas_das_respostas(escolhas.respostas.get(a.id, {}), perguntas),
         fora_da_natureza=fora_da_natureza(perguntas, contexto_do_ativo(a, ())),
     )
+
+
+def _textos_da_paisagem(a: Ativo) -> dict[str, str]:
+    """As células de texto livre da paisagem: família, fornecedor, acesso e tecnologias."""
+    textos = {c: getattr(a, c) or "" for c in TEXTOS_DA_PAISAGEM}
+    return {**textos, "fornecedor": (a.respostas_do_registro or {}).get("fornecedor") or ""}
+
+
+def _escolhas_confirmadas(a: Ativo, r: Rotulos, escolhas: EscolhasDosAtivos) -> dict[str, str]:
+    """As células de funções e onde roda; a proposta que ninguém confirmou fica vazia."""
+    funcoes = escolhas.funcoes.get(a.id, []) if a.funcoes_confirmadas else []
+    hospedagens = escolhas.hospedagens.get(a.id, []) if a.hospedagem_confirmada else []
+    return {
+        "funcoes": celula_das_escolhas(_na_ordem(r.funcoes, funcoes)),
+        "hospedagens": celula_das_escolhas(_na_ordem(r.hospedagens, hospedagens)),
+    }
 
 
 def _na_ordem(rotulos: dict[str, str], codigos: Iterable[str]) -> list[str]:
@@ -228,7 +243,7 @@ def ativos_da_planilha(sessao: Session, perguntas: Sequence[Coluna] = ()) -> lis
 def colunas_das_perguntas_do_papel(
     sessao: Session, papel: str | None
 ) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
-    """Lê do catálogo as colunas de pergunta da ficha que o papel lê e as restritas a outros.
+    """Lê as colunas de pergunta que o papel lê e as restritas (perfil, permissão, visibilidade).
 
     Returns:
         As colunas que o papel lê e grava, e as das perguntas restritas que ele não lê.

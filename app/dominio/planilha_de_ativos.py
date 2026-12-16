@@ -59,6 +59,13 @@ TEXTOS_DA_FICHA = frozenset(
         "tecnologias_texto",
     }
 )
+#: As colunas de lista que vão direto a um campo da ficha, com o nome da lista em ListasDaPlanilha.
+LISTAS_DA_FICHA = dict(
+    situacao="situacoes", criticidade="criticidades", tolerancia="tolerancias", torre="torres",
+    bp="bps", funcoes="funcoes", hospedagens="hospedagens",
+)  # fmt: skip
+#: O campo da ficha da coluna de lista, quando não tem o nome da coluna.
+CAMPO_DA_LISTA = {"torre": "torre_id", "bp": "bp_n2_id"}
 
 VERSAO_VELHA = (
     "Alterado no portal depois do download. Baixe a planilha de novo e refaça a mudança "
@@ -161,8 +168,13 @@ NAO_SEI_DO_COMPLEMENTO = {"o2": "empresa_terceira"}
 CAMADAS_DAS_PERGUNTAS = range(2, 6)
 
 
+def chave_da_pergunta(pid: str, *, complemento: bool = False) -> str:
+    """Dá a chave da coluna da pergunta ou do complemento dela (identificador, código, nome)."""
+    return f"{'complemento' if complemento else 'pergunta'}_{pid}"
+
+
 def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
-    """Dá as opções que a pergunta aceita na planilha: as do modal de registro, se ele as limita.
+    """Dá as opções que a pergunta aceita na planilha (escolhas, alternativas, valores válidos).
 
     Returns:
         As opções, ou vazio na pergunta de texto, mês ou número.
@@ -171,7 +183,7 @@ def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
 
 
 def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
-    """Monta uma coluna por pergunta da ficha, camadas 2 a 5, na ordem do catálogo (perguntas).
+    """Monta uma coluna por pergunta da ficha, camadas 2 a 5 (perguntas, questionário, cabeçalho).
 
     Fora ficam a pergunta retirada e a de dependências, que se edita na lista de ligações. A
     pergunta com complemento ganha uma segunda coluna, logo depois, para ele. A restrita entra:
@@ -190,7 +202,7 @@ def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
             continue
         colunas.append(
             Coluna(
-                f"pergunta_{p.id}",
+                chave_da_pergunta(p.id),
                 f"{p.texto} ({p.id})",
                 texto_livre=not opcoes_da_pergunta(p),
                 pergunta=p,
@@ -199,7 +211,7 @@ def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
         if p.rotulo_do_complemento:
             colunas.append(
                 Coluna(
-                    f"complemento_{p.id}",
+                    chave_da_pergunta(p.id, complemento=True),
                     f"{p.rotulo_do_complemento} ({p.id})",
                     texto_livre=True,
                     nao_sei=NAO_SEI_DO_COMPLEMENTO.get(p.id),
@@ -213,7 +225,7 @@ def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
 def colunas_que_o_papel_le(
     perguntas: Iterable[Coluna], papel: str | None
 ) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
-    """Separa as colunas de pergunta que o papel lê e grava das restritas a outros papéis.
+    """Separa as perguntas que o papel lê das restritas (permissão, perfil, visibilidade, acesso).
 
     A regra é a da ficha (`pode_ver`): a restrita só vale para os papéis de `restrita_a`.
 
@@ -229,7 +241,7 @@ def colunas_que_o_papel_le(
 
 
 def fora_da_natureza(perguntas: Iterable[Coluna], ctx: ContextoDoAtivo) -> frozenset[str]:
-    """Dá as colunas de pergunta que não valem para a natureza do ativo (cinza, ignoradas).
+    """Dá as perguntas que não valem para a natureza do ativo (cinza, ignoradas, não se aplica).
 
     A regra é a da ficha (`natureza_casa`, `so_para_naturezas`); o ativo sem natureza só
     responde as perguntas que valem para todas.
@@ -462,7 +474,7 @@ class AtivoNaPlanilha:
         )
 
     def coluna(self, chave: str) -> Coluna:
-        """Dá a coluna da chave: uma fixa ou uma pergunta da ficha desta planilha."""
+        """Dá a coluna da chave, fixa ou de pergunta (cabeçalho, campo, definição da coluna)."""
         return POR_CHAVE.get(chave) or next(c for c in self.perguntas if c.chave == chave)
 
     def _pessoa(self, chave: str) -> PessoaDaPlanilha | None:
@@ -489,7 +501,7 @@ class AtivoNaPlanilha:
         return {c.chave: self.celula(c.chave) for c in (*COLUNAS, *self.perguntas)}
 
     def editaveis(self) -> tuple[str, ...]:
-        """As chaves que a linha do ativo pode mudar: as fixas e as perguntas que valem para ele."""
+        """Dá as chaves que a linha pode mudar (editáveis, alteráveis, graváveis)."""
         perguntas = (c.chave for c in self.perguntas if c.chave not in self.fora_da_natureza)
         return (*EDITAVEIS, *perguntas)
 
@@ -715,23 +727,15 @@ def gravacao_da_linha(
         RegraViolada: valor fora da lista, ambíguo, "Não sei" ou "Não se aplica" onde não vale.
     """
     chaves = list(chaves)
-    por_chave = {**POR_CHAVE, **{c.chave: c for c in perguntas}}
     campos: dict[str, Any] = {}
     marcas: set[str] = set()
     respondidos: set[str] = set()
-    torre_depois = torre_atual
-    if "torre" in chaves and not _mesma_opcao(celulas["torre"], NAO_SEI):
-        torre_depois = listas.torres.achar(celulas["torre"])
-    elif "torre" in chaves:
-        torre_depois = None
-    respostas = _respostas_da_ficha(
-        [por_chave[c] for c in chaves if por_chave[c].pergunta], celulas, atual, marcas, respondidos
-    )
-    if respostas:
-        campos["respostas_da_ficha"] = respostas
+    torre_depois = _torre_depois(chaves, celulas, listas, torre_atual)
+    mudadas = [c for c in perguntas if c.chave in chaves]
+    _respostas_da_ficha(mudadas, celulas, atual, campos, marcas, respondidos)
     for chave in chaves:
-        coluna = por_chave[chave]
-        if coluna.pergunta:
+        coluna = POR_CHAVE.get(chave)
+        if coluna is None:
             continue
         texto = celulas[chave]
         if _mesma_opcao(texto, NAO_SEI):
@@ -756,14 +760,26 @@ def gravacao_da_linha(
     return Gravacao(campos, frozenset(marcas), frozenset(respondidos))
 
 
+def _torre_depois(
+    chaves: Sequence[str], celulas: Mapping[str, str], listas: ListasDaPlanilha, atual: str | None
+) -> str | None:
+    """A torre com que a linha deixa o ativo: a da célula, nenhuma com "Não sei", ou a atual."""
+    if "torre" not in chaves:
+        return atual
+    if _mesma_opcao(celulas["torre"], NAO_SEI):
+        return None
+    return listas.torres.achar(celulas["torre"])
+
+
 def _respostas_da_ficha(
     mudadas: Sequence[Coluna],
     celulas: Mapping[str, str],
     atual: AtivoNaPlanilha | None,
+    campos: dict[str, Any],
     marcas: set[str],
     respondidos: set[str],
-) -> list[dict[str, Any]]:
-    """Monta uma resposta da ficha por pergunta que a linha muda, na resposta ou no complemento.
+) -> None:
+    """Põe em `campos` uma resposta da ficha por pergunta que a linha muda (resposta, complemento).
 
     A parte que a linha não muda (a resposta ou o complemento) vai como está no ativo: a ficha
     grava as duas juntas.
@@ -779,7 +795,8 @@ def _respostas_da_ficha(
         )
         if resposta:
             respostas.append(resposta)
-    return respostas
+    if respostas:
+        campos["respostas_da_ficha"] = respostas
 
 
 def _resposta(
@@ -791,34 +808,43 @@ def _resposta(
     marcas: set[str],
     respondidos: set[str],
 ) -> dict[str, Any] | None:
-    """A resposta de uma pergunta, com o complemento; nula se a linha só marca o complemento."""
+    """Dá a resposta da pergunta com o complemento; nula se só marca complemento sem resposta."""
     gravado = atual.textos if atual else {}
-    complemento = gravado.get(f"complemento_{pid}") or None
-    marca = do_complemento.nao_sei if do_complemento else None
-    if do_complemento and _mesma_opcao(celulas[do_complemento.chave], NAO_SEI):
-        if not marca:
-            raise RegraViolada(
-                NAO_ACEITA_NAO_SEI.format(coluna=do_complemento.rotulo), campo=do_complemento.chave
-            )
-        marcas.add(marca)
-        complemento = None
-        if da_resposta is None:
+    complemento = gravado.get(chave_da_pergunta(pid, complemento=True)) or None
+    if do_complemento:
+        complemento = _complemento(
+            do_complemento, celulas[do_complemento.chave], marcas, respondidos
+        )
+        if complemento is None and da_resposta is None and not gravado.get(chave_da_pergunta(pid)):
             return None
-    elif do_complemento:
-        complemento = celulas[do_complemento.chave]
-        if marca:
-            respondidos.add(marca)
     if da_resposta:
         valor, nao_sei = _valor_da_pergunta(da_resposta, celulas[da_resposta.chave])
     else:
-        texto = gravado.get(f"pergunta_{pid}", "")
+        texto = gravado.get(chave_da_pergunta(pid), "")
         nao_sei = texto == NAO_SEI
         valor = None if nao_sei else texto or None
         if valor is None and not nao_sei:
             raise RegraViolada(
-                PERGUNTA_ANTES_DO_COMPLEMENTO.format(pergunta=pid), campo=f"complemento_{pid}"
+                PERGUNTA_ANTES_DO_COMPLEMENTO.format(pergunta=pid),
+                campo=chave_da_pergunta(pid, complemento=True),
             )
     return {"pergunta_id": pid, "valor": valor, "nao_sei": nao_sei, "complemento": complemento}
+
+
+def _complemento(coluna: Coluna, texto: str, marcas: set[str], respondidos: set[str]) -> str | None:
+    """Dá o texto do complemento da célula; "Não sei" marca o campo dele e dá nulo.
+
+    Raises:
+        RegraViolada: "Não sei" num complemento que não tem a marca.
+    """
+    if not _mesma_opcao(texto, NAO_SEI):
+        if coluna.nao_sei:
+            respondidos.add(coluna.nao_sei)
+        return texto
+    if not coluna.nao_sei:
+        raise RegraViolada(NAO_ACEITA_NAO_SEI.format(coluna=coluna.rotulo), campo=coluna.chave)
+    marcas.add(coluna.nao_sei)
+    return None
 
 
 def _valor_da_pergunta(coluna: Coluna, texto: str) -> tuple[str | None, bool]:
@@ -846,20 +872,12 @@ def _traduzir(
     """Põe em `campos` o valor de uma célula, conferido na lista da coluna."""
     if chave in TEXTOS_DA_FICHA:
         campos[chave] = texto
-    elif chave == "funcoes":
-        campos["funcoes"] = listas.funcoes.achar_varias(texto)
-    elif chave == "hospedagens":
-        campos["hospedagens"] = listas.hospedagens.achar_varias(texto)
-    elif chave == "situacao":
-        campos["situacao"] = listas.situacoes.achar(texto)
-    elif chave == "criticidade":
-        campos["criticidade"] = listas.criticidades.achar(texto)
-    elif chave == "tolerancia":
-        campos["tolerancia"] = listas.tolerancias.achar(texto)
+    elif chave in LISTAS_DA_FICHA:
+        opcoes: Opcoes = getattr(listas, LISTAS_DA_FICHA[chave])
+        achado = opcoes.achar_varias(texto) if coluna.multipla else opcoes.achar(texto)
+        campos[CAMPO_DA_LISTA.get(chave, chave)] = achado
     elif chave == "acesso":
         campos["acesso_canal"] = _canal(texto)
-    elif chave == "torre":
-        campos["torre_id"] = listas.torres.achar(texto)
     elif chave in ("n2", "lider"):
         if torre is None:
             raise RegraViolada(
@@ -868,8 +886,6 @@ def _traduzir(
         por_torre = listas.n2_por_torre if chave == "n2" else listas.lideres_por_torre
         achado = por_torre.get(torre, Opcoes(coluna.rotulo)).achar(texto)
         campos["n2_id" if chave == "n2" else "lider_da_torre_id"] = achado
-    elif chave == "bp":
-        campos["bp_n2_id"] = listas.bps.achar(texto)
     elif coluna.pessoa:
         _pessoa_do_responsavel(coluna, texto, listas, campos)
 

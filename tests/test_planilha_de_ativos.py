@@ -427,7 +427,7 @@ def _cabecalho(sessao, pid: str, *, complemento: bool = False) -> str:
     """O cabeçalho da coluna da pergunta (ou do complemento dela), como o catálogo o monta."""
     from app.casos_de_uso.ler_ficha import catalogo_de_perguntas
 
-    chave = f"{'complemento' if complemento else 'pergunta'}_{pid}"
+    chave = p.chave_da_pergunta(pid, complemento=complemento)
     colunas = p.colunas_das_perguntas(catalogo_de_perguntas(sessao))
     return next(c.rotulo for c in colunas if c.chave == chave)
 
@@ -494,6 +494,33 @@ def test_ca401_so_o_complemento_muda_e_a_resposta_gravada_vai_junto(cliente, csr
     suporte = _resposta(sessao, a["codigo"], "o2")
     assert suporte.valor == "AMS (sustentação terceirizada)"
     assert suporte.complemento == "Outra Empresa de Teste"
+    terceira = _editar(_baixar(cliente), {a["codigo"]: {empresa: "Não sei"}})
+    sim = _subir(cliente, csrf, terceira)
+    assert _aplicar(cliente, csrf, sim.json()["id"], terceira).status_code == 200
+    suporte = _resposta(sessao, a["codigo"], "o2")
+    assert suporte.valor == "AMS (sustentação terceirizada)" and not suporte.complemento
+    ativo = sessao.scalar(select(Ativo).where(Ativo.codigo == a["codigo"]))
+    assert "empresa_terceira" in (ativo.campos_nao_sei or [])
+
+
+def test_ca401_a_sugestao_da_varredura_nao_aparece_como_resposta(cliente, csrf, area, sessao):
+    from app.banco.tabelas_ativos import Resposta
+    from app.dominio.varredura import ORIGEM
+
+    a = _ativo(cliente, csrf, area)
+    i8 = _cabecalho(sessao, "i8")
+    ativo = sessao.scalar(select(Ativo).where(Ativo.codigo == a["codigo"]))
+    sessao.add(
+        Resposta(
+            ativo_id=ativo.id, pergunta_id="i8", valor="Sim, testada", origem=ORIGEM,
+            varredura_fonte="azure", varredura_em=datetime.now(UTC),
+        )
+    )  # fmt: skip
+    sessao.flush()
+    aba = load_workbook(io.BytesIO(_baixar(cliente)))["Ativos"]
+    coluna = [c.value for c in aba[1]].index(i8)
+    linha = next(r for r in aba.iter_rows(min_row=2, values_only=True) if r[0] == a["codigo"])
+    assert linha[coluna] in (None, ""), "a sugestão não confirmada fica vazia, como na ficha"
 
 
 def test_ca401_opcao_fora_da_lista_da_pergunta_recusa_a_linha_com_o_motivo(
