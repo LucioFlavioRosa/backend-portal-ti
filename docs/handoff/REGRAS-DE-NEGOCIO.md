@@ -1344,12 +1344,20 @@ suspensa) e a aba Como preencher. O fluxo é o da importação da varredura: sim
 e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
 
 - **Colunas:** Código e Versão (não editar), Nome, O que faz, Situação, Criticidade, Tempo
-  limite de parada, Camada (não editar), Código na CMDB, Acesso ou suporte, Torre, N2 ou BP,
-  Líder da torre, BP de negócio, Owner, Responsável técnico, Responsável de negócio, Família,
-  Fornecedor, Outro canal de acesso, Link de acesso ou suporte, Tecnologias, Funções de negócio
-  e Onde roda; depois, uma coluna por pergunta da ficha (camadas 2 a 5), na ordem da ficha, lida
-  do catálogo (`pergunta`), sem as retiradas nem a de dependências. Ligações, quem usa,
-  documentação, identificadores, tecnologias do catálogo, qualidade e uso ficam fora (P140).
+  limite de parada, Código na CMDB, Acesso ou suporte, Torre, N2 ou BP, Líder da torre, BP de
+  negócio, Owner, Responsável técnico, Responsável de negócio, Família, Fornecedor, Outro canal
+  de acesso, Link de acesso ou suporte, Tecnologias, Funções de negócio e Onde roda; depois, uma
+  coluna por pergunta do modal de registro (`PERGUNTAS_DO_REGISTRO`), na ordem dela: o2 (e a
+  empresa terceira), s4, o3, i8 e i10 (só Sim ou Não; o link da documentação fica fora). A d1 fica
+  fora (é das Integrações), e a retirada também. **A planilha só tem campos do modal:** a lista
+  das perguntas é a do código, e do catálogo vêm só o texto, as opções e o tipo; a pergunta ativa
+  no catálogo que não é do modal não vira coluna. Não há coluna Camada. Ligações, quem usa,
+  documentação, identificadores, tecnologias do catálogo, qualidade, uso e os campos do modal
+  que mudam a classificação ou as ligações (régua, triagem, produto, gestão, plataforma, roda
+  dentro de outro, sistemas que usam, equipamentos, integrações) ficam fora (P140).
+- **Planilha antiga:** a coluna que a planilha atual não tem (a Camada, uma pergunta fora do
+  modal, uma coluna a mais) é ignorada, e o arquivo é aceito. A linha não recusada que a
+  preencheu leva no `aviso` os cabeçalhos ignorados.
 - **Várias escolhas:** Funções de negócio (pelo nome) e Onde roda (sem "Sem resposta") vão numa
   célula, separadas por `;`; a ordem, a caixa e o acento não contam. A célula escrita troca todas
   as escolhas, que ficam confirmadas, como na ficha. "Não sei" vale sozinho e marca `funcoes` ou
@@ -1373,11 +1381,11 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   as colunas que a linha muda vão no pedido. Célula vazia mantém o valor. "Não sei" marca o
   campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico,
   negócio, família, fornecedor, funções e onde roda); "Não se aplica" vale no BP de negócio e no responsável de negócio. O que falta no
-  registro depois da mudança fica como pendência da ficha e não recusa a linha. Nome e camada de
-  ativo que existe não mudam pela planilha (a linha é recusada se mexer neles).
-- **Linha sem Código:** cria o ativo por `registrar_completo`. Exige Nome, Camada e O
-  que faz (o banco não aceita ativo sem descrição); a camada escolhida é a gravada. Torre, Owner
-  e o resto ficam como pendência na ficha. A classificação nasce "a confirmar" (régua e gestão em
+  registro depois da mudança fica como pendência da ficha e não recusa a linha. O nome de
+  ativo que existe não muda pela planilha (a linha é recusada se mexer nele).
+- **Linha sem Código:** cria o ativo por `registrar_completo`. Exige só Nome e O que faz, como
+  o modal (o banco não aceita ativo sem descrição). A camada de arquitetura é a que o registro
+  calcula, e a reclassificação a acerta. Torre, Owner e o resto ficam como pendência na ficha. A classificação nasce "a confirmar" (régua e gestão em
   "Não sei", ativo na fila), e a situação fica sem resposta se a linha não a traz.
 - **Versão diferente da do portal** (alterado depois do download): só aquela linha é recusada, com
   o motivo. Valor fora das listas, torre ou N2 desconhecidos, nome repetido, código que não existe
