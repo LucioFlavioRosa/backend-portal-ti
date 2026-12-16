@@ -15,6 +15,8 @@ from app.banco.tabelas_ativos import (
 from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao, SituacaoAtivo
 from app.casos_de_uso.consultar_dependencias import (
     RodaDentro,
+    dependencias_do_ativo,
+    ligacoes_para_a_propagacao,
     nomes_dos_ativos,
     quem_roda_dentro,
     saida_da_ligacao,
@@ -22,6 +24,7 @@ from app.casos_de_uso.consultar_dependencias import (
 )
 from app.casos_de_uso.ler_ficha import buscar_ativo
 from app.casos_de_uso.sugestoes_da_varredura import FONTE_DA_FICHA_POR_TIPO
+from app.dominio.dependencias import Marcas
 from app.dominio.impacto import DENTRO, Afetado, Aresta, simular
 from app.esquemas.ativos import (
     AfetadoSaida,
@@ -149,6 +152,10 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
             .order_by(BlocoDeCapability.ordem, Funcao.ordem)
         )
     }
+    # Só leitura: o mapa da ficha, com a ligação das seções d2 e d3, a externa e a a confirmar.
+    depende_de, externos = ligacoes_para_a_propagacao(
+        dependencias_do_ativo(sessao, id, Marcas()).saida, id
+    )
     return ImpactoSaida(
         id=ativo.id,
         nome=ativo.nome,
@@ -172,6 +179,8 @@ def simulacao(sessao: Session, id: UUID) -> ImpactoSaida:
             for f in sorted(r.funcoes, key=lambda f: list(info).index(f.id))
         ],
         cobertura=_cobertura(sessao, linhas),
+        depende_de=depende_de,
+        externos=externos,
     )
 
 

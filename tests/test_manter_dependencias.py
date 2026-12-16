@@ -1,5 +1,7 @@
 """PUT e leitura de dependências, simulação pela API e ligações que nascem de resposta (D1, D2)."""
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
@@ -899,3 +901,128 @@ def test_put_das_dependencias_omitido_mantem_e_nulo_explicito_volta_ao_padrao(
     r = _salvar(cliente, csrf, r.json(), ligacoes=[nulos])
     assert r.status_code == 200, r.text
     assert estado() == ("negocio", None, None, None)
+
+
+# -- a Propagação mostra todas as ligações, só para leitura (CA-370 a CA-374) ----------------
+
+_NUMEROS = ("param", "degradam", "possiveis", "funcoes", "cobertura")
+
+
+def _ligar(sessao, origem, destino=None, **campos):
+    """Grava uma ligação direto no banco; `declarada` é o ativo que a declara (padrão: a origem)."""
+    declarada = campos.pop("declarada", origem)
+    campos.setdefault("situacao", "ativa")
+    campos.setdefault("fonte", "varredura:databricks")
+    if campos.get("a_confirmar"):
+        campos.update(varredura_em=date.today(), varredura_evidencia="x")
+    sessao.add(
+        Dependencia(
+            origem_id=origem["id"],
+            destino_id=destino["id"] if destino else None,
+            declarada_no_ativo=declarada["id"],
+            **campos,
+        )
+    )
+    sessao.flush()
+
+
+def _por_nome(itens):
+    return {x["nome"]: x for x in itens}
+
+
+def test_ca370_a_propagacao_lista_de_quem_o_ativo_depende(cliente, csrf, area, sessao):
+    a, provedor, origem_dados, nuvem = (_ativo(cliente, csrf, area) for _ in range(4))
+    _ligar(sessao, provedor, a, tipo="infra", declarada=a)
+    _ligar(sessao, nuvem, a, tipo="para", grau="degrada", fonte="ficha:d3", declarada=a)
+    _ligar(
+        sessao, origem_dados, a, tipo="dados", fluxo="logs", dados="Pedidos", fonte="ficha:d1",
+        declarada=a,
+    )
+    itens = _por_nome(_impacto(cliente, a["id"])["depende_de"])
+    assert set(itens) == {provedor["nome"], nuvem["nome"], origem_dados["nome"]}
+    infra = itens[provedor["nome"]]
+    assert (infra["id"], infra["sentido"], infra["tipo"], infra["dados"]) == (
+        provedor["id"], "entra", "infra", False,
+    )
+    assert infra["fora_do_inventario"] is False and infra["a_confirmar"] is False
+    assert itens[nuvem["nome"]]["grau"] == "degrada"
+    dado = itens[origem_dados["nome"]]
+    assert (dado["dados"], dado["fluxo"], dado["descricao_dados"]) == (True, "logs", "Pedidos")
+
+
+def test_ca371_ligacao_fora_do_inventario_vai_em_externos(cliente, csrf, area, sessao):
+    a = _ativo(cliente, csrf, area)
+    _ligar(sessao, a, tipo="infra", destino_externo="Servidor do fornecedor", fonte="ficha:d2")
+    _ligar(
+        sessao, a, tipo="dados", destino_externo="Banco Central", sentido_externo="envia",
+        dados="Remessa", fonte="ficha:d1",
+    )
+    _ligar(
+        sessao, a, tipo="dados", destino_externo="Receita", sentido_externo="recebe",
+        a_confirmar=True,
+    )
+    s = _impacto(cliente, a["id"])
+    externos = _por_nome(s["externos"])
+    assert set(externos) == {"Servidor do fornecedor", "Banco Central", "Receita"}
+    assert all(x["id"] is None and x["fora_do_inventario"] for x in externos.values())
+    assert externos["Servidor do fornecedor"]["sentido"] == "entra"
+    assert externos["Banco Central"]["sentido"] == "sai"
+    assert externos["Banco Central"]["descricao_dados"] == "Remessa"
+    assert externos["Receita"]["sentido"] == "entra"
+    assert externos["Receita"]["a_confirmar"] is True
+    assert s["depende_de"] == []
+
+
+def test_ca372_a_propagacao_espelha_o_mapa_de_dependencias_da_ficha(cliente, csrf, area, sessao):
+    a, p, q = (_ativo(cliente, csrf, area) for _ in range(3))
+    _ligar(sessao, p, a, tipo="infra", fonte="ficha:d2", declarada=a)
+    _ligar(sessao, q, a, tipo="dados", fonte="ficha:d1", declarada=a)
+    _ligar(sessao, a, tipo="infra", destino_externo="Nuvem X", fonte="ficha:d2")
+    mapa = cliente.get(f"/api/ativos/{a['id']}/dependencias").json()
+    s = _impacto(cliente, a["id"])
+
+    def chaves(itens):
+        return sorted(x["origem_id"] for x in itens)
+
+    assert sorted(x["id"] for x in s["depende_de"]) == chaves(mapa["depende_de"] + mapa["recebe"])
+    assert sorted(x["nome"] for x in s["externos"]) == sorted(
+        x["destino_externo"] for x in mapa["externos"]
+    )
+    assert {x["id"] for x in s["depende_de"]} == {p["id"], q["id"]}
+
+
+def test_ca373_os_numeros_do_impacto_nao_mudam_com_as_ligacoes_a_mais(
+    cliente, csrf, area, sessao
+):
+    a, jusante, p, q, r = (_ativo(cliente, csrf, area) for _ in range(5))
+    _ligar(sessao, a, jusante, tipo="infra", declarada=jusante)
+    antes = _impacto(cliente, a["id"])
+    assert antes["param"] and antes["depende_de"] == [] and antes["externos"] == []
+
+    _ligar(sessao, p, a, tipo="infra", fonte="ficha:d2", declarada=a)
+    _ligar(sessao, q, a, tipo="dados", fonte="ficha:d1", declarada=a)
+    _ligar(sessao, r, a, tipo="infra", a_confirmar=True, declarada=a)
+    _ligar(sessao, a, tipo="infra", destino_externo="Nuvem X", fonte="ficha:d2")
+    _ligar(
+        sessao, a, tipo="dados", destino_externo="Banco", sentido_externo="envia", fonte="ficha:d1"
+    )
+    depois = _impacto(cliente, a["id"])
+
+    assert len(depois["depende_de"]) == 3 and len(depois["externos"]) == 2
+    assert {k: depois[k] for k in _NUMEROS} == {k: antes[k] for k in _NUMEROS}
+
+
+def test_ca374_quem_le_o_inventario_ve_as_ligacoes_como_ve_o_mapa_da_ficha(
+    cliente, csrf, area, sessao
+):
+    a, p = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
+    _ligar(sessao, p, a, tipo="infra", declarada=a)
+    _ligar(sessao, a, tipo="infra", destino_externo="Nuvem X", fonte="ficha:d2")
+    apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
+    mapa = cliente.get(f"/api/ativos/{a['id']}/dependencias")
+    impacto = cliente.get(f"/api/impacto/{a['id']}")
+    assert mapa.status_code == impacto.status_code == 200
+    assert [x["id"] for x in impacto.json()["depende_de"]] == [p["id"]]
+    assert [x["nome"] for x in impacto.json()["externos"]] == ["Nuvem X"]
+    cliente.cookies.clear()
+    assert cliente.get(f"/api/impacto/{a['id']}").status_code == 401
