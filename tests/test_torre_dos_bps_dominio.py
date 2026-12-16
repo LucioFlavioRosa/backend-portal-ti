@@ -11,7 +11,7 @@ from app.dominio.completude import (
     nome_do_campo,
     situacao_dos_campos,
 )
-from app.dominio.dados_do_registro import FALTA_BP, FALTA_N2, faltas_do_registro
+from app.dominio.dados_do_registro import FALTA_N2, faltas_do_registro
 from app.dominio.torre_dos_bps import TorreDosBps
 from tests.test_nao_sei_nos_campos import RESPONDIDO
 
@@ -60,22 +60,24 @@ def test_ca351_na_torre_dos_bps_o_bp_pode_ser_nao_sei_como_o_n2():
     assert faltas_do_registro(registro) == []
 
 
-def test_ca362_na_torre_dos_bps_o_bp_de_negocio_e_pedido_como_nas_outras_torres():
-    """CA-362 (era CA-351: na torre dos BPs o BP de negócio não era pedido)."""
-    sem_bp = replace(RESPONDIDO, torre_dos_bps=True, bp_n2_id=None, bp_nao_se_aplica=False)
-    [falta] = faltas_do_registro(sem_bp)
-    assert (falta.campo, falta.detalhe) == ("bp", FALTA_BP)
-    assert faltas_do_registro(replace(sem_bp, bp_nao_se_aplica=True)) == []
-    assert faltas_do_registro(replace(sem_bp, bp_n2_id="bp-a")) == []
+def test_ca362_o_bp_de_negocio_vazio_nao_e_falta_que_barra_em_nenhuma_torre():
+    """CA-362 (era CA-351: na torre dos BPs não era pedido; nas outras, vazio barrava o registro).
+
+    O BP de negócio é opcional: vazio vira pendência na completude, nunca falta do registro.
+    """
+    for na_torre_dos_bps in (True, False):
+        sem_bp = replace(
+            RESPONDIDO, torre_dos_bps=na_torre_dos_bps, bp_n2_id=None, bp_nao_se_aplica=False
+        )
+        assert faltas_do_registro(sem_bp) == []
+        assert faltas_do_registro(replace(sem_bp, bp_nao_se_aplica=True)) == []
+        assert faltas_do_registro(replace(sem_bp, bp_n2_id="bp-a")) == []
 
 
 def test_ca351_em_outra_torre_continua_o_n2_e_o_bp_de_negocio():
     sem_n2 = replace(RESPONDIDO, n2_id=None)
     [falta] = faltas_do_registro(sem_n2)
     assert (falta.campo, falta.detalhe) == ("n2", FALTA_N2)
-    sem_bp = replace(RESPONDIDO, bp_n2_id=None, bp_nao_se_aplica=False)
-    [falta] = faltas_do_registro(sem_bp)
-    assert (falta.campo, falta.detalhe) == ("bp", FALTA_BP)
 
 
 # -- CA-352: a completude e a pendência ---------------------------------------------------

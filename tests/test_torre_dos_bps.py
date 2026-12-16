@@ -375,9 +375,9 @@ def test_ca362_a_ficha_do_ativo_da_torre_dos_bps_trata_o_bp_de_negocio_como_nas_
     """CA-362 (era CA-356: `camada_1.bp` era "na" e não gerava pendência na torre dos BPs)."""
     torre, lider, bp = _torre_com_lider_e_item(cliente, sessao, adm)
     _marcar(cliente, adm, torre["id"])
-    sem = _ativo_em(cliente, adm, torre["id"], bp["id"], lider)
-    sessao.get(Ativo, sem["id"]).bp_nao_se_aplica = False
-    sessao.flush()
+    sem = _ativo_em(
+        cliente, adm, torre["id"], bp["id"], lider, bp_n2_id=None, bp_nao_se_aplica=False
+    )
     com = _ativo_em(
         cliente, adm, torre["id"], bp["id"], lider, bp_n2_id=bp["id"], bp_nao_se_aplica=False
     )
@@ -402,6 +402,18 @@ def test_ca356_sem_o_bp_a_pendencia_da_ficha_diz_bp_e_o_campo_segue_n2(cliente, 
     pendencia = next(p for p in _ficha(cliente, ficha["id"])["pendencias"] if p["campo"] == "n2")
 
     assert "BP" in pendencia["texto"] and "N2" not in pendencia["texto"]
+
+
+def test_ca362_em_outra_torre_o_registro_sem_bp_de_negocio_salva_e_deixa_pendencia(
+    cliente, sessao, adm
+):
+    """CA-362: o BP de negócio vazio, sem "não se aplica", não dá 422 no registro novo."""
+    _marcar(cliente, adm, _torre(cliente, adm)["id"])
+
+    assert _faltas(cliente, adm, bp_n2_id=None, bp_nao_se_aplica=False) == []
+    ficha = apoio.registrar(cliente, adm, bp_n2_id=None, bp_nao_se_aplica=False)
+
+    assert "bp" in {p["campo"] for p in _ficha(cliente, ficha["id"])["pendencias"]}
 
 
 # -- CA-357: as outras torres seguem com N2 e o BP de negócio opcional ----------------------
@@ -518,7 +530,7 @@ def test_ca358_a_marca_de_volta_faz_o_bp_de_negocio_gravado_valer_de_novo(client
     assert "bp" not in {p["campo"] for p in lida["pendencias"]}
 
 
-def test_ca358_o_bp_de_negocio_sem_resposta_pede_a_escolha_no_registro_editado(
+def test_ca362_o_bp_de_negocio_sem_resposta_nao_barra_o_registro_editado(
     cliente, sessao, adm
 ):
     antiga = _torre(cliente, adm)
@@ -533,7 +545,12 @@ def test_ca358_o_bp_de_negocio_sem_resposta_pede_a_escolha_no_registro_editado(
         headers=adm,
     )
 
-    assert [f["campo"] for f in r.json()["faltas"]] == ["bp"]
+    assert r.json()["faltas"] == []
+    salvo = cliente.put(
+        f"/api/ativos/{ficha['id']}/registro", json={"versao": ficha["versao"]}, headers=adm
+    )
+    assert salvo.status_code == 200, salvo.text
+    assert "bp" in {p["campo"] for p in _ficha(cliente, ficha["id"])["pendencias"]}
 
 
 def _pendencias_na_base(sessao, ativo_id) -> int:

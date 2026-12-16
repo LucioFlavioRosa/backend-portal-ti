@@ -213,7 +213,8 @@ exigido como o N2 (com "Não sei"), e o `campo` da falta e do 422 segue `n2`, co
 torre, a dos BPs inclusive: o registro, `PUT /registro`, a pré-checagem e `PATCH /paisagem` o
 aceitam nela, o valor tem de ser item da torre marcada (senão 422 `campo: "bp"`), e a
 `camada_1.bp`, a completude e a pendência `bp` valem como nas outras torres (com "Não se aplica" e
-"Não sei"). Mudar o ativo para a torre dos BPs mantém o `bp_n2_id` gravado. Em outra torre o N2
+"Não sei"). Vazio ou sem resposta (torre que perdeu a marca) é só pendência: nunca barra o registro
+nem o `PUT /registro` (sem falta `bp` na pré-checagem). Mudar o ativo para a torre dos BPs mantém o `bp_n2_id` gravado. Em outra torre o N2
 segue como antes. Valor gravado de `bp_n2_id` que aponta para torre
 que deixou de ser a dos BPs não se apaga: a ficha e as faltas o leem como sem resposta
 (`bp_n2_id` e `bp_nome` nulos, pendência `bp`), e volta a valer se a torre for marcada de novo. A `camada_1` ganha `familia`, `fornecedor`, `torre`, `lider_da_torre`, `owner`,

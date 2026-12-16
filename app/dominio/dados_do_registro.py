@@ -31,7 +31,6 @@ FALTA_BP_DA_TORRE = "Escolha o BP da torre" + OU_NAO_SEI
 #: D6: o Owner não aceita "Não sei".
 FALTA_OWNER = "Escolha o Owner do ativo."
 FALTA_TECNICO = "Escolha o responsável técnico" + OU_NAO_SEI
-FALTA_BP = "Escolha o BP de negócio, marque que não se aplica" + OU_NAO_SEI
 FALTA_NEGOCIO = "Escolha o responsável de negócio, marque que não se aplica" + OU_NAO_SEI
 FALTA_CRITICIDADE = "Escolha a criticidade" + OU_NAO_SEI
 FALTA_TOLERANCIA = "Escolha a tolerância à parada" + OU_NAO_SEI
@@ -232,7 +231,6 @@ def faltas_do_registro(r: RegistroParaConferir) -> list[Falta]:
         ),
         ("owner", r.owner, FALTA_OWNER),
         ("responsavel_tecnico", r.tecnico, FALTA_TECNICO),
-        ("bp", bool(r.bp_n2_id) or r.bp_nao_se_aplica, FALTA_BP),
         ("responsavel_negocio", r.negocio or r.negocio_nao_se_aplica, FALTA_NEGOCIO),
         ("criticidade", bool(r.criticidade), FALTA_CRITICIDADE),
         ("tolerancia", bool(r.tolerancia), FALTA_TOLERANCIA),
