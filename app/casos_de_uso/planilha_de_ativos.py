@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoHospedagem, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
-    CamadaArquitetura,
     Criticidade,
     Funcao,
     Hospedagem,
@@ -31,6 +30,7 @@ from app.dominio.planilha_de_ativos import (
     Opcoes,
     PessoaDaPlanilha,
     celula_das_escolhas,
+    chave_da_pergunta,
     colunas_das_perguntas,
     colunas_que_o_papel_le,
     fora_da_natureza,
@@ -55,7 +55,6 @@ class Rotulos:
     n2: dict[str, str]
     lideres: dict[UUID, str]
     situacoes: dict[str, str]
-    camadas: dict[str, str]
     pessoas: dict[UUID, PessoaDaPlanilha]
     #: Função de negócio → nome, na ordem do Mapa de Capabilities.
     funcoes: dict[str, str] = field(default_factory=dict)
@@ -99,16 +98,25 @@ def carregar_escolhas(sessao: Session, ids: Iterable[UUID] | None = None) -> Esc
 def _celulas_das_respostas(
     gravadas: dict[str, Resposta], perguntas: Sequence[Coluna]
 ) -> dict[str, str]:
-    """O texto de cada coluna de pergunta: a resposta ("Não sei" se for) ou o complemento."""
+    """O texto de cada coluna de pergunta: a resposta ("Não sei" se for) ou o complemento.
+
+    O complemento gravado da pergunta que o catálogo diz ter complemento, mas sem coluna na
+    planilha, vem na chave dele, fora das colunas: a ficha grava resposta e complemento juntos,
+    e assim mudar a resposta não o apaga.
+    """
     celulas = {}
+    chaves = {c.chave for c in perguntas}
     for c in perguntas:
         r = gravadas.get(c.pergunta.id) if c.pergunta else None
         if r is None:
             continue
         if c.complemento:
             celulas[c.chave] = r.complemento or ""
-        else:
-            celulas[c.chave] = NAO_SEI if r.nao_sei else str(r.valor or "")
+            continue
+        celulas[c.chave] = NAO_SEI if r.nao_sei else str(r.valor or "")
+        do_complemento = chave_da_pergunta(c.pergunta.id, complemento=True)
+        if c.pergunta.rotulo_do_complemento and do_complemento not in chaves and r.complemento:
+            celulas[do_complemento] = r.complemento
     return celulas
 
 
@@ -145,9 +153,6 @@ def carregar_rotulos(sessao: Session) -> Rotulos:
         n2=dict(sessao.execute(select(N2.id, N2.nome)).all()),
         lideres=dict(sessao.execute(select(LiderDaTorre.id, LiderDaTorre.nome_atual)).all()),
         situacoes=dict(sessao.execute(select(SituacaoAtivo.codigo, SituacaoAtivo.rotulo)).all()),
-        camadas=dict(
-            sessao.execute(select(CamadaArquitetura.codigo, CamadaArquitetura.rotulo)).all()
-        ),
         pessoas={
             i: PessoaDaPlanilha(nome, email)
             for i, nome, email in sessao.execute(select(Pessoa.id, Pessoa.nome, Pessoa.email))
@@ -180,7 +185,6 @@ def ativo_na_planilha(
         situacao=r.situacoes.get(a.situacao, a.situacao),
         criticidade=a.criticidade or "",
         tolerancia=a.tolerancia or "",
-        camada=r.camadas.get(a.camada_arquitetura or "", ""),
         cmdb_codigo=a.cmdb_codigo or "",
         acesso=_rotulo_do_canal(a.acesso_canal),
         torre=r.torres.get(a.torre_id or "", ""),
@@ -245,11 +249,13 @@ def colunas_das_perguntas_do_papel(
 ) -> tuple[tuple[Coluna, ...], tuple[Coluna, ...]]:
     """Lê as colunas de pergunta que o papel lê e as restritas (perfil, permissão, visibilidade).
 
+    São só as perguntas do modal de registro (`colunas_das_perguntas`), seja qual for o resto
+    do catálogo.
+
     Returns:
         As colunas que o papel lê e grava, e as das perguntas restritas que ele não lê.
     """
     return colunas_que_o_papel_le(colunas_das_perguntas(catalogo_de_perguntas(sessao)), papel)
-
 
 def carregar_listas(sessao: Session) -> ListasDaPlanilha:
     """Lê os valores válidos de cada coluna (aba Listas, situação, torre, N2, BP, pessoas)."""
@@ -269,16 +275,12 @@ def carregar_listas(sessao: Session) -> ListasDaPlanilha:
         .order_by(LiderDaTorre.ordem)
     )
     n2 = sessao.execute(select(N2.torre_id, N2.nome, N2.id).order_by(N2.ordem, N2.nome)).all()
-    camadas = select(CamadaArquitetura.rotulo, CamadaArquitetura.codigo).order_by(
-        CamadaArquitetura.rotulo
-    )
     itens_dos_bps = ler_torre_dos_bps(sessao).itens
     return ListasDaPlanilha(
         situacoes=Opcoes.de("Situação", sessao.execute(situacoes).tuples()),
         criticidades=Opcoes.de("Criticidade", sessao.execute(criticidades).tuples()),
         tolerancias=Opcoes.de("Tempo limite de parada", sessao.execute(tolerancias).tuples()),
         torres=Opcoes.de("Torre", sessao.execute(torres).tuples()),
-        camadas=Opcoes.de("Camada", sessao.execute(camadas).tuples()),
         n2_por_torre=_opcoes_por_torre("N2 ou BP", n2),
         lideres_por_torre=_opcoes_por_torre(
             "Líder da torre", ((t, n, str(i)) for t, n, i in sessao.execute(lideres))

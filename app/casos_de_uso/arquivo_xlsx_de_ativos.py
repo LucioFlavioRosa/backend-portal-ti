@@ -35,7 +35,7 @@ TETO_DESCOMPACTADO = 100 * 1024 * 1024
 #: O que se lê da aba, contando as linhas e colunas vazias: o resto é ignorado ou recusado, e uma
 #: dimensão declarada enorme não faz o arquivo gastar memória nem tempo.
 LINHAS_FISICAS = 10 * LIMITE_DE_LINHAS
-#: As colunas fixas e folga para as perguntas da ficha, que vêm do catálogo.
+#: As colunas fixas e folga para as perguntas do registro e para colunas antigas ou a mais.
 COLUNAS_FISICAS = 8 * len(COLUNAS)
 NAO_E_XLSX = (
     "O arquivo não é uma planilha do Excel (.xlsx). Baixe a planilha do portal, edite no Excel "
@@ -64,11 +64,11 @@ INSTRUCOES = (
     "ninguém sabe. O campo fica marcado como “Não sei”.",
     f"4. Escreva “{NAO_SE_APLICA}” no BP de negócio ou no Responsável de negócio quando o "
     "campo não se aplica ao ativo.",
-    "5. Não mude as colunas Código, Versão, Nome e Camada de um ativo que já existe. A "
-    "Versão diz qual era a ficha quando você baixou: se alguém a alterou no portal depois, a "
-    "linha é recusada e as outras seguem.",
-    "6. Para criar um ativo, deixe o Código e a Versão vazios e preencha Nome, Camada e O "
-    "que faz. Torre, Owner e o que faltar viram pendência na ficha, e a classificação fica a "
+    "5. Não mude as colunas Código, Versão e Nome de um ativo que já existe. A Versão diz "
+    "qual era a ficha quando você baixou: se alguém a alterou no portal depois, a linha é "
+    "recusada e as outras seguem.",
+    "6. Para criar um ativo, deixe o Código e a Versão vazios e preencha Nome e O que faz. "
+    "Torre, Owner e o que faltar viram pendência na ficha, e a classificação fica a "
     "confirmar.",
     "7. Owner, Responsável técnico e Responsável de negócio: escreva o e-mail da pessoa, ou o "
     "nome. Quem já tem e-mail no cadastro deve ser citada pelo e-mail. Para cadastrar uma "
@@ -82,8 +82,9 @@ INSTRUCOES = (
     f"11. Funções de negócio e Onde roda aceitam várias escolhas da aba Listas na mesma "
     f"célula, separadas por “{SEPARADOR}”. A célula escrita troca todas as escolhas do "
     f"ativo. “{NAO_SEI}” vale sozinho.",
-    "12. As colunas depois de Onde roda são as perguntas da ficha, na ordem da ficha, com o "
-    "código da pergunta entre parênteses. As opções estão na aba Listas, e todas aceitam "
+    "12. As colunas depois de Onde roda são as perguntas do registro do ativo, com o código "
+    "da pergunta entre parênteses. A coluna que a planilha não tem (de uma planilha antiga, "
+    "por exemplo) é ignorada, e a simulação avisa. As opções estão na aba Listas, e todas aceitam "
     f"“{NAO_SEI}”. Mês vai como aaaa-mm; número, só os algarismos.",
     "13. A célula cinza é de pergunta que não vale para o tipo do ativo: o que se escrever "
     "nela é ignorado.",
@@ -111,7 +112,6 @@ def _colunas_da_aba_das_listas(
         "criticidade": _lista(listas.criticidades.rotulos, com=[NAO_SEI]),
         "tolerancia": _lista(listas.tolerancias.rotulos, com=[NAO_SEI]),
         "acesso": _lista(list(CANAIS_DE_ACESSO), com=[NAO_SEI]),
-        "camada": _lista(listas.camadas.rotulos),
         "torre": _lista(listas.torres.rotulos, com=[NAO_SEI]),
         "n2": _lista(todos_n2, com=[NAO_SEI]),
         "lider": _lista(todos_lideres, com=[NAO_SEI]),

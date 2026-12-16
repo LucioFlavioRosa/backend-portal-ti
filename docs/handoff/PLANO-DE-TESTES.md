@@ -402,9 +402,12 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-347 | A pré-checagem em edição (`POST /api/ativos/{id}/registro/faltas`) não grava e usa a mesma conferência de marcas | `test_editar_registro.py` |
 | CA-380 | A planilha baixada e subida sem mudança não altera nenhum ativo: tudo `sem_mudanca`, sem nova versão nem histórico | `test_planilha_de_ativos.py` |
 | CA-381 | Editar uma célula muda só aquele campo; o histórico diz quem mudou; célula vazia mantém o valor e "Não sei" marca o campo | `test_planilha_de_ativos.py` |
-| CA-382 | Linha nova cria o ativo com pendências e classificação "a confirmar"; sem Nome, Camada e O que faz é recusada com o que falta; torre e Owner ficam pendentes; a camada escolhida é a gravada | `test_planilha_de_ativos.py` |
+| CA-382 | Linha nova cria o ativo com pendências e classificação "a confirmar"; sem Nome e O que faz é recusada com o que falta; torre e Owner ficam pendentes | `test_planilha_de_ativos.py` |
 | CA-383 | Linha de versão antiga ou com valor inválido é recusada sozinha, as outras seguem, e o relatório diz o motivo; a aplicação só roda o que a simulação aprovou (ativo que mudou depois é recusado) | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 | CA-384 | Só o superusuário sobe a planilha; os outros levam 403; baixar é de quem lê o inventário | `test_planilha_de_ativos.py`, `test_permissoes_por_rota.py` |
+| CA-404 | A planilha baixada só tem colunas de campos do modal de registro (perguntas o2 com a empresa terceira, s4, o3, i8 e i10), mesmo com pergunta ativa fora do modal no catálogo; i10 "Sim" sem link grava | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
+| CA-405 | Sem a coluna Camada, a linha nova exige só Nome e O que faz e cria o ativo na fila de classificação | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
+| CA-406 | Planilha antiga com colunas que saíram (Camada, pergunta fora do modal) é aceita; as colunas são ignoradas e o `aviso` da linha as cita | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 
 ## 4. Critério de pronto
 
