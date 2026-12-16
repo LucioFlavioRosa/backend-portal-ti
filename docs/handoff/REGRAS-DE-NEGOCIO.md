@@ -1353,11 +1353,13 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
 - **Várias escolhas:** Funções de negócio (pelo nome) e Onde roda (sem "Sem resposta") vão numa
   célula, separadas por `;`; a ordem, a caixa e o acento não contam. A célula escrita troca todas
   as escolhas, que ficam confirmadas, como na ficha. "Não sei" vale sozinho e marca `funcoes` ou
-  `onde_roda`. O download só mostra as escolhas confirmadas.
+  `onde_roda`. A célula sem nenhuma escolha (só `;`) recusa a linha. O download só mostra as
+  escolhas confirmadas, e a sugestão da varredura não aparece como resposta, como na ficha.
 - **Perguntas da ficha:** as opções ficam na aba Listas (a o2 com as opções do modal de
   registro), e toda pergunta aceita "Não sei". Mês vai como aaaa-mm. A pergunta que não vale para
   a natureza do ativo (`so_para_naturezas`) fica cinza no download e é ignorada na subida; na
-  linha nova, sem natureza, só valem as perguntas sem `so_para_naturezas`. O resto (dispensa,
+  linha nova, sem natureza, só valem as perguntas sem `so_para_naturezas`; as outras preenchidas
+  saem no `aviso` do item (ignoradas porque o tipo ainda não está classificado). O resto (dispensa,
   herança, opção do SaaS) é conferido pela gravação da ficha e recusa a linha com a frase dela.
 - **Complemento:** a pergunta com complemento ganha uma coluna logo depois dela. A ficha grava
   resposta e complemento juntos: a parte que a linha não muda vai como está gravada, e o
@@ -1365,7 +1367,8 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   marca `empresa_terceira`.
 - **Perguntas restritas:** a coluna só vem no download para os papéis que leem a pergunta na
   ficha (`pode_ver`, `restrita_a`). Na subida, a linha que preenche uma pergunta restrita que o
-  papel de quem sobe não lê é recusada, com o cabeçalho no motivo; a célula vazia não recusa.
+  papel de quem sobe não lê é recusada com frase genérica, sem o texto nem o id da pergunta; a
+  célula vazia não recusa.
 - **Linha com Código:** atualiza o ativo por `editar_registro`, com versão, histórico e autor; só
   as colunas que a linha muda vão no pedido. Célula vazia mantém o valor. "Não sei" marca o
   campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico,
@@ -1380,7 +1383,9 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   o motivo. Valor fora das listas, torre ou N2 desconhecidos, nome repetido, código que não existe
   ou repetido, e e-mail fora do cadastro de pessoas também recusam só a linha. A aplicação só roda o que a simulação
   aprovou: a linha recusada na simulação continua recusada, e o ativo que mudou de versão depois
-  dela é recusado ("simule de novo"), sem gravar.
+  dela é recusado ("simule de novo"), sem gravar. A simulação guarda a mudança resolvida de cada
+  linha; se o catálogo, as listas ou as pessoas mudarem e a linha se resolver diferente, ela é
+  recusada na aplicação.
 - **Pessoas:** por e-mail ou por nome, com a regra do responsável técnico (o e-mail acha a
   pessoa; só o nome acha entre as pessoas sem e-mail ou cadastra; "Nome <e-mail>" cadastra com
   e-mail). O Owner segue a mesma regra (CA-403): qualquer pessoa do cadastro, ou nome com e-mail
@@ -1390,7 +1395,8 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   nem histórico.
 - **Proteção:** texto que parece fórmula sai com apóstrofo no download e no relatório
   (`celula_de_planilha`), e a leitura tira o apóstrofo. Fórmula da planilha vale pelo último valor
-  calculado. Limites: 10 MB e 2000 linhas de dados.
+  calculado. Os cabeçalhos das abas Ativos e Listas vão sempre como texto. O valor exportado que
+  volta igual não muda nada. Limites: 10 MB e 2000 linhas de dados.
 
 ## 16. Inventário de Agentes de IA
 
