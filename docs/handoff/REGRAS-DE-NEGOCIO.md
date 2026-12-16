@@ -695,6 +695,12 @@ ficam no banco e fora do Impacto, e a cobertura deixa de contar as respostas d2 
 Confirmar uma sugestão de infraestrutura da varredura **mantém** a fonte `varredura:<origem>`
 (a de dados vira `ficha:d1`). O que fica de fora e o caso das já confirmadas estão na P90.
 
+**Só para leitura** (decisão do dono do produto, P136): a Propagação mostra também de quem o
+ativo depende (`depende_de`) e as ligações fora do inventário (`externos`), as mesmas do mapa de
+dependências da ficha, com as de fonte `ficha:d2` e `ficha:d3` e as "a confirmar". Os números não
+mudam: sistemas que param, degradam, recebem dados, funções de negócio, críticos, menor tempo e a
+cobertura saem só das ligações do Impacto, como acima.
+
 **Quem roda dentro** (ajustes pós-teste, A1): todo ativo com `pai_id` igual ao
 ativo simulado (módulo, extensão) **para junto**, nível 1, com o caminho "roda
 dentro de <pai>". Vale em cadeia: o neto para quando o avô para. A ligação

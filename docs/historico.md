@@ -3,6 +3,8 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-15 | Interdependências | a Propagação (GET /api/impacto/{id}) devolve também depende_de e externos, só leitura, montados com o mapa de dependências da ficha (inclui ficha:d2/d3, externas e a confirmar); os números do Impacto não mudam | o dono do produto quer ver todas as ligações do ativo na tela, não só o que para junto (P136) | feat/propagacao-mostra-todas-as-ligacoes
+
 2026-12-15 | edição do registro e dependências | a ligação de dados mantém grau, fluxo, meio, frequência e quem mantém quando o pedido omite o campo (model_fields_set), e nulo explícito esvazia (grau e fluxo voltam ao padrão); vale no PUT /registro e no PUT /dependencias; `LigacaoDoRegistro` aceita `fluxo` | a edição pelo registro zerava o que a pessoa não mexeu; o front manda `mantido_por` só quando preenchido | PR #89
 
 2026-12-15 | torre dos BPs | qualquer torre cadastrada pode ser marcada como torre dos BPs (uma só, a marca sai de quem a tinha, sem migrar dado): os itens dela são lidos como BPs, ela recebe ativos (o BP em ativo.n2_id, no lugar do N2) e líder; o BP de negócio (bp_n2_id) segue opcional nas outras torres e, se a torre perde a marca, fica gravado e é lido como sem resposta; PUT da torre ganha business_partners, GET troca-da-torre-dos-bps traz a prévia, cadastrar BP vai à torre marcada (409 sem ela); a 0056 só ajusta comentários, pois nenhuma regra do banco barrava ativo ou líder na torre | decisão do usuário em 15/12/2026 (pedido-BP); o dado fica onde está e só a leitura muda, então trocar a marca nunca perde nada | feat/torre-dos-bps
