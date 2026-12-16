@@ -10,16 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select, text
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.banco.tabelas_acesso import Usuario
 from app.banco.tabelas_ativos import Ativo, ImportacaoDaVarredura
 from app.casos_de_uso import arquivo_xlsx_de_ativos
+from app.casos_de_uso import importar_pela_tela as tela
 from app.casos_de_uso.editar_registro import editar_registro
 from app.casos_de_uso.planilha_de_ativos import (
     ativo_na_planilha,
@@ -41,9 +40,6 @@ from app.esquemas.planilha_de_ativos import (
 )
 
 TIPO = "planilha"
-#: Uma planilha aplicada por vez: duas ao mesmo tempo disputariam as mesmas fichas.
-_TRAVA = "select pg_advisory_xact_lock(hashtext('importacao_da_planilha_de_ativos'))"
-NOME_PADRAO = "planilha.xlsx"
 ERRO_NA_LINHA = "Erro ao gravar esta linha; o detalhe está no log. Avise o suporte."
 VALOR_INVALIDO = (
     "Valor inválido na linha: confira o nome das pessoas (ao menos 2 caracteres) e o "
@@ -193,20 +189,9 @@ def simular(
     """
     regra.conferir_tamanho(len(conteudo))
     linhas, itens = _rodar(sessao, conteudo, usuario, aplicar=False)
-    registro = ImportacaoDaVarredura(
-        tipo=TIPO,
-        nome_do_arquivo=regra.nome_limpo(nome) if nome else NOME_PADRAO,
-        sha256=hashlib.sha256(conteudo).hexdigest(),
-        tamanho=len(conteudo),
-        linhas=linhas,
-        situacao="simulada",
-        resumo_da_simulacao=_resultado(itens),
-        relatorio_da_simulacao=p.relatorio_em_csv(itens),
-        simulada_por=usuario.id,
-        simulada_em=datetime.now(UTC),
+    registro = tela.guardar_simulacao(
+        sessao, TIPO, nome, conteudo, linhas, _resultado(itens), p.relatorio_em_csv(itens), usuario
     )
-    sessao.add(registro)
-    sessao.flush()
     return ler(sessao, registro.id)
 
 
@@ -224,36 +209,14 @@ def aplicar(
         RegraViolada: arquivo diferente do simulado, simulação com mais de 24 horas ou
             arquivo inválido.
     """
-    sessao.execute(text(_TRAVA))
-    registro = sessao.get(ImportacaoDaVarredura, id, with_for_update=True)
-    if registro is None or registro.tipo != TIPO:
-        raise NaoEncontrado("Importação não encontrada.")
     regra.conferir_tamanho(len(conteudo))
-    regra.conferir_aplicacao(
-        situacao=registro.situacao,
-        sha256_simulado=registro.sha256,
-        sha256_enviado=hashlib.sha256(conteudo).hexdigest(),
-        simulada_em=registro.simulada_em,
-        agora=datetime.now(UTC),
+    registro = tela.abrir_para_aplicar(
+        sessao, id, hashlib.sha256(conteudo).hexdigest(), planilha=True
     )
     _, itens = _rodar(sessao, conteudo, usuario, aplicar=True)
-    registro.situacao = "aplicada"
-    registro.resumo_da_aplicacao = _resultado(itens)
-    registro.relatorio_da_aplicacao = p.relatorio_em_csv(itens)
-    registro.aplicada_por = usuario.id
-    registro.aplicada_em = datetime.now(UTC)
+    tela.guardar_aplicacao(registro, _resultado(itens), p.relatorio_em_csv(itens), usuario)
     sessao.flush()
     return ler(sessao, registro.id)
-
-
-def _com_nomes():  # noqa: ANN202 - consulta montada
-    quem_simulou, quem_aplicou = aliased(Usuario), aliased(Usuario)
-    return (
-        select(ImportacaoDaVarredura, quem_simulou.nome, quem_aplicou.nome)
-        .join(quem_simulou, quem_simulou.id == ImportacaoDaVarredura.simulada_por)
-        .outerjoin(quem_aplicou, quem_aplicou.id == ImportacaoDaVarredura.aplicada_por)
-        .where(ImportacaoDaVarredura.tipo == TIPO)
-    )
 
 
 def _vigente(registro: ImportacaoDaVarredura) -> dict:
@@ -267,7 +230,8 @@ def ler(sessao: Session, id: UUID) -> ImportacaoDaPlanilhaSaida:
     Raises:
         NaoEncontrado: a importação não existe ou não é de planilha.
     """
-    linha = sessao.execute(_com_nomes().where(ImportacaoDaVarredura.id == id)).first()
+    consulta = tela.com_nomes(planilha=True).where(ImportacaoDaVarredura.id == id)
+    linha = sessao.execute(consulta).first()
     if linha is None:
         raise NaoEncontrado("Importação não encontrada.")
     registro = linha[0]
@@ -288,7 +252,9 @@ def ler(sessao: Session, id: UUID) -> ImportacaoDaPlanilhaSaida:
 
 def listar(sessao: Session, limite: int = 50) -> list[ImportacaoDaPlanilhaResumo]:
     """Lista o histórico das planilhas importadas, da mais nova à mais velha (histórico)."""
-    consulta = _com_nomes().order_by(ImportacaoDaVarredura.simulada_em.desc()).limit(limite)
+    consulta = (
+        tela.com_nomes(planilha=True).order_by(ImportacaoDaVarredura.simulada_em.desc()).limit(limite)
+    )
     return [
         ImportacaoDaPlanilhaResumo(
             id=r.id,
@@ -307,18 +273,9 @@ def listar(sessao: Session, limite: int = 50) -> list[ImportacaoDaPlanilhaResumo
 
 
 def relatorio(sessao: Session, id: UUID, de: str) -> tuple[str, bytes]:
-    """Dá o CSV da simulação ou da aplicação, para baixar (relatório, motivos por linha).
+    """Dá o CSV da simulação ou da aplicação da planilha, para baixar (relatório, motivos).
 
     Raises:
         NaoEncontrado: a importação não existe, ou ainda não foi aplicada (`de=aplicacao`).
     """
-    registro = sessao.get(ImportacaoDaVarredura, id)
-    if registro is None or registro.tipo != TIPO:
-        raise NaoEncontrado("Importação não encontrada.")
-    conteudo = (
-        registro.relatorio_da_aplicacao if de == "aplicacao" else registro.relatorio_da_simulacao
-    )
-    if conteudo is None:
-        raise NaoEncontrado("Este arquivo ainda não foi aplicado.")
-    base = registro.nome_do_arquivo.rsplit(".", 1)[0]
-    return f"relatorio_{de}_{base}.csv", conteudo
+    return tela.relatorio(sessao, id, de, planilha=True)

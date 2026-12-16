@@ -20,17 +20,29 @@ rotas = APIRouter(prefix="/api/importacoes-da-varredura", tags=["importação da
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_varredura"))]
 
 
-def _conteudo(arquivo: UploadFile) -> bytes:
-    # Lê um byte além do teto: basta para a regra recusar sem carregar um arquivo gigante.
+def conteudo_enviado(arquivo: UploadFile) -> bytes:
+    """Lê o arquivo enviado até um byte além do teto (basta para a regra recusar o excesso)."""
     return arquivo.file.read(TAMANHO_MAXIMO + 1)
 
 
-@rotas.post("", status_code=status.HTTP_201_CREATED)
+def csv_para_baixar(nome: str, conteudo: bytes) -> Response:
+    """Entrega o relatório em CSV como anexo (baixar, download), sem o navegador adivinhar."""
+    return Response(
+        content=conteudo,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@rotas.post("",status_code=status.HTTP_201_CREATED)
 def simular(
     sessao: SessaoDoPedido, usuario: QuemImporta, arquivo: Annotated[UploadFile, File()]
 ) -> ImportacaoSaida:
     """Sobe o CSV e simula: nada muda nas fichas. O tipo sai do cabeçalho."""
-    return importar_pela_tela.simular(sessao, arquivo.filename, _conteudo(arquivo), usuario)
+    return importar_pela_tela.simular(sessao, arquivo.filename, conteudo_enviado(arquivo), usuario)
 
 
 @rotas.post("/{iid}/aplicacao")
@@ -41,7 +53,7 @@ def aplicar(
     arquivo: Annotated[UploadFile, File()],
 ) -> ImportacaoSaida:
     """Aplica. O arquivo volta da tela e precisa ser o mesmo que foi simulado."""
-    return importar_pela_tela.aplicar(sessao, iid, _conteudo(arquivo), usuario)
+    return importar_pela_tela.aplicar(sessao, iid, conteudo_enviado(arquivo), usuario)
 
 
 @rotas.get("")
@@ -61,12 +73,4 @@ def relatorio(
     iid: UUID,
     de: Literal["simulacao", "aplicacao"] = "simulacao",
 ) -> Response:
-    nome, conteudo = importar_pela_tela.relatorio(sessao, iid, de)
-    return Response(
-        content=conteudo,
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return csv_para_baixar(*importar_pela_tela.relatorio(sessao, iid, de))

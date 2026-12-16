@@ -150,31 +150,79 @@ def simular(
     """Roda o importador sem gravar nada nas fichas e guarda o relatório no histórico."""
     texto, tipo, sha256 = _ler(conteudo)
     linhas, resumo, csv_do_relatorio = _rodar(sessao, tipo, texto, aplicar=False)
-    registro = ImportacaoDaVarredura(
-        tipo=tipo,
-        nome_do_arquivo=regra.nome_limpo(nome),
-        sha256=sha256,
-        tamanho=len(conteudo),
-        linhas=linhas,
-        situacao="simulada",
-        resumo_da_simulacao=resumo.model_dump(mode="json"),
-        relatorio_da_simulacao=csv_do_relatorio,
-        simulada_por=usuario.id,
-        simulada_em=datetime.now(UTC),
+    resumo_em_json = resumo.model_dump(mode="json")
+    registro = guardar_simulacao(
+        sessao, tipo, nome, conteudo, linhas, resumo_em_json, csv_do_relatorio, usuario
     )
-    sessao.add(registro)
-    sessao.flush()
     return ler(sessao, registro.id)
 
 
 def aplicar(sessao: Session, id: UUID, conteudo: bytes, usuario: UsuarioAtual) -> ImportacaoSaida:
     """Aplica o mesmo arquivo que foi simulado. O resultado pode diferir da simulação se o
     portal mudou entre uma e outra: vale o da aplicação, que fica guardado ao lado."""
+    texto, tipo, sha256 = _ler(conteudo)
+    registro = abrir_para_aplicar(sessao, id, sha256)
+    _, resumo, csv_do_relatorio = _rodar(sessao, tipo, texto, aplicar=True)
+    guardar_aplicacao(registro, resumo.model_dump(mode="json"), csv_do_relatorio, usuario)
+    sessao.flush()
+    return ler(sessao, registro.id)
+
+
+def guardar_simulacao(
+    sessao: Session,
+    tipo: str,
+    nome: str | None,
+    conteudo: bytes,
+    linhas: int,
+    resumo: dict,
+    relatorio_csv: bytes,
+    usuario: UsuarioAtual,
+) -> ImportacaoDaVarredura:
+    """Grava a simulação no histórico das importações (guardar arquivo, relatório, resumo).
+
+    Args:
+        tipo: `sugestoes`, `detalhes` ou `planilha`.
+        nome: nome enviado pelo navegador (só para mostrar no histórico).
+        resumo: o resultado da simulação, em JSON.
+        relatorio_csv: o CSV da simulação, para baixar depois.
+    Returns:
+        O registro do histórico, já com id.
+    """
+    registro = ImportacaoDaVarredura(
+        tipo=tipo,
+        nome_do_arquivo=regra.nome_limpo(nome),
+        sha256=hashlib.sha256(conteudo).hexdigest(),
+        tamanho=len(conteudo),
+        linhas=linhas,
+        situacao="simulada",
+        resumo_da_simulacao=resumo,
+        relatorio_da_simulacao=relatorio_csv,
+        simulada_por=usuario.id,
+        simulada_em=datetime.now(UTC),
+    )
+    sessao.add(registro)
+    sessao.flush()
+    return registro
+
+
+def abrir_para_aplicar(
+    sessao: Session, id: UUID, sha256: str, *, planilha: bool = False
+) -> ImportacaoDaVarredura:
+    """Trava e confere uma importação simulada antes de aplicar (aplicar, confirmar, gravar).
+
+    Uma importação por vez, o mesmo arquivo da simulação, em até 24 horas e uma só vez.
+
+    Args:
+        sha256: do arquivo que voltou da tela.
+        planilha: a importação é da planilha de ativos (e não da varredura).
+    Raises:
+        NaoEncontrado: não existe, ou é de outro tipo.
+        RegraViolada, Conflito: arquivo diferente, simulação vencida ou já aplicada.
+    """
     sessao.execute(text(_TRAVA))
     registro = sessao.get(ImportacaoDaVarredura, id, with_for_update=True)
-    if registro is None or registro.tipo == "planilha":
+    if registro is None or (registro.tipo == "planilha") != planilha:
         raise NaoEncontrado("Importação não encontrada.")
-    texto, tipo, sha256 = _ler(conteudo)
     regra.conferir_aplicacao(
         situacao=registro.situacao,
         sha256_simulado=registro.sha256,
@@ -182,24 +230,33 @@ def aplicar(sessao: Session, id: UUID, conteudo: bytes, usuario: UsuarioAtual) -
         simulada_em=registro.simulada_em,
         agora=datetime.now(UTC),
     )
-    _, resumo, csv_do_relatorio = _rodar(sessao, tipo, texto, aplicar=True)
+    return registro
+
+
+def guardar_aplicacao(
+    registro: ImportacaoDaVarredura, resumo: dict, relatorio_csv: bytes, usuario: UsuarioAtual
+) -> None:
+    """Marca a importação como aplicada, com o resultado e o relatório (quem, quando)."""
     registro.situacao = "aplicada"
-    registro.resumo_da_aplicacao = resumo.model_dump(mode="json")
-    registro.relatorio_da_aplicacao = csv_do_relatorio
+    registro.resumo_da_aplicacao = resumo
+    registro.relatorio_da_aplicacao = relatorio_csv
     registro.aplicada_por = usuario.id
     registro.aplicada_em = datetime.now(UTC)
-    sessao.flush()
-    return ler(sessao, registro.id)
 
 
-def _com_nomes(sessao: Session):  # noqa: ANN202 - consulta montada
+def com_nomes(*, planilha: bool = False):  # noqa: ANN202 - consulta montada
+    """Consulta o histórico das importações com o nome de quem simulou e de quem aplicou.
+
+    Args:
+        planilha: só as da planilha de ativos; sem isso, só as da varredura.
+    """
     quem_simulou, quem_aplicou = aliased(Usuario), aliased(Usuario)
+    de_planilha = ImportacaoDaVarredura.tipo == "planilha"
     return (
         select(ImportacaoDaVarredura, quem_simulou.nome, quem_aplicou.nome)
         .join(quem_simulou, quem_simulou.id == ImportacaoDaVarredura.simulada_por)
         .outerjoin(quem_aplicou, quem_aplicou.id == ImportacaoDaVarredura.aplicada_por)
-        # A planilha de ativos tem o histórico dela, na mesma tabela.
-        .where(ImportacaoDaVarredura.tipo != "planilha")
+        .where(de_planilha if planilha else ~de_planilha)
     )
 
 
@@ -221,7 +278,7 @@ def _resumo(registro: ImportacaoDaVarredura, simulou: str, aplicou: str | None) 
 
 
 def ler(sessao: Session, id: UUID) -> ImportacaoSaida:
-    linha = sessao.execute(_com_nomes(sessao).where(ImportacaoDaVarredura.id == id)).first()
+    linha = sessao.execute(com_nomes().where(ImportacaoDaVarredura.id == id)).first()
     if linha is None:
         raise NaoEncontrado("Importação não encontrada.")
     registro, simulou, aplicou = linha
@@ -242,14 +299,23 @@ def ler(sessao: Session, id: UUID) -> ImportacaoSaida:
 
 
 def listar(sessao: Session, limite: int = 50) -> list[ImportacaoResumo]:
-    consulta = _com_nomes(sessao).order_by(ImportacaoDaVarredura.simulada_em.desc()).limit(limite)
+    consulta = com_nomes().order_by(ImportacaoDaVarredura.simulada_em.desc()).limit(limite)
     return [ImportacaoResumo(**_resumo(r, s, a)) for r, s, a in sessao.execute(consulta)]
 
 
-def relatorio(sessao: Session, id: UUID, de: str) -> tuple[str, bytes]:
-    """O CSV da simulação ou da aplicação, para baixar."""
+def relatorio(
+    sessao: Session, id: UUID, de: str, *, planilha: bool = False
+) -> tuple[str, bytes]:
+    """O CSV da simulação ou da aplicação, para baixar (relatório, motivos).
+
+    Args:
+        de: `simulacao` ou `aplicacao`.
+        planilha: a importação é da planilha de ativos (e não da varredura).
+    Raises:
+        NaoEncontrado: não existe, é de outro tipo, ou ainda não foi aplicada.
+    """
     registro = sessao.get(ImportacaoDaVarredura, id)
-    if registro is None or registro.tipo == "planilha":
+    if registro is None or (registro.tipo == "planilha") != planilha:
         raise NaoEncontrado("Importação não encontrada.")
     conteudo = (
         registro.relatorio_da_aplicacao if de == "aplicacao" else registro.relatorio_da_simulacao

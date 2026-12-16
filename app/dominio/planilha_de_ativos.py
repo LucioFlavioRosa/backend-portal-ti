@@ -204,11 +204,6 @@ def celulas_da_linha(indices: Mapping[str, int], valores: Sequence[object]) -> d
     }
 
 
-def linha_em_branco(celulas: Mapping[str, str]) -> bool:
-    """Diz se a linha não tem nada preenchido (as linhas em branco do fim não contam)."""
-    return not any(celulas.values())
-
-
 def versao_da_celula(texto: str) -> int:
     """Lê a Versão da linha (número inteiro, a que o download trouxe).
 
@@ -535,7 +530,8 @@ def gravacao_da_linha(
             campos["bp_nao_se_aplica" if chave == "bp" else "responsavel_negocio_nao_se_aplica"] = (
                 True
             )
-            respondidos.add(coluna.nao_sei or "")
+            if coluna.nao_sei:
+                respondidos.add(coluna.nao_sei)
             continue
         _traduzir(chave, coluna, texto, listas, torre_depois, campos)
         if coluna.nao_sei:

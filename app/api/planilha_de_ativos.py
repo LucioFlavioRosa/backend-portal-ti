@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 
 from app.api.dependencias import exigir_bandeira
+from app.api.importacao_da_varredura import conteudo_enviado, csv_para_baixar
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import exportar_planilha_de_ativos, importar_planilha_de_ativos
-from app.dominio.arquivo_da_varredura import TAMANHO_MAXIMO
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.relogio import RelogioDoSistema
 from app.esquemas.planilha_de_ativos import ImportacaoDaPlanilhaResumo, ImportacaoDaPlanilhaSaida
@@ -24,11 +23,6 @@ TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 #: A mesma bandeira da importação da varredura: só o superusuário a tem.
 QuemImporta = Annotated[UsuarioAtual, Depends(exigir_bandeira("importa_varredura"))]
-
-
-def _conteudo(arquivo: UploadFile) -> bytes:
-    # Lê um byte além do teto: basta para a regra recusar sem carregar um arquivo gigante.
-    return arquivo.file.read(TAMANHO_MAXIMO + 1)
 
 
 def _anexo(conteudo: bytes, nome: str, tipo: str) -> Response:
@@ -55,7 +49,7 @@ def simular(
 ) -> ImportacaoDaPlanilhaSaida:
     """Sobe a planilha e simula: nada muda nas fichas. Cada linha diz o que faria."""
     return importar_planilha_de_ativos.simular(
-        sessao, arquivo.filename, _conteudo(arquivo), usuario
+        sessao, arquivo.filename, conteudo_enviado(arquivo), usuario
     )
 
 
@@ -67,7 +61,7 @@ def aplicar(
     arquivo: Annotated[UploadFile, File()],
 ) -> ImportacaoDaPlanilhaSaida:
     """Aplica. O arquivo volta da tela e precisa ser o mesmo que foi simulado."""
-    return importar_planilha_de_ativos.aplicar(sessao, iid, _conteudo(arquivo), usuario)
+    return importar_planilha_de_ativos.aplicar(sessao, iid, conteudo_enviado(arquivo), usuario)
 
 
 @rotas.get("/importacoes")
@@ -84,12 +78,4 @@ def relatorio(
     de: Literal["simulacao", "aplicacao"] = "simulacao",
 ) -> Response:
     """O relatório da simulação ou da aplicação em CSV, com o motivo de cada linha recusada."""
-    nome, conteudo = importar_planilha_de_ativos.relatorio(sessao, iid, de)
-    return Response(
-        content=conteudo,
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return csv_para_baixar(*importar_planilha_de_ativos.relatorio(sessao, iid, de))

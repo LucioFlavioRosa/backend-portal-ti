@@ -119,6 +119,24 @@ TETO_DE_PARECIDOS = 5
 SITUACAO_A_CONFIRMAR = "confirmar"
 
 
+def _situacao_do_registro(situacao: str | None, como_pendencia: bool) -> str:
+    """Confere o status do registro (situação, estado); em pendência, sem status vira "a confirmar".
+
+    Raises:
+        RegraViolada: o status não está entre as opções da lista.
+    """
+    if como_pendencia:
+        situacao = situacao or SITUACAO_A_CONFIRMAR
+    if situacao in SITUACOES_DO_REGISTRO or (como_pendencia and situacao == SITUACAO_A_CONFIRMAR):
+        return situacao
+    raise RegraViolada("Escolha o status entre as opções da lista.")
+
+
+def _exige_funcao(natureza: str | None, nao_sei: set[str], como_pendencia: bool) -> bool:
+    """Diz se o registro precisa de uma função de negócio agora (em pendência, não precisa)."""
+    return not como_pendencia and exige_funcao(natureza, nao_sei)
+
+
 def _lista_de(sessao: Session, coluna) -> list[str]:  # noqa: ANN001
     return list(sessao.scalars(select(coluna)))
 
@@ -843,10 +861,7 @@ def registrar[T](
     exigir_pode_registrar(autor)
     # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes.
     exigir_owner_escolhido(sessao, dados.owner_id, dados.owner_informado, nulo_vale=True)
-    situacao = dados.situacao or (SITUACAO_A_CONFIRMAR if como_pendencia else None)
-    aceitas = SITUACOES_DO_REGISTRO | ({SITUACAO_A_CONFIRMAR} if como_pendencia else set())
-    if situacao not in aceitas:
-        raise RegraViolada("Escolha o status entre as opções da lista.")
+    situacao = _situacao_do_registro(dados.situacao, como_pendencia)
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())
     normalizado = nome_normalizado(nome)
@@ -869,9 +884,7 @@ def registrar[T](
     )
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
     nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
-    conferir_funcoes(
-        sessao, funcoes, exige_uma=exige_funcao(c.natureza, nao_sei) and not como_pendencia
-    )
+    conferir_funcoes(sessao, funcoes, exige_uma=_exige_funcao(c.natureza, nao_sei, como_pendencia))
     exigir_principal_em_uso(pai)
     if hospedagens and respostas.dentro == "sim":
         raise RegraViolada(
