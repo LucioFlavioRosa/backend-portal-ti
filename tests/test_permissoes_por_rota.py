@@ -117,13 +117,11 @@ MATRIZ: dict[tuple[str, str], str] = {
     **{
         (metodo, f"/api/funcoes/{nivel}{sufixo}"): "administra_dicionarios"
         for nivel in ("divisoes", "subdivisoes")
-        for metodo, sufixo in (
-            ("POST", ""),
-            ("PUT", "/{id}"),
-            ("POST", "/{id}/mover"),
-            ("DELETE", "/{id}"),
-        )
+        for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
     },
+    # `{nivel}`: `divisoes` ou `subdivisoes`.
+    ("POST", "/api/funcoes/{nivel}/{id}/mover"): "administra_dicionarios",
+    ("DELETE", "/api/funcoes/{nivel}/{id}"): "administra_dicionarios",
     ("GET", "/api/funcoes/subdivisoes/{id}/ativos"): "administra_dicionarios",
     ("POST", "/api/funcoes/subdivisoes/{id}/transferencias"): "administra_dicionarios",
     ("POST", "/api/registro/identificacao"): REGISTRA,

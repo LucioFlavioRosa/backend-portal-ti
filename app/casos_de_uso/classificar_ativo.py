@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import (
     Ativo,
-    AtivoEvento,
     AtivoHospedagem,
     PedidoDeReclassificacao,
     Triagem,
 )
 from app.banco.tabelas_vocabulario import ModeloGestao, Natureza, Profundidade
 from app.casos_de_uso.consultar_qualidade import saida_do_pedido
+from app.casos_de_uso.edicao_de_ativo import anotar_no_historico as _anotar_no_historico
 from app.casos_de_uso.edicao_de_ativo import (
     carimbar,
     quebrar_selo,
@@ -215,19 +215,6 @@ def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: Usua
     )
     return montar_ficha(sessao, a, autor)
 
-
-def _anotar_no_historico(
-    sessao: Session, a: Ativo, autor: UsuarioAtual, tipo: str, texto: str, dados: dict | None = None
-) -> None:
-    """Grava o evento da classificação no histórico do ativo (linha do tempo, registro, log).
-
-    Args:
-        tipo: código do evento, como `classificacao_concluida` ou `reclassificacao_feita`.
-        texto: a frase que a ficha mostra.
-        dados: o que não cabe na frase, como a justificativa.
-    """
-    sessao.add(AtivoEvento(ativo_id=a.id, tipo=tipo, texto=texto, dados=dados or {}, por=autor.id))
-    sessao.flush()
 
 
 def _classificacao_em_texto(sessao: Session, a: Ativo) -> str:

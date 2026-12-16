@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from app.esquemas.organizacao import Nome, TextoOpcional
+
+#: O nível da caixa no caminho da rota: divisão ou subdivisão.
+Nivel = Literal["divisoes", "subdivisoes"]
 
 
 class DivisaoNova(BaseModel):

@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import alterar, inserir
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, AtivoFuncao, AtivoImpactoFuncao
+from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoImpactoFuncao
 from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao
+from app.casos_de_uso.edicao_de_ativo import anotar_no_historico
 from app.casos_de_uso.edicao_de_caixas import (
     carimbar,
     contar,
@@ -33,6 +34,7 @@ from app.esquemas.mapa_de_funcoes import (
     DivisaoNova,
     DivisaoSaida,
     MapaDeFuncoesSaida,
+    Nivel,
     SubdivisaoEdicao,
     SubdivisaoNova,
     SubdivisaoSaida,
@@ -140,28 +142,37 @@ def editar_divisao(sessao: Session, id: str, dados: DivisaoEdicao) -> DivisaoSai
     return _divisao_saida(registro, _subdivisoes_por_divisao(sessao, id).get(id, []))
 
 
-def mover_divisao(sessao: Session, id: str, movimento: Movimento) -> MapaDeFuncoesSaida:
-    """Troca a divisão de lugar com a vizinha (ordenar, reordenar, posição no mapa).
+def mover(sessao: Session, nivel: Nivel, id: str, movimento: Movimento) -> MapaDeFuncoesSaida:
+    """Troca a divisão ou a subdivisão de lugar com a vizinha (ordenar, reordenar, posição).
+
+    A subdivisão só troca com as irmãs da mesma divisão.
 
     Raises:
-        NaoEncontrado: a divisão não existe.
+        NaoEncontrado: a caixa não existe.
     """
-    if sessao.get(BlocoDeCapability, id) is None:
-        raise NaoEncontrado(_DIVISAO_NAO_ENCONTRADA)
-    trocar_com_a_vizinha(sessao, BlocoDeCapability, true(), ORDEM_DA_DIVISAO, id, movimento)
+    alvo = _achar(sessao, nivel, id)
+    if isinstance(alvo, Funcao):
+        irmas, ordem = Funcao.bloco_id == alvo.bloco_id, ORDEM_DA_SUBDIVISAO
+    else:
+        irmas, ordem = true(), ORDEM_DA_DIVISAO
+    trocar_com_a_vizinha(sessao, type(alvo), irmas, ordem, id, movimento)
     return consultar(sessao)
 
 
-def remover_divisao(sessao: Session, id: str) -> None:
-    """Exclui a divisão sem subdivisões (apagar, remover divisão vazia).
+def remover(sessao: Session, nivel: Nivel, id: str) -> None:
+    """Exclui a divisão sem subdivisões ou a subdivisão sem ativos (apagar, remover vazia).
+
+    Conta como ativo da subdivisão o ligado por "Para que serve" ou pelo impacto, desativado
+    inclusive.
 
     Raises:
-        NaoEncontrado: a divisão não existe.
-        Conflito: a divisão tem subdivisões; a resposta diz quantas.
+        NaoEncontrado: a caixa não existe.
+        Conflito: algo ligado; a resposta diz quantos (`subdivisoes` ou `ativos`).
     """
-    registro = sessao.get(BlocoDeCapability, id, with_for_update=True)
-    if registro is None:
-        raise NaoEncontrado(_DIVISAO_NAO_ENCONTRADA)
+    registro = _achar(sessao, nivel, id, trava=True)
+    if isinstance(registro, Funcao):
+        remover_vazia(sessao, registro, "Esta subdivisão", ativos=_ativos_ligados(sessao, id))
+        return
     subdivisoes = contar(sessao, select(func.count()).where(Funcao.bloco_id == id))
     remover_vazia(sessao, registro, "Esta divisão", subdivisoes=subdivisoes)
 
@@ -222,33 +233,6 @@ def editar_subdivisao(sessao: Session, id: str, dados: SubdivisaoEdicao) -> Subd
     return _subdivisao_saida(registro, _ativos_ligados(sessao, id))
 
 
-def mover_subdivisao(sessao: Session, id: str, movimento: Movimento) -> MapaDeFuncoesSaida:
-    """Troca a subdivisão de lugar com a vizinha dentro da divisão (ordenar, reordenar).
-
-    Raises:
-        NaoEncontrado: a subdivisão não existe.
-    """
-    alvo = sessao.get(Funcao, id)
-    if alvo is None:
-        raise NaoEncontrado(_SUBDIVISAO_NAO_ENCONTRADA)
-    irmas = Funcao.bloco_id == alvo.bloco_id
-    trocar_com_a_vizinha(sessao, Funcao, irmas, ORDEM_DA_SUBDIVISAO, id, movimento)
-    return consultar(sessao)
-
-
-def remover_subdivisao(sessao: Session, id: str) -> None:
-    """Exclui a subdivisão que nenhum ativo usa, em nenhuma das duas ligações (apagar).
-
-    Raises:
-        NaoEncontrado: a subdivisão não existe.
-        Conflito: algum ativo, desativado inclusive, está ligado; a resposta diz quantos.
-    """
-    registro = sessao.get(Funcao, id, with_for_update=True)
-    if registro is None:
-        raise NaoEncontrado(_SUBDIVISAO_NAO_ENCONTRADA)
-    remover_vazia(sessao, registro, "Esta subdivisão", ativos=_ativos_ligados(sessao, id))
-
-
 def transferir_ativo(
     sessao: Session, id: str, dados: Transferencia, autor: UsuarioAtual
 ) -> list[AtivoNaSubdivisao]:
@@ -285,20 +269,17 @@ def transferir_ativo(
     if passadas == [None, None]:
         raise Conflito(_ATIVO_FORA_DA_ORIGEM)
     carimbar(a)
-    so_saiu = all(p in (None, "so_saiu") for p in passadas)
     texto = f"Função de negócio “{origem.nome}” passou para “{destino.nome}”"
-    if so_saiu:
+    if all(p in (None, "so_saiu") for p in passadas):
         texto = f"Função de negócio “{origem.nome}” retirada: o ativo já tinha “{destino.nome}”"
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo="funcao_transferida",
-            texto=f"{texto}, na reorganização do Mapa de funções por {autor.nome}.",
-            dados={"origem": origem.id, "destino": destino.id},
-            por=autor.id,
-        )
+    anotar_no_historico(
+        sessao,
+        a,
+        autor,
+        "funcao_transferida",
+        f"{texto}, na reorganização do Mapa de funções por {autor.nome}.",
+        {"origem": origem.id, "destino": destino.id},
     )
-    sessao.flush()
     return ativos_da_subdivisao(sessao, id)
 
 
@@ -398,6 +379,24 @@ def _fim_da_divisao(sessao: Session, divisao_id: str) -> int:
     return proxima_ordem(
         sessao, select(func.max(Funcao.ordem)).where(Funcao.bloco_id == divisao_id)
     )
+
+
+def _achar(
+    sessao: Session, nivel: Nivel, id: str, *, trava: bool = False
+) -> BlocoDeCapability | Funcao:
+    """Acha a divisão ou a subdivisão pelo nível da rota, travando a linha se pedido.
+
+    Raises:
+        NaoEncontrado: a caixa não existe.
+    """
+    if nivel == "divisoes":
+        tabela, nao_achada = BlocoDeCapability, _DIVISAO_NAO_ENCONTRADA
+    else:
+        tabela, nao_achada = Funcao, _SUBDIVISAO_NAO_ENCONTRADA
+    registro = sessao.get(tabela, id, with_for_update=trava)
+    if registro is None:
+        raise NaoEncontrado(nao_achada)
+    return registro
 
 
 def _exigir_divisao(sessao: Session, divisao_id: str) -> None:

@@ -16,6 +16,7 @@ from app.esquemas.mapa_de_funcoes import (
     DivisaoNova,
     DivisaoSaida,
     MapaDeFuncoesSaida,
+    Nivel,
     SubdivisaoEdicao,
     SubdivisaoNova,
     SubdivisaoSaida,
@@ -51,18 +52,18 @@ def editar_divisao(
     return caso.editar_divisao(sessao, id, dados)
 
 
-@rotas.post("/divisoes/{id}/mover")
-def mover_divisao(
-    sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, movimento: Movimento
+@rotas.post("/{nivel}/{id}/mover")
+def mover(
+    sessao: SessaoDoPedido, _usuario: QuemMantem, nivel: Nivel, id: str, movimento: Movimento
 ) -> MapaDeFuncoesSaida:
-    """Troca a divisão de lugar com a vizinha (ordenar, reordenar, posição)."""
-    return caso.mover_divisao(sessao, id, movimento)
+    """Troca a divisão ou a subdivisão de lugar com a vizinha (ordenar, reordenar, posição)."""
+    return caso.mover(sessao, nivel, id, movimento)
 
 
-@rotas.delete("/divisoes/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def remover_divisao(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
-    """Exclui a divisão vazia (apagar, remover); com subdivisões é 409 com a contagem."""
-    caso.remover_divisao(sessao, id)
+@rotas.delete("/{nivel}/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover(sessao: SessaoDoPedido, _usuario: QuemMantem, nivel: Nivel, id: str) -> Response:
+    """Exclui a divisão sem subdivisões ou a subdivisão sem ativos; senão, 409 com a contagem."""
+    caso.remover(sessao, nivel, id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -80,21 +81,6 @@ def editar_subdivisao(
 ) -> SubdivisaoSaida:
     """Renomeia a subdivisão ou a muda de divisão com os ativos (editar, mover de divisão)."""
     return caso.editar_subdivisao(sessao, id, dados)
-
-
-@rotas.post("/subdivisoes/{id}/mover")
-def mover_subdivisao(
-    sessao: SessaoDoPedido, _usuario: QuemMantem, id: str, movimento: Movimento
-) -> MapaDeFuncoesSaida:
-    """Troca a subdivisão de lugar com a vizinha na divisão (ordenar, reordenar)."""
-    return caso.mover_subdivisao(sessao, id, movimento)
-
-
-@rotas.delete("/subdivisoes/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def remover_subdivisao(sessao: SessaoDoPedido, _usuario: QuemMantem, id: str) -> Response:
-    """Exclui a subdivisão sem ativos (apagar, remover); com ativos é 409 com a contagem."""
-    caso.remover_subdivisao(sessao, id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @rotas.get("/subdivisoes/{id}/ativos")

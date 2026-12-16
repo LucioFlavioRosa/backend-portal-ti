@@ -113,39 +113,38 @@ class TermoDoGlossario(_Dicionario, Tabela):
     definicao: Mapped[str] = mapped_column(Text)
 
 
-class BlocoDeCapability(Tabela):
+class _CaixaDoMapa:
+    """As colunas comuns à divisão e à subdivisão do Mapa de funções (0008 e 0058)."""
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    nome: Mapped[str] = mapped_column(Text)
+    #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único no nível (0058).
+    nome_normalizado: Mapped[str] = mapped_column(Text)
+    ordem: Mapped[int] = mapped_column(SmallInteger)
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class BlocoDeCapability(_CaixaDoMapa, Tabela):
     """Divisão do Mapa de funções (bloco, grupo de funções de negócio); editada na aplicação."""
 
     __tablename__ = "bloco_de_capability"
 
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    nome: Mapped[str] = mapped_column(Text)
-    #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único entre as divisões.
-    nome_normalizado: Mapped[str] = mapped_column(Text)
     area: Mapped[str | None] = mapped_column(Text)
-    ordem: Mapped[int] = mapped_column(SmallInteger)
-    versao: Mapped[int] = mapped_column(Integer, default=1)
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
 
 
-class Funcao(Tabela):
-    """Subdivisão do Mapa de funções (função de negócio, caixa); editada na aplicação."""
+class Funcao(_CaixaDoMapa, Tabela):
+    """Subdivisão do Mapa de funções (função de negócio, caixa); editada na aplicação.
+
+    O nome é único dentro da divisão, não no mapa todo.
+    """
 
     __tablename__ = "funcao"
 
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
     bloco_id: Mapped[str] = mapped_column(Text, ForeignKey("bloco_de_capability.id"))
     grupo: Mapped[str | None] = mapped_column(Text)
-    nome: Mapped[str] = mapped_column(Text)
-    #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único dentro da divisão.
-    nome_normalizado: Mapped[str] = mapped_column(Text)
-    ordem: Mapped[int] = mapped_column(SmallInteger)
-    versao: Mapped[int] = mapped_column(Integer, default=1)
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
 
 
 class Pergunta(Tabela):
