@@ -366,10 +366,16 @@ def test_ca402_a_restrita_so_fica_com_o_papel_de_restrita_a():
     lidas, restritas = p.colunas_que_o_papel_le(colunas, "comum")
     assert "pergunta_o9" in {c.chave for c in restritas}
     assert "pergunta_o9" not in {c.chave for c in lidas}
+    celulas = {"pergunta_o9": "Até R$ 100 mil"}
+    with pytest.raises(NaoAutorizado) as recusa:
+        p.conferir_colunas_restritas(celulas, restritas)
+    assert str(recusa.value) == p.COLUNA_QUE_O_PAPEL_NAO_GRAVA
+    assert "o9" not in str(recusa.value)
+    p.conferir_colunas_restritas({"pergunta_o9": ""}, restritas)  # vazia não recusa
+    p.conferir_colunas_restritas(celulas, [c for c in lidas if c.chave != "pergunta_o9"])
     lidas, restritas = p.colunas_que_o_papel_le(colunas, "superusuario")
     assert "pergunta_o9" in {c.chave for c in lidas} and not restritas
-    with pytest.raises(NaoAutorizado, match="restrita"):
-        p.conferir_colunas_restritas({"pergunta_o9": "Até R$ 100 mil"}, restritas or colunas)
+    p.conferir_colunas_restritas(celulas, restritas)  # o superusuário grava a o9
 
 
 def test_ca401_complemento_sem_resposta_pede_a_resposta_antes():
@@ -404,10 +410,10 @@ def test_ca383_relatorio_em_csv_diz_o_motivo_e_protege_formula():
     ]
     texto = p.relatorio_em_csv(itens).decode("utf-8-sig")
     linhas = texto.splitlines()
-    assert linhas[0] == "linha;codigo;nome;acao;campos;motivo"
+    assert linhas[0] == "linha;codigo;nome;acao;campos;motivo;aviso"
     assert "Alterado no portal depois do download" in linhas[1]
     assert ";'=cmd" in linhas[1]
-    assert linhas[2] == "3;crm;CRM;atualiza;Criticidade, Torre;"
+    assert linhas[2] == "3;crm;CRM;atualiza;Criticidade, Torre;;"
 
 
 def test_rotulos_das_colunas_na_ordem_da_planilha():

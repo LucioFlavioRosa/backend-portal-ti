@@ -161,9 +161,19 @@ def gerar(
     return saida.getvalue()
 
 
+def _cabecalho(aba, coluna: int, rotulo: str):  # noqa: ANN001, ANN202
+    """Escreve o cabeçalho como texto, mesmo o que começa por `=`: nunca vira fórmula.
+
+    O cabeçalho volta igual na subida (ele identifica a coluna), então não ganha apóstrofo.
+    """
+    celula = aba.cell(row=1, column=coluna, value=rotulo)
+    celula.data_type = "s"
+    return celula
+
+
 def _escrever_ativos(aba, ativos: Sequence[AtivoNaPlanilha], colunas: Sequence[Coluna]) -> None:  # noqa: ANN001
     for j, coluna in enumerate(colunas, start=1):
-        cabecalho = aba.cell(row=1, column=j, value=coluna.rotulo)
+        cabecalho = _cabecalho(aba, j, coluna.rotulo)
         cabecalho.font = Font(bold=True, color="FFFFFF")
         cabecalho.fill = _ESCURO if coluna.editavel else _CINZA
         letra = get_column_letter(j)
@@ -190,7 +200,7 @@ def _escrever_listas(aba, dos_ativos, listas: ListasDaPlanilha, colunas: Sequenc
     listas_das_colunas = _colunas_da_aba_das_listas(listas, perguntas)
     for j, (chave, valores) in enumerate(listas_das_colunas.items(), start=1):
         coluna = por_chave[chave]
-        titulo = aba.cell(row=1, column=j, value=coluna.rotulo)
+        titulo = _cabecalho(aba, j, coluna.rotulo)
         titulo.font = Font(bold=True)
         aba.column_dimensions[get_column_letter(j)].width = 28
         for i, valor in enumerate(valores, start=2):

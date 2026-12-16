@@ -9,7 +9,9 @@ mesmo arquivo simulado, uma vez, em até 24 horas.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+from collections.abc import Iterable
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -51,11 +53,15 @@ VALOR_INVALIDO = (
 )
 
 MUDOU_DEPOIS = "O ativo mudou depois da simulação. Simule de novo e confira antes de aplicar."
+RESOLVIDA_DIFERENTE = (
+    "As listas ou as perguntas do portal mudaram depois da simulação, e esta linha já não "
+    "grava o mesmo. Simule de novo e confira antes de aplicar."
+)
 
 _log = logging.getLogger(__name__)
 
-#: O resultado de uma rodada: as linhas lidas, os itens e a versão de cada ativo que a rodada leu.
-Rodada = tuple[int, list[p.ItemDaPlanilha], dict[str, int]]
+#: O resultado de uma rodada: as linhas lidas, os itens e o que a aplicação confere.
+Rodada = tuple[int, list[p.ItemDaPlanilha], dict[str, dict]]
 
 
 def _edicao(a: Ativo, gravacao: p.Gravacao) -> RegistroEdicao:
@@ -83,12 +89,14 @@ def _linha_nova(
     gravacao = p.gravacao_da_linha(
         chaves, celulas, contexto.listas, torre_atual=None, perguntas=contexto.perguntas
     )
+    contexto.conferir_a_simulacao(numero, chaves, gravacao)
     corpo = RegistroDeAtivo.model_validate(p.corpo_do_ativo_novo(celulas["nome"], gravacao))
     ficha = registrar_completo(sessao, corpo, autor, como_pendencia=True)
     # A camada é a que a pessoa escolheu: o registro só sabe calculá-la pela classificação.
     sessao.get(Ativo, ficha.id).camada_arquitetura = camada
     rotulos = p.rotulos_das_colunas([*chaves, "nome"], contexto.perguntas)
-    return p.ItemDaPlanilha(numero, None, celulas["nome"], p.CRIA, rotulos)
+    aviso = p.aviso_das_perguntas_ignoradas(celulas, contexto.perguntas, fora)
+    return p.ItemDaPlanilha(numero, None, celulas["nome"], p.CRIA, rotulos, aviso=aviso)
 
 
 def _linha_de_ativo(
@@ -120,6 +128,7 @@ def _linha_de_ativo(
     p.conferir_so_leitura(atual, celulas)
     mudadas = p.colunas_mudadas(atual, celulas)
     if not mudadas:
+        contexto.conferir_a_simulacao(numero, mudadas, None)
         return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.SEM_MUDANCA)
     gravacao = p.gravacao_da_linha(
         mudadas,
@@ -129,6 +138,7 @@ def _linha_de_ativo(
         perguntas=contexto.perguntas,
         atual=atual,
     )
+    contexto.conferir_a_simulacao(numero, mudadas, gravacao)
     editar_registro(sessao, a.id, _edicao(a, gravacao), autor, como_pendencia=True)
     rotulos = p.rotulos_das_colunas(mudadas, contexto.perguntas)
     return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.ATUALIZA, rotulos)
@@ -150,11 +160,43 @@ class _Contexto:
         self.torre_dos_bps = ler_torre_dos_bps(sessao)
         self.versoes_vistas: dict[str, int] = {}
         self.versoes_simuladas = simulado["versoes"] if simulado else None
+        self.mudancas_vistas: dict[str, str] = {}
+        self.mudancas_simuladas: dict[str, str] | None = (simulado or {}).get("mudancas")
         self.recusadas = {
             i["linha"]: i["motivo"]
             for i in (simulado or {"itens": []})["itens"]
             if i["acao"] == p.RECUSADA
         }
+
+    def conferir_a_simulacao(
+        self, numero: int, chaves: Iterable[str], gravacao: p.Gravacao | None
+    ) -> None:
+        """Guarda a mudança resolvida da linha e, ao aplicar, confere que é a da simulação.
+
+        O catálogo, as listas ou as pessoas podem mudar entre simular e aplicar; a aplicação só
+        grava a linha que se resolve no mesmo pedido que a simulação aprovou.
+
+        Raises:
+            RegraViolada: a linha se resolve diferente da simulação (simule de novo).
+        """
+        impressao = _impressao(chaves, gravacao)
+        self.mudancas_vistas[str(numero)] = impressao
+        simulada = (self.mudancas_simuladas or {}).get(str(numero))
+        if self.mudancas_simuladas is not None and simulada != impressao:
+            raise RegraViolada(RESOLVIDA_DIFERENTE)
+
+
+def _impressao(chaves: Iterable[str], gravacao: p.Gravacao | None) -> str:
+    """Dá a impressão digital da mudança resolvida de uma linha (hash, assinatura, resumo)."""
+    pedido = {"chaves": sorted(chaves)}
+    if gravacao is not None:
+        pedido |= {
+            "campos": gravacao.campos,
+            "marcas": sorted(gravacao.marcas),
+            "respondidos": sorted(gravacao.respondidos),
+        }
+    texto = json.dumps(pedido, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(texto.encode()).hexdigest()
 
 
 def _recusada(numero: int, celulas: dict[str, str], motivo: str) -> p.ItemDaPlanilha:
@@ -219,15 +261,16 @@ def _rodar(
         rodada.commit()
     else:
         rodada.rollback()
-    return len(lidas), itens, contexto.versoes_vistas
+    conferencia = {"versoes": contexto.versoes_vistas, "mudancas": contexto.mudancas_vistas}
+    return len(lidas), itens, conferencia
 
 
-def _resultado(itens: list[p.ItemDaPlanilha], versoes: dict[str, int]) -> dict:
-    """O resultado guardado no histórico; as `versoes` só servem para conferir a aplicação."""
+def _resultado(itens: list[p.ItemDaPlanilha], conferencia: dict[str, dict]) -> dict:
+    """O resultado guardado no histórico; `versoes` e `mudancas` só conferem a aplicação."""
     return {
         "resumo": p.resumo_dos_itens(itens),
         "itens": [i.como_dicionario() for i in itens],
-        "versoes": versoes,
+        **conferencia,
     }
 
 

@@ -166,6 +166,16 @@ EDITAVEIS = tuple(c.chave for c in COLUNAS if c.editavel)
 NAO_SEI_DO_COMPLEMENTO = {"o2": "empresa_terceira"}
 #: As camadas da ficha que a planilha mostra; a Camada 1 são as colunas fixas.
 CAMADAS_DAS_PERGUNTAS = range(2, 6)
+#: Sem o nome da coluna: o texto da pergunta restrita não aparece para quem não a lê.
+COLUNA_QUE_O_PAPEL_NAO_GRAVA = (
+    "Esta planilha tem uma coluna que o seu perfil não grava. Baixe a planilha de novo e "
+    "refaça a mudança desta linha."
+)
+SEM_ESCOLHA = "{coluna}: nenhuma escolha na célula. Escreva as escolhas separadas por “;”."
+PERGUNTAS_IGNORADAS = (
+    "Ignoradas, pois o tipo do ativo ainda não está classificado: {colunas}. Responda pela "
+    "ficha depois da classificação."
+)
 
 
 def chave_da_pergunta(pid: str, *, complemento: bool = False) -> str:
@@ -257,12 +267,8 @@ def conferir_colunas_restritas(celulas: Mapping[str, str], restritas: Iterable[C
     Raises:
         NaoAutorizado: a célula de uma pergunta que o papel de quem sobe não lê nem grava.
     """
-    for c in restritas:
-        if celulas.get(c.chave):
-            raise NaoAutorizado(
-                f"“{c.rotulo}” é uma pergunta restrita, que o seu perfil não lê nem grava na "
-                "ficha. Apague o valor desta coluna, ou peça a quem tem o perfil para subir."
-            )
+    if any(celulas.get(c.chave) for c in restritas):
+        raise NaoAutorizado(COLUNA_QUE_O_PAPEL_NAO_GRAVA)
 
 
 #: A classificação de ativo criado pela planilha: a pessoa nunca a respondeu, e o ativo vai
@@ -512,15 +518,17 @@ class AtivoNaPlanilha:
         caixa; as listas, sem caixa nem acento.
         """
         coluna = self.coluna(chave)
+        atual = self.celula(chave)
+        if _mesmo_texto(atual, texto):
+            return True
         if _mesma_opcao(texto, NAO_SEI) and coluna.nao_sei:
             return coluna.nao_sei in self.marcas
         if _mesma_opcao(texto, NAO_SE_APLICA) and coluna.nao_se_aplica:
             return self.celula(chave) == NAO_SE_APLICA
         if coluna.pessoa:
             return self._mesma_pessoa(chave, texto)
-        atual = self.celula(chave)
         if coluna.multipla:
-            return _mesmas_escolhas(atual, texto)
+            return bool(escolhas_da_celula(texto)) and _mesmas_escolhas(atual, texto)
         return _mesmo_texto(atual, texto) if coluna.texto_livre else _mesma_opcao(atual, texto)
 
     def _mesma_pessoa(self, chave: str, texto: str) -> bool:
@@ -632,9 +640,12 @@ class Opcoes:
         """Dá os códigos das escolhas da célula, sem repetir (várias escolhas, `SEPARADOR`).
 
         Raises:
-            RegraViolada: uma das escolhas não está na lista, ou se repete nela.
+            RegraViolada: nenhuma escolha na célula, ou uma delas não está na lista ou se repete.
         """
-        return list(dict.fromkeys(self.achar(parte) for parte in escolhas_da_celula(texto)))
+        partes = escolhas_da_celula(texto)
+        if not partes:
+            raise RegraViolada(SEM_ESCOLHA.format(coluna=self.coluna), campo=self.coluna)
+        return list(dict.fromkeys(self.achar(parte) for parte in partes))
 
 
 @dataclass(frozen=True)
@@ -977,6 +988,8 @@ class ItemDaPlanilha:
     #: Os rótulos das colunas que a linha muda.
     campos: tuple[str, ...] = ()
     motivo: str | None = None
+    #: O que a linha trouxe e não gravou, sem recusá-la (as perguntas ignoradas da linha nova).
+    aviso: str | None = None
 
     def como_dicionario(self) -> dict[str, Any]:
         """O item no formato do contrato (JSON da API e do histórico)."""
@@ -987,7 +1000,20 @@ class ItemDaPlanilha:
             "acao": self.acao,
             "campos": list(self.campos),
             "motivo": self.motivo,
+            "aviso": self.aviso,
         }
+
+
+def aviso_das_perguntas_ignoradas(
+    celulas: Mapping[str, str], perguntas: Iterable[Coluna], fora: frozenset[str]
+) -> str | None:
+    """Avisa as perguntas da linha nova que valem só para um tipo (ignoradas, descartadas).
+
+    Returns:
+        O aviso com os cabeçalhos das colunas preenchidas e ignoradas, ou nulo se não há.
+    """
+    ignoradas = [c.rotulo for c in perguntas if c.chave in fora and celulas.get(c.chave)]
+    return PERGUNTAS_IGNORADAS.format(colunas="; ".join(ignoradas)) if ignoradas else None
 
 
 def rotulos_das_colunas(chaves: Iterable[str], perguntas: Sequence[Coluna] = ()) -> tuple[str, ...]:
@@ -1016,7 +1042,7 @@ def relatorio_em_csv(itens: Iterable[ItemDaPlanilha]) -> bytes:
     """
     saida = io.StringIO()
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
-    escritor.writerow(["linha", "codigo", "nome", "acao", "campos", "motivo"])
+    escritor.writerow(["linha", "codigo", "nome", "acao", "campos", "motivo", "aviso"])
     for i in itens:
         escritor.writerow(
             [
@@ -1026,6 +1052,7 @@ def relatorio_em_csv(itens: Iterable[ItemDaPlanilha]) -> bytes:
                 i.acao,
                 celula_de_planilha(", ".join(i.campos)),
                 celula_de_planilha(i.motivo),
+                celula_de_planilha(i.aviso),
             ]
         )
     return b"\xef\xbb\xbf" + saida.getvalue().encode("utf-8")
