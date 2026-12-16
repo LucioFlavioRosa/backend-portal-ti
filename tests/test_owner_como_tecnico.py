@@ -1,4 +1,4 @@
-"""O Owner do ativo segue a regra do responsável técnico (CA-366 a CA-380).
+"""O Owner do ativo segue a regra do responsável técnico (CA-366 a CA-395).
 
 Escolhido entre as pessoas cadastradas ou digitado (nome, e-mail opcional), pelo mesmo caminho
 do técnico. A edição vale para a conta cujo e-mail de login é o da pessoa, mesmo sem perfil e
@@ -148,7 +148,7 @@ def test_ca369_e_mail_invalido_do_owner_digitado_e_422_com_o_campo(cliente, sess
     assert _quantas(sessao) == antes
 
 
-def test_ca370_sem_owner_o_superusuario_recebe_a_falta_e_nada_se_grava(cliente, sessao):
+def test_ca385_sem_owner_o_superusuario_recebe_a_falta_e_nada_se_grava(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     corpo = apoio.corpo_do_registro()
     corpo.pop("owner_id")
@@ -160,7 +160,7 @@ def test_ca370_sem_owner_o_superusuario_recebe_a_falta_e_nada_se_grava(cliente, 
 # -- o perfil Owner segue registrando em nome próprio --------------------------------------
 
 
-def test_ca371_o_perfil_owner_registra_em_nome_proprio_e_nao_digita_outro_owner(cliente, sessao):
+def test_ca386_o_perfil_owner_registra_em_nome_proprio_e_nao_digita_outro_owner(cliente, sessao):
     dono = _dono_comum(cliente, sessao)
     digitado = apoio.corpo_do_registro(owner_informado=_digitado())
     digitado.pop("owner_id")
@@ -181,7 +181,7 @@ def test_ca371_o_perfil_owner_registra_em_nome_proprio_e_nao_digita_outro_owner(
 # -- trocar o Owner depois: PATCH /paisagem e PUT /registro --------------------------------
 
 
-def test_ca372_o_superusuario_troca_o_owner_por_um_digitado_na_paisagem_e_no_registro(
+def test_ca387_o_superusuario_troca_o_owner_por_um_digitado_na_paisagem_e_no_registro(
     cliente, sessao, ficha
 ):
     csrf = apoio.entra_com_papel(cliente, sessao)
@@ -202,7 +202,7 @@ def test_ca372_o_superusuario_troca_o_owner_por_um_digitado_na_paisagem_e_no_reg
     assert r.json()["paisagem"]["owner_id"] == str(nova.id)
 
 
-def test_ca372_so_o_superusuario_troca_o_owner_inclusive_digitado(cliente, sessao, ficha):
+def test_ca387_so_o_superusuario_troca_o_owner_inclusive_digitado(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     digitada = _digitado()
     atual = _paisagem(cliente, csrf, ficha, owner_informado=digitada).json()
@@ -216,7 +216,7 @@ def test_ca372_so_o_superusuario_troca_o_owner_inclusive_digitado(cliente, sessa
     assert _quantas(sessao, email=nome["email"]) == 0
 
 
-def test_ca372_nao_se_tira_o_owner_pela_paisagem(cliente, sessao, ficha):
+def test_ca387_nao_se_tira_o_owner_pela_paisagem(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     r = _paisagem(cliente, csrf, ficha, owner_id=None)
     assert r.status_code == 422, r.text
@@ -226,7 +226,7 @@ def test_ca372_nao_se_tira_o_owner_pela_paisagem(cliente, sessao, ficha):
 # -- quem edita: a conta cujo e-mail de login é o e-mail da pessoa -------------------------
 
 
-def test_ca373_o_owner_digitado_com_email_edita_ao_entrar_depois_sem_perfil_concedido(
+def test_ca388_o_owner_digitado_com_email_edita_ao_entrar_depois_sem_perfil_concedido(
     cliente, sessao
 ):
     csrf = apoio.entra_com_papel(cliente, sessao)
@@ -251,7 +251,7 @@ def test_ca373_o_owner_digitado_com_email_edita_ao_entrar_depois_sem_perfil_conc
     assert r.json()["permissoes"]["editar_ficha"] is True
 
 
-def test_ca373_a_pessoa_escolhida_da_lista_edita_pelo_email_mesmo_sem_conta_ligada(
+def test_ca388_a_pessoa_escolhida_da_lista_edita_pelo_email_mesmo_sem_conta_ligada(
     cliente, sessao
 ):
     csrf = apoio.entra_com_papel(cliente, sessao)
@@ -265,7 +265,7 @@ def test_ca373_a_pessoa_escolhida_da_lista_edita_pelo_email_mesmo_sem_conta_liga
     assert r.status_code == 200, r.text
 
 
-def test_ca374_outra_conta_nao_edita_o_ativo_da_owner_digitada(cliente, sessao):
+def test_ca389_outra_conta_nao_edita_o_ativo_da_owner_digitada(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = _registrar_com_owner_digitado(cliente, csrf, _digitado())
     for papel in ("comum", "owner"):
@@ -275,7 +275,7 @@ def test_ca374_outra_conta_nao_edita_o_ativo_da_owner_digitada(cliente, sessao):
         assert "Só o Owner deste ativo" in r.json()["detalhe"]
 
 
-def test_ca374_homonimo_nao_edita_so_o_nome_nao_liga_a_conta(cliente, sessao):
+def test_ca389_homonimo_nao_edita_so_o_nome_nao_liga_a_conta(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     digitada = _digitado()
     ficha = _registrar_com_owner_digitado(cliente, csrf, digitada)
@@ -286,7 +286,7 @@ def test_ca374_homonimo_nao_edita_so_o_nome_nao_liga_a_conta(cliente, sessao):
     assert r.status_code == 403, r.text
 
 
-def test_ca375_o_e_mail_digitado_de_outra_pessoa_reaproveita_o_cadastro_sem_ligar_conta_nova(
+def test_ca390_o_e_mail_digitado_de_outra_pessoa_reaproveita_o_cadastro_sem_ligar_conta_nova(
     cliente, sessao
 ):
     """Digitar o e-mail de quem já está no cadastro não cria nem religa pessoa: o Owner é ela."""
@@ -307,7 +307,7 @@ def test_ca375_o_e_mail_digitado_de_outra_pessoa_reaproveita_o_cadastro_sem_liga
     assert _paisagem(cliente, intrusa, ficha, descricao="Da intrusa").status_code == 403
 
 
-def test_ca376_o_e_mail_e_unico_no_cadastro_de_pessoas(cliente, sessao):
+def test_ca391_o_e_mail_e_unico_no_cadastro_de_pessoas(cliente, sessao):
     apoio.pessoa(sessao, email="unico@exemplo.invalid")
     import pytest
     from sqlalchemy.exc import IntegrityError
@@ -319,7 +319,7 @@ def test_ca376_o_e_mail_e_unico_no_cadastro_de_pessoas(cliente, sessao):
 # -- Owner sem e-mail: só o superusuário edita, e isso é pendência, nunca trava -------------
 
 
-def test_ca377_owner_sem_email_so_o_superusuario_edita_e_a_ficha_avisa(cliente, sessao):
+def test_ca392_owner_sem_email_so_o_superusuario_edita_e_a_ficha_avisa(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     s = apoio.sufixo()
     digitada = _digitado(s, com_email=False)
@@ -337,7 +337,7 @@ def test_ca377_owner_sem_email_so_o_superusuario_edita_e_a_ficha_avisa(cliente, 
     assert _paisagem(cliente, csrf, ficha, descricao="Pelo superusuário").status_code == 200
 
 
-def test_ca377_o_aviso_some_quando_a_pessoa_tem_email_e_nao_trava_o_salvar(cliente, sessao):
+def test_ca392_o_aviso_some_quando_a_pessoa_tem_email_e_nao_trava_o_salvar(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     sem_email = apoio.pessoa(sessao, email=None)
     ficha = apoio.registrar(cliente, csrf, owner_id=str(sem_email.id))
@@ -353,7 +353,7 @@ def test_ca377_o_aviso_some_quando_a_pessoa_tem_email_e_nao_trava_o_salvar(clien
     assert "owner_sem_email" not in {p["chave"] for p in trocado.json()["pendencias"]}
 
 
-def test_ca378_a_pre_checagem_traz_o_aviso_do_owner_sem_email_sem_faltas(cliente, sessao):
+def test_ca393_a_pre_checagem_traz_o_aviso_do_owner_sem_email_sem_faltas(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     sem = _corpo_com_owner_digitado(_digitado(com_email=False))
     com = _corpo_com_owner_digitado(_digitado())
@@ -367,7 +367,7 @@ def test_ca378_a_pre_checagem_traz_o_aviso_do_owner_sem_email_sem_faltas(cliente
     assert cliente.post("/api/ativos", json=sem, headers=csrf).status_code == 201
 
 
-def test_ca378_a_pre_checagem_da_edicao_traz_o_aviso_e_nao_bloqueia(cliente, sessao, ficha):
+def test_ca393_a_pre_checagem_da_edicao_traz_o_aviso_e_nao_bloqueia(cliente, sessao, ficha):
     csrf = apoio.entra_com_papel(cliente, sessao)
     r = cliente.post(
         f"/api/ativos/{ficha['id']}/registro/faltas",
@@ -379,7 +379,7 @@ def test_ca378_a_pre_checagem_da_edicao_traz_o_aviso_e_nao_bloqueia(cliente, ses
     assert [a["detalhe"] for a in r.json()["avisos"]] == [OWNER_SEM_EMAIL]
 
 
-def test_ca379_quem_so_le_continua_so_lendo(cliente, sessao, ficha):
+def test_ca394_quem_so_le_continua_so_lendo(cliente, sessao, ficha):
     """O comum sem relação com o ativo não edita nem como técnico nem como negócio."""
     comum = apoio.entra_com_papel(cliente, sessao, "comum", irrestrito=False)
     r = _paisagem(cliente, comum, ficha, descricao="Não é meu")
@@ -388,7 +388,7 @@ def test_ca379_quem_so_le_continua_so_lendo(cliente, sessao, ficha):
     assert r.status_code == 403, r.text
 
 
-def test_ca380_a_ficha_mostra_a_edicao_ao_owner_do_ativo_por_e_mail(cliente, sessao):
+def test_ca395_a_ficha_mostra_a_edicao_ao_owner_do_ativo_por_e_mail(cliente, sessao):
     csrf = apoio.entra_com_papel(cliente, sessao)
     digitada = _digitado()
     ficha = _registrar_com_owner_digitado(cliente, csrf, digitada)

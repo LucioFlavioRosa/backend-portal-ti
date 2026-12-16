@@ -315,7 +315,7 @@ mesma regra do responsável técnico: é escolhida entre as pessoas cadastradas 
 aprova o selo a conta ligada a ela (`pessoa.usuario_id`) ou cujo e-mail de login é o e-mail
 dela, sem diferença de caixa; a conta que entra depois com esse e-mail já edita, sem receber
 o perfil Owner. Pessoa sem e-mail nem conta não dá edição a ninguém: só o superusuário edita,
-e a ficha avisa (P136). Quem tem o perfil Owner e registra vira o Owner do ativo novo; o
+e a ficha avisa (P137). Quem tem o perfil Owner e registra vira o Owner do ativo novo; o
 superusuário que registra escolhe ou digita o Owner; depois, só o superusuário troca. A
 ligação é pelo e-mail de login ou pela conta, nunca pelo nome (P106). Na tela, "Owner". O
 "Owner da aplicação" do protótipo HTML é o mesmo campo.

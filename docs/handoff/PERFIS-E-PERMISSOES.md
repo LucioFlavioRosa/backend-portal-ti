@@ -36,7 +36,7 @@ datas". Fechar essa falha é o principal ganho do back.
   perfil da conta não conta: a conta Comum que entra depois com esse e-mail edita os ativos
   dela, sem o superusuário conceder o perfil. A conta precisa estar ativa, com papel e acesso
   não vencido. Um Owner por ativo. Nunca pelo nome: um homônimo não é Owner. Pessoa sem
-  e-mail nem conta não dá permissão a ninguém além do superusuário, e a ficha avisa (P136). O
+  e-mail nem conta não dá permissão a ninguém além do superusuário, e a ficha avisa (P137). O
   e-mail é único em `pessoa`, então a conta casa com uma pessoa só. Não há tabela de owners.
 - **Vale na hora (13/12/2026).** A conta que recebe o perfil, ou que entra e é ligada à
   pessoa do mesmo e-mail, edita na hora os ativos em que essa pessoa já está em `owner_id`,

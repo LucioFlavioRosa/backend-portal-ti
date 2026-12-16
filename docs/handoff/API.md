@@ -282,7 +282,7 @@ perfil Owner a um superusuário.".
 - `POST /api/registro/faltas` e `POST /api/ativos/{id}/registro/faltas` devolvem também
   `avisos: [{campo, detalhe}]`: com o Owner sem e-mail nem conta ligada (digitado só pelo nome,
   ou escolhido assim), `{campo: "owner", detalhe: "Owner sem e-mail: ninguém além do
-  superusuário edita"}`. Aviso não bloqueia o envio nem o salvar (P136). A ficha traz o mesmo
+  superusuário edita"}`. Aviso não bloqueia o envio nem o salvar (P137). A ficha traz o mesmo
   texto em `pendencias` (`tipo: "aviso"`, `chave: "owner_sem_email"`, `campo: "owner"`), fora
   da contagem do selo. O técnico e o negócio só são gravados se vierem no corpo.
 
