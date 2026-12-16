@@ -106,7 +106,10 @@ class Banco:
 
 
 def test_ca407_rajada_que_ve_a_estrutura_nova_remonta_e_rele_uma_vez():
-    """Vinte pedidos leem v2 com a fotografia v1 guardada: um remonta, os outros aproveitam."""
+    """Vinte pedidos leem v2 com a fotografia v1 guardada: um remonta, os outros aproveitam.
+
+    Conta as cargas e as leituras da estrutura (rajada, fila, releitura, remontagem).
+    """
     c = CacheDeLeituras(10, 3)
     banco = Banco()
     c.fotografia(banco.carga, banco.ler)
@@ -131,50 +134,62 @@ def test_ca407_rajada_que_ve_a_estrutura_nova_remonta_e_rele_uma_vez():
     assert (banco.cargas, banco.leituras) == (1, pedidos + 1)
 
 
-def test_ca407_cache_vazio_e_outro_publica_a_mesma_estrutura_nao_remonta():
-    """Quem achou o cache vazio e esperou a trava usa a fotografia que o outro publicou."""
+class TravaQueAvisa:
+    """Embrulha a trava de remontagem e avisa cada pedido que chega para esperá-la (fila, espera).
+
+    O aviso sai já dentro do `acquire` bloqueante: quem avisou leu a estrutura e decidiu esperar.
+    """
+
+    def __init__(self, trava):
+        self._trava = trava
+        self.chegadas = threading.Semaphore(0)
+
+    def acquire(self, blocking=True):
+        if blocking:
+            self.chegadas.release()
+        return self._trava.acquire(blocking)
+
+    def release(self):
+        self._trava.release()
+
+    def esperar_chegadas(self, n: int) -> None:
+        """Falha se `n` pedidos não chegam à trava em 5 segundos (fila, espera, bloqueio)."""
+        for _ in range(n):
+            assert self.chegadas.acquire(timeout=5), "o pedido não chegou à trava"
+
+
+@pytest.mark.parametrize(
+    ("muda", "estrutura", "leituras"), [(False, "v1", 2), (True, "v2", 3)]
+)
+def test_ca407_cache_vazio_e_outro_publica_nao_remonta(muda, estrutura, leituras):
+    """Quem achou o cache vazio e esperou a trava usa a fotografia que o outro publicou.
+
+    Com a mesma estrutura, usa direto; se o outro publicou a estrutura nova, relê uma vez
+    (cache frio, espera, releitura, remontagem).
+    """
     c, _, _ = _cache()
+    trava = c._remontando = TravaQueAvisa(c._remontando)
     banco = Banco()
-    entrou, publicar = threading.Event(), threading.Event()
+    publicar = threading.Event()
 
     def carga_lenta():
-        entrou.set()
         publicar.wait(5)
+        if muda:
+            banco.estrutura = "v2"
         return banco.carga()
 
-    [primeiro] = _em_paralelo([lambda: c.fotografia(carga_lenta, banco.ler)])
-    assert entrou.wait(5)
-    [segundo] = _em_paralelo([lambda: c.fotografia(banco.carga, banco.ler)])
-    segundo.join(0.2)
-    publicar.set()
-    primeiro.join(5)
-    segundo.join(5)
-    assert (banco.cargas, banco.leituras) == (1, 2)
-
-
-def test_ca407_cache_vazio_e_outro_publica_estrutura_nova_rele_e_nao_remonta():
-    """Leu v1 com o cache vazio; outro publicou v2: relê sob a trava e usa a v2."""
-    c, _, _ = _cache()
-    banco = Banco()
-    entrou, publicar = threading.Event(), threading.Event()
-
-    def carga_lenta():
-        entrou.set()
-        publicar.wait(5)
-        banco.estrutura = "v2"
-        return banco.carga()
-
-    [primeiro] = _em_paralelo([lambda: c.fotografia(carga_lenta, banco.ler)])
-    assert entrou.wait(5)
     fotos = []
+    [primeiro] = _em_paralelo([lambda: c.fotografia(carga_lenta, banco.ler)])
+    trava.esperar_chegadas(1)
     [segundo] = _em_paralelo([lambda: fotos.append(c.fotografia(banco.carga, banco.ler))])
-    segundo.join(0.2)
-    publicar.set()
-    primeiro.join(5)
-    segundo.join(5)
-    assert [f.estrutura for f in fotos] == ["v2"]
-    assert (banco.cargas, banco.leituras) == (1, 3)
-
+    try:
+        trava.esperar_chegadas(1)
+    finally:
+        publicar.set()
+        primeiro.join(5)
+        segundo.join(5)
+    assert [f.estrutura for f in fotos] == [estrutura]
+    assert (banco.cargas, banco.leituras) == (1, leituras)
 
 def test_ca407_estrutura_nova_remonta_mesmo_dentro_do_piso():
     c, r, _ = _cache()
@@ -221,7 +236,7 @@ def test_ca407_pedido_atrasado_nao_troca_a_fotografia_nova():
 
 
 def test_ca407_pedido_que_leu_a_estrutura_nova_nao_aceita_a_fotografia_velha():
-    """A fotografia v1 publicada depois que o pedido leu v2 não serve: ele remonta com v2."""
+    """A fotografia v1 publicada depois que o pedido leu v2 não serve (velha, atrasada, ordem)."""
     c, r, _ = _cache()
     banco = Banco()
 
@@ -466,7 +481,10 @@ def test_quem_espera_a_tela_nao_segura_conexao(monkeypatch):
 
 
 def test_ca407_quem_espera_a_remontagem_pela_estrutura_nao_segura_conexao(monkeypatch):
-    """Com uma conexão só e a estrutura mudada, quem espera a trava já devolveu a conexão."""
+    """Com uma conexão só e a estrutura mudada, quem espera a trava já devolveu a conexão.
+
+    Sem isso, o pool fica preso até o tempo limite (pool, conexão, trava, impasse, espera).
+    """
     engine = create_engine(URL, pool_size=1, max_overflow=0, pool_timeout=3)
     monkeypatch.setattr(leituras.base_do_inventario, "carregar", lambda _s, **_: [])
     consistente = base_do_inventario.carregar_consistente
@@ -497,17 +515,19 @@ def test_ca407_quem_espera_a_remontagem_pela_estrutura_nao_segura_conexao(monkey
         except Exception as e:  # noqa: BLE001
             erros.append(e)
 
+    trava = cache._remontando = TravaQueAvisa(cache._remontando)
     [dono] = _em_paralelo([pedir])
-    assert montando.wait(5)
-    outros = _em_paralelo([pedir] * 3)
-    # As leituras: a do dono, a releitura dele e uma de cada um que espera a trava.
-    for _ in range(500):
-        if len(lidas) >= 5:
-            break
-        threading.Event().wait(0.01)
-    with engine.connect() as livre:
-        assert livre.scalar(text("select 1")) == 1
-    liberar.set()
+    outros = []
+    try:
+        assert montando.wait(5)
+        outros = _em_paralelo([pedir] * 3)
+        # O dono pegou a trava; os três leram a estrutura e estão esperando por ela.
+        trava.esperar_chegadas(1 + 3)
+        assert len(lidas) == 2 + 3
+        with engine.connect() as livre:
+            assert livre.scalar(text("select 1")) == 1
+    finally:
+        liberar.set()
     for t in [dono, *outros]:
         t.join(10)
     engine.dispose()

@@ -503,7 +503,10 @@ def test_ca407_impressao_da_estrutura_muda_com_commits_fora_de_ordem():
 
 
 def _nos_com_o_ativo(base, ativo_id) -> list[str | None]:
-    """Lista o id do nó de torre a cada vez que o ativo aparece na árvore (None é Sem torre)."""
+    """Lista o nó de torre de cada aparição do ativo na árvore (id, Sem torre, repetição, nó).
+
+    None é o nó "Sem torre".
+    """
     arvore = ler_telas._arvore(base.estrutura, list(base), Recorte())
     return [
         t.id
@@ -514,7 +517,7 @@ def _nos_com_o_ativo(base, ativo_id) -> list[str | None]:
 
 
 def test_ca407_desativar_durante_a_carga_nao_mistura_estrutura_e_ativos(monkeypatch):
-    """Outra conexão confirma no meio da carga: os ativos saem da mesma foto que a estrutura.
+    """Outra conexão confirma no meio da carga: ativos e estrutura do mesmo instante (isolamento).
 
     A outra conexão cria um N2 na torre, passa o ativo para ele e desativa a torre. Sem o
     REPEATABLE READ, os ativos lidos depois apontariam para um N2 que a estrutura não tem.
@@ -626,7 +629,7 @@ def test_ca407_torre_dos_bps_desativada_so_com_bps_sai_da_arvore(cliente, csrf, 
 
 
 def test_ca407_a_torre_dos_bps_da_fotografia_e_a_marca_de_agora(sessao):
-    """A base tira a torre dos BPs e os itens dela da fotografia, como a Administração os lê."""
+    """A torre dos BPs da fotografia é a marca de agora (BP, marca, itens, business partners)."""
     sem_marca = base_do_inventario.ler_estrutura(sessao).torre_dos_bps()
     assert sem_marca == ler_torre_dos_bps(sessao)
     t = apoio.torre_dos_bps(sessao)

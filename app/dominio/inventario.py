@@ -207,7 +207,7 @@ class EstruturaDaBase:
         return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t.ativa, t.dos_bps)}
 
     def torre_dos_bps(self) -> TorreDosBps:
-        """Diz a torre marcada como dos BPs e os N2 dela, como a fotografia os leu (BP, marca).
+        """Diz a torre dos BPs e os N2 dela na fotografia (BP, marca, business partners, itens).
 
         Returns:
             A marca da fotografia; sem torre marcada, nenhuma torre e nenhum item.

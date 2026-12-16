@@ -91,7 +91,9 @@ def lideres_por_torre(sessao: Session) -> dict[str, list[LiderDaTorreSaida]]:
 
 
 @overload
-def nome_do_lider(lideres: Iterable[LiderDaTorreSaida | LiderNaBase]) -> str | None: ...
+def nome_do_lider(
+    lideres: Iterable[LiderDaTorreSaida | LiderNaBase], sem_lider: None = None
+) -> str | None: ...
 
 
 @overload
