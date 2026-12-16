@@ -21,6 +21,8 @@ class ItemDaPlanilhaSaida(BaseModel):
     #: Os cabeçalhos das colunas que a linha muda.
     campos: list[str]
     motivo: str | None
+    #: O que a linha trouxe e não gravou, sem recusá-la (perguntas ignoradas da linha nova).
+    aviso: str | None = None
 
 
 class ContagemDaPlanilha(BaseModel):

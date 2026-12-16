@@ -34,10 +34,13 @@ def _anexo(conteudo: bytes, nome: str, tipo: str) -> Response:
 
 
 @rotas.get("", responses={200: {"content": {TIPO_XLSX: {}}}})
-def baixar(sessao: SessaoDoPedido, _usuario: QuemLe) -> Response:
-    """Baixa o inventário em .xlsx (abas Ativos, Listas e Como preencher)."""
+def baixar(sessao: SessaoDoPedido, usuario: QuemLe) -> Response:
+    """Baixa o inventário em .xlsx (abas Ativos, Listas e Como preencher).
+
+    As colunas das perguntas restritas só vêm para o papel que as lê na ficha.
+    """
     nome = f"ativos-{RelogioDoSistema().hoje().isoformat()}.xlsx"
-    return _anexo(exportar_planilha_de_ativos.exportar(sessao), nome, TIPO_XLSX)
+    return _anexo(exportar_planilha_de_ativos.exportar(sessao, usuario), nome, TIPO_XLSX)
 
 
 rotas_da_importacao(

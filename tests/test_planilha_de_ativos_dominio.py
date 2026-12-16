@@ -5,17 +5,14 @@ from dataclasses import replace
 import pytest
 
 from app.dominio import planilha_de_ativos as p
-from app.dominio.erros import RegraViolada
+from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.planilha_de_ativos import (
     AtivoNaPlanilha,
     ItemDaPlanilha,
     ListasDaPlanilha,
     Opcoes,
-    PessoaDaLista,
     PessoaDaPlanilha,
 )
-
-OWNER = PessoaDaLista("id-owner", "Olga Dona", "olga@exemplo.invalid")
 
 
 def _listas() -> ListasDaPlanilha:
@@ -29,8 +26,7 @@ def _listas() -> ListasDaPlanilha:
         n2_por_torre={"infra": Opcoes.de("N2 ou BP", [("Redes", "infra-redes")])},
         lideres_por_torre={"infra": Opcoes.de("Líder da torre", [("Ana Líder", "lid-1")])},
         bps=Opcoes.de("BP de negócio", [("BP Comercial", "bp-1")]),
-        owners=[OWNER],
-        pessoas_por_email={"tec@exemplo.invalid": "id-tec"},
+        pessoas_por_email={"tec@exemplo.invalid": "id-tec", "olga@exemplo.invalid": "id-owner"},
     )
 
 
@@ -242,7 +238,7 @@ def test_n2_e_lider_sao_os_da_torre_do_ativo_ou_da_nova():
         ("torre", "Torre que não existe", "Torre:"),
         ("situacao", "Parado", "Situação:"),
         ("acesso", "Telefone", "Acesso ou suporte:"),
-        ("owner", "Quem Não É Owner", "não está entre as pessoas com o perfil Owner"),
+        ("owner", "alguem@sem-cadastro.invalid", "Owner: o e-mail"),
         ("tecnico", "alguem@sem-cadastro.invalid", "não está no cadastro de pessoas"),
     ],
 )
@@ -264,7 +260,9 @@ def test_nao_sei_marca_o_campo_e_so_vale_onde_a_coluna_aceita():
 
 def test_nao_se_aplica_so_no_bp_e_no_responsavel_de_negocio():
     g = p.gravacao_da_linha(
-        ["bp", "negocio"], {"bp": "Não se aplica", "negocio": "Não se aplica"}, _listas(),
+        ["bp", "negocio"],
+        {"bp": "Não se aplica", "negocio": "Não se aplica"},
+        _listas(),
         torre_atual=None,
     )
     assert g.campos == {"bp_nao_se_aplica": True, "responsavel_negocio_nao_se_aplica": True}
@@ -272,14 +270,12 @@ def test_nao_se_aplica_so_no_bp_e_no_responsavel_de_negocio():
         p.gravacao_da_linha(["tecnico"], {"tecnico": "Não se aplica"}, _listas(), torre_atual=None)
 
 
-def test_owner_pelo_nome_ou_pelo_email_e_nome_repetido_pede_o_email():
+def test_ca403_owner_segue_a_regra_do_tecnico_pessoa_cadastrada_ou_digitada():
     listas = _listas()
-    g = p.gravacao_da_linha(["owner"], {"owner": "olga dona"}, listas, torre_atual=None)
+    g = p.gravacao_da_linha(["owner"], {"owner": "OLGA@exemplo.invalid"}, listas, torre_atual=None)
     assert g.campos == {"owner_id": "id-owner"}
-    outra = PessoaDaLista("id-2", "Olga Dona", "outra@x.invalid")
-    repetidos = ListasDaPlanilha(**{**listas.__dict__, "owners": [OWNER, outra]})
-    with pytest.raises(RegraViolada, match="Escreva o e-mail"):
-        p.gravacao_da_linha(["owner"], {"owner": "Olga Dona"}, repetidos, torre_atual=None)
+    g = p.gravacao_da_linha(["owner"], {"owner": "Qualquer Nome"}, listas, torre_atual=None)
+    assert g.campos == {"owner_informado": {"nome": "Qualquer Nome", "email": None}}
 
 
 def test_responsavel_novo_vai_por_nome_e_email_para_a_ficha_cadastrar():
@@ -314,6 +310,7 @@ def test_ca382_a_camada_da_linha_nova_vira_o_codigo_da_lista():
     with pytest.raises(RegraViolada, match="Camada"):
         p.camada_da_linha({"camada": "Foguete"}, listas)
 
+
 def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
     g = p.gravacao_da_linha(
         ["torre", "tecnico"], {"torre": "Infra", "tecnico": "Não sei"}, _listas(), torre_atual=None
@@ -325,6 +322,72 @@ def test_ca382_o_corpo_do_ativo_novo_deixa_a_classificacao_a_confirmar():
     assert corpo["situacao"] is None
     assert corpo["campos_nao_sei"] == ["responsavel_tecnico"]
     assert corpo["nome"] == "Sistema Novo" and corpo["torre_id"] == "infra"
+
+
+def test_ca400_o_fornecedor_do_ativo_novo_vai_nas_respostas_do_registro():
+    celulas = {"fornecedor": "Fornecedor X"}
+    g = p.gravacao_da_linha(["fornecedor"], celulas, _listas(), torre_atual=None)
+    corpo = p.corpo_do_ativo_novo("Sistema Novo", g)
+    assert corpo["respostas_do_registro"] == {"campo": "ns", "fornecedor": "Fornecedor X"}
+    assert "fornecedor" not in corpo
+
+
+def test_ca400_varias_escolhas_valem_sem_ordem_caixa_nem_acento():
+    ativo = _ativo(funcoes="Faturamento; Cobrança")
+    celulas = ativo.celulas() | {"funcoes": "cobranca ;FATURAMENTO"}
+    assert p.colunas_mudadas(ativo, celulas) == []
+    assert p.colunas_mudadas(ativo, ativo.celulas() | {"funcoes": "Cobrança"}) == ["funcoes"]
+
+
+# -- as perguntas da ficha (CA-401, CA-402) ------------------------------------------------------
+
+
+def _colunas_das_perguntas():
+    from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042
+
+    # O rótulo do complemento da o2 vem de uma migration, não do perguntas.json.
+    catalogo = [
+        replace(q, rotulo_do_complemento="Qual empresa terceira?") if q.id == "o2" else q
+        for q in CATALOGO_ANTES_DA_0042
+    ]
+    return p.colunas_das_perguntas(catalogo)
+
+
+def test_ca401_uma_coluna_por_pergunta_sem_retirada_nem_dependencias_e_o_complemento_ao_lado():
+    colunas = _colunas_das_perguntas()
+    chaves = [c.chave for c in colunas]
+    assert "pergunta_o2" in chaves and "pergunta_d2" not in chaves and "pergunta_o6" not in chaves
+    assert chaves.index("complemento_o2") == chaves.index("pergunta_o2") + 1
+    assert next(c for c in colunas if c.chave == "complemento_o2").nao_sei == "empresa_terceira"
+
+
+def test_ca402_a_restrita_so_fica_com_o_papel_de_restrita_a():
+    colunas = _colunas_das_perguntas()
+    lidas, restritas = p.colunas_que_o_papel_le(colunas, "comum")
+    assert "pergunta_o9" in {c.chave for c in restritas}
+    assert "pergunta_o9" not in {c.chave for c in lidas}
+    celulas = {"pergunta_o9": "Até R$ 100 mil"}
+    with pytest.raises(NaoAutorizado) as recusa:
+        p.conferir_colunas_restritas(celulas, restritas)
+    assert str(recusa.value) == p.COLUNA_QUE_O_PAPEL_NAO_GRAVA
+    assert "o9" not in str(recusa.value)
+    p.conferir_colunas_restritas({"pergunta_o9": ""}, restritas)  # vazia não recusa
+    p.conferir_colunas_restritas(celulas, [c for c in lidas if c.chave != "pergunta_o9"])
+    lidas, restritas = p.colunas_que_o_papel_le(colunas, "superusuario")
+    assert "pergunta_o9" in {c.chave for c in lidas} and not restritas
+    p.conferir_colunas_restritas(celulas, restritas)  # o superusuário grava a o9
+
+
+def test_ca401_complemento_sem_resposta_pede_a_resposta_antes():
+    colunas = _colunas_das_perguntas()
+    with pytest.raises(RegraViolada, match="preencha antes"):
+        p.gravacao_da_linha(
+            ["complemento_o2"],
+            {"complemento_o2": "Empresa"},
+            _listas(),
+            torre_atual=None,
+            perguntas=colunas,
+        )
 
 
 # -- o relatório ---------------------------------------------------------------------------------
@@ -347,10 +410,10 @@ def test_ca383_relatorio_em_csv_diz_o_motivo_e_protege_formula():
     ]
     texto = p.relatorio_em_csv(itens).decode("utf-8-sig")
     linhas = texto.splitlines()
-    assert linhas[0] == "linha;codigo;nome;acao;campos;motivo"
+    assert linhas[0] == "linha;codigo;nome;acao;campos;motivo;aviso"
     assert "Alterado no portal depois do download" in linhas[1]
     assert ";'=cmd" in linhas[1]
-    assert linhas[2] == "3;crm;CRM;atualiza;Criticidade, Torre;"
+    assert linhas[2] == "3;crm;CRM;atualiza;Criticidade, Torre;;"
 
 
 def test_rotulos_das_colunas_na_ordem_da_planilha():
