@@ -382,6 +382,20 @@ def test_ca404_so_as_perguntas_do_modal_sem_integracoes_e_o_complemento_ao_lado(
     assert next(c for c in colunas if c.chave == "complemento_o2").nao_sei == "empresa_terceira"
 
 
+def test_ca404_a_documentacao_e_so_a_resposta_mesmo_com_complemento_no_catalogo():
+    colunas = _colunas_das_perguntas(i10={"rotulo_do_complemento": "Link da documentação"})
+    assert "complemento_i10" not in [c.chave for c in colunas]
+
+
+def test_ca402_as_restritas_fora_do_modal_continuam_protegidas_numa_planilha_antiga():
+    from tests.apoio_de_perguntas import CATALOGO_ANTES_DA_0042
+
+    todas = p.colunas_das_perguntas(CATALOGO_ANTES_DA_0042, so_do_modal=False)
+    _, restritas = p.colunas_que_o_papel_le(todas, "comum")
+    assert "pergunta_o9" in {c.chave for c in restritas}
+    assert "pergunta_a2" in {c.chave for c in todas}
+
+
 def test_ca404_a_pergunta_do_modal_retirada_no_catalogo_fica_fora():
     chaves = [c.chave for c in _colunas_das_perguntas(i8={"destino": "retirada"})]
     assert "pergunta_i8" not in chaves and "pergunta_o3" in chaves

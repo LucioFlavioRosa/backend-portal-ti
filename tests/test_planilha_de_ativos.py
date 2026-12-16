@@ -362,6 +362,20 @@ def _com_colunas_antigas(conteudo: bytes, codigo: str, antigas: dict[str, str]) 
     return saida.getvalue()
 
 
+def test_ca406_restrita_fora_do_modal_numa_planilha_antiga_segue_com_a_recusa_generica(
+    cliente, csrf, area, sessao, catalogo_antes_da_0042
+):
+    a = _ativo(cliente, csrf, area)
+    o9 = _ajustar_pergunta(sessao, "o9", restrita_a=["plataforma"])
+    conteudo = _com_colunas_antigas(_baixar(cliente), a["codigo"], {o9: "Até R$ 100 mil"})
+    sim = _subir(cliente, csrf, conteudo)
+    item = _itens(sim)[a["codigo"]]
+    assert item["acao"] == "recusada" and item["motivo"] == p.COLUNA_QUE_O_PAPEL_NAO_GRAVA
+    relatorio = cliente.get(f"/api/ativos/planilha/{sim.json()['id']}/relatorio?de=simulacao")
+    for vazou in (sim.text, relatorio.content.decode("utf-8-sig")):
+        assert o9 not in vazou and "(o9)" not in vazou, "a pergunta restrita não vaza no aviso"
+
+
 def test_ca406_planilha_antiga_com_colunas_que_sairam_e_aceita_e_avisa_as_ignoradas(
     cliente, csrf, area, sessao
 ):
@@ -500,7 +514,7 @@ def _cabecalho(sessao, pid: str, *, complemento: bool = False) -> str:
     from app.casos_de_uso.ler_ficha import catalogo_de_perguntas
 
     chave = p.chave_da_pergunta(pid, complemento=complemento)
-    colunas = p.colunas_das_perguntas(catalogo_de_perguntas(sessao))
+    colunas = p.colunas_das_perguntas(catalogo_de_perguntas(sessao), so_do_modal=False)
     return next(c.rotulo for c in colunas if c.chave == chave)
 
 
@@ -605,16 +619,20 @@ def test_ca401_opcao_fora_da_lista_da_pergunta_recusa_a_linha_com_o_motivo(
     assert "Talvez" in item[a["codigo"]]["motivo"] and "aba Listas" in item[a["codigo"]]["motivo"]
 
 
-def _so_para_automacao(sessao, pid: str) -> str:
-    """Faz a pergunta do modal valer só para automação; dá o cabeçalho dela."""
-    from sqlalchemy import text
+def _ajustar_pergunta(sessao, pid: str, **campos) -> str:
+    """Muda campos da pergunta no catálogo (natureza, destino, restrita_a); dá o cabeçalho dela."""
+    from app.banco.tabelas_vocabulario import Pergunta
 
-    sessao.execute(
-        text("update pergunta set so_para_naturezas = array['automacao'] where id = :id"),
-        {"id": pid},
-    )
+    pergunta = sessao.get(Pergunta, pid)
+    for campo, valor in campos.items():
+        setattr(pergunta, campo, valor)
     sessao.flush()
     return _cabecalho(sessao, pid)
+
+
+def _so_para_automacao(sessao, pid: str) -> str:
+    """Faz a pergunta do modal valer só para automação; dá o cabeçalho dela."""
+    return _ajustar_pergunta(sessao, pid, so_para_naturezas=["automacao"])
 
 
 def test_ca401_pergunta_que_nao_vale_para_a_natureza_fica_cinza_e_e_ignorada(
@@ -697,15 +715,8 @@ def test_ca399_download_com_todas_as_colunas_novas_subido_sem_mudanca_nao_altera
 
 
 def _restrita(sessao, pid: str, *papeis: str) -> str:
-    """Restringe a pergunta do modal aos papéis (nenhuma é restrita hoje); dá o cabeçalho dela."""
-    from sqlalchemy import text
-
-    sessao.execute(
-        text("update pergunta set destino = 'restrita', restrita_a = :papeis where id = :id"),
-        {"papeis": list(papeis), "id": pid},
-    )
-    sessao.flush()
-    return _cabecalho(sessao, pid)
+    """Restringe a pergunta do modal aos papéis; dá o cabeçalho dela."""
+    return _ajustar_pergunta(sessao, pid, destino="restrita", restrita_a=list(papeis))
 
 
 def test_ca402_a_coluna_restrita_so_vem_para_o_papel_que_a_le_na_ficha(
@@ -733,18 +744,12 @@ def test_ca402_coluna_restrita_subida_por_quem_nao_tem_o_papel_recusa_a_linha(
 ):
     com_valor, sem_valor = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
     restrita = _restrita(sessao, "o3", "plataforma")
-    baixado = _baixar(cliente)
     assert restrita not in _cabecalho_baixado(cliente), "o superusuário não lê esta o3"
-    pasta = load_workbook(io.BytesIO(baixado))
-    aba = pasta["Ativos"]
-    nova = aba.max_column + 1
-    aba.cell(row=1, column=nova, value=restrita)
-    for linha in aba.iter_rows(min_row=2):
-        if linha[0].value == com_valor["codigo"]:
-            aba.cell(row=linha[0].row, column=nova, value="2031-07")
-    saida = io.BytesIO()
-    pasta.save(saida)
-    conteudo = _editar(saida.getvalue(), {sem_valor["codigo"]: {"cmdb_codigo": "CI-SEM-O3"}})
+    conteudo = _com_colunas_antigas(
+        _editar(_baixar(cliente), {sem_valor["codigo"]: {"cmdb_codigo": "CI-SEM-O3"}}),
+        com_valor["codigo"],
+        {restrita: "2031-07"},
+    )
     sim = _subir(cliente, csrf, conteudo)
     itens = _itens(sim)
     assert itens[com_valor["codigo"]]["acao"] == "recusada"

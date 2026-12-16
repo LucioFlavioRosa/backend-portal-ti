@@ -1357,7 +1357,9 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   dentro de outro, sistemas que usam, equipamentos, integrações) ficam fora (P140).
 - **Planilha antiga:** a coluna que a planilha atual não tem (a Camada, uma pergunta fora do
   modal, uma coluna a mais) é ignorada, e o arquivo é aceito. A linha não recusada que a
-  preencheu leva no `aviso` os cabeçalhos ignorados.
+  preencheu leva no `aviso` os cabeçalhos ignorados. A coluna de pergunta restrita que o papel
+  de quem sobe não lê, do modal ou não, não é ignorada: preenchida, recusa a linha com a frase
+  genérica abaixo, e o cabeçalho dela não aparece no `aviso`.
 - **Várias escolhas:** Funções de negócio (pelo nome) e Onde roda (sem "Sem resposta") vão numa
   célula, separadas por `;`; a ordem, a caixa e o acento não contam. A célula escrita troca todas
   as escolhas, que ficam confirmadas, como na ficha. "Não sei" vale sozinho e marca `funcoes` ou

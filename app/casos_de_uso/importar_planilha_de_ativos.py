@@ -267,9 +267,10 @@ def _rodar(
     rodada = sessao.begin_nested()
     itens = [
         _uma_linha(
-            sessao, n, c, contexto, repetidos, autor, p.aviso_das_colunas_ignoradas(fora)
-        )
-        for n, c, fora in lidas
+            sessao, n, c, contexto, repetidos, autor,
+            aviso=p.aviso_das_colunas_ignoradas(ignoradas_da_linha),
+        )  # fmt: skip
+        for n, c, ignoradas_da_linha in lidas
     ]
     if aplicar:
         rodada.commit()

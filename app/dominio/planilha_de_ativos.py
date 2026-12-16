@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, NamedTuple
 
+from app.dominio.documentacao import PERGUNTA_DA_DOCUMENTACAO
 from app.dominio.erros import NaoAutorizado, RegraViolada
 from app.dominio.itens_do_inventario_ia import celula_de_planilha
 from app.dominio.nome_do_ativo import DESCRICAO_MINIMA, nome_normalizado
@@ -194,21 +195,26 @@ def opcoes_da_pergunta(p: Pergunta) -> tuple[str, ...]:
     return OPCOES_DO_REGISTRO.get(p.id, p.opcoes or ())
 
 
-def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
+def colunas_das_perguntas(
+    catalogo: Iterable[Pergunta], *, so_do_modal: bool = True
+) -> tuple[Coluna, ...]:
     """Monta uma coluna por pergunta do modal de registro (perguntas, questionário, cabeçalho).
 
     As perguntas são as de `PERGUNTAS_DO_REGISTRO`, na ordem dela; do catálogo vêm só o texto,
     as opções e o tipo. A pergunta ativa fora do modal não vira coluna. Fora ficam também a
     retirada e a de dependências (a d1, das Integrações). A pergunta com complemento ganha uma
-    segunda coluna, logo depois, para ele. A restrita entra: quem chama decide, pelo papel, se
-    a mostra.
+    segunda coluna, logo depois, para ele; a i10 é só a resposta, sem o link. A restrita entra:
+    quem chama decide, pelo papel, se a mostra.
 
+    Args:
+        so_do_modal: falso monta todas as perguntas do catálogo, na ordem dele; serve para
+            reconhecer, numa planilha antiga, a coluna restrita que o papel não grava.
     Returns:
         As colunas, com a chave `pergunta_<id>` e, no complemento, `complemento_<id>`.
     """
     por_id = {p.id: p for p in catalogo}
     colunas: list[Coluna] = []
-    for pid in PERGUNTAS_DO_REGISTRO:
+    for pid in PERGUNTAS_DO_REGISTRO if so_do_modal else por_id:
         p = por_id.get(pid)
         if p is None or p.destino == "retirada" or p.tipo_resposta == "dependencias":
             continue
@@ -220,7 +226,7 @@ def colunas_das_perguntas(catalogo: Iterable[Pergunta]) -> tuple[Coluna, ...]:
                 pergunta=p,
             )
         )
-        if p.rotulo_do_complemento:
+        if p.rotulo_do_complemento and p.id != PERGUNTA_DA_DOCUMENTACAO:
             colunas.append(
                 Coluna(
                     chave_da_pergunta(p.id, complemento=True),
@@ -354,7 +360,9 @@ def indices_do_cabecalho(
 
 
 def colunas_ignoradas(cabecalho: Sequence[object], indices: Mapping[str, int]) -> dict[str, int]:
-    """Acha as colunas do arquivo que a planilha não usa (antigas, a mais, Camada, fora do modal).
+    """Acha as colunas do arquivo que a planilha não usa (ignoradas, desconhecidas, sobrando).
+
+    São a Camada e as perguntas fora do modal de uma planilha antiga, ou uma coluna a mais.
 
     Args:
         indices: as colunas que a planilha usa (`indices_do_cabecalho`).
@@ -370,7 +378,7 @@ def colunas_ignoradas(cabecalho: Sequence[object], indices: Mapping[str, int]) -
 
 
 def aviso_das_colunas_ignoradas(celulas: Mapping[str, str]) -> str | None:
-    """Avisa as colunas ignoradas que a linha preencheu (planilha antiga, coluna que saiu).
+    """Avisa as colunas ignoradas que a linha preencheu (aviso, alerta, descartadas, não gravadas).
 
     Args:
         celulas: o texto de cada coluna ignorada da linha, pelo cabeçalho (`colunas_ignoradas`).
@@ -589,7 +597,7 @@ def colunas_mudadas(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> list[
 
 
 def conferir_so_leitura(atual: AtivoNaPlanilha, celulas: Mapping[str, str]) -> None:
-    """Recusa a linha que mexe no nome de ativo que já existe (só leitura, identificação).
+    """Recusa a linha que mexe no nome de ativo que já existe (só leitura, renomear, bloqueio).
 
     Raises:
         RegraViolada: nome preenchido com outro valor.
@@ -1009,7 +1017,7 @@ class ItemDaPlanilha:
     aviso: str | None = None
 
     def com_aviso(self, aviso: str | None) -> ItemDaPlanilha:
-        """Dá o item com mais um aviso, depois do que ele já tem (juntar, somar avisos)."""
+        """Dá o item com mais um aviso, depois do que já tem (juntar, somar, acrescentar)."""
         if not aviso:
             return self
         return replace(self, aviso=f"{self.aviso} {aviso}" if self.aviso else aviso)
