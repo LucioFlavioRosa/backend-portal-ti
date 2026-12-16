@@ -271,17 +271,18 @@ def editar_paisagem[T](
     return depois(sessao, a, autor)
 
 
-def conferir_pessoa_escolhida(sessao: Session, pessoa_id: UUID, campo: str) -> None:
+def conferir_pessoa_escolhida(sessao: Session, pessoa_id: UUID | None, campo: str) -> None:
     """Confere a pessoa escolhida da lista (responsável, Owner): ela está cadastrada.
 
     A pessoa sem e-mail vale: a digitada só pelo nome entra no cadastro assim.
 
     Args:
+        pessoa_id: a pessoa escolhida; nula não há o que conferir.
         campo: o campo da API, para a recusa apontar.
     Raises:
         RegraViolada: pessoa que não existe.
     """
-    if sessao.get(Pessoa, pessoa_id) is None:
+    if pessoa_id is not None and sessao.get(Pessoa, pessoa_id) is None:
         raise RegraViolada("Escolha uma pessoa cadastrada.", campo=campo)
 
 

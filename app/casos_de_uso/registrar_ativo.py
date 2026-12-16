@@ -841,8 +841,7 @@ def registrar[T](
     exigir_pode_registrar(autor)
     # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes. O Owner
     # digitado chega por `registrar_completo`, que o resolve pela paisagem, como o técnico.
-    if dados.owner_id is not None:
-        conferir_pessoa_escolhida(sessao, dados.owner_id, "owner")
+    conferir_pessoa_escolhida(sessao, dados.owner_id, "owner")
     if dados.situacao not in SITUACOES_DO_REGISTRO:
         raise RegraViolada("Escolha o status entre as opções da lista.")
     conferir_identificacao(dados.nome, dados.descricao)
