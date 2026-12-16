@@ -74,7 +74,12 @@ from app.dominio.perguntas import (
     quem_responde,
     resolver,
 )
-from app.dominio.politica import AlvoDaEdicao, pode_editar_ficha
+from app.dominio.politica import (
+    OWNER_SEM_EMAIL,
+    AlvoDaEdicao,
+    owner_sem_quem_edite,
+    pode_editar_ficha,
+)
 from app.dominio.relogio import RelogioDoSistema
 from app.dominio.torre_dos_bps import TorreDosBps
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
@@ -314,13 +319,30 @@ def _pessoa(sessao: Session, id: UUID | None) -> Pessoa | None:
     return sessao.get(Pessoa, id) if id else None
 
 
+def _aviso_do_owner_sem_email(owner: Pessoa | None) -> list[Pendencia]:
+    """A pendência da ficha quando o Owner não tem e-mail nem conta e só o superusuário edita.
+
+    Args:
+        owner: a pessoa do campo Owner; nula sem Owner (a falta do campo é outra pendência).
+    Returns:
+        Uma pendência `aviso` do campo `owner`, ou nada.
+    """
+    sem_quem_edite = owner is not None and owner_sem_quem_edite(
+        tem_owner=True, email=owner.email, usuario_id=owner.usuario_id
+    )
+    if not sem_quem_edite:
+        return []
+    return [Pendencia(tipo="aviso", chave="owner_sem_email", texto=OWNER_SEM_EMAIL, campo="owner")]
+
+
 def alvo_da_edicao(sessao: Session, a: Ativo) -> AlvoDaEdicao:
-    """Monta o ativo para a permissão (alvo, conta do Owner, edição, selo)."""
+    """Monta o ativo para a permissão (alvo, conta e e-mail do Owner, edição, selo)."""
     owner = _pessoa(sessao, a.owner_id)
     return AlvoDaEdicao(
         torre_id=a.torre_id,
         descontinuado=a.situacao == SITUACAO_FINAL,
         usuario_owner=owner.usuario_id if owner else None,
+        email_owner=owner.email if owner else None,
     )
 
 
@@ -740,6 +762,8 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tecnologias_se_aplicam=do_catalogo.suporte.situacao != "na",
         pendentes=len(pendencias),
     )
+    # O aviso do Owner não conta nas pendências do selo: avisa que só o superusuário edita.
+    pendencias += _aviso_do_owner_sem_email(_pessoa(sessao, a.owner_id))
 
     return Ficha(
         id=a.id,

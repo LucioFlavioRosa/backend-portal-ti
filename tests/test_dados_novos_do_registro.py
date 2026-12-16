@@ -625,7 +625,7 @@ def test_ca263_mudar_de_torre_tira_o_lider_da_torre_antiga(cliente, sessao):  # 
     assert r.json()["paisagem"]["lider_da_torre_id"] is None
 
 
-def test_ca263_ca281_owner_por_nome_e_recusado_mesmo_de_quem_ja_esta_no_cadastro(cliente, sessao):  # noqa: F811
+def test_ca263_ca281_owner_por_nome_de_quem_ja_esta_no_cadastro_usa_o_cadastro(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
     conhecida = apoio.pessoa_owner(sessao)
@@ -639,11 +639,8 @@ def test_ca263_ca281_owner_por_nome_e_recusado_mesmo_de_quem_ja_esta_no_cadastro
         headers=csrf,
     )
 
-    assert r.status_code == 422, r.text
-    assert "escolha-o na lista de usuários com perfil Owner" in r.json()["detalhe"]
-    assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["owner_id"] == (
-        ficha["paisagem"]["owner_id"]
-    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["owner_id"] == str(conhecida.id)
 
 
 def test_ca260_reclassificar_sem_o_fornecedor_mantem_o_gravado(cliente, sessao):  # noqa: F811

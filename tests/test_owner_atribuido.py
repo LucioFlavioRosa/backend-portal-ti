@@ -24,10 +24,6 @@ MIGRATION_0047 = (
     Path(__file__).resolve().parents[1] / "app/banco/migrations/0047_perfil_owner.sql"
 ).read_text("utf-8")
 
-FORA_DA_LISTA = (
-    "Escolha o Owner na lista de usuários com perfil Owner. "
-    "Quem não está nela pede o perfil Owner a um superusuário."
-)
 EM_NOME_PROPRIO = (
     "Quem tem o perfil Owner registra o ativo em seu próprio nome. "
     "Para outro Owner, peça a troca a um superusuário."
@@ -139,7 +135,8 @@ def test_ca279_o_owner_do_ativo_edita_e_o_de_outro_nao(cliente, sessao):
     assert r.status_code == 200, r.text
 
 
-def test_ca279_quem_perde_o_perfil_perde_a_edicao_e_o_ativo_fica_com_o_owner(cliente, sessao):
+def test_ca366_quem_perde_o_perfil_segue_owner_do_ativo_e_edita(cliente, sessao):
+    """O Owner é a pessoa do campo, seja qual for o perfil da conta dela."""
     ficha, admin, dono = _ativo_do_owner(cliente, sessao)
     owner_id = ficha["paisagem"]["owner_id"]
     assert _conceder(cliente, admin, dono, "comum").status_code == 204
@@ -152,7 +149,7 @@ def test_ca279_quem_perde_o_perfil_perde_a_edicao_e_o_ativo_fica_com_o_owner(cli
         headers=h,
     )
 
-    assert r.status_code == 403, r.text
+    assert r.status_code == 200, r.text
     assert cliente.get(f"/api/ativos/{ficha['id']}").json()["paisagem"]["owner_id"] == owner_id
 
 
@@ -190,7 +187,7 @@ def test_ca279_ca281_o_owner_troca_tecnico_e_negocio_sem_dar_edicao(cliente, ses
         assert r.status_code == 403, r.text
 
 
-def test_ca279_quem_perde_o_perfil_perde_outras_escritas_alem_da_paisagem(cliente, sessao):
+def test_ca366_quem_perde_o_perfil_segue_editando_alem_da_paisagem(cliente, sessao):
     ficha, admin, dono = _ativo_do_owner(cliente, sessao)
     h = apoio.entra(cliente, dono)
     r = cliente.put(
@@ -205,26 +202,22 @@ def test_ca279_quem_perde_o_perfil_perde_outras_escritas_alem_da_paisagem(client
 
     h = apoio.entra(cliente, dono)
     atual = cliente.get(f"/api/ativos/{ficha['id']}").json()
-    escritas = [
-        cliente.put(
-            f"/api/ativos/{ficha['id']}/hospedagem",
-            json={
-                "versao": atual["versao"],
-                "hospedagens": ["onprem"],
-                "hospedagem_confirmada": True,
-            },
-            headers=h,
-        ),
-        cliente.post(
-            f"/api/ativos/{ficha['id']}/desativacao", json={"versao": atual["versao"]}, headers=h
-        ),
-        cliente.post(f"/api/ativos/{ficha['id']}/selo", headers=h),
-    ]
-    assert [r.status_code for r in escritas] == [403, 403, 403], [r.text for r in escritas]
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/hospedagem",
+        json={
+            "versao": atual["versao"],
+            "hospedagens": ["onprem"],
+            "hospedagem_confirmada": True,
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
 
 
-def test_ca279_pessoa_ja_no_owner_passa_a_editar_ao_receber_o_perfil(cliente, sessao):
-    """Decisão de 13/12/2026 (P106): vale na hora, sem "Tornar Owner destes ativos"."""
+def test_ca366_pessoa_ja_no_owner_edita_sem_o_perfil_e_receber_o_perfil_nao_muda_nada(
+    cliente, sessao
+):
+    """P106 e a regra do técnico: quem está no campo Owner edita sem esperar o perfil."""
     admin = apoio.entra_com_papel(cliente, sessao)
     conta = apoio.usuario_com_papel(sessao, "comum")
     ficha = apoio.registrar(cliente, admin)
@@ -234,13 +227,18 @@ def test_ca279_pessoa_ja_no_owner_passa_a_editar_ao_receber_o_perfil(cliente, se
     corpo = {"versao": x.versao, "familia": "Do Owner"}
 
     h = apoio.entra(cliente, conta)
-    assert cliente.patch(f"/api/ativos/{x.id}/paisagem", json=corpo, headers=h).status_code == 403
+    sem_perfil = cliente.patch(f"/api/ativos/{x.id}/paisagem", json=corpo, headers=h)
+    assert sem_perfil.status_code == 200, sem_perfil.text
 
     admin = apoio.entra_com_papel(cliente, sessao)
     assert _conceder(cliente, admin, conta, "owner").status_code == 204
     limpar_todos()
     h = apoio.entra(cliente, conta)
-    r = cliente.patch(f"/api/ativos/{x.id}/paisagem", json=corpo, headers=h)
+    r = cliente.patch(
+        f"/api/ativos/{x.id}/paisagem",
+        json={**corpo, "versao": sem_perfil.json()["versao"]},
+        headers=h,
+    )
     assert r.status_code == 200, r.text
     assert _eventos_de_owner(sessao, x.id) == []
 
@@ -347,7 +345,7 @@ def test_ca280_o_superusuario_pode_ser_o_owner_que_escolhe(cliente, sessao):
     assert r.json()["paisagem"]["owner_id"] == str(p.id)
 
 
-def test_ca280_o_superusuario_escolhe_da_lista_e_sem_owner_e_422(cliente, sessao):
+def test_ca368_o_superusuario_escolhe_qualquer_pessoa_e_sem_owner_e_422(cliente, sessao):
     h = apoio.entra_com_papel(cliente, sessao)
     sem_conta = apoio.pessoa(sessao)
     comum = apoio.pessoa(sessao, usuario=apoio.usuario_com_papel(sessao, "comum"))
@@ -357,14 +355,14 @@ def test_ca280_o_superusuario_escolhe_da_lista_e_sem_owner_e_422(cliente, sessao
     vencida = apoio.usuario_com_papel(sessao, "owner")
     vencida.acesso_expira_em = date.today() - timedelta(days=1)
     de_conta_vencida = apoio.pessoa(sessao, usuario=vencida)
-    antes = sessao.scalar(select(func.count()).select_from(Ativo))
 
-    for fora in (sem_conta, comum, de_conta_desativada, de_conta_vencida):
+    for pessoa in (sem_conta, comum, de_conta_desativada, de_conta_vencida):
         r = cliente.post(
-            "/api/ativos", json=apoio.corpo_do_registro(owner_id=str(fora.id)), headers=h
+            "/api/ativos", json=apoio.corpo_do_registro(owner_id=str(pessoa.id)), headers=h
         )
-        assert r.status_code == 422, r.text
-        assert r.json()["detalhe"] == FORA_DA_LISTA
+        assert r.status_code == 201, r.text
+        assert r.json()["paisagem"]["owner_id"] == str(pessoa.id)
+    antes = sessao.scalar(select(func.count()).select_from(Ativo))
     sem = apoio.corpo_do_registro()
     sem.pop("owner_id")
     r = cliente.post("/api/ativos", json=sem, headers=h)
@@ -374,17 +372,15 @@ def test_ca280_o_superusuario_escolhe_da_lista_e_sem_owner_e_422(cliente, sessao
     assert sessao.scalar(select(func.count()).select_from(Ativo)) == antes
 
 
-@pytest.mark.parametrize("papel", ["owner", "superusuario"])
-def test_ca280_owner_por_nome_no_registro_e_422(cliente, sessao, papel):
-    h = apoio.entra_com_papel(cliente, sessao, papel)
+def test_ca280_perfil_owner_nao_digita_outro_owner_no_registro(cliente, sessao):
+    h = apoio.entra_com_papel(cliente, sessao, "owner")
     corpo = apoio.corpo_do_registro(
         owner_informado={"nome": "Pessoa Qualquer", "email": "qualquer@exemplo.invalid"}
     )
-    if papel == "owner":
-        corpo.pop("owner_id")
+    corpo.pop("owner_id")
     r = cliente.post("/api/ativos", json=corpo, headers=h)
     assert r.status_code == 422, r.text
-    assert "escolha-o na lista de usuários com perfil Owner" in r.json()["detalhe"]
+    assert r.json()["detalhe"] == EM_NOME_PROPRIO
 
 
 def test_ca280_comum_tecnico_de_um_ativo_nao_registra_nem_edita(cliente, sessao):
@@ -431,18 +427,25 @@ def test_ca281_so_o_superusuario_troca_o_owner(cliente, sessao):
     assert r.json()["paisagem"]["owner_id"] == str(novo.id)
 
 
-def test_ca281_o_owner_novo_precisa_ser_da_lista(cliente, sessao):
+def test_ca281_o_owner_novo_e_uma_pessoa_cadastrada_e_nao_se_esvazia(cliente, sessao):
     ficha, admin, _dono = _ativo_do_owner(cliente, sessao)
     admin = apoio.entra_com_papel(cliente, sessao)
-    fora = apoio.pessoa(sessao, usuario=apoio.usuario_com_papel(sessao, "comum"))
-    for owner_id in (str(fora.id), None):
+    comum = apoio.pessoa(sessao, usuario=apoio.usuario_com_papel(sessao, "comum"))
+    r = cliente.patch(
+        f"/api/ativos/{ficha['id']}/paisagem",
+        json={"versao": ficha["versao"], "owner_id": str(comum.id)},
+        headers=admin,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["owner_id"] == str(comum.id)
+    for owner_id, campo in ((None, "owner"), ("00000000-0000-0000-0000-0000000000ff", "owner")):
         r = cliente.patch(
             f"/api/ativos/{ficha['id']}/paisagem",
-            json={"versao": ficha["versao"], "owner_id": owner_id},
+            json={"versao": ficha["versao"] + 1, "owner_id": owner_id},
             headers=admin,
         )
         assert r.status_code == 422, r.text
-        assert r.json()["detalhe"] == FORA_DA_LISTA
+        assert r.json()["campo"] == campo
 
 
 # -- CA-282: quem pode virar Owner -------------------------------------------------------
