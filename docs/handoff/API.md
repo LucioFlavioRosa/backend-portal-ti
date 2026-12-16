@@ -485,9 +485,13 @@ do ativo é a do N2 dele hoje (sem N2, a gravada no ativo), e a torre desativada
 dela vem com torre nula, como "Sem torre", e o recorte `?torre=` por ela volta vazio. A ficha
 (`GET /api/ativos/{id}`) continua com a torre gravada, e a planilha de ativos também: ela é
 ferramenta de edição e espelha a ficha. A edição da estrutura (torre, N2, líder e o nome da
-pessoa que lidera) não espera o piso do cache: a fotografia das telas leva o carimbo da
-estrutura, e o carimbo novo força outra. `?agrupar=torre` vem na ordem da Administração, com
-"sem torre" por último.
+pessoa que lidera) não espera o piso do cache nem o TTL da outra réplica: a fotografia das
+telas leva a estrutura lida no mesmo instante dos ativos, cada pedido lê a estrutura de agora
+(uma consulta), e a estrutura diferente força outra fotografia. A árvore e o agrupado tiram
+torre, N2 e líder só da fotografia: no pior caso a tela sai alguns segundos atrasada, sem
+perder ativo. `?agrupar=torre` vem na ordem da Administração, com "sem torre" por último.
+`GET /api/inicio` devolve também `fichas_a_completar[].torre_id` e `.n2_id` (nulos em "Sem
+torre" e "sem N2"), que distinguem dois grupos de mesmo nome.
 
 | Método | Rota | O que devolve |
 |---|---|---|

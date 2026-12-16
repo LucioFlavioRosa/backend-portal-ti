@@ -15,7 +15,7 @@ from app.banco.tabelas_organizacao import N2, Pessoa
 from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso import base_do_inventario, ler_telas
 from app.configuracao import obter_configuracao
-from app.dominio.inventario import AtivoNaBase, Recorte
+from app.dominio.inventario import AtivoNaBase, EstruturaDaBase, Recorte
 from app.seguranca.cache_de_autorizacao import limpar_todos
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -565,10 +565,10 @@ def test_negocio_arvore_mostra_torre_n2_e_vazios(cliente, csrf, area, sessao):
     assert [i["id"] for i in torre["sem_n2"]] == [b["id"]]
 
 
-def test_n2_apagado_depois_da_fotografia_nao_derruba_a_arvore(sessao):
-    """A tela pode sair de uma base de até 10 s atrás, com a tabela de N2 já mudada."""
+def test_n2_fora_da_estrutura_da_arvore_fica_em_sem_torre_com_o_nome_da_fotografia():
+    """O N2 de torre desativada não está entre os N2 das torres que a árvore mostra."""
     a = replace(_a(torre=None), n2_id="n2-apagado", n2_nome="N2 Antigo", owner="Owner Antigo")
-    arvore = ler_telas._arvore(sessao, [a], Recorte())
+    arvore = ler_telas._arvore(EstruturaDaBase(), [a], Recorte())
     sem_torre = next(t for t in arvore.torres if t.torre == "Sem torre")
     [no] = sem_torre.n2
     assert (no.id, no.n2, no.owner, no.n_ativos) == ("n2-apagado", "N2 Antigo", "Owner Antigo", 1)

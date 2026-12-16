@@ -10,17 +10,25 @@ from dataclasses import replace
 from uuid import UUID
 
 import pytest
+from sqlalchemy import create_engine, delete
+from sqlalchemy.orm import Session
 
+from app.api import leituras
 from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_organizacao import N2, Torre
-from app.casos_de_uso import cache_de_leituras, ler_telas
+from app.casos_de_uso import base_do_inventario, cache_de_leituras, ler_telas
+from app.casos_de_uso.cache_de_leituras import CacheDeLeituras
+from app.casos_de_uso.manter_organizacao import editar_torre
 from app.configuracao import obter_configuracao
 from app.dominio.inventario import Recorte, torre_aparece_nas_telas
+from app.esquemas.organizacao import TorreEdicao
 from main import app
 from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
+from tests.test_e2e_postgres import URL
 from tests.test_uma_base_so import (
     TELAS,
+    TRIAGEM,
     _a,
     _ativo,
     _cache_limpo,
@@ -183,17 +191,47 @@ def test_ca407_torre_desativada_some_das_telas_e_os_ativos_vao_para_sem_torre(
     assert _torre_na_busca(cliente, a) == {t.nome}
 
 
-def test_ca407_recorte_pela_torre_desativada_fica_vazio(cliente, csrf, area, sessao):
+def _com_torre(url: str, torre: str) -> str:
+    return f"{url}{'&' if '?' in url else '?'}torre={torre}"
+
+
+def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, csrf, area, sessao):
+    """Cada tela mostra a plataforma no recorte da torre e deixa de mostrar ao desativá-la."""
     t = apoio.torre(sessao)
-    a = _ativo(cliente, csrf, area, torre_id=t.id)
-    assert a["id"] in _na_lista(cliente, torre=t.id)
+    tec = _tecnologia(cliente, csrf)
+    pai = _instalado(cliente, csrf, area, tec, torre_id=t.id)
+    modulo = apoio.registrar(
+        cliente,
+        csrf,
+        area.id,
+        triagem=TRIAGEM,
+        torre_id=t.id,
+        respostas_do_registro={
+            "campo": "nao",
+            "dentro": "sim",
+            "pai": pai["id"],
+            "quemDentro": "mesmo",
+        },
+    )
+    telas = [
+        *(url for url in TELAS if not url.startswith(("/api/busca", "/api/capabilities"))),
+        f"/api/busca?q={pai['nome']}",
+    ]
+    for url in telas:
+        r = cliente.get(_com_torre(url, t.id))
+        assert r.status_code == 200, (url, r.text)
+        assert pai["id"] in r.text, url
+    plataformas = cliente.get(_com_torre("/api/tech-for-tech/plataformas", t.id)).json()
+    [p] = [x for x in plataformas["plataformas"] if x["id"] == pai["id"]]
+    assert modulo["id"] in {i["id"] for g in p["grupos"] for i in g["itens"]}
 
     _editar_torre(cliente, csrf, t, ativo=False)
 
-    for url in TELAS:
-        r = cliente.get(f"{url}{'&' if '?' in url else '?'}torre={t.id}")
+    for url in [*telas, "/api/capabilities"]:
+        r = cliente.get(_com_torre(url, t.id))
         assert r.status_code == 200, (url, r.text)
-        assert a["id"] not in r.text, url
+        assert pai["id"] not in r.text, url
+        assert modulo["id"] not in r.text, url
     assert _torres_na_arvore(cliente, torre=t.id) == {}
 
 
@@ -205,12 +243,15 @@ def test_ca407_tecnologia_do_ativo_sai_do_recorte_da_torre_desativada(
     a = _instalado(cliente, csrf, area, tec, torre_id=t.id)
 
     def no_risco(**params) -> list[str]:
-        linhas = cliente.get("/api/tech-for-tech/risco", params=params).json()
-        [linha] = [x for x in linhas["linha_do_tempo"]["linhas"] if x["tecnologia_id"] == tec["id"]]
-        return linha["sistemas"]
+        r = cliente.get("/api/tech-for-tech/risco", params=params)
+        assert r.status_code == 200, r.text
+        linhas = r.json()["linha_do_tempo"]["linhas"]
+        return next((x["sistemas"] for x in linhas if x["tecnologia_id"] == tec["id"]), [])
 
     def no_radar(**params) -> int:
-        aneis = cliente.get("/api/tech-for-tech/padroes", params=params).json()["aneis"]
+        r = cliente.get("/api/tech-for-tech/padroes", params=params)
+        assert r.status_code == 200, r.text
+        aneis = r.json()["aneis"]
         return next(i["n_ativos"] for x in aneis for i in x["itens"] if i["id"] == tec["id"])
 
     assert (no_risco(torre=t.id), no_radar(torre=t.id)) == ([a["id"]], 1)
@@ -218,8 +259,7 @@ def test_ca407_tecnologia_do_ativo_sai_do_recorte_da_torre_desativada(
     _editar_torre(cliente, csrf, t, ativo=False)
 
     assert (no_risco(), no_radar()) == ([a["id"]], 1)
-    assert no_radar(torre=t.id) == 0
-    assert a["id"] not in cliente.get("/api/tech-for-tech/risco", params={"torre": t.id}).text
+    assert (no_risco(torre=t.id), no_radar(torre=t.id)) == ([], 0)
 
 
 # -- nome, líder e ordem ---------------------------------------------------------------
@@ -305,6 +345,10 @@ def test_ca407_ordem_da_torre_e_do_n2_vale_na_arvore_e_no_agrupado(cliente, csrf
     assert n2_de_t1() == [e1["id"], e2["id"]]
 
     _mover(cliente, csrf, "torres", t2["id"], "anterior")
+
+    assert ordem_na_arvore() == ordem_no_agrupado() == nomes[::-1]
+    assert n2_de_t1() == [e1["id"], e2["id"]]
+
     _mover(cliente, csrf, "n2", e1["id"], "seguinte")
 
     assert ordem_na_arvore() == ordem_no_agrupado() == nomes[::-1]
@@ -390,10 +434,69 @@ def test_ca407_resumo_separa_n2_de_mesmo_nome_em_torres_desativadas(sessao):
     um = replace(_a(torre=None), n2_id="n2-infra-um", n2_nome="Infra", pendencias=1)
     outro = replace(um, id=UUID(int=2), n2_id="n2-infra-dois")
     grupos = ler_telas.inicio(sessao, [um, outro], Recorte()).fichas_a_completar
-    assert sorted((g.grupo, tuple(g.sistemas)) for g in grupos) == [
-        ("Sem torre · Infra", (um.id,)),
-        ("Sem torre · Infra", (outro.id,)),
+    assert sorted((g.grupo, g.torre_id, g.n2_id, tuple(g.sistemas)) for g in grupos) == [
+        ("Sem torre · Infra", None, "n2-infra-dois", (outro.id,)),
+        ("Sem torre · Infra", None, "n2-infra-um", (um.id,)),
     ]
+
+
+# -- concorrência ----------------------------------------------------------------------
+
+
+def test_ca407_desativar_entre_a_fotografia_e_a_tela_nao_some_com_o_ativo(
+    cliente, csrf, area, sessao
+):
+    """A tela sai da estrutura da fotografia: no pior caso, alguns segundos atrasada, inteira."""
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
+    foto = leituras._fotografia(sessao, CacheDeLeituras(TTL, PISO))
+
+    t.ativo = False
+    sessao.flush()
+
+    arvore = ler_telas.tech_for_business(sessao, foto.base, Recorte(), "org").arvore
+    [no] = [x for x in arvore.torres if x.id == t.id]
+    assert a["id"] in {str(i.id) for x in no.n2 for i in x.ativos} | {
+        str(i.id) for i in no.sem_n2
+    }
+    agrupado = ler_telas.tech_for_business(sessao, foto.base, Recorte(), "torre").agrupado
+    [grupo] = [g for g in agrupado.grupos if g.chave == t.nome]
+    assert a["id"] in {str(i.id) for i in grupo.ativos}
+
+
+def test_ca407_impressao_da_estrutura_muda_com_commits_fora_de_ordem():
+    """A desativa antes de B renomear, mas confirma depois: o máximo de `atualizado_em` e as
+    contagens não mudariam no commit de A."""
+    engine = create_engine(URL)
+    ids: list[str] = []
+
+    def impressao():
+        with Session(engine) as s:
+            return base_do_inventario.ler_estrutura(s)
+
+    try:
+        with Session(engine) as s:
+            primeira, segunda = apoio.torre(s), apoio.torre(s)
+            ids = [primeira.id, segunda.id]
+            nomes = [primeira.nome, segunda.nome]
+            s.commit()
+        antes = impressao()
+        with Session(engine) as a, Session(engine) as b:
+            editar_torre(a, ids[0], TorreEdicao(nome=nomes[0], ativo=False, versao=1))
+            a.flush()
+            novo = f"Torre {apoio.sufixo()}"
+            editar_torre(b, ids[1], TorreEdicao(nome=novo, ativo=True, versao=1))
+            b.commit()
+            depois_de_b = impressao()
+            a.commit()
+        depois_de_a = impressao()
+        assert antes != depois_de_b
+        assert depois_de_b != depois_de_a
+    finally:
+        with Session(engine) as s:
+            s.execute(delete(Torre).where(Torre.id.in_(ids)))
+            s.commit()
+        engine.dispose()
 
 
 # -- torre dos BPs ---------------------------------------------------------------------

@@ -1027,7 +1027,8 @@ contam em **"Sem torre"**; o recorte pela torre desativada fica vazio. O cadastr
 muda: a ficha mostra a torre gravada, e reativar a torre traz os ativos de volta. A torre dos
 BPs segue a regra própria e não sai por estar desativada. O agrupado por torre segue a ordem da
 Administração, e "Fichas a completar" separa por N2, mesmo com nomes iguais. A edição da
-estrutura (torre, N2, líder e a pessoa que lidera) não espera o cache das telas.
+estrutura (torre, N2, líder e a pessoa que lidera) não espera o cache das telas, e cada tela
+sai de uma fotografia em que ativos e estrutura são do mesmo instante: nenhum ativo some.
 **Exceção:** a planilha de ativos (download e importação) é ferramenta de edição e espelha a
 ficha: mostra a torre gravada no ativo, também a desativada e a de antes de mover o N2.
 

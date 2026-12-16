@@ -102,32 +102,6 @@ def _em_vigor(consulta):  # noqa: ANN001, ANN202
     return consulta.where(LiderDaTorre.ativo)
 
 
-def carimbo_da_estrutura(sessao: Session) -> tuple:
-    """Muda a cada edição da estrutura, inclusive remoção: versiona a fotografia das telas.
-
-    Uma consulta só, e barata: são algumas dezenas de linhas. Toda edição carimba
-    `atualizado_em`, e a contagem pega a remoção. A pessoa que lidera uma torre conta: o nome
-    do líder na árvore é o dela.
-    """
-    lideres = select(LiderDaTorre.pessoa_id).where(LiderDaTorre.ativo)
-    return tuple(
-        sessao.execute(
-            select(
-                select(func.max(Torre.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(Torre).scalar_subquery(),
-                select(func.max(N2.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(N2).scalar_subquery(),
-                select(func.max(LiderDaTorre.atualizado_em)).scalar_subquery(),
-                select(func.count()).select_from(LiderDaTorre).scalar_subquery(),
-                select(LiderDaTi.atualizado_em).scalar_subquery(),
-                select(func.max(Pessoa.atualizado_em))
-                .where(Pessoa.id.in_(lideres))
-                .scalar_subquery(),
-            )
-        ).one()
-    )
-
-
 #: P81 (provisório): quem lê o inventário vê o e-mail de todas as pessoas do cadastro.
 QUEM_LE_VE_EMAIL_DAS_PESSOAS = True
 

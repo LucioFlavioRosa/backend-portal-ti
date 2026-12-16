@@ -19,7 +19,7 @@ from app.casos_de_uso.cache_de_leituras import (
     invalidar_todos,
 )
 from app.configuracao import obter_configuracao
-from app.dominio.inventario import Recorte
+from app.dominio.inventario import BaseDoInventario, Recorte
 from main import app
 from tests import apoio_de_ativos as apoio
 from tests.test_acesso_http import configuracao_real
@@ -83,14 +83,62 @@ def test_escrita_so_remonta_depois_do_piso():
     assert c.fotografia(carga).base == [2]
 
 
+class Banco:
+    """A estrutura de agora, que a carga lê junto com os ativos e o pedido lê antes."""
+
+    def __init__(self):
+        self.estrutura = "v1"
+        self.cargas = 0
+
+    def carga(self):
+        self.cargas += 1
+        return BaseDoInventario([self.cargas], self.estrutura)
+
+    def ler(self):
+        return self.estrutura
+
+
 def test_ca407_estrutura_nova_remonta_mesmo_dentro_do_piso():
-    c, r, carga = _cache()
-    assert c.fotografia(carga, "antes").base == [1]
+    c, r, _ = _cache()
+    banco = Banco()
+    assert c.fotografia(banco.carga, banco.ler).base == [1]
     c.invalidar()
     r.agora = 1
-    assert c.fotografia(carga, "antes").base == [1]
-    assert c.fotografia(carga, "depois").base == [2]
-    assert c.fotografia(carga, "depois").base == [2]
+    assert c.fotografia(banco.carga, banco.ler).base == [1]
+    banco.estrutura = "v2"
+    assert c.fotografia(banco.carga, banco.ler).base == [2]
+    assert c.fotografia(banco.carga, banco.ler).base == [2]
+
+
+def test_ca407_a_outra_replica_ve_a_estrutura_nova_sem_ser_invalidada():
+    banco = Banco()
+    r = Relogio()
+    escreveu, outra = CacheDeLeituras(10, 3, r), CacheDeLeituras(10, 3, r)
+    for replica in (escreveu, outra):
+        replica.fotografia(banco.carga, banco.ler)
+    banco.estrutura = "v2"
+    escreveu.invalidar()
+    r.agora = 1
+    foto = outra.fotografia(banco.carga, banco.ler)
+    assert (foto.base, foto.estrutura) == ([3], "v2")
+
+
+def test_ca407_pedido_atrasado_nao_troca_a_fotografia_nova():
+    c, r, _ = _cache()
+    banco = Banco()
+    c.fotografia(banco.carga, banco.ler)
+
+    def leu_v1_e_atrasou():
+        # Enquanto este pedido está parado, a estrutura muda e outro publica a fotografia v2.
+        banco.estrutura = "v2"
+        r.agora = 1
+        assert c.fotografia(banco.carga, banco.ler).base == [2]
+        return "v1"
+
+    r.agora = 0.5
+    foto = c.fotografia(banco.carga, leu_v1_e_atrasou)
+    assert (foto.base, foto.estrutura, banco.cargas) == ([2], "v2", 2)
+    assert c.fotografia(banco.carga, banco.ler).base == [2]
 
 
 def test_muitas_escritas_nao_remontam_mais_do_que_o_piso():
@@ -339,13 +387,17 @@ def com_cache():
 
 
 def test_tela_fica_guardada_ate_uma_escrita(cliente, csrf, area, sessao, com_cache):
-    a = _ativo(cliente, csrf, area)
+    # Uma torre sem N2 nem líder: registrar nela não muda a estrutura, só a escrita invalida.
+    t = apoio.torre(sessao)
+    a = _ativo(cliente, csrf, area, torre_id=t.id)
     assert a["id"] in _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
     # Por fora da API: ninguém avisou o cache, e é isso que mostra que ele guardou.
     sessao.get(Ativo, a["id"]).situacao = "confirmar"
     sessao.flush()
     assert a["id"] in _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
-    b = _ativo(cliente, csrf, area)
+    antes = base_do_inventario.ler_estrutura(sessao)
+    b = _ativo(cliente, csrf, area, torre_id=t.id)
+    assert base_do_inventario.ler_estrutura(sessao) == antes
     ids = _inicio(cliente)["numeros"]["sistemas_em_uso"]["ids"]
     assert b["id"] in ids
     assert a["id"] not in ids

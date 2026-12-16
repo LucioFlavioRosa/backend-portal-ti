@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_vocabulario import Funcao, SituacaoAtivo
-from app.casos_de_uso import base_do_inventario, ler_telas, manter_organizacao
+from app.casos_de_uso import base_do_inventario, ler_telas
 from app.casos_de_uso.cache_de_leituras import CacheDeLeituras, Fotografia, cache_para
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import RegraViolada
@@ -27,6 +27,7 @@ from app.dominio.inventario import (
     TODAS_AS_SITUACOES,
     TODAS_AS_TORRES,
     AtivoNaBase,
+    EstruturaDaBase,
     Recorte,
 )
 from app.esquemas.leituras import (
@@ -76,11 +77,18 @@ def _fotografia(sessao: Session, cache: CacheDeLeituras) -> Fotografia:
     Quem tem a trava pode estar esperando uma conexão: com o pool cheio de quem espera a trava,
     a API para com a CPU em zero até o tempo limite do pool. O commit devolve a conexão.
 
-    A estrutura é lida antes do commit: o carimbo novo dela força outra fotografia (CA-407).
+    A estrutura é lida antes do commit: a estrutura nova força outra fotografia (CA-407).
     """
-    estrutura = manter_organizacao.carimbo_da_estrutura(sessao)
+
+    def ler_estrutura_e_soltar() -> EstruturaDaBase:
+        estrutura = base_do_inventario.ler_estrutura(sessao)
+        sessao.commit()
+        return estrutura
+
     sessao.commit()
-    return cache.fotografia(lambda: base_do_inventario.carregar_consistente(sessao), estrutura)
+    return cache.fotografia(
+        lambda: base_do_inventario.carregar_consistente(sessao), ler_estrutura_e_soltar
+    )
 
 
 def base_guardada(sessao: Session, cache: CacheDeLeituras) -> Sequence[AtivoNaBase]:

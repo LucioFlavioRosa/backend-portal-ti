@@ -139,5 +139,62 @@ def torre_aparece_nas_telas(ativa: bool, dos_bps: bool) -> bool:
     return ativa or dos_bps
 
 
+@dataclass(frozen=True)
+class TorreNaBase:
+    id: str
+    nome: str
+    ativa: bool
+    ordem: int
+    dos_bps: bool
+
+
+@dataclass(frozen=True)
+class N2NaBase:
+    id: str
+    torre_id: str
+    nome: str
+    owner: str | None
+    ordem: int
+
+
+@dataclass(frozen=True)
+class LiderNaBase:
+    #: O nome da pessoa que lidera; sem pessoa, o nome gravado no líder.
+    torre_id: str
+    nome: str
+
+
+@dataclass(frozen=True)
+class EstruturaDaBase:
+    """Guarda a estrutura lida com os ativos (torres, N2, líderes, organograma, impressão).
+
+    Cada tupla vem na ordem da Administração. Duas leituras diferem sempre que muda algo que as
+    telas mostram, em qualquer ordem de commit: a estrutura é a impressão de si mesma.
+    """
+
+    torres: tuple[TorreNaBase, ...] = ()
+    n2s: tuple[N2NaBase, ...] = ()
+    #: Só os líderes em vigor.
+    lideres: tuple[LiderNaBase, ...] = ()
+    #: O nome e o cargo da caixa do topo do organograma, se houver.
+    lider_da_ti: tuple[str, str | None] | None = None
+
+    def nomes_das_torres_nas_telas(self) -> dict[str, str]:
+        """Diz as torres que aparecem nas telas, do id para o nome (ativa, dos BPs, visível)."""
+        return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t.ativa, t.dos_bps)}
+
+
+class BaseDoInventario(list):
+    """Lista os ativos da fotografia, com a estrutura lida no mesmo instante (base, foto).
+
+    As telas tiram torre, N2 e líder só daqui: os ativos nunca apontam para uma torre que a
+    estrutura da mesma fotografia não tem.
+    """
+
+    def __init__(self, ativos: Iterable[AtivoNaBase], estrutura: EstruturaDaBase) -> None:
+        super().__init__(ativos)
+        self.estrutura = estrutura
+
+
 def porcentagem(parte: int, total: int) -> int:
     return round(parte / total * 100) if total else 0

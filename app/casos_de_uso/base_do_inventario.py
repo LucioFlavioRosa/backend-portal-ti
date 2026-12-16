@@ -10,7 +10,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from sqlalchemy import Engine, select
+from sqlalchemy import ColumnElement, Engine, func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import (
@@ -30,7 +31,7 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
     Triagem,
 )
-from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa, Torre
+from app.banco.tabelas_organizacao import N2, LiderDaTi, LiderDaTorre, Pessoa, Torre
 from app.banco.tabelas_vocabulario import (
     Criticidade,
     Funcao,
@@ -48,6 +49,7 @@ from app.casos_de_uso.ler_ficha import (
     esta_na_fila,
     motivo_da_fila,
 )
+from app.casos_de_uso.manter_organizacao import ORDEM_DA_TORRE, ORDEM_DO_LIDER, ORDEM_DO_N2
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
 from app.dominio.catalogo import (
@@ -73,7 +75,15 @@ from app.dominio.dependencias import (
     resumos,
 )
 from app.dominio.divergencias import FatosDaFicha, abertas, divergencias
-from app.dominio.inventario import AtivoNaBase, TecnologiaNaBase, torre_aparece_nas_telas
+from app.dominio.inventario import (
+    AtivoNaBase,
+    BaseDoInventario,
+    EstruturaDaBase,
+    LiderNaBase,
+    N2NaBase,
+    TecnologiaNaBase,
+    TorreNaBase,
+)
 from app.dominio.perguntas import (
     FERRAMENTA_DA_AUTOMACAO,
     herdadas,
@@ -96,17 +106,59 @@ def _agrupar(linhas: Iterable[tuple]) -> dict:
     return grupos
 
 
-def _ler_torres_nas_telas(sessao: Session) -> dict[str, str]:
-    """Lê as torres que aparecem nas telas, do id para o nome (torre ativa, dos BPs, visível)."""
-    return {
-        t.id: t.nome
-        for t in sessao.scalars(select(Torre))
-        if torre_aparece_nas_telas(t.ativo, t.business_partners)
-    }
+def _em_json(*colunas, ordem: Iterable) -> ColumnElement:  # noqa: ANN002
+    """Junta as linhas numa lista JSON, na ordem dada, para ler várias tabelas numa ida só."""
+    return func.json_agg(aggregate_order_by(func.json_build_array(*colunas), *ordem))
+
+
+def ler_estrutura(sessao: Session) -> EstruturaDaBase:
+    """Lê torres, N2, líderes em vigor e o líder da TI (estrutura, organograma, impressão).
+
+    É a impressão da estrutura: duas leituras diferem sempre que algo visível mudou, em qualquer
+    ordem de commit, o que o máximo de `atualizado_em` não garante. Custo: uma consulta, uma ida
+    ao banco, com algumas dezenas de linhas; cada leitura de tela a paga.
+    """
+    torres, n2s, lideres, lider_da_ti = sessao.execute(
+        select(
+            select(
+                _em_json(
+                    Torre.id,
+                    Torre.nome,
+                    Torre.ativo,
+                    Torre.ordem,
+                    Torre.business_partners,
+                    ordem=(*ORDEM_DA_TORRE, Torre.id),
+                )
+            ).scalar_subquery(),
+            select(
+                _em_json(
+                    N2.id, N2.torre_id, N2.nome, N2.owner, N2.ordem, ordem=(*ORDEM_DO_N2, N2.id)
+                )
+            ).scalar_subquery(),
+            select(
+                _em_json(
+                    LiderDaTorre.torre_id,
+                    func.coalesce(Pessoa.nome, LiderDaTorre.nome),
+                    ordem=(LiderDaTorre.torre_id, *ORDEM_DO_LIDER, LiderDaTorre.id),
+                )
+            )
+            .select_from(LiderDaTorre)
+            .outerjoin(Pessoa, Pessoa.id == LiderDaTorre.pessoa_id)
+            .where(LiderDaTorre.ativo)
+            .scalar_subquery(),
+            select(func.json_build_array(LiderDaTi.nome, LiderDaTi.cargo)).scalar_subquery(),
+        )
+    ).one()
+    return EstruturaDaBase(
+        torres=tuple(TorreNaBase(*x) for x in torres or ()),
+        n2s=tuple(N2NaBase(*x) for x in n2s or ()),
+        lideres=tuple(LiderNaBase(*x) for x in lideres or ()),
+        lider_da_ti=tuple(lider_da_ti) if lider_da_ti else None,
+    )
 
 
 def _torre_nas_telas(
-    torre_do_ativo: str | None, n2: N2 | None, torres_nas_telas: Mapping[str, str]
+    torre_do_ativo: str | None, n2: N2NaBase | None, torres_nas_telas: Mapping[str, str]
 ) -> str | None:
     """Diz em que torre o ativo aparece nas telas (torre do N2, torre desativada, Sem torre).
 
@@ -124,14 +176,19 @@ def _torre_nas_telas(
     return torre if torre in torres_nas_telas else None
 
 
-def carregar_consistente(sessao: Session) -> list[AtivoNaBase]:
-    """As consultas enxergam o mesmo instante: uma ligação nunca aponta para o que não foi lido."""
+def carregar_consistente(sessao: Session) -> BaseDoInventario:
+    """Lê os ativos e a estrutura no mesmo instante (fotografia, base, REPEATABLE READ).
+
+    Uma ligação nunca aponta para o que não foi lido, e a torre e o N2 de cada ativo estão na
+    estrutura que vai junto.
+    """
     conexao = sessao.get_bind()
     if not isinstance(conexao, Engine):
         # Já dentro de uma transação aberta por quem chamou (os testes).
-        return carregar(sessao)
+        return BaseDoInventario(carregar(sessao), ler_estrutura(sessao))
     with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
-        return carregar(s)
+        estrutura = ler_estrutura(s)
+        return BaseDoInventario(carregar(s), estrutura)
 
 
 def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
@@ -139,8 +196,9 @@ def carregar(sessao: Session, relogio: Relogio = _SISTEMA) -> list[AtivoNaBase]:
     nomes = {a.id: a.nome for a in ativos}
     hoje = relogio.hoje()
 
-    torres = _ler_torres_nas_telas(sessao)
-    n2s = {n.id: n for n in sessao.scalars(select(N2))}
+    estrutura = ler_estrutura(sessao)
+    torres = estrutura.nomes_das_torres_nas_telas()
+    n2s = {n.id: n for n in estrutura.n2s}
     pessoas = {i: n for i, n in sessao.execute(select(Pessoa.id, Pessoa.nome))}
     hospedagens = _agrupar(
         sessao.execute(
