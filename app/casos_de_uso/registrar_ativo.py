@@ -76,7 +76,7 @@ from app.dominio.nome_do_ativo import (
     nome_normalizado,
     parece_tecnologia,
 )
-from app.dominio.organizacao import codigo_do_nome
+from app.dominio.organizacao import codigo_do_nome, codigo_livre
 from app.dominio.perguntas import (
     ContextoDoAtivo,
     herdadas,
@@ -364,13 +364,8 @@ def _codigo_livre(sessao: Session, nome: str) -> str:
         base = codigo_do_nome(nome)
     except RegraViolada:
         base = "ativo"
-    existentes = set(sessao.scalars(select(Ativo.codigo).where(Ativo.codigo.like(f"{base}%"))))
-    if base not in existentes:
-        return base
-    numero = 2
-    while f"{base}-{numero}" in existentes:
-        numero += 1
-    return f"{base}-{numero}"
+    existentes = sessao.scalars(select(Ativo.codigo).where(Ativo.codigo.like(f"{base}%")))
+    return codigo_livre(base, set(existentes))
 
 
 def _onde_roda_sem_resposta(

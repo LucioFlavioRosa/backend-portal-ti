@@ -3,19 +3,20 @@
 -- Nenhum dado muda: os ids, os nomes e a ordem de hoje ficam. Rodar de novo não muda nada.
 --
 -- `nome_normalizado` é preenchido pela aplicação com `dominio/nome_do_ativo.nome_normalizado`,
--- a mesma regra com que a planilha acha a função pelo nome. Aqui ela é repetida em SQL só para
--- preencher as linhas de hoje, como na 0051: a infra não tem `unaccent`.
+-- a mesma regra com que a planilha acha a função pelo nome. Aqui ela é repetida em SQL (como
+-- na 0051: a infra não tem `unaccent`) para preencher as linhas de hoje e, por gatilho, a linha
+-- que outra migration inserir sem ela (a 0043 rodada de novo, por exemplo).
 
-create or replace function pg_temp.espacos_colapsados(texto text) returns text
+create or replace function mapa_espacos_colapsados(texto text) returns text
 language sql immutable as $f$
   select btrim(regexp_replace(coalesce(texto, ''),
     '[\t\n\v\f\r\u001c-\u001f \u0085   -     　]+',
     ' ', 'g'))
 $f$;
 
-create or replace function pg_temp.nome_normalizado(texto text) returns text
+create or replace function mapa_nome_normalizado(texto text) returns text
 language sql immutable as $f$
-  select pg_temp.espacos_colapsados(lower(regexp_replace(normalize(coalesce(texto, ''), NFD),
+  select mapa_espacos_colapsados(lower(regexp_replace(normalize(coalesce(texto, ''), NFD),
     '[̀-ͯ᪰-᫿᷀-᷿⃐-⃿︠-︯]', '', 'g')))
 $f$;
 
@@ -28,13 +29,31 @@ alter table funcao
   add column if not exists atualizado_em timestamptz not null default now(),
   add column if not exists nome_normalizado text;
 
-update bloco_de_capability set nome_normalizado = pg_temp.nome_normalizado(nome)
- where nome_normalizado is distinct from pg_temp.nome_normalizado(nome);
-update funcao set nome_normalizado = pg_temp.nome_normalizado(nome)
- where nome_normalizado is distinct from pg_temp.nome_normalizado(nome);
+update bloco_de_capability set nome_normalizado = mapa_nome_normalizado(nome)
+ where nome_normalizado is distinct from mapa_nome_normalizado(nome);
+update funcao set nome_normalizado = mapa_nome_normalizado(nome)
+ where nome_normalizado is distinct from mapa_nome_normalizado(nome);
 
 alter table bloco_de_capability alter column nome_normalizado set not null;
 alter table funcao alter column nome_normalizado set not null;
+
+-- Quem insere sem `nome_normalizado` (as migrations de carga) ganha o da regra; o que a
+-- aplicação manda fica como está.
+create or replace function mapa_preencher_nome_normalizado() returns trigger
+language plpgsql as $f$
+begin
+  if new.nome_normalizado is null then
+    new.nome_normalizado := mapa_nome_normalizado(new.nome);
+  end if;
+  return new;
+end
+$f$;
+drop trigger if exists bloco_de_capability_nome_normalizado on bloco_de_capability;
+create trigger bloco_de_capability_nome_normalizado before insert on bloco_de_capability
+  for each row execute function mapa_preencher_nome_normalizado();
+drop trigger if exists funcao_nome_normalizado on funcao;
+create trigger funcao_nome_normalizado before insert on funcao
+  for each row execute function mapa_preencher_nome_normalizado();
 
 -- O nome não se repete no mesmo nível: a divisão entre as divisões, a subdivisão dentro da
 -- divisão. Entre divisões a subdivisão pode repetir ("Controle de execução" está em Operação e

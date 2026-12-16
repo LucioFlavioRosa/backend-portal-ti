@@ -184,6 +184,16 @@ def test_ca411_o_id_da_divisao_nova_nao_repete_o_de_uma_renomeada(cliente, adm):
     assert _divisao(cliente, adm, "Divisão Repetida")["id"] == "divisao-repetida-2"
 
 
+def test_ca411_a_divisao_nova_nao_cai_na_area_de_outra(cliente, adm):
+    """O código vira a área da divisão nova: a área de uma divisão de hoje não se repete."""
+    mapa = cliente.get(MAPA, headers=adm).json()["divisoes"]
+    areas = {d["area"] for d in mapa if d["area"]} - {d["id"] for d in mapa}
+    assert areas, "a carga tem área diferente do id"
+    area = sorted(areas)[0]
+    nova = _divisao(cliente, adm, area.upper())
+    assert nova["id"] == nova["area"] == f"{area}-2"
+
+
 # -- CA-412: a subdivisão com ativos sai depois da transferência ----------------------------------
 
 

@@ -27,7 +27,7 @@ from app.casos_de_uso.ler_ficha import buscar_ativo
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import nome_normalizado
-from app.dominio.organizacao import codigo_do_nome
+from app.dominio.organizacao import codigo_do_nome, codigo_livre
 from app.esquemas.mapa_de_funcoes import (
     AtivoNaSubdivisao,
     DivisaoEdicao,
@@ -257,7 +257,8 @@ def transferir_ativo(
         raise NaoEncontrado(_SUBDIVISAO_NAO_ENCONTRADA)
     if dados.destino_id == id:
         raise RegraViolada(_DESTINO_E_A_ORIGEM, campo="destino_id")
-    destino = sessao.get(Funcao, dados.destino_id)
+    # FOR KEY SHARE: ninguém apaga o destino até a transferência gravar.
+    destino = sessao.get(Funcao, dados.destino_id, with_for_update={"key_share": True})
     if destino is None:
         raise RegraViolada(_ESCOLHA_O_DESTINO, campo="destino_id")
     a = buscar_ativo(sessao, dados.ativo_id, trava=True)
@@ -352,20 +353,17 @@ def _travar_os_ids(sessao: Session) -> None:
 
 
 def _codigo_livre(sessao: Session, base: str) -> str:
-    """Devolve o código da divisão, com `-2`, `-3`... quando já está em uso por outra."""
-    usados = set(
-        sessao.scalars(
-            select(BlocoDeCapability.id).where(
-                or_(BlocoDeCapability.id == base, BlocoDeCapability.id.like(f"{base}-%"))
-            )
+    """Devolve o código da divisão, com `-2`, `-3`... quando outra já o usa como id ou área.
+
+    A divisão nova usa o código também como área; repetir a área de outra a poria no
+    lugar dela no mapa visual.
+    """
+    usados: set[str] = set()
+    for coluna in (BlocoDeCapability.id, BlocoDeCapability.area):
+        usados.update(
+            sessao.scalars(select(coluna).where(or_(coluna == base, coluna.like(f"{base}-%"))))
         )
-    )
-    n = 1
-    codigo = base
-    while codigo in usados:
-        n += 1
-        codigo = f"{base}-{n}"
-    return codigo
+    return codigo_livre(base, usados)
 
 
 def _proximo_id_de_funcao(sessao: Session) -> str:
@@ -400,7 +398,8 @@ def _achar(
 
 
 def _exigir_divisao(sessao: Session, divisao_id: str) -> None:
-    if sessao.get(BlocoDeCapability, divisao_id) is None:
+    trava = {"key_share": True}  # ninguém apaga a divisão até a subdivisão gravar
+    if sessao.get(BlocoDeCapability, divisao_id, with_for_update=trava) is None:
         raise RegraViolada(_ESCOLHA_A_DIVISAO, campo="divisao_id")
 
 

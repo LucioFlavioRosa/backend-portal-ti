@@ -19,6 +19,19 @@ def codigo_do_nome(nome: str) -> str:
     return codigo
 
 
+def codigo_livre(base: str, usados: set[str]) -> str:
+    """Escolhe o primeiro código livre: a base ou ela com `-2`, `-3`... (id, slug, sufixo).
+
+    Args:
+        usados: os códigos já gravados que começam pela base.
+    """
+    codigo, numero = base, 1
+    while codigo in usados:
+        numero += 1
+        codigo = f"{base}-{numero}"
+    return codigo
+
+
 _LIGADOS = {
     "sistemas": ("sistema", "sistemas"),
     "n2": ("N2", "N2"),

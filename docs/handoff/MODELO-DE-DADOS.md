@@ -127,8 +127,9 @@ são os blocos e sub-áreas clicáveis da tela. A 0043 levou o mapa a 9 blocos e
 (aba "Mapa de funções" da Organização): o bloco é a **divisão** e a função, a **subdivisão**.
 As duas tabelas ganham `versao int` (versão otimista), `atualizado_em timestamptz` e
 `nome_normalizado text not null`, que a aplicação preenche com a regra de
-`dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha; a 0058 repete a regra em SQL
-só para as linhas de hoje). Índices únicos: `bloco_de_capability_nome_unico
+`dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha). A 0058 repete a regra em SQL
+(`mapa_nome_normalizado`) para as linhas de hoje e num gatilho `before insert` que preenche a
+coluna só quando ela chega nula, como na carga da 0043. Índices únicos: `bloco_de_capability_nome_unico
 (nome_normalizado)` e `funcao_nome_unico_na_divisao (bloco_id, nome_normalizado)`; entre
 divisões o nome da função pode repetir (hoje "Controle de execução" está em `operacao` e
 `campo`). `painel_app` ganha `insert, update, delete` nas duas; a chave estrangeira de `funcao`,
