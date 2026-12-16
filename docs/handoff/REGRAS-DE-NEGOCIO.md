@@ -1345,12 +1345,31 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
 
 - **Colunas:** Código e Versão (não editar), Nome, O que faz, Situação, Criticidade, Tempo
   limite de parada, Camada (não editar), Código na CMDB, Acesso ou suporte, Torre, N2 ou BP,
-  Líder da torre, BP de negócio, Owner, Responsável técnico e Responsável de negócio. Ligações,
-  funções de negócio, onde roda, quem usa e documentação ficam para uma segunda versão.
+  Líder da torre, BP de negócio, Owner, Responsável técnico, Responsável de negócio, Família,
+  Fornecedor, Outro canal de acesso, Link de acesso ou suporte, Tecnologias, Funções de negócio
+  e Onde roda; depois, uma coluna por pergunta da ficha (camadas 2 a 5), na ordem da ficha, lida
+  do catálogo (`pergunta`), sem as retiradas nem a de dependências. Ligações, quem usa,
+  documentação, identificadores, tecnologias do catálogo, qualidade e uso ficam fora (P140).
+- **Várias escolhas:** Funções de negócio (pelo nome) e Onde roda (sem "Sem resposta") vão numa
+  célula, separadas por `;`; a ordem, a caixa e o acento não contam. A célula escrita troca todas
+  as escolhas, que ficam confirmadas, como na ficha. "Não sei" vale sozinho e marca `funcoes` ou
+  `onde_roda`. O download só mostra as escolhas confirmadas.
+- **Perguntas da ficha:** as opções ficam na aba Listas (a o2 com as opções do modal de
+  registro), e toda pergunta aceita "Não sei". Mês vai como aaaa-mm. A pergunta que não vale para
+  a natureza do ativo (`so_para_naturezas`) fica cinza no download e é ignorada na subida; na
+  linha nova, sem natureza, só valem as perguntas sem `so_para_naturezas`. O resto (dispensa,
+  herança, opção do SaaS) é conferido pela gravação da ficha e recusa a linha com a frase dela.
+- **Complemento:** a pergunta com complemento ganha uma coluna logo depois dela. A ficha grava
+  resposta e complemento juntos: a parte que a linha não muda vai como está gravada, e o
+  complemento sem resposta (na linha e no portal) recusa a linha. Na o2, "Não sei" no complemento
+  marca `empresa_terceira`.
+- **Perguntas restritas:** a coluna só vem no download para os papéis que leem a pergunta na
+  ficha (`pode_ver`, `restrita_a`). Na subida, a linha que preenche uma pergunta restrita que o
+  papel de quem sobe não lê é recusada, com o cabeçalho no motivo; a célula vazia não recusa.
 - **Linha com Código:** atualiza o ativo por `editar_registro`, com versão, histórico e autor; só
   as colunas que a linha muda vão no pedido. Célula vazia mantém o valor. "Não sei" marca o
-  campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico e
-  negócio); "Não se aplica" vale no BP de negócio e no responsável de negócio. O que falta no
+  campo (colunas que aceitam: criticidade, tolerância, acesso, torre, N2, líder, BP, técnico,
+  negócio, família, fornecedor, funções e onde roda); "Não se aplica" vale no BP de negócio e no responsável de negócio. O que falta no
   registro depois da mudança fica como pendência da ficha e não recusa a linha. Nome e camada de
   ativo que existe não mudam pela planilha (a linha é recusada se mexer neles).
 - **Linha sem Código:** cria o ativo por `registrar_completo`. Exige Nome, Camada e O
@@ -1359,14 +1378,16 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   "Não sei", ativo na fila), e a situação fica sem resposta se a linha não a traz.
 - **Versão diferente da do portal** (alterado depois do download): só aquela linha é recusada, com
   o motivo. Valor fora das listas, torre ou N2 desconhecidos, nome repetido, código que não existe
-  ou repetido, e Owner fora da lista de Owners também recusam só a linha. A aplicação só roda o que a simulação
+  ou repetido, e e-mail fora do cadastro de pessoas também recusam só a linha. A aplicação só roda o que a simulação
   aprovou: a linha recusada na simulação continua recusada, e o ativo que mudou de versão depois
   dela é recusado ("simule de novo"), sem gravar.
 - **Pessoas:** por e-mail ou por nome, com a regra do responsável técnico (o e-mail acha a
   pessoa; só o nome acha entre as pessoas sem e-mail ou cadastra; "Nome <e-mail>" cadastra com
-  e-mail). O Owner segue a regra atual do Owner: precisa estar na lista de Owners (P138).
-- **Sem mudança (CA-380):** a planilha baixada e subida sem mexer não altera nada: a simulação e
-  a aplicação dão `sem_mudanca` em cada linha, sem nova versão nem histórico.
+  e-mail). O Owner segue a mesma regra (CA-403): qualquer pessoa do cadastro, ou nome com e-mail
+  opcional (`owner_informado`); a lista de Owners não vale mais na planilha.
+- **Sem mudança (CA-380, CA-399):** a planilha baixada e subida sem mexer não altera nada, com
+  todas as colunas: a simulação e a aplicação dão `sem_mudanca` em cada linha, sem nova versão
+  nem histórico.
 - **Proteção:** texto que parece fórmula sai com apóstrofo no download e no relatório
   (`celula_de_planilha`), e a leitura tira o apóstrofo. Fórmula da planilha vale pelo último valor
   calculado. Limites: 10 MB e 2000 linhas de dados.
