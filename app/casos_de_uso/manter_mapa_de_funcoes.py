@@ -7,13 +7,13 @@ se liga à subdivisão por "Para que serve" (`ativo_funcao`) e pelo impacto de p
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, cast, delete, exists, func, or_, select, true, union, update
+from sqlalchemy import delete, exists, func, or_, select, true, union, update
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, AtivoImpactoFuncao
-from app.banco.tabelas_vocabulario import BlocoDeCapability, Funcao
+from app.banco.tabelas_vocabulario import BlocoDeCapability, CodigoRetirado, Funcao
 from app.casos_de_uso.edicao_de_ativo import anotar_no_historico
 from app.casos_de_uso.edicao_de_caixas import (
     carimbar,
@@ -44,9 +44,9 @@ from app.esquemas.organizacao import Movimento
 
 ORDEM_DA_DIVISAO = (BlocoDeCapability.ordem, BlocoDeCapability.id)
 ORDEM_DA_SUBDIVISAO = (Funcao.ordem, Funcao.id)
-#: Serializa quem gera id novo (o próximo `Pnnn`, o código livre da divisão) e quem confere
-#: se o nome da subdivisão está livre no mapa.
-_TRAVA_DOS_IDS = "mapa_de_funcoes_ids"
+#: A trava de toda escrita no mapa, tomada antes de qualquer linha: cadastrar, editar, mover,
+#: excluir e transferir esperam uma pela outra, numa ordem só (mapa, ativos, caixa).
+_TRAVA_DO_MAPA = "mapa_de_funcoes"
 
 _DIVISAO_REPETIDA = "Já existe uma divisão com este nome. Use outro nome ou edite a existente."
 _SUBDIVISAO_REPETIDA = (
@@ -111,14 +111,14 @@ def ativos_da_subdivisao(sessao: Session, id: str) -> list[AtivoNaSubdivisao]:
 def cadastrar_divisao(sessao: Session, dados: DivisaoNova) -> DivisaoSaida:
     """Cadastra a divisão no fim do mapa (nova divisão, bloco, grupo de funções).
 
-    O id é o código do nome, com `-2`, `-3` se já estiver em uso; a área é o próprio id, e o
-    mapa visual põe a área que não conhece no fim, em largura cheia.
+    O id é o código do nome, com `-2`, `-3` se já estiver em uso ou foi de divisão excluída;
+    a área é o próprio id, e o mapa visual põe a área que não conhece no fim, em largura cheia.
 
     Raises:
         Conflito: já existe divisão com o nome, sem diferenciar caixa e acento.
         RegraViolada: o nome não tem letra nem número.
     """
-    _travar_os_ids(sessao)
+    _travar_o_mapa(sessao)
     id = _codigo_livre(sessao, codigo_do_nome(dados.nome))
     registro = BlocoDeCapability(
         id=id,
@@ -138,6 +138,7 @@ def editar_divisao(sessao: Session, id: str, dados: DivisaoEdicao) -> DivisaoSai
         NaoEncontrado: a divisão não existe.
         Conflito: versão desatualizada, ou o nome já é de outra divisão.
     """
+    _travar_o_mapa(sessao)
     registro = para_editar(sessao, BlocoDeCapability, id, dados.versao)
 
     def mudanca() -> None:
@@ -157,6 +158,7 @@ def mover(sessao: Session, nivel: Nivel, id: str, movimento: Movimento) -> MapaD
     Raises:
         NaoEncontrado: a caixa não existe.
     """
+    _travar_o_mapa(sessao)
     alvo = _achar(sessao, nivel, id)
     if isinstance(alvo, Funcao):
         irmas, ordem = Funcao.bloco_id == alvo.bloco_id, ORDEM_DA_SUBDIVISAO
@@ -170,18 +172,19 @@ def remover(sessao: Session, nivel: Nivel, id: str) -> None:
     """Exclui a divisão sem subdivisões ou a subdivisão sem ativos (apagar, remover vazia).
 
     Conta como ativo da subdivisão o ligado por "Para que serve" ou pelo impacto, desativado
-    inclusive.
+    inclusive. O id excluído fica em `codigo_retirado` e não volta para caixa nova.
 
     Raises:
         NaoEncontrado: a caixa não existe.
         Conflito: algo ligado; a resposta diz quantos (`subdivisoes` ou `ativos`).
     """
+    _travar_o_mapa(sessao)
     registro = _achar(sessao, nivel, id, trava=True)
     if isinstance(registro, Funcao):
-        quem, chegou = "Esta subdivisão", "um ativo"
+        quem, chegou, retirado = "Esta subdivisão", "um ativo", "subdivisao"
         ligados = {"ativos": _ativos_ligados(sessao, id)}
     else:
-        quem, chegou = "Esta divisão", "uma subdivisão"
+        quem, chegou, retirado = "Esta divisão", "uma subdivisão", "divisao"
         ligados = {"subdivisoes": contar(sessao, select(func.count()).where(Funcao.bloco_id == id))}
     remover_vazia(
         sessao,
@@ -192,6 +195,8 @@ def remover(sessao: Session, nivel: Nivel, id: str) -> None:
         rotulos=_ROTULOS_DO_QUE_IMPEDE,
         **ligados,
     )
+    sessao.add(CodigoRetirado(nivel=retirado, id=id))
+    sessao.flush()
 
 
 # -- subdivisões --------------------------------------------------------------------------------
@@ -200,13 +205,14 @@ def remover(sessao: Session, nivel: Nivel, id: str) -> None:
 def cadastrar_subdivisao(sessao: Session, dados: SubdivisaoNova) -> SubdivisaoSaida:
     """Cadastra a subdivisão no fim da divisão (função de negócio nova, caixa do mapa).
 
-    O id é o próximo `Pnnn` (o maior `P` mais 1).
+    O id é `P` com o próximo número de `funcao_numero_seq`: nunca o de uma excluída.
 
     Raises:
         RegraViolada: a divisão não existe.
         Conflito: alguma subdivisão do mapa, de qualquer divisão, já tem o nome, sem
             diferenciar caixa, acento e espaços.
     """
+    _travar_o_mapa(sessao)
     _exigir_divisao(sessao, dados.divisao_id)
     _exigir_nome_livre(sessao, nome_normalizado(dados.nome))
     registro = Funcao(
@@ -221,18 +227,26 @@ def cadastrar_subdivisao(sessao: Session, dados: SubdivisaoNova) -> SubdivisaoSa
     return _subdivisao_saida(inserir(sessao, registro, ao_colidir=_SUBDIVISAO_REPETIDA), 0)
 
 
-def editar_subdivisao(sessao: Session, id: str, dados: SubdivisaoEdicao) -> SubdivisaoSaida:
+def editar_subdivisao(
+    sessao: Session, id: str, dados: SubdivisaoEdicao, autor: UsuarioAtual
+) -> SubdivisaoSaida:
     """Renomeia a subdivisão ou a muda de divisão, com versão otimista (editar, mover, grupo).
 
     O id não muda: os ativos ligados vão junto para a outra divisão, onde a subdivisão entra
     no fim. O nome novo não pode ser o de outra subdivisão do mapa; o nome que não muda fica,
-    mesmo que já se repita (o "Controle de execução" da carga, P142).
+    mesmo que já se repita (o "Controle de execução" da carga, P143). Mudar o nome ou a
+    divisão dá versão nova a cada ativo ligado: a linha da planilha baixada antes, que diz a
+    função pelo nome, passa a ser recusada como desatualizada.
 
     Raises:
         NaoEncontrado: a subdivisão não existe.
         Conflito: versão desatualizada, ou o nome já é de outra subdivisão do mapa.
         RegraViolada: a divisão de destino não existe.
     """
+    _travar_o_mapa(sessao)
+    atual = sessao.get(Funcao, id)
+    if atual is not None and (dados.nome != atual.nome or dados.divisao_id != atual.bloco_id):
+        _versao_nova_aos_ativos(sessao, id, autor)
     registro = para_editar(sessao, Funcao, id, dados.versao)
     if nome_normalizado(dados.nome) != registro.nome_normalizado:
         _exigir_nome_livre(sessao, nome_normalizado(dados.nome))
@@ -273,13 +287,14 @@ def transferir_ativo(
         RegraViolada: o destino não existe ou é a própria origem.
         Conflito: o ativo não está mais na origem.
     """
+    # A trava do mapa: ninguém exclui nem renomeia origem e destino até a transferência gravar.
+    _travar_o_mapa(sessao)
     origem = sessao.get(Funcao, id)
     if origem is None:
         raise NaoEncontrado(_SUBDIVISAO_NAO_ENCONTRADA)
     if dados.destino_id == id:
         raise RegraViolada(_DESTINO_E_A_ORIGEM, campo="destino_id")
-    # FOR KEY SHARE: ninguém apaga o destino até a transferência gravar.
-    destino = sessao.get(Funcao, dados.destino_id, with_for_update={"key_share": True})
+    destino = sessao.get(Funcao, dados.destino_id)
     if destino is None:
         raise RegraViolada(_ESCOLHA_O_DESTINO, campo="destino_id")
     a = buscar_ativo(sessao, dados.ativo_id, trava=True)
@@ -338,6 +353,21 @@ def _ligacoes():  # noqa: ANN202
     ).subquery()
 
 
+def _versao_nova_aos_ativos(sessao: Session, id: str, autor: UsuarioAtual) -> None:
+    """Dá versão nova a cada ativo ligado à subdivisão, por qualquer das duas ligações.
+
+    Trava os ativos antes da caixa, na ordem de quem edita um ativo e liga a função.
+    """
+    marcar_autor_na_sessao(sessao, autor.id)
+    ligacoes = _ligacoes()
+    ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == id)
+    for a in sessao.scalars(
+        select(Ativo).where(Ativo.id.in_(ligados)).order_by(Ativo.id).with_for_update()
+    ):
+        carimbar(a)
+    sessao.flush()
+
+
 def _ativos_ligados(sessao: Session, id: str) -> int:
     """Conta os ativos distintos ligados à subdivisão por qualquer das duas ligações."""
     ligacoes = _ligacoes()
@@ -368,30 +398,38 @@ def _subdivisoes_por_divisao(
     return agrupadas
 
 
-def _travar_os_ids(sessao: Session) -> None:
-    """Serializa até o fim da transação quem gera id novo de divisão ou de subdivisão."""
-    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DOS_IDS))))
+def _travar_o_mapa(sessao: Session) -> None:
+    """Serializa até o fim da transação toda escrita no Mapa de funções (trava, fila, ids).
+
+    Vem antes de qualquer trava de linha: cadastro, mudança de divisão e reordenação usam a
+    mesma fila, e ninguém espera uma linha segurando a trava na ordem contrária.
+    """
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DO_MAPA))))
 
 
 def _codigo_livre(sessao: Session, base: str) -> str:
-    """Devolve o código da divisão, com `-2`, `-3`... quando outra já o usa como id ou área.
+    """Devolve o código da divisão, com `-2`, `-3`... quando outra o usa como id ou área.
 
     A divisão nova usa o código também como área; repetir a área de outra a poria no
-    lugar dela no mapa visual.
+    lugar dela no mapa visual. O código de divisão excluída também não volta.
     """
     usados: set[str] = set()
-    for coluna in (BlocoDeCapability.id, BlocoDeCapability.area):
+    for coluna, filtro in (
+        (BlocoDeCapability.id, true()),
+        (BlocoDeCapability.area, true()),
+        (CodigoRetirado.id, CodigoRetirado.nivel == "divisao"),
+    ):
         usados.update(
-            sessao.scalars(select(coluna).where(or_(coluna == base, coluna.like(f"{base}-%"))))
+            sessao.scalars(
+                select(coluna).where(filtro, or_(coluna == base, coluna.like(f"{base}-%")))
+            )
         )
     return codigo_livre(base, usados)
 
 
 def _proximo_id_de_funcao(sessao: Session) -> str:
-    """Dá o próximo `Pnnn`: o maior número de `P` mais 1 (os `T` técnicos ficam de fora)."""
-    numero = cast(func.substring(Funcao.id, 2), Integer)
-    maior = sessao.scalar(select(func.max(numero)).where(Funcao.id.regexp_match("^P[0-9]+$")))
-    return f"P{(maior or 0) + 1:03d}"
+    """Dá o próximo `Pnnn` pela sequência `funcao_numero_seq`, que nunca volta."""
+    return f"P{sessao.scalar(select(func.nextval('funcao_numero_seq'))):03d}"
 
 
 def _fim_da_divisao(sessao: Session, divisao_id: str) -> int:
@@ -421,20 +459,19 @@ def _achar(
 def _exigir_nome_livre(sessao: Session, normalizado: str) -> None:
     """Recusa o nome de subdivisão que outra do mapa já tem, em qualquer divisão.
 
-    A planilha acha a função pelo nome no mapa todo; nome repetido a deixaria ambígua. A
-    trava dos ids serializa quem cadastra e renomeia, e o índice por divisão segura o resto.
+    A planilha acha a função pelo nome no mapa todo; nome repetido a deixaria ambígua. Quem
+    chama já tem a trava do mapa, que serializa quem cadastra e renomeia.
 
     Raises:
         Conflito: o nome normalizado já está no mapa.
     """
-    _travar_os_ids(sessao)
     if sessao.scalar(select(exists().where(Funcao.nome_normalizado == normalizado))):
         raise Conflito(_SUBDIVISAO_REPETIDA)
 
 
 def _exigir_divisao(sessao: Session, divisao_id: str) -> None:
-    trava = {"key_share": True}  # ninguém apaga a divisão até a subdivisão gravar
-    if sessao.get(BlocoDeCapability, divisao_id, with_for_update=trava) is None:
+    # Sob a trava do mapa ninguém exclui a divisão até a subdivisão gravar.
+    if sessao.get(BlocoDeCapability, divisao_id) is None:
         raise RegraViolada(_ESCOLHA_A_DIVISAO, campo="divisao_id")
 
 

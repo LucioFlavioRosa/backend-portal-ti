@@ -8,7 +8,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, SmallInteger, Text, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    SmallInteger,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -113,6 +123,11 @@ class TermoDoGlossario(_Dicionario, Tabela):
     definicao: Mapped[str] = mapped_column(Text)
 
 
+def _momento_da_gravacao() -> Mapped[datetime]:
+    """Coluna com a hora em que o banco gravou a linha (carimbo, data, momento)."""
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class _CaixaDoMapa:
     """As colunas comuns à divisão e à subdivisão do Mapa de funções (0008 e 0058)."""
 
@@ -121,16 +136,15 @@ class _CaixaDoMapa:
     #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único no nível (0058).
     nome_normalizado: Mapped[str] = mapped_column(Text)
     ordem: Mapped[int] = mapped_column(SmallInteger)
-    versao: Mapped[int] = mapped_column(Integer, default=1)
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    versao: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    atualizado_em: Mapped[datetime] = _momento_da_gravacao()
 
 
 class BlocoDeCapability(_CaixaDoMapa, Tabela):
     """Divisão do Mapa de funções (bloco, grupo de funções de negócio); editada na aplicação."""
 
     __tablename__ = "bloco_de_capability"
+    __table_args__ = (Index("bloco_de_capability_nome_unico", "nome_normalizado", unique=True),)
 
     area: Mapped[str | None] = mapped_column(Text)
 
@@ -138,13 +152,28 @@ class BlocoDeCapability(_CaixaDoMapa, Tabela):
 class Funcao(_CaixaDoMapa, Tabela):
     """Subdivisão do Mapa de funções (função de negócio, caixa); editada na aplicação.
 
-    O banco só garante o nome único dentro da divisão; a aplicação o confere no mapa todo.
+    O banco só garante o nome único dentro da divisão; a aplicação o confere no mapa todo. O
+    número do id novo vem de `funcao_numero_seq`, que nunca volta.
     """
 
     __tablename__ = "funcao"
+    __table_args__ = (
+        Index("funcao_nome_unico_na_divisao", "bloco_id", "nome_normalizado", unique=True),
+    )
 
     bloco_id: Mapped[str] = mapped_column(Text, ForeignKey("bloco_de_capability.id"))
     grupo: Mapped[str | None] = mapped_column(Text)
+
+
+class CodigoRetirado(Tabela):
+    """Id de divisão ou subdivisão excluída (retirado, aposentado, reservado); não volta."""
+
+    __tablename__ = "codigo_retirado"
+
+    #: `divisao` ou `subdivisao`.
+    nivel: Mapped[str] = mapped_column(Text, primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    retirado_em: Mapped[datetime] = _momento_da_gravacao()
 
 
 class Pergunta(Tabela):

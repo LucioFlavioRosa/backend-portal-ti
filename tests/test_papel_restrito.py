@@ -248,6 +248,40 @@ def test_ca410_o_mapa_de_funcoes_a_aplicacao_mantem_e_apaga(tabela, sessao_restr
     resto."""
     sessao_restrita.execute(text(f"update {tabela} set versao = versao"))  # noqa: S608
     sessao_restrita.execute(text(f"delete from {tabela} where false"))  # noqa: S608
+    sessao_restrita.execute(
+        text(f"insert into {tabela} select * from {tabela} where false")  # noqa: S608
+    )
+    # Renomear só na caixa: o gatilho chama a regra do nome com o papel da aplicação.
+    sessao_restrita.execute(
+        text(
+            f"update {tabela} set nome = upper(nome) where ctid = (select min(ctid) from {tabela})"
+        )
+    )  # noqa: S608, E501
+    sessao_restrita.execute(text("select nextval('funcao_numero_seq')"))
+    sessao_restrita.execute(text("insert into codigo_retirado (nivel, id) values ('divisao', 'x')"))
+    assert sessao_restrita.execute(text("select count(*) from codigo_retirado")).scalar() >= 1
+
+
+def test_ca410_so_a_aplicacao_escreve_no_mapa_de_funcoes(sessao_restrita):
+    """Nenhum outro papel ganhou escrita nas tabelas do mapa nem a regra do nome (0058)."""
+    escrita = sessao_restrita.execute(
+        text(
+            "select distinct case when a.grantee = 0 then 'public' "
+            "else a.grantee::regrole::text end "
+            "from pg_class c, aclexplode(c.relacl) a "
+            "where c.relname in ('bloco_de_capability', 'funcao', 'codigo_retirado') "
+            "and a.privilege_type in ('INSERT', 'UPDATE', 'DELETE') "
+            "and a.grantee <> c.relowner"
+        )
+    ).scalars()
+    assert set(escrita) == {"painel_app"}
+    publico = sessao_restrita.execute(
+        text(
+            "select count(*) from pg_proc where proname like 'mapa\\_%' "
+            "and has_function_privilege('public', oid, 'execute')"
+        )
+    ).scalar()
+    assert publico == 0
 
 
 @pytest.mark.parametrize("tabela", ["torre", "n2"])

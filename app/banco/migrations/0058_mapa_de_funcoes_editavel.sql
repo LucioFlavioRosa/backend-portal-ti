@@ -37,27 +37,39 @@ update funcao set nome_normalizado = mapa_nome_normalizado(nome)
 alter table bloco_de_capability alter column nome_normalizado set not null;
 alter table funcao alter column nome_normalizado set not null;
 
--- Quem insere sem `nome_normalizado` (as migrations de carga) ganha o da regra; o que a
--- aplicação manda fica como está.
+-- Quem grava o nome sem `nome_normalizado` (as migrations de carga, um `update` só do nome)
+-- ganha o da regra; o que a aplicação manda fica como está.
 create or replace function mapa_preencher_nome_normalizado() returns trigger
 language plpgsql as $f$
 begin
-  if new.nome_normalizado is null then
+  if tg_op = 'INSERT' and new.nome_normalizado is null
+     or tg_op = 'UPDATE' and new.nome is distinct from old.nome
+        and new.nome_normalizado is not distinct from old.nome_normalizado then
     new.nome_normalizado := mapa_nome_normalizado(new.nome);
   end if;
   return new;
 end
 $f$;
 drop trigger if exists bloco_de_capability_nome_normalizado on bloco_de_capability;
-create trigger bloco_de_capability_nome_normalizado before insert on bloco_de_capability
+create trigger bloco_de_capability_nome_normalizado
+  before insert or update of nome on bloco_de_capability
   for each row execute function mapa_preencher_nome_normalizado();
 drop trigger if exists funcao_nome_normalizado on funcao;
-create trigger funcao_nome_normalizado before insert on funcao
+create trigger funcao_nome_normalizado before insert or update of nome on funcao
   for each row execute function mapa_preencher_nome_normalizado();
 
--- O nome não se repete no mesmo nível: a divisão entre as divisões, a subdivisão dentro da
--- divisão. Entre divisões a subdivisão pode repetir ("Controle de execução" está em Operação e
--- em Serviço de campo); a planilha recusa o nome ambíguo e manda escolher pela ficha.
+revoke all on function mapa_espacos_colapsados(text) from public;
+revoke all on function mapa_nome_normalizado(text) from public;
+revoke all on function mapa_preencher_nome_normalizado() from public;
+-- O gatilho chama a regra com o papel de quem grava.
+grant execute on function mapa_espacos_colapsados(text), mapa_nome_normalizado(text)
+  to painel_app;
+
+-- O índice garante o nome único dentro do nível: a divisão entre as divisões, a subdivisão
+-- dentro da divisão. A aplicação vai além e não deixa a subdivisão nova ou renomeada repetir
+-- o nome de nenhuma outra do mapa (a planilha acha a função pelo nome no mapa todo). O
+-- índice não é global só porque a carga já repete "Controle de execução" em Operação (P075)
+-- e em Serviço de campo (P082) (PENDENCIAS P143).
 create unique index if not exists bloco_de_capability_nome_unico
   on bloco_de_capability (nome_normalizado);
 create unique index if not exists funcao_nome_unico_na_divisao
@@ -75,3 +87,30 @@ comment on column bloco_de_capability.nome_normalizado is
 -- Só caixa vazia se apaga: a chave estrangeira de `funcao`, `ativo_funcao` e
 -- `ativo_impacto_funcao` barra o resto.
 grant insert, update, delete on bloco_de_capability, funcao to painel_app;
+
+-- Id nunca se reaproveita: um pedido antigo (transferência, edição) com o id de uma caixa
+-- excluída não pode cair numa caixa nova. A subdivisão nova tira o número desta sequência,
+-- que começa depois do maior `P` de hoje e nunca volta.
+create sequence if not exists funcao_numero_seq;
+select setval(
+  'funcao_numero_seq',
+  greatest(
+    (select coalesce(max(substring(id from 2)::int), 0) from funcao where id ~ '^P[0-9]+$'),
+    (select case when is_called then last_value else 0 end from funcao_numero_seq),
+    1
+  ),
+  (select coalesce(max(substring(id from 2)::int), 0) from funcao where id ~ '^P[0-9]+$') > 0
+    or (select is_called from funcao_numero_seq)
+);
+grant usage on sequence funcao_numero_seq to painel_app;
+
+-- O código da divisão excluída fica guardado e não volta para uma divisão nova.
+create table if not exists codigo_retirado (
+  nivel text not null check (nivel in ('divisao', 'subdivisao')),
+  id text not null,
+  retirado_em timestamptz not null default now(),
+  primary key (nivel, id)
+);
+comment on table codigo_retirado is
+  'Id de divisão ou subdivisão excluída do Mapa de funções: não volta para caixa nova.';
+grant select, insert on codigo_retirado to painel_app;

@@ -14,7 +14,14 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select, text
 
-from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, AtivoFuncao, AtivoImpactoFuncao
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoAuditoria,
+    AtivoFuncao,
+    AtivoImpactoFuncao,
+    SeloAprovacao,
+    SeloQuebra,
+)
 from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, _engine, cliente, sessao  # noqa: F401
@@ -108,7 +115,7 @@ def test_ca410_o_mapa_abre_com_as_9_divisoes_e_as_115_subdivisoes_na_ordem(clien
     assert subdivisoes[:2] == ["P001", "P002"] and subdivisoes[-1] == "T012"
     canais = next(d for d in mapa["divisoes"] if d["id"] == "canais")
     assert canais["area"] == "can" and canais["versao"] >= 1
-    assert canais["subdivisoes"][0] | {"n_ativos": 0, "versao": 1} == {
+    assert canais["subdivisoes"][0] == {
         "id": "P016",
         "divisao_id": "canais",
         "grupo": "Canais Tradicionais",
@@ -142,20 +149,34 @@ def test_ca410_a_0058_preenche_o_nome_normalizado_e_rodar_de_novo_nao_muda_nada(
     )
 
 
-def test_ca410_a_0043_rodada_de_novo_depois_da_0058_ganha_o_nome_normalizado(conexao):
-    """A carga que insere sem `nome_normalizado` (0043) ganha o da regra pelo gatilho."""
-    conexao.execute(text("delete from funcao where bloco_id = 'tecnicas'"))
-    conexao.execute(text("delete from bloco_de_capability where id = 'tecnicas'"))
-    conexao.exec_driver_sql(_0043)
-    conexao.exec_driver_sql(_0058)
-    linhas = conexao.execute(
+def _nomes_das_tecnicas(conexao) -> list:
+    return conexao.execute(
         text(
             "select nome, nome_normalizado from funcao where bloco_id = 'tecnicas' union all "
             "select nome, nome_normalizado from bloco_de_capability where id = 'tecnicas'"
         )
     ).all()
+
+
+def test_ca410_a_0043_rodada_de_novo_depois_da_0058_ganha_o_nome_normalizado(conexao):
+    """A carga que insere sem `nome_normalizado` (0043) ganha o da regra pelo gatilho."""
+    conexao.execute(text("delete from funcao where bloco_id = 'tecnicas'"))
+    conexao.execute(text("delete from bloco_de_capability where id = 'tecnicas'"))
+    conexao.exec_driver_sql(_0043)
+    linhas = _nomes_das_tecnicas(conexao)
     assert len(linhas) == 13
     assert all(normalizado == nome_normalizado(nome) for nome, normalizado in linhas)
+
+
+def test_ca410_update_so_do_nome_recalcula_e_a_0058_de_novo_nao_desfaz_a_edicao(conexao):
+    """O gatilho cobre o `update` do nome; reaplicar a 0058 mantém a edição e a sequência."""
+    conexao.execute(text("update funcao set nome = 'Observabilidade Plena' where id = 'T012'"))
+    normalizado = "select nome_normalizado from funcao where id = 'T012'"
+    assert conexao.scalar(text(normalizado)) == "observabilidade plena"
+    proximo = conexao.scalar(text("select nextval('funcao_numero_seq')"))
+    conexao.exec_driver_sql(_0058)
+    assert conexao.scalar(text(normalizado)) == "observabilidade plena"
+    assert conexao.scalar(text("select nextval('funcao_numero_seq')")) == proximo + 1
 
 
 # -- CA-411: criar divisão e subdivisão -----------------------------------------------------------
@@ -451,8 +472,177 @@ def test_renomear_a_planilha_aceita_o_nome_novo_e_recusa_o_velho(cliente, sessao
     r = _editar_subdivisao(cliente, adm, sub, nome="Nome novo da função")
     assert r.status_code == 200 and r.json()["id"] == sub["id"]
 
+    # A linha baixada antes da renomeação é recusada: o ativo ganhou versão nova.
     item = _itens(_subir(cliente, adm, antiga))[ativo["codigo"]]
+    assert item["acao"] == "recusada" and "depois do download" in item["motivo"]
+    nova = _baixar(cliente)
+    velha = _editar(nova, {ativo["codigo"]: {"funcoes": "Nome velho da função"}})
+    item = _itens(_subir(cliente, adm, velha))[ativo["codigo"]]
     assert item["acao"] == "recusada"
     assert "“Nome velho da função” não está na lista" in item["motivo"]
-    corrigida = _editar(antiga, {ativo["codigo"]: {"funcoes": "NOME NOVO DA FUNCAO"}})
+    corrigida = _editar(nova, {ativo["codigo"]: {"funcoes": "NOME NOVO DA FUNCAO"}})
     assert _itens(_subir(cliente, adm, corrigida))[ativo["codigo"]]["acao"] == "sem_mudanca"
+
+
+def test_planilha_antiga_nao_troca_p075_por_p082_depois_de_renomear_p075(cliente, sessao, adm):
+    """Depois de renomear P075, "Controle de execução" só acha P082; a linha velha não vale."""
+    ativo = apoio.registrar(cliente, adm, funcoes=["P075"])
+    antiga = _baixar(cliente)
+    p075 = next(
+        s for d in _mapa(cliente)["divisoes"] for s in d["subdivisoes"] if s["id"] == "P075"
+    )
+    assert _editar_subdivisao(cliente, adm, p075, nome="Controle operacional").status_code == 200
+
+    for linhas in (antiga, _editar(antiga, {ativo["codigo"]: {"criticidade": "Alta"}})):
+        item = _itens(_subir(cliente, adm, linhas))[ativo["codigo"]]
+        assert item["acao"] == "recusada" and "depois do download" in item["motivo"]
+    sessao.expire_all()
+    assert set(
+        sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == ativo["id"]))
+    ) == {"P075"}
+
+
+# -- revisão cruzada: id que não volta, versão, ligações, selo, cache ----------------------------
+
+
+def test_id_excluido_nao_volta_e_o_pedido_antigo_nao_cai_na_caixa_nova(cliente, adm):
+    """A subdivisão nova não herda o id da excluída; a divisão nova, nem o código."""
+    divisao = _divisao(cliente, adm, "Divisão Que Sai")
+    sub = _subdivisao(cliente, adm, divisao["id"], "Subdivisão que sai")
+    destino = _subdivisao(cliente, adm, divisao["id"])
+    ativo = apoio.registrar(cliente, adm, funcoes=[destino["id"]])
+    assert cliente.delete(f"{SUBDIVISOES}/{sub['id']}", headers=adm).status_code == 204
+
+    nova = _subdivisao(cliente, adm, divisao["id"], "Subdivisão que sai")
+    assert nova["id"] != sub["id"] and nova["versao"] == 1
+    assert _editar_subdivisao(cliente, adm, sub, nome="Pedido antigo").status_code == 404
+    r = _transferir(cliente, adm, destino["id"], ativo["id"], sub["id"])
+    assert r.status_code == 422, r.text
+    assert _transferir(cliente, adm, sub["id"], ativo["id"], destino["id"]).status_code == 404
+
+    for s in (nova, destino):
+        _transferir(cliente, adm, s["id"], ativo["id"], "P001")
+        assert cliente.delete(f"{SUBDIVISOES}/{s['id']}", headers=adm).status_code == 204
+    assert cliente.delete(f"{DIVISOES}/{divisao['id']}", headers=adm).status_code == 204
+    recriada = _divisao(cliente, adm, "Divisão Que Sai")
+    assert recriada["id"] == f"{divisao['id']}-2"
+    r = cliente.put(
+        f"{DIVISOES}/{divisao['id']}", json={"nome": "Antigo", "versao": 1}, headers=adm
+    )
+    assert r.status_code == 404
+
+
+def test_mover_da_versao_nova_as_duas_caixas_trocadas(cliente, adm):
+    """A carga começa em 0: a caixa que vai de 1 para 1 também mudou de lugar."""
+    antes = {s["id"]: s for s in _no_mapa(cliente, "canais")["subdivisoes"]}
+    primeira, segunda = list(antes)[:2]
+    r = cliente.post(f"{SUBDIVISOES}/{segunda}/mover", json={"direcao": "anterior"}, headers=adm)
+    assert r.status_code == 200, r.text
+    depois = {s["id"]: s for s in _no_mapa(cliente, "canais")["subdivisoes"]}
+    assert list(depois)[:2] == [segunda, primeira]
+    for id in (primeira, segunda):
+        assert depois[id]["versao"] == antes[id]["versao"] + 1
+
+
+def test_transferencia_com_o_destino_so_numa_das_duas_ligacoes(cliente, sessao, adm):
+    divisao = _divisao(cliente, adm)
+    origem, destino = (
+        _subdivisao(cliente, adm, divisao["id"]),
+        _subdivisao(cliente, adm, divisao["id"]),
+    )
+    ativo = apoio.registrar(cliente, adm, funcoes=[origem["id"], destino["id"]])
+    sessao.add(AtivoImpactoFuncao(ativo_id=ativo["id"], funcao_id=origem["id"], grau="degrada"))
+    sessao.flush()
+
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], destino["id"]).status_code == 200
+    sessao.expire_all()
+    funcoes = set(
+        sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == ativo["id"]))
+    )
+    assert funcoes == {destino["id"]}
+    impactos = sessao.scalars(
+        select(AtivoImpactoFuncao).where(AtivoImpactoFuncao.ativo_id == ativo["id"])
+    ).all()
+    assert [(i.funcao_id, i.grau) for i in impactos] == [(destino["id"], "degrada")]
+    evento = next(
+        i
+        for i in cliente.get(f"/api/ativos/{ativo['id']}/historico").json()
+        if i["tipo"] == "funcao_transferida"
+    )
+    assert "passou para" in evento["texto"]
+
+
+def test_transferir_ativo_desativado_com_selo_vigente_nao_quebra_o_selo(cliente, sessao):
+    eu = apoio.usuario_com_papel(sessao, "superusuario")
+    adm = apoio.entra(cliente, eu)
+    divisao = _divisao(cliente, adm)
+    origem, destino = (
+        _subdivisao(cliente, adm, divisao["id"]),
+        _subdivisao(cliente, adm, divisao["id"]),
+    )
+    ativo = apoio.registrar(cliente, adm, funcoes=[origem["id"]])
+    sessao.add(AtivoImpactoFuncao(ativo_id=ativo["id"], funcao_id=origem["id"], grau="para"))
+    a = sessao.get(Ativo, ativo["id"])
+    a.situacao = "desativado"
+    sessao.add(
+        SeloAprovacao(
+            ativo_id=a.id,
+            profundidade=a.profundidade or "basica",
+            aprovado_por=eu.id,
+            papel_do_aprovador="superusuario",
+        )
+    )
+    sessao.flush()
+
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], destino["id"]).status_code == 200
+    sessao.expire_all()
+    assert sessao.scalars(select(SeloQuebra).where(SeloQuebra.ativo_id == a.id)).all() == []
+    assert sessao.get(Ativo, a.id).situacao == "desativado"
+    for tabela in ("ativo_funcao", "ativo_impacto_funcao"):
+        trilha = sessao.scalars(
+            select(AtivoAuditoria).where(
+                AtivoAuditoria.ativo_id == a.id,
+                AtivoAuditoria.tabela == tabela,
+                AtivoAuditoria.campo == "funcao_id",
+            )
+        ).one()
+        assert (trilha.valor_anterior, trilha.valor_novo) == (origem["id"], destino["id"])
+        assert trilha.usuario_id == eu.id
+
+
+def test_cache_cheio_antes_de_renomear_transferir_e_excluir_mostra_o_novo(cliente, adm):
+    divisao = _divisao(cliente, adm)
+    origem, destino = (
+        _subdivisao(cliente, adm, divisao["id"]),
+        _subdivisao(cliente, adm, divisao["id"]),
+    )
+    ativo = apoio.registrar(cliente, adm, funcoes=[origem["id"]])
+
+    def no_mapa(id):
+        return next(
+            (s for s in _no_mapa(cliente, divisao["id"])["subdivisoes"] if s["id"] == id), None
+        )
+
+    def no_modal(id):
+        return next((f for f in cliente.get("/api/funcoes").json() if f["id"] == id), None)
+
+    assert no_mapa(origem["id"])["n_ativos"] == 1 and no_modal(origem["id"]) is not None
+    r = _editar_subdivisao(cliente, adm, no_mapa(origem["id"]), nome="Renomeada com cache")
+    assert r.status_code == 200
+    assert no_mapa(origem["id"])["nome"] == "Renomeada com cache"
+    assert no_modal(origem["id"])["nome"] == "Renomeada com cache"
+
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], destino["id"]).status_code == 200
+    assert no_mapa(origem["id"])["n_ativos"] == 0 and no_mapa(destino["id"])["n_ativos"] == 1
+
+    assert cliente.delete(f"{SUBDIVISOES}/{origem['id']}", headers=adm).status_code == 204
+    assert no_mapa(origem["id"]) is None and no_modal(origem["id"]) is None
+
+
+def test_subdivisao_sem_grupo_no_corpo_nasce_sem_grupo(cliente, adm):
+    divisao = _divisao(cliente, adm)
+    r = cliente.post(
+        SUBDIVISOES, json={"divisao_id": divisao["id"], "nome": "Sem grupo"}, headers=adm
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["grupo"] is None

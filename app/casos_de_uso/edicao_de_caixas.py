@@ -107,7 +107,15 @@ def trocar_com_a_vizinha(  # noqa: PLR0913
     Raises:
         NaoEncontrado: a caixa saiu da fila antes da troca.
     """
-    travadas = sessao.scalars(select(tabela).where(filtro).order_by(tabela.id).with_for_update())
+    # `populate_existing`: a caixa já lida nesta sessão volta com a ordem e a versão gravadas
+    # por quem tinha a trava antes.
+    travadas = sessao.scalars(
+        select(tabela)
+        .where(filtro)
+        .order_by(tabela.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     fila = sorted(travadas, key=lambda x: tuple(getattr(x, c.key) for c in ordem))
     i = next((n for n, x in enumerate(fila) if x.id == id), None)
     if i is None:
@@ -116,8 +124,11 @@ def trocar_com_a_vizinha(  # noqa: PLR0913
     if not 0 <= j < len(fila):
         return
     fila[i], fila[j] = fila[j], fila[i]
+    trocadas = {fila[i].id, fila[j].id}
     for posicao, x in enumerate(fila, start=1):
-        if x.ordem != posicao:
+        # As duas trocadas mudam de lugar mesmo quando o número de uma não muda (fila
+        # que começava em 0); as outras, só quando o número muda.
+        if x.ordem != posicao or x.id in trocadas:
             x.ordem = posicao
             carimbar(x)
     sessao.flush()

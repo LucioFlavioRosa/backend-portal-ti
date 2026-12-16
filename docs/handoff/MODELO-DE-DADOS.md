@@ -128,14 +128,22 @@ são os blocos e sub-áreas clicáveis da tela. A 0043 levou o mapa a 9 blocos e
 As duas tabelas ganham `versao int` (versão otimista), `atualizado_em timestamptz` e
 `nome_normalizado text not null`, que a aplicação preenche com a regra de
 `dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha). A 0058 repete a regra em SQL
-(`mapa_nome_normalizado`) para as linhas de hoje e num gatilho `before insert` que preenche a
-coluna só quando ela chega nula, como na carga da 0043. Índices únicos: `bloco_de_capability_nome_unico
-(nome_normalizado)` e `funcao_nome_unico_na_divisao (bloco_id, nome_normalizado)`. A
-aplicação vai além do índice: nome novo ou renomeado de função não repete o de nenhuma outra
-do mapa (a conferência roda sob a trava `mapa_de_funcoes_ids`). O índice não é global porque
-a carga já repete "Controle de execução" em `operacao` (P075) e `campo` (P082) (P143). `painel_app` ganha `insert, update, delete` nas duas; a chave estrangeira de `funcao`,
-`ativo_funcao` e `ativo_impacto_funcao` barra apagar o que está em uso. Ids novos: divisão =
-código do nome (com `-2`, `-3`), e `area` = o id; função = próximo `Pnnn`.
+(`mapa_nome_normalizado`, sem `execute` para `public`, só para `painel_app`) para as linhas de
+hoje e num gatilho `before insert or update of nome` que preenche a coluna quando a linha
+chega sem ela (a carga da 0043) ou quando só o nome muda. Índices únicos:
+`bloco_de_capability_nome_unico (nome_normalizado)` e `funcao_nome_unico_na_divisao
+(bloco_id, nome_normalizado)`. A aplicação vai além do índice: nome novo ou renomeado de
+função não repete o de nenhuma outra do mapa. O índice não é global porque a carga já repete
+"Controle de execução" em `operacao` (P075) e `campo` (P082) (P143). `painel_app` ganha
+`insert, update, delete` nas duas; a chave estrangeira de `funcao`, `ativo_funcao` e
+`ativo_impacto_funcao` barra apagar o que está em uso.
+
+Toda escrita no mapa toma primeiro a trava consultiva `hashtext('mapa_de_funcoes')`; depois,
+os ativos; por último, a caixa. Id nunca se reaproveita: a função nova é `P` + o próximo
+número de `funcao_numero_seq` (começa depois do maior `P` da carga; `usage` para
+`painel_app`), e a divisão nova é o código do nome (com `-2`, `-3`), pulando o que já é id,
+`area` ou está em `codigo_retirado (nivel, id, retirado_em)`, onde a exclusão guarda o id
+(`select, insert` para `painel_app`). A `area` da divisão nova é o próprio id.
 
 ## 5. O ativo (0010)
 
