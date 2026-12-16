@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
 from app.banco.tabelas_vocabulario import Funcao
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nao_sei import sem_as_respondidas
@@ -67,7 +67,7 @@ def carimbar(a: Ativo) -> None:
 def para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> Ativo:
     """A trava de linha fecha a corrida entre conferir a versão e gravar."""
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     conferir_versao(a, versao)
     marcar_autor_na_sessao(sessao, autor.id)
     return a

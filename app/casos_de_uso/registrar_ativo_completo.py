@@ -41,8 +41,10 @@ from app.esquemas.ativos import (
 )
 
 #: Os campos da paisagem que o registro aceita; os outros da `PATCH /paisagem` vêm da Camada 1.
-#: O Owner fica de fora: `registrar` o confere na lista de Owners e o grava com o ativo.
+#: O `owner_id` fica de fora: `registrar` o confere e o grava com o ativo. O Owner digitado
+#: entra aqui, como o técnico, e a paisagem o resolve.
 CAMPOS_DA_PAISAGEM_NO_REGISTRO = (
+    "owner_informado",
     "n2_id",
     "criticidade",
     "tolerancia",

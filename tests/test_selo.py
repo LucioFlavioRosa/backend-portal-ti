@@ -786,14 +786,16 @@ def test_ca279_owner_de_outro_ativo_nao_aprova(cliente, csrf, area, sessao):
     assert _aprovar(cliente, h, a).status_code == 403
 
 
-def test_ca279_quem_perdeu_o_perfil_nao_aprova(cliente, csrf, area, sessao):
+def test_ca366_quem_perdeu_o_perfil_segue_owner_do_ativo_e_pode_aprovar(
+    cliente, csrf, area, sessao
+):
     a, u = _com_owner(cliente, csrf, area, sessao)
     u.papel_id = sessao.scalars(select(Papel.id).where(Papel.codigo == "comum")).one()
     sessao.flush()
     limpar_todos()
     h = apoio.entra(cliente, u)
-    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is False
-    assert _aprovar(cliente, h, a).status_code == 403
+    assert _ficha(cliente, a)["selo"]["pode_aprovar"] is True
+    assert _aprovar(cliente, h, a).status_code == 200
 
 
 def test_superusuario_que_nao_e_o_owner_aprova_como_contingencia(cliente, csrf, area, sessao):

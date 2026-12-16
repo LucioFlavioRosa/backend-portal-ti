@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_organizacao import N2, LiderDaTorre
+from app.banco.tabelas_organizacao import N2, LiderDaTorre, Pessoa
 from app.casos_de_uso import achar_ou_cadastrar_pessoa
 from app.casos_de_uso.edicao_de_ativo import conferir_funcoes
 from app.casos_de_uso.editar_paisagem import (
@@ -18,7 +18,6 @@ from app.casos_de_uso.editar_paisagem import (
     conferir_bp,
     conferir_pessoa_escolhida,
 )
-from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.registrar_ativo import (
     classificacao_prevista,
     conferir_onde_roda_do_registro,
@@ -38,9 +37,10 @@ from app.dominio.dados_do_registro import (
 )
 from app.dominio.erros import Falta, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.politica import e_superusuario
+from app.dominio.politica import OWNER_SEM_EMAIL, e_superusuario, owner_sem_quem_edite
 from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
 from app.esquemas.ativos import FaltaSaida, FaltasDoRegistro, RegistroDeAtivo
+from app.esquemas.organizacao import PessoaNova
 
 
 def _existe(sessao: Session, condicao) -> bool:  # noqa: ANN001
@@ -87,7 +87,8 @@ def _falta_de(conferir: Callable[[], object]) -> list[Falta]:
 def _conferir_responsavel(sessao: Session, dados: RegistroDeAtivo, campo_do_id: str) -> None:
     """Confere o responsável do corpo como a paisagem confere, sem cadastrar ninguém.
 
-    A pessoa digitada (nome, e-mail opcional) passa: o envio a acha ou cadastra.
+    A pessoa digitada (nome, e-mail opcional) passa: o envio a acha ou cadastra. Vale para o
+    técnico, o de negócio e o Owner.
 
     Raises:
         RegraViolada: id e nome juntos, pessoa que não existe, ou nome repetido sem e-mail.
@@ -100,7 +101,28 @@ def _conferir_responsavel(sessao: Session, dados: RegistroDeAtivo, campo_do_id: 
     if informada is not None:
         achar_ou_cadastrar_pessoa.achar(sessao, informada, campo)
     elif pessoa_id is not None:
-        conferir_pessoa_escolhida(sessao, pessoa_id, campo, exige_email=False)
+        conferir_pessoa_escolhida(sessao, pessoa_id, campo)
+
+
+def avisos_do_owner(
+    sessao: Session, owner_id: UUID | None, informada: PessoaNova | None
+) -> list[FaltaSaida]:
+    """Avisa, sem bloquear, que o Owner fica sem e-mail e só o superusuário edita (pendência).
+
+    Args:
+        owner_id: a pessoa escolhida; nula quando não há ou quando o Owner vem digitado.
+        informada: o Owner digitado; sem e-mail, ele entra no cadastro assim.
+    Returns:
+        Um aviso do campo `owner`, ou nada quando a pessoa tem e-mail ou conta ligada.
+    """
+    if informada is not None:
+        sem_quem_edite = not informada.email
+    else:
+        pessoa = sessao.get(Pessoa, owner_id) if owner_id else None
+        sem_quem_edite = pessoa is not None and owner_sem_quem_edite(
+            tem_owner=True, email=pessoa.email, usuario_id=pessoa.usuario_id
+        )
+    return [FaltaSaida(campo="owner", detalhe=OWNER_SEM_EMAIL)] if sem_quem_edite else []
 
 
 def faltas_dos_valores(
@@ -111,15 +133,10 @@ def faltas_dos_valores(
     Só o que veio errado: o que não veio é falta do registro, que `faltas_do_corpo` soma.
     """
     faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
-    faltas += _falta_de(
-        lambda: exigir_owner_escolhido(
-            sessao, dados.owner_id, dados.owner_informado, nulo_vale=True
-        )
-    )
     for campo_do_id in RESPONSAVEL_INFORMADO:
         faltas += _falta_de(lambda c=campo_do_id: _conferir_responsavel(sessao, dados, c))
     if dados.bp_n2_id is not None:
-        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id, dados.torre_id))
+        faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
     faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
     faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
     return faltas
@@ -199,5 +216,6 @@ def conferir_faltas(
         faltas=[
             FaltaSaida(campo=f.campo, detalhe=f.detalhe)
             for f in faltas_do_corpo(sessao, dados, autor)
-        ]
+        ],
+        avisos=avisos_do_owner(sessao, dados.owner_id, dados.owner_informado),
     )

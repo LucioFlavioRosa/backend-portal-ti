@@ -13,7 +13,7 @@ from app.banco.tabelas_ativos import Ativo, Resposta
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.edicao_de_ativo import quebrar_selo, tirar_nao_sei_dos_respondidos
 from app.casos_de_uso.ler_ficha import (
-    alvo_da_edicao,
+    alvo_do_autor,
     buscar_ativo,
     catalogo_de_perguntas,
     contexto_lido,
@@ -66,7 +66,7 @@ def responder(
     sessao: Session, id: UUID, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> Ficha:
     # Quem não pode editar é recusado antes de qualquer trava, sem entrar na fila do provedor.
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, buscar_ativo(sessao, id)))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, buscar_ativo(sessao, id), autor))
     # O provedor antes do ativo: quem registra o provedor segura a trava dele e espera a
     # linha do ativo para criar a ligação. Na ordem inversa, as duas se esperavam.
     # "Não sei" grava NAO_SEI, não o texto que veio junto: não aponta para provedor.
@@ -75,7 +75,7 @@ def responder(
     # A trava do ativo fecha a corrida entre conferir a versão e gravar, inclusive na resposta nova.
     a = buscar_ativo(sessao, id, trava=True)
     # De novo com a linha travada: a torre ou o responsável podem ter mudado no intervalo.
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     gravar_resposta(sessao, a, pergunta_id, dados, autor)
     return montar_ficha(sessao, a, autor)
 
@@ -184,10 +184,7 @@ def reaplicar_derivados(sessao: Session, a: Ativo) -> None:
         a.criticidade, a.criticidade_origem = criticidade
     plano = aplicar(
         derivados(fonte),
-        {
-            pid: RespostaGravada(r.valor, r.origem, r.derivada_de)
-            for pid, r in gravadas.items()
-        },
+        {pid: RespostaGravada(r.valor, r.origem, r.derivada_de) for pid, r in gravadas.items()},
         catalogo_de_perguntas(sessao),
         contexto_lido(sessao, a),
     )

@@ -98,7 +98,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | PUT | `/api/organizacao/torres/{id}/lider` | `administra_dicionarios` | **CA-284 (rodada de correções):** `{pessoa_id, versao}` define o líder único da torre entre as pessoas do cadastro e devolve a torre (`TorreSaida`, com `versao` + 1 e `lideres` com 0 ou 1). O líder da pessoa é uma linha nova (ou a dela de antes, que volta a valer); os anteriores saem de `lideres` sem ser apagados, e cada ativo deles passa ao novo com `versao` + 1 e a troca na trilha, com o nome de antes no histórico. `pessoa_id` nulo tira o líder. `versao` é a da torre: desatualizada é 409. Tirar o líder de algum ativo é 409 "Este líder tem N sistema(s)…". Pessoa fora do cadastro é 422 "Escolha o líder entre as pessoas cadastradas."; a torre dos BPs também tem líder (CA-356); torre que não existe, 404 |
 | POST | `/api/organizacao/{torres,n2,pessoas}` | `administra_dicionarios` | cadastra e devolve 201. A torre não recebe mais `lider` (o texto antigo, P98): o campo é ignorado, e o líder se define pela rota acima. O `id` de torre e N2 nasce do nome e não muda ao renomear. Nome ou e-mail repetido é 409. Torre e N2 novos entram no fim da fila; N2 na torre dos BPs é um BP |
 | PUT | `/api/organizacao/{torres,n2,pessoas}/{id}` | `administra_dicionarios` | edita; o corpo leva `versao`, e versão desatualizada é 409. Torre inativa não recebe concessão nova. **CA-355:** a torre também aceita `business_partners: bool` (opcional; sem ele, a marca não muda): `true` marca a torre como a dos BPs e tira a marca de quem a tinha, `false` a tira, e nada migra nem se apaga. A torre que perde a marca ganha `versao` + 1. A torre marcada se renomeia e se remove (vazia) como as outras. A rota é `PUT`, a mesma que já edita a torre |
-| GET | `/api/organizacao/torres/{id}/troca-da-torre-dos-bps` | `administra_dicionarios` | **CA-359:** a prévia, antes de a marca trocar: `{ativos_afetados, torre_atual: {id, nome} ou null}`. `torre_atual` é a torre que tem a marca hoje; `ativos_afetados` conta os ativos de outras torres, não desativados, cujo BP de negócio aponta para item dela e que ficam sem resposta ao perdê-la. Sem torre marcada: `0` e `null`. Na torre que já tem a marca, é a prévia de tirá-la. Não grava. Torre que não existe é 404 |
+| GET | `/api/organizacao/torres/{id}/troca-da-torre-dos-bps` | `administra_dicionarios` | **CA-359:** a prévia, antes de a marca trocar: `{ativos_afetados, torre_atual: {id, nome} ou null}`. `torre_atual` é a torre que tem a marca hoje; `ativos_afetados` conta os ativos de qualquer torre (a da marca e a de destino inclusive, CA-362), não desativados, cujo BP de negócio aponta para item dela e que ficam sem resposta ao perdê-la. Sem torre marcada: `0` e `null`. Na torre que já tem a marca, é a prévia de tirá-la. Não grava. Torre que não existe é 404 |
 | PUT | `/api/organizacao/lider` | `administra_dicionarios` | `{nome, cargo, versao}`: a caixa fixa do topo do organograma. `versao` 0 cadastra; desatualizada é 409 |
 | POST | `/api/organizacao/lideres` | `administra_dicionarios` | `{torre_id, pessoa_id}` (`nome` é ignorado): cadastra o líder da torre que não tem nenhum (201, `LiderDaTorreSaida` com o nome da pessoa). Torre com líder em vigor é 422 "Esta torre já tem líder. Para trocar, use a troca de líder."; sem `pessoa_id` ou com pessoa fora do cadastro, 422 "Escolha o líder entre as pessoas cadastradas." (CA-284) |
 | PUT | `/api/organizacao/lideres/{id}` | `administra_dicionarios` | `{nome, versao}`: renomeia só o líder legado sem pessoa; versão desatualizada é 409. Líder com pessoa é 422 "O nome do líder vem da pessoa: corrija o nome no cadastro de pessoas."; líder substituído, 422 "Este líder já foi substituído e fica só no histórico." (vale também para `mover` e `DELETE`) |
@@ -108,7 +108,7 @@ responde 503, porque ninguém deveria chegar a ele.
 | POST | `/api/organizacao/{torres,n2}/{id}/mover` | `administra_dicionarios` | `{direcao: "anterior" \| "seguinte"}`: troca de lugar com a vizinha (N2, dentro da torre). Na ponta não muda nada. Devolve a organização. A torre marcada como dos BPs fica por último e não se move (422) |
 | DELETE | `/api/organizacao/{torres,n2}/{id}` | `administra_dicionarios` | remove a caixa vazia (204). Com sistema (de qualquer situação), N2 embaixo ou acesso concedido pela torre é 409, com a contagem. A torre dos BPs se remove como as outras, só vazia. Área e pessoa não se apagam |
 | GET | `/api/pessoas?q=` | `le` | até 50 pessoas pelas palavras do nome ou do e-mail (todas, em qualquer ordem, sem acento nem caixa): `[{id, nome, email, tem_acesso, versao}]` |
-| GET | `/api/pessoas/owners` | owner | **OWN-1 (P106):** a lista de Owners do registro e da troca do Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas, com o acesso em vigor e perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome; `email` é o da conta. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
+| GET | `/api/pessoas/owners` | owner | **OWN-1 (P106), hoje só atalho:** o Owner vale com qualquer pessoa cadastrada ou digitada (use `GET /api/pessoas`, como no técnico); esta lista só sugere quem tem o perfil Owner. `[{pessoa_id, nome, email}]`: as pessoas ligadas a contas ativas, com o acesso em vigor e perfil ativo que tem `edita_ficha_propria` (Owner e Superusuário), por nome; `email` é o da conta. O comum: 403 "Registra ativo novo quem tem o perfil Owner…" |
 | GET | `/api/organizacao/sugestoes-de-pessoa?q=` | owner | nomes para os campos de pessoa (estrutura, responsáveis e respostas): pessoas cadastradas e contas ativas com papel, pela mesma busca por palavras, até 20. `[{nome, email, origem: "pessoa"\|"acesso", pessoa_id}]`; `pessoa_id` só de quem está no cadastro; quem está nas duas (mesmo e-mail) vem como `pessoa`. Sem texto, lista vazia Cada sugestão traz `parece_varias_pessoas` (FN-2, C.3): o nome parece de mais de uma pessoa, e a tela avisa sem bloquear |
 
 ## Registro (o assistente de 6 passos)
@@ -209,8 +209,13 @@ aplica", e mandar a marca limpa a pessoa; as duas no mesmo pedido são 422. Líd
 BP de negócio que não é item da torre dos BPs é 422 (`campo: "bp"`); mudar de torre sem dizer o líder tira o líder da
 torre antiga. **Torre dos BPs (CA-356 a CA-358):** o ativo da torre marcada recebe o BP em `n2_id`,
 exigido como o N2 (com "Não sei"), e o `campo` da falta e do 422 segue `n2`, com o texto dizendo
-"BP"; nele `bp_n2_id` é 422 e a `camada_1.bp` é `na`. Em outra torre o N2 segue como antes e o
-`bp_n2_id` segue opcional, com "Não se aplica". Valor gravado de `bp_n2_id` que aponta para torre
+"BP". **CA-362 (decisão do dono do produto):** o BP de negócio (`bp_n2_id`) é opcional em toda
+torre, a dos BPs inclusive: o registro, `PUT /registro`, a pré-checagem e `PATCH /paisagem` o
+aceitam nela, o valor tem de ser item da torre marcada (senão 422 `campo: "bp"`), e a
+`camada_1.bp`, a completude e a pendência `bp` valem como nas outras torres (com "Não se aplica" e
+"Não sei"). Vazio ou sem resposta (torre que perdeu a marca) é só pendência: nunca barra o registro
+nem o `PUT /registro` (sem falta `bp` na pré-checagem). Mudar o ativo para a torre dos BPs mantém o `bp_n2_id` gravado. Em outra torre o N2
+segue como antes. Valor gravado de `bp_n2_id` que aponta para torre
 que deixou de ser a dos BPs não se apaga: a ficha e as faltas o leem como sem resposta
 (`bp_n2_id` e `bp_nome` nulos, pendência `bp`), e volta a valer se a torre for marcada de novo. A `camada_1` ganha `familia`, `fornecedor`, `torre`, `lider_da_torre`, `owner`,
 `bp`, `acesso_canal` e `empresa_terceira`, que entram na completude e no bloqueio do selo. As
@@ -272,13 +277,19 @@ perfil Owner a um superusuário.".
   conta (a ligada, a do mesmo e-mail ou uma nova). Outro `owner_id`: 422 "Quem tem o perfil
   Owner registra o ativo em seu próprio nome. Para outro Owner, peça a troca a um
   superusuário.". A ficha devolvida traz `permissoes.editar_ficha: true`.
-- **Superusuário:** `owner_id` é obrigatório (ausente: 422 "Escolha o owner do ativo.") e
-  precisa ser uma pessoa de `GET /api/pessoas/owners`, ele mesmo inclusive (senão 422 "Escolha
-  o Owner na lista de usuários com perfil Owner. Quem não está nela pede o perfil Owner a um
-  superusuário.").
-- `owner_informado`, mandado, é 422 "O Owner não se informa por nome e e-mail: escolha-o na
-  lista de usuários com perfil Owner. Quem ainda não está nela pede o perfil a um
-  superusuário.". O técnico e o negócio só são gravados se vierem no corpo.
+- **Superusuário:** o Owner é obrigatório (sem `owner_id` nem `owner_informado`: 422 "Escolha o
+  Owner do ativo."). Como o responsável técnico, vem por `owner_id` (qualquer pessoa
+  cadastrada; que não existe: 422 no campo `owner`) **ou** por `owner_informado: {nome,
+  email?}` (os dois juntos: 422). A pessoa digitada é achada pelo e-mail (sem caixa) ou, sem
+  e-mail, pelo nome sem acento entre as pessoas sem e-mail, ou cadastrada; é a mesma busca do
+  técnico (`achar_ou_cadastrar_pessoa.achar`), e a pré-checagem não grava nada.
+- O perfil Owner que manda `owner_informado` leva o mesmo 422 do outro `owner_id`.
+- `POST /api/registro/faltas` e `POST /api/ativos/{id}/registro/faltas` devolvem também
+  `avisos: [{campo, detalhe}]`: com o Owner sem e-mail nem conta ligada (digitado só pelo nome,
+  ou escolhido assim), `{campo: "owner", detalhe: "Owner sem e-mail: ninguém além do
+  superusuário edita"}`. Aviso não bloqueia o envio nem o salvar (P137). A ficha traz o mesmo
+  texto em `pendencias` (`tipo: "aviso"`, `chave: "owner_sem_email"`, `campo: "owner"`), fora
+  da contagem do selo. O técnico e o negócio só são gravados se vierem no corpo.
 
 ## Ativos e ficha
 
@@ -300,18 +311,22 @@ perfil Owner a um superusuário.".
 | POST | `/api/ativos/{id}/documentacao/arquivo` | edição | **DOC-1:** `multipart` com `arquivo` e `versao_atual`. Guarda o arquivo no Blob como evidência da i10 (tipos, tamanho e conferência dos bytes da evidência: 422; corpo acima do teto do upload: 413) e cria a versão seguinte como `arquivo`. Depois do envio, o ativo é travado e a permissão (403), a i10 e o número (409) são conferidos de novo, antes de gravar a evidência; qualquer recusa depois do envio apaga o arquivo do Blob. Devolve 201 com `{atual, anteriores}`. Grava só o evento `documentacao`, sem o "Evidência anexada". O download é o da evidência |
 
 **edição** é superusuário ou o Owner daquele ativo (`politica.pode_editar_ficha`): a conta
-com o perfil Owner ligada à pessoa de `owner_id`. Owner sem conta não dá permissão a
-ninguém, os responsáveis técnico e de negócio não dão edição, e a ligação é pela conta,
-nunca pelo nome: um homônimo não é Owner. A recusa é 403 "Só o Owner deste ativo, ou um
+ligada à pessoa de `owner_id` (`pessoa.usuario_id`; ligada, só ela e o e-mail não é consultado) ou, se a pessoa
+não tem conta ligada, cujo e-mail de login (a alegação
+`preferred_username`, ou `email`, ou `upn` do token, guardada em `usuario.email`) é o e-mail
+dessa pessoa (e a ligação é gravada nesse primeiro casamento), sem caixa nem espaço nas pontas, com a conta ativa e o acesso em vigor. O perfil
+não conta: a conta Comum que entra depois com o e-mail da pessoa já edita. Pessoa sem e-mail
+nem conta não dá permissão a ninguém além do superusuário, os responsáveis técnico e de negócio
+não dão edição, e a ligação nunca é pelo nome: um homônimo não é Owner. O e-mail é único no
+cadastro de pessoas, então a conta casa com uma pessoa só. A recusa é 403 "Só o Owner deste ativo, ou um
 superusuário, altera esta ficha. Peça a um deles.".
 
 **OWN-1 no `PATCH .../paisagem`:** mandar um `owner_id` diferente do gravado exige o
 superusuário (outro: 403 "Só um superusuário troca o Owner do ativo. Peça a um
-superusuário."); o mesmo `owner_id` reenviado não é troca. O Owner novo precisa estar na lista
-de Owners (fora dela, ou nulo: 422 "Escolha o Owner na lista de usuários com perfil Owner. Quem
-não está nela pede o perfil Owner a um superusuário.").
-`owner_informado` é 422 com a frase do registro. Técnico e negócio continuam editáveis por quem
-edita a ficha.
+superusuário."); o mesmo `owner_id` reenviado não é troca. O Owner novo é uma pessoa cadastrada
+(`owner_id`) ou digitada (`owner_informado: {nome, email?}`, como o técnico, e sempre troca:
+só o superusuário). Pessoa que não existe: 422 no campo `owner`; esvaziar o Owner (nulo): 422
+"Escolha o Owner do ativo.". Técnico e negócio continuam editáveis por quem edita a ficha.
 
 ## Classificação, fila e reclassificação
 
@@ -342,7 +357,7 @@ A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovaçã
 | PUT | `/api/ativos/{id}/dependencias` | edição | `{versao, substituir?, ligacoes, funcoes_afetadas, sem_dados, sem_infra, sem_impacto}`, com a versão do ativo. `substituir` = `tudo` (padrão): substitui as ligações **declaradas neste ativo** (`d1`/`d2`/`d3`/`d4`), as funções afetadas e as três marcas. `substituir` = `dados`: substitui só as ligações `dados` e `sem_dados`; as de infraestrutura e de "para junto", as funções e as marcas `sem_infra` e `sem_impacto` ficam. Com `dados`, ligação `infra` ou `para`, ou os campos `funcoes_afetadas`, `sem_infra` ou `sem_impacto` no corpo, mesmo vazios, dão 422 "Com substituir dados, mande só as ligações de dados e a marca sem_dados; para mudar infraestrutura, o que para junto ou funções, use substituir tudo."; outro valor dá 422. As de `fonte = resposta:*`, as da varredura e as declaradas na outra ponta não são tocadas. Em cada ligação, `grau`, `fluxo`, `meio`, `frequencia` e `mantido_por` omitidos mantêm o valor da mesma ligação já gravada; `null` explícito esvazia (`grau` e `fluxo` voltam ao padrão do tipo). Devolve a ficha (REGRAS §7.1) |
 | GET | `/api/dependencias` | `le` | todas as ligações, para a tela de Impacto |
 | GET | `/api/dependencias/mais-conectadas` | `le` | a tela inicial das Interdependências (daily de 19/11/2026): `?limite=` (1 a 50, padrão 12), `?torre=` e `?situacao=` como as telas. `[{id, nome, conexoes, a_confirmar, criticidade}]`: os sistemas da base com dependência, por número de conexões (as duas pontas, confirmadas e "a confirmar"), e o nome no empate |
-| GET | `/api/impacto/{id}` | `le` | a simulação: `{id, nome, criticidade, tolerancia, param: [{id, nome, nivel, criticidade, tolerancia, via}], degradam, possiveis, funcoes: [{id, nome, bloco, estado, por, total, declarada}], cobertura: {fichas, informam_infra, informam_para}}`. As frases ficam na tela. Módulo e extensão do ativo param junto, com `via` de `tipo = dentro` e `observacao` "roda dentro de <pai>" |
+| GET | `/api/impacto/{id}` | `le` | a simulação: `{id, nome, criticidade, tolerancia, param: [{id, nome, nivel, criticidade, tolerancia, via}], degradam, possiveis, funcoes: [{id, nome, bloco, estado, por, total, declarada}], cobertura: {fichas, informam_infra, informam_para}, depende_de: [ItemLigacao], externos: [ItemLigacao]}`. **CA-370 a CA-374:** `depende_de` e `externos` são só leitura e espelham o mapa de dependências da ficha (`GET /api/ativos/{id}/dependencias`), com a ligação `ficha:d2`/`ficha:d3` e a "a confirmar"; os números (param, degradam, possiveis, funcoes, cobertura) não mudam. `depende_de` junta "depende de" e "recebe" do mapa (infra, para, dados que entram, o pai de quem roda dentro); `externos` traz as ligações com quem está fora do inventário, nos dois sentidos. `ItemLigacao = {id: uuid\|null (nulo se fora do inventário), nome (do ativo ou o texto digitado), sentido: "entra"\|"sai", tipo ("dados"\|"infra"\|"para"\|"dentro"), grau\|null, dados: bool (tipo = dados), fluxo\|null, descricao_dados\|null, a_confirmar: bool, fora_do_inventario: bool}`. Mesma permissão (`le_inventario`) do mapa da ficha. As frases ficam na tela. Módulo e extensão do ativo param junto, com `via` de `tipo = dentro` e `observacao` "roda dentro de <pai>" |
 
 ## Catálogo de tecnologias
 

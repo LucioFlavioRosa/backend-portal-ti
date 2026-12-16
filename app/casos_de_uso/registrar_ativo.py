@@ -32,12 +32,12 @@ from app.banco.tabelas_vocabulario import (
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.achar_ou_cadastrar_pessoa import pessoa_da_conta
 from app.casos_de_uso.edicao_de_ativo import anotar_desativacao, conferir_funcoes
+from app.casos_de_uso.editar_paisagem import conferir_pessoa_escolhida
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
     catalogo_de_perguntas,
     montar_ficha,
 )
-from app.casos_de_uso.listar_owners import exigir_owner_escolhido
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
@@ -755,9 +755,14 @@ def conferir_owner_de_quem_registra(
     """Confere, sem gravar, que o perfil Owner registra em nome próprio (Owner, dono, próprio).
 
     Raises:
-        RegraViolada: quem tem o perfil Owner escolheu outro Owner, com o campo `owner`.
+        RegraViolada: quem tem o perfil Owner escolheu ou digitou outro Owner, com o campo
+            `owner`.
     """
-    if e_superusuario(autor) or dados.owner_id is None:
+    if e_superusuario(autor):
+        return
+    if dados.owner_informado is not None:
+        raise RegraViolada(SO_EM_PROPRIO_NOME, campo="owner")
+    if dados.owner_id is None:
         return
     conta = sessao.get(Usuario, autor.id)
     propria = sessao.scalar(
@@ -774,20 +779,20 @@ def com_o_owner_de_quem_registra(
 ) -> RegistroDeAtivo:
     """Põe quem registra como Owner do ativo novo (registrar em nome próprio, dono, Owner).
 
-    O superusuário escolhe o Owner na lista, e o corpo fica como veio. Quem tem o perfil
-    Owner vira o Owner: sem `owner_id`, ou com o da própria pessoa, o corpo leva a pessoa
-    ligada à conta (achada pelo e-mail ou cadastrada).
+    O superusuário escolhe o Owner entre as pessoas ou o digita, e o corpo fica como veio.
+    Quem tem o perfil Owner vira o Owner: sem `owner_id`, ou com o da própria pessoa, o corpo
+    leva a pessoa ligada à conta (achada pelo e-mail ou cadastrada).
 
     Returns:
         O corpo com o `owner_id` de quem registra, ou o mesmo corpo para o superusuário.
     Raises:
-        RegraViolada: quem tem o perfil Owner escolheu outro Owner.
+        RegraViolada: quem tem o perfil Owner escolheu ou digitou outro Owner.
         Conflito: o e-mail da conta está numa pessoa ligada a outra conta.
     """
     if e_superusuario(autor):
         return dados
     pessoa = pessoa_da_conta(sessao, sessao.get(Usuario, autor.id), autor.id)
-    if dados.owner_id not in (None, pessoa.id):
+    if dados.owner_informado is not None or dados.owner_id not in (None, pessoa.id):
         raise RegraViolada(SO_EM_PROPRIO_NOME, campo="owner")
     return dados.model_copy(update={"owner_id": pessoa.id})
 
@@ -840,8 +845,8 @@ def registrar[T](
 
     Grava só a Camada 1 e o Owner: os blocos da ficha do corpo (`respostas_da_ficha`,
     `ligacoes`, paisagem) são ignorados aqui; quem os grava é `registrar_completo`. Quem
-    registra não vira Owner nem responsável técnico: o Owner é o que veio no corpo, da
-    lista de Owners.
+    registra não vira Owner nem responsável técnico: o Owner é o `owner_id` do corpo, uma
+    pessoa cadastrada.
 
     Args:
         ativo_id: o id do ativo novo, quando quem chama precisa dele antes do insert; nulo,
@@ -855,12 +860,12 @@ def registrar[T](
         O que `depois` devolve: a ficha, no padrão.
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo.
-        RegraViolada: Owner fora da lista de Owners ou informado por nome, e as regras do
-            registro.
+        RegraViolada: Owner que não é pessoa cadastrada, e as regras do registro.
     """
     exigir_pode_registrar(autor)
-    # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes.
-    exigir_owner_escolhido(sessao, dados.owner_id, dados.owner_informado, nulo_vale=True)
+    # Sem Owner, o registro pela carga e pelo semeador; a rota cobra a falta antes. O Owner
+    # digitado chega por `registrar_completo`, que o resolve pela paisagem, como o técnico.
+    conferir_pessoa_escolhida(sessao, dados.owner_id, "owner")
     situacao = _situacao_do_registro(dados.situacao, como_pendencia)
     conferir_identificacao(dados.nome, dados.descricao)
     nome = " ".join(dados.nome.split())

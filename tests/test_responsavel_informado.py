@@ -272,23 +272,14 @@ def test_d20_rev_pre_checagem_e_envio_concordam_com_nome_sem_email_e_nao_gravam_
     assert paisagem["owner_id"] == corpo["owner_id"]
 
 
-def test_d20_rev_owner_e_bp_digitados_continuam_so_da_lista(cliente, sessao):
+def test_d20_rev_bp_digitado_continua_so_da_lista(cliente, sessao):
+    """O Owner digitado vale desde CA-366 (`test_owner_como_tecnico`); o BP segue só da lista."""
     csrf = apoio.entra_com_papel(cliente, sessao)
-    digitada = {"nome": "Fulano de Tal", "email": f"fulano.{apoio.sufixo()}@exemplo.invalid"}
-    casos = {
-        "owner": {"owner_informado": digitada, "owner_id": None},
-        "bp": {"bp_n2_id": "digitado-a-mao", "bp_nao_se_aplica": False},
-    }
-    for campo, ajuste in casos.items():
-        corpo = apoio.corpo_do_registro(**ajuste)
-        if campo == "owner":
-            assert corpo["owner_id"] is None and "owner_informado" in corpo
-        previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
-        envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
-        assert envio.status_code == 422, (campo, envio.text)
-        assert previa.status_code == 200, (campo, previa.text)
-        assert previa.json()["faltas"], (campo, previa.text)
-        assert previa.json()["faltas"][0]["campo"] == campo, (campo, previa.text)
-        assert previa.json()["faltas"][0]["detalhe"] == envio.json()["detalhe"], campo
-        assert envio.json()["campo"] == campo, (campo, envio.text)
-    assert _quantas(sessao, email=digitada["email"]) == 0
+    corpo = apoio.corpo_do_registro(bp_n2_id="digitado-a-mao", bp_nao_se_aplica=False)
+    previa = cliente.post("/api/registro/faltas", json=corpo, headers=csrf)
+    envio = cliente.post("/api/ativos", json=corpo, headers=csrf)
+    assert envio.status_code == 422, envio.text
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["faltas"][0]["campo"] == "bp", previa.text
+    assert previa.json()["faltas"][0]["detalhe"] == envio.json()["detalhe"]
+    assert envio.json()["campo"] == "bp", envio.text

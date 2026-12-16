@@ -13,7 +13,7 @@ from app.banco.tabelas_vocabulario import Funcao
 from app.casos_de_uso.consultar_varredura import da_dependencia
 from app.dominio.dependencias import Ligacao, Marcas
 from app.dominio.impacto import DENTRO
-from app.esquemas.ativos import DependenciasSaida, FuncaoAfetadaSaida, LigacaoSaida
+from app.esquemas.ativos import DependenciasSaida, FuncaoAfetadaSaida, ItemLigacao, LigacaoSaida
 
 PREFIXO_DA_FICHA = "ficha:"
 #: A ligação de quem roda dentro do pai sai do `pai_id`, gravado no registro: não se edita na ficha.
@@ -124,6 +124,52 @@ def outro_da_ligacao(d: Dependencia, ativo_id: UUID, nomes: dict[UUID, str]) -> 
     if d.destino_externo:
         return d.destino_externo
     return nomes.get(d.origem_id if d.destino_id == ativo_id else d.destino_id, "")
+
+
+def item_da_ligacao(ligacao: LigacaoSaida, ativo_id: UUID) -> ItemLigacao:
+    """Resume a ligação do mapa da ficha para a Propagação (conexão, vínculo, relação, só leitura).
+
+    Args:
+        ligacao: a ligação como o mapa de dependências da ficha a devolve.
+        ativo_id: o ativo cuja ficha ou Propagação se lê; define de que lado fica o "outro".
+    Returns:
+        O outro lado (ativo ou texto fora do inventário) e o sentido visto de `ativo_id`.
+    """
+    externa = ligacao.destino_externo is not None
+    entra = ligacao.sentido_externo != "envia" if externa else ligacao.destino_id == ativo_id
+    if externa:
+        id_do_outro, nome = None, ligacao.destino_externo
+    elif entra:
+        id_do_outro, nome = ligacao.origem_id, ligacao.origem_nome
+    else:
+        id_do_outro, nome = ligacao.destino_id, ligacao.destino_nome or ""
+    return ItemLigacao(
+        id=id_do_outro,
+        nome=nome,
+        sentido="entra" if entra else "sai",
+        tipo=ligacao.tipo,
+        grau=ligacao.grau,
+        dados=ligacao.tipo == "dados",
+        fluxo=ligacao.fluxo,
+        descricao_dados=ligacao.dados,
+        a_confirmar=ligacao.a_confirmar,
+        fora_do_inventario=externa,
+    )
+
+
+def ligacoes_para_a_propagacao(
+    saida: DependenciasSaida, ativo_id: UUID
+) -> tuple[list[ItemLigacao], list[ItemLigacao]]:
+    """Separa as ligações do mapa da ficha em de quem o ativo depende e as fora do inventário.
+
+    Returns:
+        (`depende_de`, `externos`): o primeiro junta "depende de" e "recebe" do mapa; o segundo
+        traz as externas nos dois sentidos. Quem o ativo derruba ou envia não entra: o Impacto
+        já o mostra.
+    """
+    depende_de = [item_da_ligacao(x, ativo_id) for x in (*saida.depende_de, *saida.recebe)]
+    externos = [item_da_ligacao(x, ativo_id) for x in saida.externos]
+    return depende_de, externos
 
 
 def dependencias_do_ativo(sessao: Session, ativo_id: UUID, marcas: Marcas) -> DependenciasDoAtivo:

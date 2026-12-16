@@ -12,7 +12,7 @@ from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.conferir_faltas_do_registro import conferir_blocos_da_ficha
+from app.casos_de_uso.conferir_faltas_do_registro import avisos_do_owner, conferir_blocos_da_ficha
 from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
 from app.casos_de_uso.editar_paisagem import (
     ATIVO_DESCONTINUADO_NAO_VOLTA,
@@ -255,7 +255,7 @@ def _faltas_da_edicao(
     torre_dos_bps = ler_torre_dos_bps(sessao)
     bp, bp_nao_se_aplica = _escolha_ou_nao_se_aplica(a, p, "bp_n2_id", "bp_nao_se_aplica")
     # O BP de negócio gravado que não vale mais (torre que perdeu a marca) conta como sem resposta.
-    bp = torre_dos_bps.bp_que_vale(torre, bp)
+    bp = torre_dos_bps.bp_que_vale(bp)
     _, negocio_nao_se_aplica = _escolha_ou_nao_se_aplica(
         a, p, "responsavel_negocio_id", "responsavel_negocio_nao_se_aplica"
     )
@@ -352,8 +352,10 @@ def conferir_faltas_da_edicao(
     """
     a = buscar_ativo(sessao, id)
     plano = planejar_a_edicao(sessao, a, dados, autor)
+    owner_id = plano.paisagem["owner_id"] if "owner_id" in plano.paisagem else a.owner_id
     return FaltasDoRegistro(
-        faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in plano.faltas]
+        faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in plano.faltas],
+        avisos=avisos_do_owner(sessao, owner_id, dados.owner_informado),
     )
 
 

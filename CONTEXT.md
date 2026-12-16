@@ -309,13 +309,17 @@ Pode não se aplicar, e a ficha marca isso. Se a torre dos BPs muda, o valor gra
 como sem resposta, até alguém completar.
 
 **Owner do ativo**:
-O usuário com o perfil Owner (ou superusuário) que está no campo "Owner" do ativo
-(`ativo.owner_id`, ligado à conta pela `pessoa.usuario_id`). Edita aquele ativo e aprova o
-selo. Quem tem o perfil Owner e registra vira o Owner do ativo novo; o superusuário que
-registra escolhe o Owner na lista de Owners; depois, só o superusuário troca. Owner sem
-conta, ou cuja conta perdeu o perfil, não edita: o ativo fica com o superusuário. A ligação
-é pela conta, nunca pelo nome (P106). Na tela, "Owner". O "Owner da aplicação" do protótipo
-HTML é o mesmo campo.
+A pessoa do campo "Owner" do ativo (`ativo.owner_id`), com qualquer perfil de conta. Segue a
+mesma regra do responsável técnico: é escolhida entre as pessoas cadastradas ou digitada
+(nome, e-mail opcional), e a digitada entra no cadastro de pessoas. Edita aquele ativo e
+aprova o selo uma fonte só por pessoa: se ela está ligada a uma conta (`pessoa.usuario_id`), só essa
+conta; se não, a conta cujo e-mail de login é o e-mail dela, sem diferença de caixa, e nesse primeiro
+casamento a ligação é gravada, para trocar o e-mail da conta não levar o direito; a conta que entra depois com esse e-mail já edita, sem receber
+o perfil Owner. Pessoa sem e-mail nem conta não dá edição a ninguém: só o superusuário edita,
+e a ficha avisa (P137). Quem tem o perfil Owner e registra vira o Owner do ativo novo; o
+superusuário que registra escolhe ou digita o Owner; depois, só o superusuário troca. A
+ligação é pelo e-mail de login ou pela conta, nunca pelo nome (P106). Na tela, "Owner". O
+"Owner da aplicação" do protótipo HTML é o mesmo campo.
 _Evite_: dono (para a pessoa), owner do N2 (é o Responsável do N2), Owner do registro (é o
 mesmo campo), perfil Owner (é o perfil de acesso)
 

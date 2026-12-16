@@ -18,7 +18,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.casos_de_uso import classificar_ativo, ligacoes_por_resposta
 from app.casos_de_uso.editar_paisagem import editar_hospedagem, editar_paisagem
-from app.casos_de_uso.ler_ficha import alvo_da_edicao, buscar_ativo, montar_ficha
+from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.casos_de_uso.responder_ficha import responder
 from app.dominio.divergencias import MINIMO_DA_JUSTIFICATIVA
 from app.dominio.erros import Conflito, RegraViolada
@@ -73,7 +73,7 @@ def resolver(
     sessao: Session, id: UUID, did: str, dados: ResolucaoEntrada, autor: UsuarioAtual
 ) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     justificativa = dados.justificativa.strip()
     if len(justificativa) < MINIMO_DA_JUSTIFICATIVA:
         raise RegraViolada("Explique a resolução, com ao menos 10 caracteres.")
@@ -104,7 +104,7 @@ def corrigir(
     # é conferida de novo, com o ativo travado. Quem não edita é recusado antes de tudo, sem
     # saber se a divergência existe.
     sem_trava = buscar_ativo(sessao, id)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, sem_trava))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, sem_trava, autor))
     previa = _aberta(montar_ficha(sessao, sem_trava, autor), did)
     for o in previa.opcoes_de_correcao:
         if o.id == dados.opcao and o.tipo == "resposta":
@@ -112,7 +112,7 @@ def corrigir(
                 sessao, str(o.patch["pergunta_id"]), str(o.patch["valor"])
             )
     a = buscar_ativo(sessao, id, trava=True)
-    exigir_edicao_da_ficha(autor, alvo_da_edicao(sessao, a))
+    exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     d = _aberta(montar_ficha(sessao, a, autor), did)
     opcao = next((o for o in d.opcoes_de_correcao if o.id == dados.opcao), None)
     if opcao is None:
@@ -167,7 +167,7 @@ def corrigir(
 
 def aprovar_selo(sessao: Session, id: UUID, autor: UsuarioAtual) -> Ficha:
     a = buscar_ativo(sessao, id, trava=True)
-    alvo = alvo_da_edicao(sessao, a)
+    alvo = alvo_do_autor(sessao, a, autor)
     exigir_aprovar_selo(autor, alvo)
     selo = montar_ficha(sessao, a, autor).selo
     if selo.bloqueio:

@@ -358,19 +358,20 @@ def _motivo_esperado(regra: str, papel: str | None) -> str:
 
 # -- 3: as rotas de um ativo, com Owner de verdade (CA-279) ----------------------------
 
-#: Quem altera o ativo: o superusuário e o Owner do ativo com o perfil Owner.
-PODEM = {"superusuario", "owner_do_ativo"}
+#: Quem altera o ativo: o superusuário e o Owner do ativo, com ou sem o perfil Owner (CA-366),
+#: pela conta ligada ou pelo e-mail de login igual ao da pessoa.
+PODEM = {"superusuario", "owner_do_ativo", "owner_sem_perfil", "owner_so_pelo_email"}
 #: Quem pede sem o perfil Owner; os outros casos pedem com ele.
-SEM_PERFIL_DE_OWNER = {"comum", "owner_sem_perfil"}
+SEM_PERFIL_DE_OWNER = {"comum", "owner_sem_perfil", "owner_so_pelo_email"}
 CASOS = [
     *sorted(PODEM),
     "owner_de_outro_ativo",
     # Os responsáveis são só informação, mesmo com o perfil Owner.
     "tecnico_com_conta",
     "negocio_com_conta",
-    "owner_sem_perfil",
     "comum",
     "owner_sem_conta",
+    "owner_sem_email_nem_conta",
     "homonimo",
 ]
 #: rota -> (método, sufixo). Corpos válidos: a autorização do caso de uso vem depois do
@@ -481,8 +482,14 @@ def _cenario(cliente, sessao, caso: str):
     sessao.flush()
     p_dono = apoio.pessoa(sessao, usuario=dono)
     if caso == "owner_sem_perfil":
-        # O campo Owner aponta para quem pede, que não tem o perfil Owner.
+        # O campo Owner aponta para quem pede, que não tem o perfil Owner e edita mesmo assim.
         p_dono = apoio.pessoa(sessao, usuario=quem)
+    if caso == "owner_so_pelo_email":
+        # A pessoa do Owner tem o e-mail de login de quem pede, sem conta ligada a ela.
+        p_dono = apoio.pessoa(sessao, email=quem.email.upper())
+    if caso == "owner_sem_email_nem_conta":
+        # O Owner tem o nome de quem pede, sem e-mail e sem conta: só o superusuário edita.
+        p_dono = apoio.pessoa(sessao, nome=quem.nome, email=None)
     if caso == "owner_sem_conta":
         # O Owner tem o nome de quem pede, mas nenhuma conta ligada.
         p_dono = apoio.pessoa(sessao, nome=quem.nome)
