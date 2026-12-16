@@ -32,7 +32,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0005_papeis_do_portal.sql` | os papéis de `PERFIS-E-PERMISSOES.md` | 0 |
 | `0006_dicionarios.sql` | as tabelas da §2, com os valores | 1 |
 | `0007_organizacao.sql` | `torre`, `n2`, `area`, `pessoa`, sem linhas | 1 |
-| `0008_capabilities.sql` | `bloco_de_capability`, `funcao`, com as 103 funções | 1 |
+| `0008_capabilities.sql` | `bloco_de_capability`, `funcao`, com as 103 funções (115 depois da 0043; editáveis pela aplicação desde a 0058, §4) | 1 |
 | `0009_perguntas.sql` | `pergunta` (com as 48), `pergunta_dispensa`, `pergunta_variante` | 1 |
 | `0010_ativo.sql` | `ativo`, `ativo_area`, `ativo_hospedagem`, `ativo_funcao`, `triagem` | 3 |
 | `0011_historico.sql` | `ativo_auditoria`, `ativo_evento`, a função de gatilho e os gatilhos da 0010 | 3 |
@@ -120,7 +120,20 @@ create table funcao (id text primary key,               -- 'P001'
 
 A carga vem de `referencias/mapa-de-capabilities.json`: 8 blocos, 24 grupos
 (sub-áreas, em `funcao.grupo`) e 103 funções. Os "32 botões" que o QA contou
-são os blocos e sub-áreas clicáveis da tela.
+são os blocos e sub-áreas clicáveis da tela. A 0043 levou o mapa a 9 blocos e 115 funções
+(o bloco `tecnicas`, com `T001` a `T012`).
+
+**0058 (Mapa de funções editável, CA-410 a CA-414):** o mapa passa a se editar na aplicação
+(aba "Mapa de funções" da Organização): o bloco é a **divisão** e a função, a **subdivisão**.
+As duas tabelas ganham `versao int` (versão otimista), `atualizado_em timestamptz` e
+`nome_normalizado text not null`, que a aplicação preenche com a regra de
+`dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha; a 0058 repete a regra em SQL
+só para as linhas de hoje). Índices únicos: `bloco_de_capability_nome_unico
+(nome_normalizado)` e `funcao_nome_unico_na_divisao (bloco_id, nome_normalizado)`; entre
+divisões o nome da função pode repetir (hoje "Controle de execução" está em `operacao` e
+`campo`). `painel_app` ganha `insert, update, delete` nas duas; a chave estrangeira de `funcao`,
+`ativo_funcao` e `ativo_impacto_funcao` barra apagar o que está em uso. Ids novos: divisão =
+código do nome (com `-2`, `-3`), e `area` = o id; função = próximo `Pnnn`.
 
 ## 5. O ativo (0010)
 
