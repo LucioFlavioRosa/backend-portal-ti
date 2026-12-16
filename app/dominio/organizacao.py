@@ -24,6 +24,8 @@ _LIGADOS = {
     "n2": ("N2", "N2"),
     "lideres": ("líder", "líderes"),
     "acessos": ("acesso concedido", "acessos concedidos"),
+    "ativos": ("ativo", "ativos"),
+    "subdivisoes": ("subdivisão", "subdivisões"),
 }
 
 

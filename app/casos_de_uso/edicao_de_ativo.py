@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
 from app.banco.tabelas_vocabulario import Funcao
+
+# Quem escreve na ficha chama `edicao_de_ativo.carimbar`: a mesma da caixa editável.
+from app.casos_de_uso.edicao_de_caixas import carimbar as carimbar
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -57,11 +60,6 @@ def tirar_nao_sei_dos_respondidos(a: Ativo, respondidos: Iterable[str]) -> None:
     ficam = sem_as_respondidas(a.campos_nao_sei or (), respondidos)
     if ficam != list(a.campos_nao_sei or ()):
         a.campos_nao_sei = ficam
-
-
-def carimbar(a: Ativo) -> None:
-    a.versao += 1
-    a.atualizado_em = datetime.now(UTC)
 
 
 def para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> Ativo:

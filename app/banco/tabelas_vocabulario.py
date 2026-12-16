@@ -1,11 +1,14 @@
 """Dicionários, capabilities e perguntas. Espelham as migrations `0006`, `0008` e `0009`.
 
-A aplicação só lê: estas tabelas mudam por migration.
+A aplicação só lê os dicionários e as perguntas, que mudam por migration. O Mapa de funções
+(`BlocoDeCapability` e `Funcao`) a aplicação também edita (0058).
 """
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, ForeignKey, Integer, SmallInteger, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, SmallInteger, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -111,22 +114,38 @@ class TermoDoGlossario(_Dicionario, Tabela):
 
 
 class BlocoDeCapability(Tabela):
+    """Divisão do Mapa de funções (bloco, grupo de funções de negócio); editada na aplicação."""
+
     __tablename__ = "bloco_de_capability"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     nome: Mapped[str] = mapped_column(Text)
+    #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único entre as divisões.
+    nome_normalizado: Mapped[str] = mapped_column(Text)
     area: Mapped[str | None] = mapped_column(Text)
     ordem: Mapped[int] = mapped_column(SmallInteger)
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Funcao(Tabela):
+    """Subdivisão do Mapa de funções (função de negócio, caixa); editada na aplicação."""
+
     __tablename__ = "funcao"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     bloco_id: Mapped[str] = mapped_column(Text, ForeignKey("bloco_de_capability.id"))
     grupo: Mapped[str | None] = mapped_column(Text)
     nome: Mapped[str] = mapped_column(Text)
+    #: Pela regra de `dominio.nome_do_ativo.nome_normalizado`; único dentro da divisão.
+    nome_normalizado: Mapped[str] = mapped_column(Text)
     ordem: Mapped[int] = mapped_column(SmallInteger)
+    versao: Mapped[int] = mapped_column(Integer, default=1)
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Pergunta(Tabela):

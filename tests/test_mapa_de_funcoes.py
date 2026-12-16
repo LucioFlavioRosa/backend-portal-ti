@@ -1,0 +1,406 @@
+"""O Mapa de funções editado na aba da Organização, pela API (CA-410 a CA-414).
+
+A divisão é o `bloco_de_capability`; a subdivisão, a `funcao`. A subdivisão com ativos só se
+exclui depois de transferir cada ativo, e cada transferência fica no histórico do ativo.
+"""
+
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select, text
+
+from app.banco.tabelas_ativos import Ativo, AtivoAuditoria, AtivoFuncao, AtivoImpactoFuncao
+from app.dominio.nome_do_ativo import nome_normalizado
+from tests import apoio_de_ativos as apoio
+from tests.test_camada_1 import _cache_limpo, _engine, cliente, sessao  # noqa: F401
+from tests.test_planilha_de_ativos import _baixar, _editar, _itens, _subir
+
+MAPA = "/api/funcoes/mapa"
+DIVISOES = "/api/funcoes/divisoes"
+SUBDIVISOES = "/api/funcoes/subdivisoes"
+_0058 = (
+    Path(__file__).resolve().parents[1] / "app/banco/migrations/0058_mapa_de_funcoes_editavel.sql"
+).read_text("utf-8")
+
+DIVISOES_DE_HOJE = [
+    "estrategia",
+    "regulatorios",
+    "canais",
+    "comercial",
+    "engenharia",
+    "operacao",
+    "campo",
+    "suporte",
+    "tecnicas",
+]
+
+
+@pytest.fixture
+def adm(cliente, sessao):
+    return apoio.entra_com_papel(cliente, sessao)
+
+
+@pytest.fixture
+def conexao():
+    c = _engine.connect()
+    t = c.begin()
+    yield c
+    t.rollback()
+    c.close()
+
+
+def _mapa(cliente) -> dict:
+    r = cliente.get(MAPA)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _divisao(cliente, adm, nome: str | None = None) -> dict:
+    r = cliente.post(DIVISOES, json={"nome": nome or f"Divisão {apoio.sufixo()}"}, headers=adm)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _subdivisao(cliente, adm, divisao_id: str, nome: str | None = None, grupo=None) -> dict:
+    corpo = {"divisao_id": divisao_id, "nome": nome or f"Função {apoio.sufixo()}", "grupo": grupo}
+    r = cliente.post(SUBDIVISOES, json=corpo, headers=adm)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _no_mapa(cliente, divisao_id: str) -> dict:
+    return next(d for d in _mapa(cliente)["divisoes"] if d["id"] == divisao_id)
+
+
+def _editar_subdivisao(cliente, adm, sub: dict, **mudanca):
+    corpo = {k: sub[k] for k in ("divisao_id", "nome", "grupo", "versao")} | mudanca
+    return cliente.put(f"{SUBDIVISOES}/{sub['id']}", json=corpo, headers=adm)
+
+
+def _transferir(cliente, adm, origem: str, ativo_id: str, destino: str):
+    return cliente.post(
+        f"{SUBDIVISOES}/{origem}/transferencias",
+        json={"ativo_id": ativo_id, "destino_id": destino},
+        headers=adm,
+    )
+
+
+# -- CA-410: a aba abre com o mapa de hoje ------------------------------------------------------
+
+
+def test_ca410_o_mapa_abre_com_as_9_divisoes_e_as_115_subdivisoes_na_ordem(cliente, sessao):
+    apoio.entra_com_papel(cliente, sessao, "comum")
+    mapa = _mapa(cliente)
+    assert [d["id"] for d in mapa["divisoes"]] == DIVISOES_DE_HOJE
+    subdivisoes = [s["id"] for d in mapa["divisoes"] for s in d["subdivisoes"]]
+    assert len(subdivisoes) == 115
+    # A mesma ordem do modal de registro, que lê `GET /api/funcoes`.
+    assert subdivisoes == [f["id"] for f in cliente.get("/api/funcoes").json()]
+    assert subdivisoes[:2] == ["P001", "P002"] and subdivisoes[-1] == "T012"
+    canais = next(d for d in mapa["divisoes"] if d["id"] == "canais")
+    assert canais["area"] == "can" and canais["versao"] >= 1
+    assert canais["subdivisoes"][0] | {"n_ativos": 0, "versao": 1} == {
+        "id": "P016",
+        "divisao_id": "canais",
+        "grupo": "Canais Tradicionais",
+        "nome": "Lojas",
+        "ordem": 0,
+        "versao": 1,
+        "n_ativos": 0,
+    }
+
+
+def test_ca410_a_0058_preenche_o_nome_normalizado_e_rodar_de_novo_nao_muda_nada(conexao):
+    def retrato():
+        return (
+            conexao.execute(text("select * from bloco_de_capability order by id")).all(),
+            conexao.execute(text("select * from funcao order by id")).all(),
+        )
+
+    antes = retrato()
+    for _ in range(2):
+        conexao.exec_driver_sql(_0058)
+    assert retrato() == antes
+    for nome, normalizado in conexao.execute(
+        text(
+            "select nome, nome_normalizado from funcao union all "
+            "select nome, nome_normalizado from bloco_de_capability"
+        )
+    ):
+        assert normalizado == nome_normalizado(nome)
+    assert conexao.scalar(text("select nome_normalizado from funcao where id = 'P034'")) == (
+        "retencao e fidelizacao"
+    )
+
+
+# -- CA-411: criar divisão e subdivisão -----------------------------------------------------------
+
+
+def test_ca411_criar_divisao_e_subdivisao_aparece_no_mapa_no_modal_e_na_ficha(cliente, sessao, adm):
+    divisao = _divisao(cliente, adm, "Divisão Nova de Teste")
+    assert divisao["id"] == "divisao-nova-de-teste"
+    assert divisao["area"] == divisao["id"] and divisao["subdivisoes"] == []
+    assert _mapa(cliente)["divisoes"][-1]["id"] == divisao["id"]
+
+    sub = _subdivisao(cliente, adm, divisao["id"], "Função Nova de Teste", grupo="Grupo novo")
+    assert re.fullmatch(r"P\d{3}", sub["id"]) and int(sub["id"][1:]) > 103
+    assert sub["divisao_id"] == divisao["id"] and sub["n_ativos"] == 0
+    segunda = _subdivisao(cliente, adm, divisao["id"])
+    assert int(segunda["id"][1:]) == int(sub["id"][1:]) + 1
+    assert segunda["ordem"] > sub["ordem"]
+
+    assert {
+        "id": sub["id"],
+        "nome": "Função Nova de Teste",
+        "bloco": "Divisão Nova de Teste",
+        "grupo": "Grupo novo",
+    } in cliente.get("/api/funcoes").json()
+
+    bloco = cliente.get("/api/capabilities").json()["blocos"][-1]
+    assert (bloco["id"], bloco["area"]) == (divisao["id"], divisao["id"])
+    assert bloco["grupos"][0]["funcoes"][0]["id"] == sub["id"]
+
+    ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
+    assert cliente.get(f"/api/ativos/{ativo['id']}").json()["paisagem"]["funcoes"] == [sub["id"]]
+    no_mapa = _no_mapa(cliente, divisao["id"])["subdivisoes"]
+    assert [s["n_ativos"] for s in no_mapa] == [1, 0]
+
+
+def test_ca411_o_id_da_divisao_nova_nao_repete_o_de_uma_renomeada(cliente, adm):
+    primeira = _divisao(cliente, adm, "Divisão Repetida")
+    r = cliente.put(
+        f"{DIVISOES}/{primeira['id']}",
+        json={"nome": "Divisão Renomeada", "versao": primeira["versao"]},
+        headers=adm,
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["id"], r.json()["nome"]) == ("divisao-repetida", "Divisão Renomeada")
+    assert r.json()["versao"] == primeira["versao"] + 1
+    assert _divisao(cliente, adm, "Divisão Repetida")["id"] == "divisao-repetida-2"
+
+
+# -- CA-412: a subdivisão com ativos sai depois da transferência ----------------------------------
+
+
+def test_ca412_subdivisao_com_ativos_so_se_exclui_depois_de_transferir_cada_um(
+    cliente, sessao, adm
+):
+    divisao = _divisao(cliente, adm)
+    origem = _subdivisao(cliente, adm, divisao["id"], "Origem da transferência")
+    destino = _subdivisao(cliente, adm, divisao["id"], "Destino da transferência")
+    so_para_que_serve = apoio.registrar(cliente, adm, funcoes=[origem["id"]])
+    ja_tem_o_destino = apoio.registrar(cliente, adm, funcoes=[origem["id"], destino["id"]])
+    so_impacto = apoio.registrar(cliente, adm)
+    sessao.add(AtivoImpactoFuncao(ativo_id=so_impacto["id"], funcao_id=origem["id"], grau="para"))
+    sessao.flush()
+    ativos = [so_para_que_serve, ja_tem_o_destino, so_impacto]
+
+    recusa = cliente.delete(f"{SUBDIVISOES}/{origem['id']}", headers=adm)
+    assert recusa.status_code == 409, recusa.text
+    assert recusa.json()["ativos"] == 3 and "3 ativos" in recusa.json()["detalhe"]
+
+    ligados = cliente.get(f"{SUBDIVISOES}/{origem['id']}/ativos", headers=adm).json()
+    por_id = {x["id"]: (x["para_que_serve"], x["impacto"]) for x in ligados}
+    assert por_id == {
+        so_para_que_serve["id"]: (True, False),
+        ja_tem_o_destino["id"]: (True, False),
+        so_impacto["id"]: (False, True),
+    }
+
+    versoes = {a["id"]: sessao.get(Ativo, a["id"]).versao for a in ativos}
+    for restantes, a in enumerate(ativos[::-1]):
+        r = _transferir(cliente, adm, origem["id"], a["id"], destino["id"])
+        assert r.status_code == 200, r.text
+        assert len(r.json()) == 2 - restantes
+    assert cliente.delete(f"{SUBDIVISOES}/{origem['id']}", headers=adm).status_code == 204
+
+    sessao.expire_all()
+    for a in ativos:
+        assert sessao.get(Ativo, a["id"]).versao == versoes[a["id"]] + 1
+        historico = cliente.get(f"/api/ativos/{a['id']}/historico").json()
+        evento = next(i for i in historico if i["tipo"] == "funcao_transferida")
+        assert "Origem da transferência" in evento["texto"]
+        assert "Destino da transferência" in evento["texto"]
+    funcoes = {
+        a["id"]: set(
+            sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a["id"]))
+        )
+        for a in ativos
+    }
+    assert funcoes[so_para_que_serve["id"]] == {destino["id"]}
+    assert funcoes[ja_tem_o_destino["id"]] == {destino["id"]}
+    impacto = sessao.get(AtivoImpactoFuncao, (so_impacto["id"], destino["id"]))
+    assert impacto is not None and impacto.grau == "para"
+    trilha = sessao.scalars(
+        select(AtivoAuditoria).where(
+            AtivoAuditoria.ativo_id == so_para_que_serve["id"],
+            AtivoAuditoria.tabela == "ativo_funcao",
+            AtivoAuditoria.campo == "funcao_id",
+        )
+    ).one()
+    assert (trilha.valor_anterior, trilha.valor_novo) == (origem["id"], destino["id"])
+    assert trilha.usuario_id is not None
+
+
+def test_ca412_a_transferencia_nao_mexe_na_confirmacao_das_funcoes(cliente, sessao, adm):
+    divisao = _divisao(cliente, adm)
+    origem = _subdivisao(cliente, adm, divisao["id"])
+    destino = _subdivisao(cliente, adm, divisao["id"])
+    ativo = apoio.registrar(cliente, adm, funcoes=[origem["id"]])
+    antes = sessao.get(Ativo, ativo["id"]).funcoes_confirmadas
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], destino["id"]).status_code == 200
+    sessao.expire_all()
+    assert sessao.get(Ativo, ativo["id"]).funcoes_confirmadas == antes
+
+
+def test_ca412_a_transferencia_recusa_destino_invalido_e_ativo_que_nao_esta_na_origem(cliente, adm):
+    divisao = _divisao(cliente, adm)
+    origem = _subdivisao(cliente, adm, divisao["id"])
+    ativo = apoio.registrar(cliente, adm, funcoes=[origem["id"]])
+    fora = apoio.registrar(cliente, adm)
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], origem["id"]).status_code == 422
+    assert _transferir(cliente, adm, origem["id"], ativo["id"], "nao-existe").status_code == 422
+    assert _transferir(cliente, adm, origem["id"], fora["id"], "P001").status_code == 409
+    assert _transferir(cliente, adm, "nao-existe", ativo["id"], "P001").status_code == 404
+
+
+# -- CA-413: a divisão só sai vazia; mover leva os ativos -----------------------------------------
+
+
+def test_ca413_divisao_so_se_exclui_vazia(cliente, adm):
+    divisao = _divisao(cliente, adm)
+    sub = _subdivisao(cliente, adm, divisao["id"])
+    recusa = cliente.delete(f"{DIVISOES}/{divisao['id']}", headers=adm)
+    assert recusa.status_code == 409, recusa.text
+    assert recusa.json()["subdivisoes"] == 1 and "1 subdivisão" in recusa.json()["detalhe"]
+    assert cliente.delete(f"{SUBDIVISOES}/{sub['id']}", headers=adm).status_code == 204
+    assert cliente.delete(f"{DIVISOES}/{divisao['id']}", headers=adm).status_code == 204
+    assert divisao["id"] not in [d["id"] for d in _mapa(cliente)["divisoes"]]
+    assert cliente.delete(f"{DIVISOES}/{divisao['id']}", headers=adm).status_code == 404
+
+
+def test_ca413_mover_subdivisao_de_divisao_leva_os_ativos(cliente, adm):
+    de, para = _divisao(cliente, adm), _divisao(cliente, adm)
+    _subdivisao(cliente, adm, para["id"])
+    sub = _subdivisao(cliente, adm, de["id"], grupo="Grupo antigo")
+    ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
+
+    r = _editar_subdivisao(cliente, adm, sub, divisao_id=para["id"], grupo=None)
+    assert r.status_code == 200, r.text
+    movida = r.json()
+    assert (movida["id"], movida["divisao_id"], movida["grupo"]) == (sub["id"], para["id"], None)
+    assert movida["versao"] == sub["versao"] + 1 and movida["n_ativos"] == 1
+
+    assert _no_mapa(cliente, de["id"])["subdivisoes"] == []
+    assert [s["id"] for s in _no_mapa(cliente, para["id"])["subdivisoes"]][-1] == sub["id"]
+    bloco = next(
+        b for b in cliente.get("/api/capabilities").json()["blocos"] if b["id"] == para["id"]
+    )
+    caixa = next(f for g in bloco["grupos"] for f in g["funcoes"] if f["id"] == sub["id"])
+    assert caixa["ativos"] == [ativo["id"]]
+
+
+def test_ca413_mudar_a_ordem_das_divisoes_e_das_subdivisoes(cliente, adm):
+    primeira, segunda = _divisao(cliente, adm), _divisao(cliente, adm)
+    r = cliente.post(f"{DIVISOES}/{segunda['id']}/mover", json={"direcao": "anterior"}, headers=adm)
+    assert r.status_code == 200, r.text
+    assert [d["id"] for d in r.json()["divisoes"]][-2:] == [segunda["id"], primeira["id"]]
+
+    a, b = _subdivisao(cliente, adm, primeira["id"]), _subdivisao(cliente, adm, primeira["id"])
+    r = cliente.post(f"{SUBDIVISOES}/{a['id']}/mover", json={"direcao": "seguinte"}, headers=adm)
+    assert r.status_code == 200, r.text
+    assert [s["id"] for s in _no_mapa(cliente, primeira["id"])["subdivisoes"]] == [b["id"], a["id"]]
+    # A divisão de hoje continua na ordem depois de renumerada.
+    r = cliente.post(f"{DIVISOES}/campo/mover", json={"direcao": "seguinte"}, headers=adm)
+    ids = [d["id"] for d in r.json()["divisoes"]]
+    assert ids[:6] == DIVISOES_DE_HOJE[:6] and ids[6:8] == ["suporte", "campo"]
+
+
+# -- CA-414: perfil, nome repetido e versão --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("metodo", "caminho"),
+    [
+        ("post", DIVISOES),
+        ("put", f"{DIVISOES}/estrategia"),
+        ("delete", f"{DIVISOES}/estrategia"),
+        ("post", SUBDIVISOES),
+        ("put", f"{SUBDIVISOES}/P001"),
+        ("delete", f"{SUBDIVISOES}/P001"),
+        ("post", f"{SUBDIVISOES}/P001/transferencias"),
+        ("get", f"{SUBDIVISOES}/P001/ativos"),
+    ],
+)
+def test_ca414_quem_nao_administra_dicionarios_recebe_403(cliente, sessao, metodo, caminho):
+    csrf = apoio.entra_com_papel(cliente, sessao, "comum")
+    assert cliente.request(metodo.upper(), caminho, json={}, headers=csrf).status_code == 403
+
+
+def test_ca414_nome_repetido_no_mesmo_nivel_recebe_409(cliente, adm):
+    r = cliente.post(DIVISOES, json={"nome": "  estrategia E   PLANEJAMENTO "}, headers=adm)
+    assert r.status_code == 409 and "divisão" in r.json()["detalhe"]
+    corpo = {"divisao_id": "estrategia", "nome": "NOVOS NEGOCIOS", "grupo": None}
+    r = cliente.post(SUBDIVISOES, json=corpo, headers=adm)
+    assert r.status_code == 409 and "subdivisão" in r.json()["detalhe"]
+    # Em outra divisão, o mesmo nome passa.
+    assert (
+        cliente.post(SUBDIVISOES, json=corpo | {"divisao_id": "canais"}, headers=adm).status_code
+        == 201
+    )
+
+    divisao = _divisao(cliente, adm)
+    r = cliente.put(
+        f"{DIVISOES}/{divisao['id']}",
+        json={"nome": "Operação", "versao": divisao["versao"]},
+        headers=adm,
+    )
+    assert r.status_code == 409
+    sub = _subdivisao(cliente, adm, "estrategia")
+    assert _editar_subdivisao(cliente, adm, sub, nome="Gestão Orçamentária").status_code == 409
+    # Mudar para a divisão onde o nome já existe também é repetir.
+    nome_de_canais = _subdivisao(cliente, adm, "canais", nome="Nome só em canais")
+    assert _editar_subdivisao(cliente, adm, sub, nome=nome_de_canais["nome"]).status_code == 200
+    sub = next(s for s in _no_mapa(cliente, "estrategia")["subdivisoes"] if s["id"] == sub["id"])
+    assert _editar_subdivisao(cliente, adm, sub, divisao_id="canais").status_code == 409
+
+
+def test_ca414_edicao_sobre_versao_antiga_recebe_409(cliente, adm):
+    divisao = _divisao(cliente, adm)
+    corpo = {"nome": "Nome da primeira edição", "versao": divisao["versao"]}
+    assert cliente.put(f"{DIVISOES}/{divisao['id']}", json=corpo, headers=adm).status_code == 200
+    r = cliente.put(f"{DIVISOES}/{divisao['id']}", json=corpo | {"nome": "Outro"}, headers=adm)
+    assert r.status_code == 409 and "Recarregue" in r.json()["detalhe"]
+
+    sub = _subdivisao(cliente, adm, divisao["id"])
+    assert _editar_subdivisao(cliente, adm, sub, nome="Primeira edição").status_code == 200
+    assert _editar_subdivisao(cliente, adm, sub, nome="Segunda edição").status_code == 409
+
+
+def test_ca414_divisao_inexistente_na_subdivisao_e_422(cliente, adm):
+    corpo = {"divisao_id": "nao-existe", "nome": "Sem divisão", "grupo": None}
+    assert cliente.post(SUBDIVISOES, json=corpo, headers=adm).status_code == 422
+
+
+# -- renomear: a planilha reconhece o nome novo e recusa o velho ---------------------------------
+
+
+def test_renomear_a_planilha_aceita_o_nome_novo_e_recusa_o_velho(cliente, sessao, adm):
+    divisao = _divisao(cliente, adm)
+    sub = _subdivisao(cliente, adm, divisao["id"], "Nome velho da função")
+    ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
+    antiga = _baixar(cliente)
+
+    r = _editar_subdivisao(cliente, adm, sub, nome="Nome novo da função")
+    assert r.status_code == 200 and r.json()["id"] == sub["id"]
+
+    item = _itens(_subir(cliente, adm, antiga))[ativo["codigo"]]
+    assert item["acao"] == "recusada"
+    assert "“Nome velho da função” não está na lista" in item["motivo"]
+    corrigida = _editar(antiga, {ativo["codigo"]: {"funcoes": "NOME NOVO DA FUNCAO"}})
+    assert _itens(_subir(cliente, adm, corrigida))[ativo["codigo"]]["acao"] == "sem_mudanca"
