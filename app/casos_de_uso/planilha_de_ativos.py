@@ -30,6 +30,7 @@ from app.dominio.planilha_de_ativos import (
     Opcoes,
     PessoaDaPlanilha,
     celula_das_escolhas,
+    chave_da_pergunta,
     colunas_das_perguntas,
     colunas_que_o_papel_le,
     fora_da_natureza,
@@ -97,16 +98,25 @@ def carregar_escolhas(sessao: Session, ids: Iterable[UUID] | None = None) -> Esc
 def _celulas_das_respostas(
     gravadas: dict[str, Resposta], perguntas: Sequence[Coluna]
 ) -> dict[str, str]:
-    """O texto de cada coluna de pergunta: a resposta ("Não sei" se for) ou o complemento."""
+    """O texto de cada coluna de pergunta: a resposta ("Não sei" se for) ou o complemento.
+
+    O complemento gravado da pergunta que o catálogo diz ter complemento, mas sem coluna na
+    planilha, vem na chave dele, fora das colunas: a ficha grava resposta e complemento juntos,
+    e assim mudar a resposta não o apaga.
+    """
     celulas = {}
+    chaves = {c.chave for c in perguntas}
     for c in perguntas:
         r = gravadas.get(c.pergunta.id) if c.pergunta else None
         if r is None:
             continue
         if c.complemento:
             celulas[c.chave] = r.complemento or ""
-        else:
-            celulas[c.chave] = NAO_SEI if r.nao_sei else str(r.valor or "")
+            continue
+        celulas[c.chave] = NAO_SEI if r.nao_sei else str(r.valor or "")
+        do_complemento = chave_da_pergunta(c.pergunta.id, complemento=True)
+        if c.pergunta.rotulo_do_complemento and do_complemento not in chaves and r.complemento:
+            celulas[do_complemento] = r.complemento
     return celulas
 
 
