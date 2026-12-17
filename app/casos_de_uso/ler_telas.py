@@ -24,7 +24,7 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
 )
 from app.casos_de_uso import simular_parada
-from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, nome_do_lider
+from app.casos_de_uso.manter_organizacao import nome_do_lider
 from app.dominio.avaliacao import cobertura
 from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
@@ -712,7 +712,7 @@ def _arvore(
             id=id,
             torre=nome,
             lider=lider,
-            titulo=GRUPO_DE_BPS if bp else "",
+            titulo="",
             nota="",
             bp=bp,
             n_ativos=len(todos),

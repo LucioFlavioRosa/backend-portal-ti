@@ -55,8 +55,6 @@ TETO_DA_BUSCA = 50
 ORDEM_DA_TORRE = (Torre.business_partners, Torre.ordem, Torre.nome)
 ORDEM_DO_N2 = (N2.ordem, N2.nome)
 ORDEM_DO_LIDER = (LiderDaTorre.ordem, LiderDaTorre.nome)
-#: O título da torre dos BPs na árvore do Tech for Business.
-GRUPO_DE_BPS = "Business Partners"
 _TORRE_DOS_BPS_FICA_POR_ULTIMO = (
     "A torre dos BPs fica por último e não se move. Tire a marca dela para movê-la."
 )
