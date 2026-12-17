@@ -132,15 +132,6 @@ class Recorte:
         return [a for a in base if self.contem(a)]
 
 
-def torre_aparece_nas_telas(ativa: bool, dos_bps: bool) -> bool:
-    """Diz se a torre aparece nas visualizações (torre desativada, oculta, Sem torre, BPs).
-
-    A torre desativada sai de toda tela, e os ativos dela contam em "Sem torre" sem mudar o
-    cadastro. A torre dos BPs não sai por estar desativada: segue a regra própria do grupo.
-    """
-    return ativa or dos_bps
-
-
 @dataclass(frozen=True)
 class TorreNaBase:
     """Guarda a torre como a fotografia a leu (torre, área, desativada, ordem, BPs).
@@ -148,7 +139,7 @@ class TorreNaBase:
     Args:
         ativa: False quando a Administração desativou a torre; ela some das telas.
         ordem: posição definida na Administração, a ordem das torres nas telas.
-        dos_bps: True na torre marcada como a dos BPs, que tem regra própria de visibilidade.
+        dos_bps: True na torre marcada como a dos BPs; ativa e sem nenhum BP, ela some da árvore.
     """
 
     id: str
@@ -156,6 +147,16 @@ class TorreNaBase:
     ativa: bool
     ordem: int
     dos_bps: bool
+
+
+def torre_aparece_nas_telas(torre: TorreNaBase) -> bool:
+    """Diz se a torre aparece nas visualizações (torre desativada, oculta, Sem torre, BPs).
+
+    Toda torre desativada sai de toda tela, a dos BPs inclusive, e os ativos dela contam em
+    "Sem torre" sem mudar o cadastro. Ativa, a torre dos BPs ainda segue a regra própria do
+    grupo: sem nenhum BP e sem ativo, ela some da árvore.
+    """
+    return torre.ativa
 
 
 @dataclass(frozen=True)
@@ -203,8 +204,8 @@ class EstruturaDaBase:
     lider_da_ti: tuple[str, str | None] | None = None
 
     def nomes_das_torres_nas_telas(self) -> dict[str, str]:
-        """Diz as torres que aparecem nas telas, do id para o nome (ativa, dos BPs, visível)."""
-        return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t.ativa, t.dos_bps)}
+        """Diz as torres que aparecem nas telas, do id para o nome (ativa, desativada, visível)."""
+        return {t.id: t.nome for t in self.torres if torre_aparece_nas_telas(t)}
 
     def torre_dos_bps(self) -> TorreDosBps:
         """Diz a torre dos BPs e os N2 dela na fotografia (BP, marca, business partners, itens).

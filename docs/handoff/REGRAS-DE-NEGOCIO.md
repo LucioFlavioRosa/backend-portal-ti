@@ -1025,7 +1025,9 @@ aparece logo depois de salva. O ativo com N2 aparece na torre em que o N2 está 
 leva os ativos dele. A **torre desativada** some de todas as telas, mesmo com ativos, e eles
 contam em **"Sem torre"**; o recorte pela torre desativada fica vazio. O cadastro do ativo não
 muda: a ficha mostra a torre gravada, e reativar a torre traz os ativos de volta. A torre dos
-BPs segue a regra própria e não sai por estar desativada. O agrupado por torre segue a ordem da
+BPs segue a mesma regra (CA-415): desativada, some de toda tela e os ativos dela contam em
+"Sem torre"; o ativo de outra torre com BP de negócio marcado fica na torre dele, e a marca no
+cadastro não muda. Ativa, ela ainda some da árvore sem nenhum BP e sem ativo. O agrupado por torre segue a ordem da
 Administração, e "Fichas a completar" separa por N2, mesmo com nomes iguais. A edição da
 estrutura (torre, N2, líder e a pessoa que lidera) não espera o cache das telas, e cada tela
 sai de uma fotografia em que ativos e estrutura são do mesmo instante: nenhum ativo some.

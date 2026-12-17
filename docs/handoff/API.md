@@ -491,7 +491,8 @@ Todas recebem o mesmo recorte (`torre`, `situacao`) pela dependência
 situações. As telas podem atrasar poucos segundos em relação a uma escrita
 (`PENDENCIAS.md`, T14).
 **CA-407:** em todas estas telas e em `GET /api/ativos` (`torre_id`, `torre_nome`), a torre
-do ativo é a do N2 dele hoje (sem N2, a gravada no ativo), e a torre desativada sai: o ativo
+do ativo é a do N2 dele hoje (sem N2, a gravada no ativo), e a torre desativada sai, a dos BPs
+inclusive (CA-415): o ativo
 dela vem com torre nula, como "Sem torre", e o recorte `?torre=` por ela volta vazio. A ficha
 (`GET /api/ativos/{id}`) continua com a torre gravada, e a planilha de ativos também: ela é
 ferramenta de edição e espelha a ficha. A edição da estrutura (torre, N2, líder e o nome da
@@ -508,7 +509,7 @@ de torre desativada, `torre_id` vem nulo e `n2_id` vem preenchido.
 |---|---|---|
 | GET | `/api/inicio` | os números de §13.1 das regras, cada um com a lista de ids por trás (para o clique), mais indicadores, sinais e fichas a completar. **P115 (14/12/2026):** o painel de pendências é do superusuário (a base inteira, com o cache das telas) e do perfil Owner (tudo contado só sobre os ativos de que ele é Owner, sem os sinais da base inteira `funcoes_sem_sistema` e `fila_classificacao`, fora do cache); o comum leva 403 "As pendências são do Owner e do superusuário. Peça o perfil Owner a um superusuário.". `/api/inicio/minhas-fichas` segue a mesma regra de acesso |
 | GET | `/api/capabilities` | blocos → funções, com `ativos[]` e a contagem; `?impacto=<id>` acrescenta `estado` |
-| GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado`. **CA-407:** a torre desativada não aparece, nem com ativos nem no recorte `?torre=<id>`, e os ativos dela vão para "Sem torre" (`id` nulo); o ativo com N2 fica na torre em que o N2 está hoje. A torre dos BPs segue a regra dela |
+| GET | `/api/tech-for-business?agrupar=org\|resp\|natureza\|gestao\|status\|torre` | `arvore` (torre → N2 → owner → ativos) quando `org`; senão, `agrupado`. **CA-407:** a torre desativada não aparece, nem com ativos nem no recorte `?torre=<id>`, e os ativos dela vão para "Sem torre" (`id` nulo); o ativo com N2 fica na torre em que o N2 está hoje. **CA-415:** a torre dos BPs desativada também não aparece; ativa e sem nenhum BP nem ativo, ela não aparece na `arvore` |
 | GET | `/api/tech-for-tech/onde-roda` | por hospedagem, confirmado × proposto |
 | GET | `/api/tech-for-tech/risco` | tecnologia × situação × radar, com os ativos e as exceções |
 | GET | `/api/tech-for-tech/plataformas` | por plataforma-pai: módulos, extensões de terceiro, customizações, partes e automações, cada um com os riscos |
