@@ -112,6 +112,18 @@ MATRIZ: dict[tuple[str, str], str] = {
         for caixa in ("torres", "n2", "lideres")
         for metodo, sufixo in (("POST", "/mover"), ("DELETE", ""))
     },
+    # O Mapa de funções, editado na aba da Organização (CA-410 a CA-414).
+    ("GET", "/api/funcoes/mapa"): "le_inventario",
+    **{
+        (metodo, f"/api/funcoes/{nivel}{sufixo}"): "administra_dicionarios"
+        for nivel in ("divisoes", "subdivisoes")
+        for metodo, sufixo in (("POST", ""), ("PUT", "/{id}"))
+    },
+    # `{nivel}`: `divisoes` ou `subdivisoes`.
+    ("POST", "/api/funcoes/{nivel}/{id}/mover"): "administra_dicionarios",
+    ("DELETE", "/api/funcoes/{nivel}/{id}"): "administra_dicionarios",
+    ("GET", "/api/funcoes/subdivisoes/{id}/ativos"): "administra_dicionarios",
+    ("POST", "/api/funcoes/subdivisoes/{id}/transferencias"): "administra_dicionarios",
     ("POST", "/api/registro/identificacao"): REGISTRA,
     ("POST", "/api/registro/funil"): REGISTRA,
     ("POST", "/api/registro/profundidade"): REGISTRA,

@@ -32,7 +32,7 @@ colunas que carregam decisão, os índices das consultas e os `grant` para
 | `0005_papeis_do_portal.sql` | os papéis de `PERFIS-E-PERMISSOES.md` | 0 |
 | `0006_dicionarios.sql` | as tabelas da §2, com os valores | 1 |
 | `0007_organizacao.sql` | `torre`, `n2`, `area`, `pessoa`, sem linhas | 1 |
-| `0008_capabilities.sql` | `bloco_de_capability`, `funcao`, com as 103 funções | 1 |
+| `0008_capabilities.sql` | `bloco_de_capability`, `funcao`, com as 103 funções (115 depois da 0043; editáveis pela aplicação desde a 0058, §4) | 1 |
 | `0009_perguntas.sql` | `pergunta` (com as 48), `pergunta_dispensa`, `pergunta_variante` | 1 |
 | `0010_ativo.sql` | `ativo`, `ativo_area`, `ativo_hospedagem`, `ativo_funcao`, `triagem` | 3 |
 | `0011_historico.sql` | `ativo_auditoria`, `ativo_evento`, a função de gatilho e os gatilhos da 0010 | 3 |
@@ -120,7 +120,30 @@ create table funcao (id text primary key,               -- 'P001'
 
 A carga vem de `referencias/mapa-de-capabilities.json`: 8 blocos, 24 grupos
 (sub-áreas, em `funcao.grupo`) e 103 funções. Os "32 botões" que o QA contou
-são os blocos e sub-áreas clicáveis da tela.
+são os blocos e sub-áreas clicáveis da tela. A 0043 levou o mapa a 9 blocos e 115 funções
+(o bloco `tecnicas`, com `T001` a `T012`).
+
+**0058 (Mapa de funções editável, CA-410 a CA-414):** o mapa passa a se editar na aplicação
+(aba "Mapa de funções" da Organização): o bloco é a **divisão** e a função, a **subdivisão**.
+As duas tabelas ganham `versao int` (versão otimista), `atualizado_em timestamptz` e
+`nome_normalizado text not null`, que a aplicação preenche com a regra de
+`dominio/nome_do_ativo.nome_normalizado` (a mesma da planilha). A 0058 repete a regra em SQL
+(`mapa_nome_normalizado`, sem `execute` para `public`, só para `painel_app`) para as linhas de
+hoje e num gatilho `before insert or update of nome` que preenche a coluna quando a linha
+chega sem ela (a carga da 0043) ou quando só o nome muda. Índices únicos:
+`bloco_de_capability_nome_unico (nome_normalizado)` e `funcao_nome_unico_na_divisao
+(bloco_id, nome_normalizado)`. A aplicação vai além do índice: nome novo ou renomeado de
+função não repete o de nenhuma outra do mapa. O índice não é global porque a carga já repete
+"Controle de execução" em `operacao` (P075) e `campo` (P082) (P143). `painel_app` ganha
+`insert, update, delete` nas duas; a chave estrangeira de `funcao`, `ativo_funcao` e
+`ativo_impacto_funcao` barra apagar o que está em uso.
+
+Toda escrita no mapa toma primeiro a trava consultiva `hashtext('mapa_de_funcoes')`; depois,
+os ativos; por último, a caixa. Id nunca se reaproveita: a função nova é `P` + o próximo
+número de `funcao_numero_seq` (começa depois do maior `P` da carga; `usage` para
+`painel_app`), e a divisão nova é o código do nome (com `-2`, `-3`), pulando o que já é id,
+`area` ou está em `codigo_retirado (nivel, id, retirado_em)`, onde a exclusão guarda o id
+(`select, insert` para `painel_app`). A `area` da divisão nova é o próprio id.
 
 ## 5. O ativo (0010)
 

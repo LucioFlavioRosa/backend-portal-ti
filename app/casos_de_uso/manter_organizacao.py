@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from typing import overload
 from uuid import UUID
 
 from sqlalchemy import Text, cast, delete, func, or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.busca_por_palavras import contem_todas
@@ -16,6 +14,13 @@ from app.banco.gravar import alterar, inserir
 from app.banco.tabelas_acesso import Usuario, UsuarioEscopo
 from app.banco.tabelas_ativos import Ativo, AtivoAuditoria
 from app.banco.tabelas_organizacao import N2, LiderDaTi, LiderDaTorre, Pessoa, Torre
+from app.casos_de_uso.edicao_de_caixas import ALGUEM_ALTEROU as _ALGUEM_ALTEROU
+from app.casos_de_uso.edicao_de_caixas import carimbar as _carimbar
+from app.casos_de_uso.edicao_de_caixas import contar as _contar
+from app.casos_de_uso.edicao_de_caixas import para_editar as _para_editar
+from app.casos_de_uso.edicao_de_caixas import proxima_ordem as _proxima_ordem
+from app.casos_de_uso.edicao_de_caixas import remover_vazia as _remover
+from app.casos_de_uso.edicao_de_caixas import trocar_com_a_vizinha as _trocar_com_a_vizinha
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
@@ -619,77 +624,6 @@ def editar_pessoa(sessao: Session, id: UUID, dados: PessoaEdicao) -> PessoaSaida
 
 
 # -- apoio --------------------------------------------------------------------
-
-
-def _para_editar(sessao: Session, tabela, id, versao: int):  # noqa: ANN001, ANN202
-    """A trava de linha fecha a corrida entre conferir a versão e gravar."""
-    registro = sessao.get(tabela, id, with_for_update=True)
-    if registro is None:
-        raise NaoEncontrado("Registro não encontrado.")
-    if registro.versao != versao:
-        raise Conflito(_ALGUEM_ALTEROU)
-    return registro
-
-
-_ALGUEM_ALTEROU = (
-    "Alguém alterou este cadastro enquanto você editava. "
-    "Recarregue a página e confira antes de salvar."
-)
-
-
-def _proxima_ordem(sessao: Session, maior) -> int:  # noqa: ANN001
-    return (sessao.scalar(maior) or 0) + 1
-
-
-def _contar(sessao: Session, consulta) -> int:  # noqa: ANN001
-    return sessao.scalar(consulta) or 0
-
-
-def _remover(sessao: Session, registro, quem: str, **ligados: int) -> None:  # noqa: ANN001
-    impedimento = o_que_impede_remover(quem, **ligados)
-    if impedimento:
-        raise Conflito(impedimento)
-    try:
-        with sessao.begin_nested():
-            sessao.delete(registro)
-            sessao.flush()
-    except IntegrityError as erro:
-        # Alguém ligou um sistema entre a contagem e a remoção.
-        raise Conflito(f"{quem} acabou de receber um sistema. Recarregue a página.") from erro
-
-
-def _trocar_com_a_vizinha(  # noqa: PLR0913
-    sessao: Session,
-    tabela,
-    filtro,
-    ordem,
-    id: str,
-    movimento: Movimento,  # noqa: ANN001
-) -> None:
-    """Troca de lugar com a vizinha e renumera a fila de 1 a n.
-
-    Renumerar desfaz o empate e o buraco que cadastro e remoção deixam. As irmãs se
-    travam em ordem de id: duas pessoas movendo a mesma fila esperam uma pela outra.
-    """
-    travadas = sessao.scalars(select(tabela).where(filtro).order_by(tabela.id).with_for_update())
-    fila = sorted(travadas, key=lambda x: tuple(getattr(x, c.key) for c in ordem))
-    i = next((n for n, x in enumerate(fila) if x.id == id), None)
-    if i is None:
-        raise NaoEncontrado("Esta caixa acabou de ser removida. Recarregue a página.")
-    j = i - 1 if movimento.direcao == "anterior" else i + 1
-    if not 0 <= j < len(fila):
-        return
-    fila[i], fila[j] = fila[j], fila[i]
-    for posicao, x in enumerate(fila, start=1):
-        if x.ordem != posicao:
-            x.ordem = posicao
-            _carimbar(x)
-    sessao.flush()
-
-
-def _carimbar(registro) -> None:  # noqa: ANN001
-    registro.versao += 1
-    registro.atualizado_em = datetime.now(UTC)
 
 
 def _exigir_torre(sessao: Session, torre_id: str) -> None:

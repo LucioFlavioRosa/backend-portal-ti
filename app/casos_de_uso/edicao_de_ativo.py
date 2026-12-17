@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session
 from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, SeloAprovacao, SeloQuebra
 from app.banco.tabelas_vocabulario import Funcao
+
+# Quem escreve na ficha chama `edicao_de_ativo.carimbar`: a mesma da caixa editável.
+from app.casos_de_uso.edicao_de_caixas import carimbar as carimbar
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -59,9 +62,18 @@ def tirar_nao_sei_dos_respondidos(a: Ativo, respondidos: Iterable[str]) -> None:
         a.campos_nao_sei = ficam
 
 
-def carimbar(a: Ativo) -> None:
-    a.versao += 1
-    a.atualizado_em = datetime.now(UTC)
+def anotar_no_historico(  # noqa: PLR0913
+    sessao: Session, a: Ativo, autor: UsuarioAtual, tipo: str, texto: str, dados: dict | None = None
+) -> None:
+    """Grava um evento no histórico do ativo (linha do tempo, registro, log, evento).
+
+    Args:
+        tipo: código do evento, como `classificacao_concluida` ou `funcao_transferida`.
+        texto: a frase que a ficha mostra.
+        dados: o que não cabe na frase, como a justificativa.
+    """
+    sessao.add(AtivoEvento(ativo_id=a.id, tipo=tipo, texto=texto, dados=dados or {}, por=autor.id))
+    sessao.flush()
 
 
 def para_editar(sessao: Session, id: UUID, autor: UsuarioAtual, versao: int) -> Ativo:

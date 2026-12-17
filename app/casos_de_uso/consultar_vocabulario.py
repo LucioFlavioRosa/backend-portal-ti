@@ -1,4 +1,8 @@
-"""Ler dicionários e perguntas. Estas tabelas mudam por migration, nunca pela aplicação."""
+"""Ler dicionários, perguntas e o catálogo de funções.
+
+Dicionários e perguntas mudam por migration. O catálogo de funções é o Mapa de funções vivo,
+que a aplicação edita (`manter_mapa_de_funcoes`).
+"""
 
 from __future__ import annotations
 

@@ -10,10 +10,11 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Engine, func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
+from app.banco.sessao import ler_num_instante
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoFuncao,
@@ -189,11 +190,7 @@ def carregar_consistente(sessao: Session) -> BaseDoInventario:
     Args:
         sessao: a sessão do pedido; a de produção é ligada a um Engine.
     """
-    conexao = sessao.get_bind()
-    if not isinstance(conexao, Engine):
-        return _com_a_estrutura(sessao)
-    with Session(conexao.execution_options(isolation_level="REPEATABLE READ")) as s:
-        return _com_a_estrutura(s)
+    return ler_num_instante(sessao, _com_a_estrutura)
 
 
 def _com_a_estrutura(sessao: Session) -> BaseDoInventario:

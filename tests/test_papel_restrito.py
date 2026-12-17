@@ -220,8 +220,6 @@ def test_funcao_aceita_torre_ativa_lendo_como_painel_concessao(sessao_restrita):
         "termo_de_tecnologia",
         "palavra_de_ativo",
         "termo_do_glossario",
-        "bloco_de_capability",
-        "funcao",
         "pergunta",
         "pergunta_dispensa",
         "pergunta_variante",
@@ -242,6 +240,63 @@ def test_organizacao_a_aplicacao_mantem_e_nao_apaga(tabela, sessao_restrita):
     sessao_restrita.execute(text(f"update {tabela} set versao = versao"))  # noqa: S608
     with pytest.raises(ProgrammingError, match="permission denied"), _isolado(sessao_restrita):
         sessao_restrita.execute(text(f"delete from {tabela}"))  # noqa: S608
+
+
+@pytest.mark.parametrize("tabela", ["bloco_de_capability", "funcao"])
+def test_ca410_o_mapa_de_funcoes_a_aplicacao_mantem_e_apaga(tabela, sessao_restrita):
+    """O Mapa de funções se edita na aba da Organização (0058); a chave estrangeira barra o
+    resto."""
+    sessao_restrita.execute(text(f"update {tabela} set versao = versao"))  # noqa: S608
+    sessao_restrita.execute(text(f"delete from {tabela} where false"))  # noqa: S608
+    sessao_restrita.execute(
+        text(f"insert into {tabela} select * from {tabela} where false")  # noqa: S608
+    )
+    # Renomear só na caixa: o gatilho chama a regra do nome com o papel da aplicação.
+    sessao_restrita.execute(
+        text(
+            f"update {tabela} set nome = upper(nome) where ctid = (select min(ctid) from {tabela})"
+        )
+    )  # noqa: S608, E501
+    sessao_restrita.execute(text("select nextval('funcao_numero_seq')"))
+    sessao_restrita.execute(text("insert into codigo_retirado (nivel, id) values ('divisao', 'x')"))
+    assert sessao_restrita.execute(text("select count(*) from codigo_retirado")).scalar() >= 1
+
+
+def test_ca410_so_a_aplicacao_escreve_no_mapa_de_funcoes(sessao_restrita):
+    """Nenhum outro papel ganhou escrita nas tabelas do mapa nem a regra do nome (0058)."""
+    escrita = sessao_restrita.execute(
+        text(
+            "select distinct case when a.grantee = 0 then 'public' "
+            "else a.grantee::regrole::text end "
+            "from pg_class c, aclexplode(c.relacl) a "
+            "where c.relname in ('bloco_de_capability', 'funcao', 'codigo_retirado') "
+            "and a.privilege_type in ('INSERT', 'UPDATE', 'DELETE') "
+            "and a.grantee <> c.relowner"
+        )
+    ).scalars()
+    assert set(escrita) == {"painel_app"}
+    # Exatamente o que a 0058 concede, objeto a objeto, sem `setval` nem apagar retirado.
+    concedido = sessao_restrita.execute(
+        text(
+            "select c.relname, case when a.grantee = 0 then 'public' "
+            "else a.grantee::regrole::text end, a.privilege_type "
+            "from pg_class c, aclexplode(c.relacl) a "
+            "where c.relname in ('funcao_numero_seq', 'codigo_retirado') "
+            "and a.grantee <> c.relowner"
+        )
+    ).all()
+    assert sorted(concedido) == [
+        ("codigo_retirado", "painel_app", "INSERT"),
+        ("codigo_retirado", "painel_app", "SELECT"),
+        ("funcao_numero_seq", "painel_app", "USAGE"),
+    ]
+    publico = sessao_restrita.execute(
+        text(
+            "select count(*) from pg_proc where proname like 'mapa\\_%' "
+            "and has_function_privilege('public', oid, 'execute')"
+        )
+    ).scalar()
+    assert publico == 0
 
 
 @pytest.mark.parametrize("tabela", ["torre", "n2"])

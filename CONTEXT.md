@@ -256,11 +256,19 @@ O que para, o que degrada e quais funções de negócio são afetadas se um ativ
 parar. Segue as dependências de infra e de parada, em níveis.
 
 **Função de negócio**:
-Uma das 103 funções do mapa de processos da Aegea (out/2026), agrupadas em
-blocos; cada uma é uma caixa do Mapa de Capabilities. O ativo diz quais funções
-de negócio sustenta. Na tela: **Para que serve (funções de negócio)**.
+Uma das funções do Mapa de funções (115 em 9 divisões em dez/2026, editáveis na
+Organização), agrupadas em blocos; cada uma é uma caixa do Mapa de Capabilities.
+O ativo diz quais funções de negócio sustenta. Na tela: **Para que serve (funções
+de negócio)**. No Mapa de funções, a função é a **subdivisão**.
 _Evite_: função do mapa de processos, função vinculada, capability (só no nome
 da tela), processo
+
+**Mapa de funções / Divisão / Subdivisão**:
+O catálogo das funções de negócio, editado na aba "Mapa de funções" da
+Organização por quem administra dicionários. A **divisão** é o bloco
+(`bloco_de_capability`); a **subdivisão** é a função de negócio (`funcao`). Para
+excluir uma subdivisão com ativos, cada ativo é **transferido** para outra.
+_Evite_: capability (para o bloco), categoria
 
 **Mapa de Capabilities / Tech for Business / Tech for Tech**:
 As três lentes do inventário: para que serve (funções), quem usa e responde

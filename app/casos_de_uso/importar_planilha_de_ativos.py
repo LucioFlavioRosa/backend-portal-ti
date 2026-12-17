@@ -11,11 +11,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Iterable
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, ImportacaoDaVarredura
@@ -57,6 +59,18 @@ RESOLVIDA_DIFERENTE = (
     "As listas ou as perguntas do portal mudaram depois da simulação, e esta linha já não "
     "grava o mesmo. Simule de novo e confira antes de aplicar."
 )
+ATIVO_OCUPADO = (
+    "Um ativo desta planilha está sendo alterado por outra pessoa agora. Suba a planilha de "
+    "novo em instantes."
+)
+#: Quanto a planilha insiste em travar os ativos ocupados, e a pausa entre as tentativas.
+_PRAZO_DA_TRAVA_S = 20.0
+_PAUSA_ENTRE_TENTATIVAS_S = 0.2
+#: SQLSTATE `lock_not_available`: o FOR UPDATE NOWAIT achou um ativo travado.
+_TRAVA_INDISPONIVEL = "55P03"
+#: O relógio e a pausa das tentativas (os testes trocam).
+_agora = time.monotonic
+_pausar = time.sleep
 
 _log = logging.getLogger(__name__)
 
@@ -243,6 +257,60 @@ def _uma_linha(
     return item.com_aviso(aviso)
 
 
+def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
+    """Trava os ativos da planilha de uma vez, pela ordem do id (trava, impasse, deadlock).
+
+    É a ordem de quem reorganiza o Mapa de funções: sem ela, a planilha travava na ordem das
+    linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
+    arquivo no relatório.
+
+    Não espera na fila do banco: com um ativo ocupado, pausa e tenta de novo até
+    `_PRAZO_DA_TRAVA_S`. A pausa não passa do que resta do prazo, e nenhuma tentativa começa
+    depois dele. Os prazos da conexão não mudam.
+
+    Args:
+        codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
+    Raises:
+        Conflito: um ativo continuou ocupado até o prazo.
+    """
+    if not codigos:
+        return
+    limite = _agora() + _PRAZO_DA_TRAVA_S
+    while not _tentar_travar(sessao, codigos):
+        resta = limite - _agora()
+        if resta <= 0:
+            raise Conflito(ATIVO_OCUPADO)
+        _pausar(min(_PAUSA_ENTRE_TENTATIVAS_S, resta))
+        if _agora() >= limite:
+            raise Conflito(ATIVO_OCUPADO)
+
+
+def _tentar_travar(sessao: Session, codigos: set[str]) -> bool:
+    """Tenta travar os ativos pela ordem do id sem esperar (FOR UPDATE NOWAIT, savepoint).
+
+    Returns:
+        True se travou todos; False se um estava ocupado (55P03), e então o savepoint volta e
+        solta os que esta tentativa travou.
+    Raises:
+        OperationalError: qualquer outra falha, como a consulta cancelada (57014).
+    """
+    ponto = sessao.begin_nested()
+    try:
+        sessao.execute(
+            select(Ativo.id)
+            .where(Ativo.codigo.in_(codigos))
+            .order_by(Ativo.id)
+            .with_for_update(nowait=True)
+        )
+    except OperationalError as erro:
+        ponto.rollback()
+        if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
+            raise
+        return False
+    ponto.commit()
+    return True
+
+
 def _rodar(
     sessao: Session,
     conteudo: bytes,
@@ -264,6 +332,14 @@ def _rodar(
         (n, p.celulas_da_linha(indices, v), p.celulas_da_linha(ignoradas, v)) for n, v in linhas
     ]
     repetidos = p.codigos_repetidos(c["codigo"] for _, c, _ in lidas if c["codigo"])
+    _travar_na_ordem_do_id(
+        sessao,
+        {
+            c["codigo"]
+            for n, c, _ in lidas
+            if c["codigo"] and c["codigo"] not in repetidos and n not in contexto.recusadas
+        },
+    )
     rodada = sessao.begin_nested()
     itens = [
         _uma_linha(
