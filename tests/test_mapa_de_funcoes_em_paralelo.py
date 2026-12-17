@@ -404,13 +404,18 @@ def test_consulta_cancelada_na_trava_segue_erro_sem_pausa_nem_409(ativos_da_p075
     class Cancelada(Exception):
         pgcode = "57014"
 
-    def cancelar(_s: Session, _codigos: set[str]) -> bool:
-        raise OperationalError("select ... for update nowait", {}, Cancelada())
-
     pausas: list[float] = []
-    monkeypatch.setattr(importar_planilha_de_ativos, "_tentar_travar", cancelar)
     monkeypatch.setattr(importar_planilha_de_ativos, "_pausar", pausas.append)
     with Session(bind=_engine) as s:
+        executar = s.execute
+
+        def cancelar_a_trava(comando, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+            # Só o FOR UPDATE NOWAIT falha; o savepoint e o resto rodam de verdade.
+            if getattr(comando, "_for_update_arg", None) is not None:
+                raise OperationalError("select ... for update nowait", {}, Cancelada())
+            return executar(comando, *args, **kwargs)
+
+        monkeypatch.setattr(s, "execute", cancelar_a_trava)
         with pytest.raises(OperationalError) as erro:
             importar_planilha_de_ativos._travar_na_ordem_do_id(s, set(codigos))
         s.rollback()
