@@ -287,7 +287,8 @@ def test_a_importacao_tenta_de_novo_e_grava_quando_o_ativo_se_solta(ativos_da_p0
     pausas: list[bool] = []
 
     def pausar(_segundos: float) -> None:
-        pausas.append(_livre(segundo))
+        # O segundo está ocupado; o primeiro, que a tentativa travou antes de falhar, ficou livre.
+        pausas.append(_livre(primeiro))
         if len(pausas) == 2:
             transacao.rollback()
 
@@ -295,7 +296,7 @@ def test_a_importacao_tenta_de_novo_e_grava_quando_o_ativo_se_solta(ativos_da_p0
     trava = _engine.connect()
     transacao = trava.begin()
     try:
-        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": segundo})
         with Session(bind=_engine) as s:
             _, itens, _ = importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
             s.rollback()
@@ -360,15 +361,25 @@ def test_ficha_que_desliga_a_funcao_durante_a_renomeacao_nao_ganha_evento(ativos
 def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075, monkeypatch):
     """O ativo segue ocupado até o prazo: 409 legível, contado em tentativas, sem mexer nos prazos.
 
-    O relógio falso anda 5 s por leitura: prazo de 20 s dá 4 tentativas e 3 pausas.
+    Prazo de 0,5 s e relógio falso que anda 0,15 s por leitura: a 1ª pausa é a inteira
+    (0,2 s), a 2ª só o que resta (0,05 s), e nenhuma tentativa começa depois do prazo.
     """
     (primeiro, _), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    leituras = iter(range(0, 1000, 5))
+    leituras = iter(i * 0.15 for i in range(1000))
     pausas: list[float] = []
+    tentativas: list[float] = []
+    tentar = importar_planilha_de_ativos._tentar_travar
+
+    def contar_e_tentar(s: Session, codigos: set[str]) -> bool:
+        tentativas.append(1)
+        return tentar(s, codigos)
+
+    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA_S", 0.5)
     monkeypatch.setattr(importar_planilha_de_ativos, "_agora", lambda: next(leituras))
     monkeypatch.setattr(importar_planilha_de_ativos, "_pausar", pausas.append)
+    monkeypatch.setattr(importar_planilha_de_ativos, "_tentar_travar", contar_e_tentar)
     with _engine.connect() as trava, trava.begin():
         trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
         with Session(bind=_engine) as s:
@@ -381,8 +392,31 @@ def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075
                 text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
             ).one()
             s.rollback()
-    assert len(pausas) == 3
+    assert pausas == pytest.approx([0.2, 0.05])
+    assert len(tentativas) == 2
     assert tuple(depois) == tuple(antes)
+
+
+def test_consulta_cancelada_na_trava_segue_erro_sem_pausa_nem_409(ativos_da_p075, monkeypatch):
+    """O 57014 (consulta cancelada) não é ativo ocupado: propaga na hora, sem tentar de novo."""
+    _ids, codigos, _autor = ativos_da_p075
+
+    class Cancelada(Exception):
+        pgcode = "57014"
+
+    def cancelar(_s: Session, _codigos: set[str]) -> bool:
+        raise OperationalError("select ... for update nowait", {}, Cancelada())
+
+    pausas: list[float] = []
+    monkeypatch.setattr(importar_planilha_de_ativos, "_tentar_travar", cancelar)
+    monkeypatch.setattr(importar_planilha_de_ativos, "_pausar", pausas.append)
+    with Session(bind=_engine) as s:
+        with pytest.raises(OperationalError) as erro:
+            importar_planilha_de_ativos._travar_na_ordem_do_id(s, set(codigos))
+        s.rollback()
+    assert not isinstance(erro.value, Conflito)
+    assert erro.value.orig.pgcode == "57014"
+    assert pausas == []
 
 
 def test_escrita_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da_p075):

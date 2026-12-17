@@ -264,9 +264,9 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
     arquivo no relatório.
 
-    Não espera na fila do banco: tenta com NOWAIT num savepoint e, achando um ativo ocupado,
-    volta ao savepoint (solta os que travou), pausa e tenta de novo até `_PRAZO_DA_TRAVA_S`.
-    Os prazos da conexão não mudam.
+    Não espera na fila do banco: com um ativo ocupado, pausa e tenta de novo até
+    `_PRAZO_DA_TRAVA_S`. A pausa não passa do que resta do prazo, e nenhuma tentativa começa
+    depois dele. Os prazos da conexão não mudam.
 
     Args:
         codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
@@ -276,25 +276,39 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     if not codigos:
         return
     limite = _agora() + _PRAZO_DA_TRAVA_S
-    while True:
-        ponto = sessao.begin_nested()
-        try:
-            sessao.execute(
-                select(Ativo.id)
-                .where(Ativo.codigo.in_(codigos))
-                .order_by(Ativo.id)
-                .with_for_update(nowait=True)
-            )
-        except OperationalError as erro:
-            ponto.rollback()
-            if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
-                raise
-            if _agora() >= limite:
-                raise Conflito(ATIVO_OCUPADO) from erro
-            _pausar(_PAUSA_ENTRE_TENTATIVAS_S)
-            continue
-        ponto.commit()
-        return
+    while not _tentar_travar(sessao, codigos):
+        resta = limite - _agora()
+        if resta <= 0:
+            raise Conflito(ATIVO_OCUPADO)
+        _pausar(min(_PAUSA_ENTRE_TENTATIVAS_S, resta))
+        if _agora() >= limite:
+            raise Conflito(ATIVO_OCUPADO)
+
+
+def _tentar_travar(sessao: Session, codigos: set[str]) -> bool:
+    """Tenta travar os ativos pela ordem do id sem esperar (FOR UPDATE NOWAIT, savepoint).
+
+    Returns:
+        True se travou todos; False se um estava ocupado (55P03), e então o savepoint volta e
+        solta os que esta tentativa travou.
+    Raises:
+        OperationalError: qualquer outra falha, como a consulta cancelada (57014).
+    """
+    ponto = sessao.begin_nested()
+    try:
+        sessao.execute(
+            select(Ativo.id)
+            .where(Ativo.codigo.in_(codigos))
+            .order_by(Ativo.id)
+            .with_for_update(nowait=True)
+        )
+    except OperationalError as erro:
+        ponto.rollback()
+        if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
+            raise
+        return False
+    ponto.commit()
+    return True
 
 
 def _rodar(
