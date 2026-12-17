@@ -367,9 +367,9 @@ def _avisar_os_ativos(
 ) -> None:
     """Dá versão nova e um evento no histórico a cada ativo ligado à subdivisão editada.
 
-    Vale para as duas ligações. Trava os ativos antes da caixa, pela ordem do id, a mesma de
-    quem edita um ativo e da planilha. O evento é `funcao_renomeada` quando o nome muda e
-    `funcao_movida` quando só a divisão muda.
+    Vale para as duas ligações, conferidas de novo depois das travas. Trava os ativos antes da
+    caixa, pela ordem do id, a mesma de quem edita um ativo e da planilha. O evento é
+    `funcao_renomeada` quando o nome muda e `funcao_movida` quando só a divisão muda.
     """
     partes = []
     if dados.nome != atual.nome:
@@ -385,8 +385,16 @@ def _avisar_os_ativos(
     marcar_autor_na_sessao(sessao, autor.id)
     ligacoes = _ligacoes()
     ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == atual.id)
+    sessao.execute(
+        select(Ativo.id).where(Ativo.id.in_(ligados)).order_by(Ativo.id).with_for_update()
+    )
+    # Relê as ligações depois das travas: a ficha que tirou a função enquanto esta esperava
+    # já comitou, e o ativo dela não ganha versão nem evento.
     for a in sessao.scalars(
-        select(Ativo).where(Ativo.id.in_(ligados)).order_by(Ativo.id).with_for_update()
+        select(Ativo)
+        .where(Ativo.id.in_(ligados))
+        .order_by(Ativo.id)
+        .execution_options(populate_existing=True)
     ):
         carimbar(a)
         anotar_no_historico(

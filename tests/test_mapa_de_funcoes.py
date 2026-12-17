@@ -658,15 +658,24 @@ def test_subdivisao_sem_grupo_no_corpo_nasce_sem_grupo(cliente, adm):
     assert r.json()["grupo"] is None
 
 
-def test_renomear_e_mudar_de_divisao_explicam_a_versao_nova_no_historico(cliente, sessao, adm):
+def test_renomear_e_mudar_de_divisao_explicam_a_versao_nova_no_historico(cliente, sessao):
+    quem = apoio.usuario_com_papel(sessao, "superusuario")
+    adm = apoio.entra(cliente, quem)
     origem, outra = _divisao(cliente, adm, "Divisão de Origem"), _divisao(cliente, adm, "Outra")
     sub = _subdivisao(cliente, adm, origem["id"], "Nome de antes")
     ativo = apoio.registrar(cliente, adm, funcoes=[sub["id"]])
 
+    def versao() -> int:
+        sessao.expire_all()
+        return sessao.get(Ativo, ativo["id"]).versao
+
+    antes = versao()
     r = _editar_subdivisao(cliente, adm, sub, nome="Nome de depois")
     assert r.status_code == 200, r.text
+    assert versao() == antes + 1
     r = _editar_subdivisao(cliente, adm, r.json(), divisao_id=outra["id"])
     assert r.status_code == 200, r.text
+    assert versao() == antes + 2
 
     eventos = [
         (i["tipo"], i["texto"])
@@ -679,12 +688,13 @@ def test_renomear_e_mudar_de_divisao_explicam_a_versao_nova_no_historico(cliente
     assert "da divisão “Divisão de Origem” para “Outra”" in textos["funcao_movida"]
     assert "na reorganização do Mapa de funções por" in textos["funcao_movida"]
     sessao.expire_all()
-    evento = sessao.scalars(
-        select(AtivoEvento).where(
-            AtivoEvento.ativo_id == ativo["id"], AtivoEvento.tipo == "funcao_renomeada"
+    autores = sessao.scalars(
+        select(AtivoEvento.por).where(
+            AtivoEvento.ativo_id == ativo["id"],
+            AtivoEvento.tipo.in_(("funcao_renomeada", "funcao_movida")),
         )
-    ).one()
-    assert evento.por is not None
+    ).all()
+    assert autores == [quem.id, quem.id]
 
 
 def test_edicao_recusada_nao_toca_nos_ativos(cliente, sessao, adm):

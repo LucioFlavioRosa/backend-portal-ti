@@ -26,6 +26,7 @@ from app.casos_de_uso import (
 )
 from app.casos_de_uso import manter_mapa_de_funcoes as caso
 from app.dominio import planilha_de_ativos as p
+from app.dominio.erros import Conflito
 from app.esquemas.mapa_de_funcoes import DivisaoNova, SubdivisaoEdicao, SubdivisaoNova
 from app.esquemas.organizacao import Movimento
 from tests import apoio_de_ativos as apoio
@@ -247,6 +248,10 @@ def test_download_durante_a_renomeacao_nao_mistura_nome_velho_e_versao_nova(
     linha = _linha(conteudo, codigo)
     funcao, versao = linha[_rotulo("funcoes")], int(linha[_rotulo("versao")])
     assert (funcao, versao) in {(nome_velho, 1), ("Controle operacional", 2)}, linha
+    listas = load_workbook(io.BytesIO(conteudo))[p.ABA_DAS_LISTAS]
+    nomes_da_lista = {v for linha in listas.iter_rows(values_only=True) for v in linha if v}
+    # A aba Listas sai do mesmo instante da aba Ativos.
+    assert ("Controle operacional" in nomes_da_lista) == (funcao == "Controle operacional")
     with Session(bind=_engine) as s:
         _, itens, _ = importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=True)
         ligadas = set(
@@ -293,3 +298,93 @@ def test_a_importacao_trava_os_ativos_pela_ordem_do_id(ativos_da_p075):
         t.join(timeout=10)
     assert not t.is_alive()
     assert not isinstance(desfecho["resultado"], Exception), desfecho
+    # Travou pela ordem do id, mas o relatório segue a ordem das linhas do arquivo.
+    _, itens, _ = desfecho["resultado"]
+    linhas = [i.linha for i in itens]
+    assert linhas == sorted(linhas) and len(linhas) >= 2
+
+
+def test_ficha_que_desliga_a_funcao_durante_a_renomeacao_nao_ganha_evento(ativos_da_p075):
+    """A ficha trava o ativo e tira a P075; a renomeação espera e não anota nada nele."""
+    (desligado, ligado), _codigos, autor = ativos_da_p075
+
+    def ficha(s: Session) -> None:
+        s.execute(text("select 1 from ativo where id = :a for update"), {"a": desligado})
+        s.execute(
+            text("delete from ativo_funcao where ativo_id = :a and funcao_id = 'P075'"),
+            {"a": desligado},
+        )
+
+    def renomear(s: Session):
+        p075 = s.get(Funcao, "P075")
+        return caso.editar_subdivisao(
+            s,
+            "P075",
+            SubdivisaoEdicao(
+                divisao_id=p075.bloco_id,
+                nome="Controle operacional",
+                grupo=p075.grupo,
+                versao=p075.versao,
+            ),
+            autor,
+        )
+
+    desfecho = _em_paralelo(ficha, renomear)
+    assert not isinstance(desfecho["resultado"], Exception), desfecho
+    with _engine.connect() as c:
+        versoes = dict(
+            c.execute(
+                text("select id::text, versao from ativo where id = any(cast(:i as uuid[]))"),
+                {"i": [desligado, ligado]},
+            ).all()
+        )
+        eventos = dict(
+            c.execute(
+                text(
+                    "select ativo_id::text, count(*) from ativo_evento "
+                    "where tipo = 'funcao_renomeada' and ativo_id = any(cast(:i as uuid[])) "
+                    "group by ativo_id"
+                ),
+                {"i": [desligado, ligado]},
+            ).all()
+        )
+    assert versoes == {desligado: 1, ligado: 2}
+    assert eventos == {ligado: 1}
+
+
+def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075):
+    """O ativo travado por outra pessoa vira 409 legível, não 500."""
+    (primeiro, _), _codigos, autor = ativos_da_p075
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    with _engine.connect() as trava, trava.begin():
+        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        with Session(bind=_engine) as s:
+            s.execute(text("set local statement_timeout = '300ms'"))
+            with pytest.raises(Conflito, match="sendo alterado"):
+                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+            s.rollback()
+
+
+def test_linha_que_sera_recusada_nao_trava_o_ativo(ativos_da_p075):
+    """Código repetido na planilha: as duas linhas são recusadas, sem esperar pelo ativo."""
+    (primeiro, _), (codigo, _), autor = ativos_da_p075
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    livro = load_workbook(io.BytesIO(conteudo))
+    aba = livro[p.ABA_DOS_ATIVOS]
+    coluna = [c.value for c in aba[1]].index(_rotulo("codigo"))
+    repetida = next(r for r in aba.iter_rows(min_row=2) if r[coluna].value == codigo)
+    aba.append([c.value for c in repetida])
+    arquivo = io.BytesIO()
+    livro.save(arquivo)
+    with _engine.connect() as trava, trava.begin():
+        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        with Session(bind=_engine) as s:
+            s.execute(text("set local statement_timeout = '2s'"))
+            _, itens, _ = importar_planilha_de_ativos._rodar(
+                s, arquivo.getvalue(), autor, aplicar=False
+            )
+            s.rollback()
+    recusadas = [i for i in itens if i.codigo == codigo]
+    assert len(recusadas) == 2 and all(i.acao == p.RECUSADA for i in recusadas)

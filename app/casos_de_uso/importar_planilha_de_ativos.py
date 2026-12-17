@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, ImportacaoDaVarredura
@@ -57,6 +58,12 @@ RESOLVIDA_DIFERENTE = (
     "As listas ou as perguntas do portal mudaram depois da simulação, e esta linha já não "
     "grava o mesmo. Simule de novo e confira antes de aplicar."
 )
+ATIVO_OCUPADO = (
+    "Um ativo desta planilha está sendo alterado por outra pessoa agora. Suba a planilha de "
+    "novo em instantes."
+)
+#: Espera pela trava cancelada pelo banco: `statement_timeout` (57014) ou `lock_timeout` (55P03).
+_ESPERA_ESGOTADA = {"57014", "55P03"}
 
 _log = logging.getLogger(__name__)
 
@@ -249,11 +256,25 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     É a ordem de quem reorganiza o Mapa de funções: sem ela, a planilha travava na ordem das
     linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
     arquivo no relatório.
+
+    Args:
+        codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
+    Raises:
+        Conflito: um dos ativos ficou ocupado por outra gravação além do prazo do banco.
     """
-    if codigos:
+    if not codigos:
+        return
+    ponto = sessao.begin_nested()
+    try:
         sessao.execute(
             select(Ativo.id).where(Ativo.codigo.in_(codigos)).order_by(Ativo.id).with_for_update()
         )
+    except OperationalError as erro:
+        ponto.rollback()
+        if getattr(erro.orig, "pgcode", None) not in _ESPERA_ESGOTADA:
+            raise
+        raise Conflito(ATIVO_OCUPADO) from erro
+    ponto.commit()
 
 
 def _rodar(
@@ -277,7 +298,14 @@ def _rodar(
         (n, p.celulas_da_linha(indices, v), p.celulas_da_linha(ignoradas, v)) for n, v in linhas
     ]
     repetidos = p.codigos_repetidos(c["codigo"] for _, c, _ in lidas if c["codigo"])
-    _travar_na_ordem_do_id(sessao, {c["codigo"] for _, c, _ in lidas if c["codigo"]})
+    _travar_na_ordem_do_id(
+        sessao,
+        {
+            c["codigo"]
+            for n, c, _ in lidas
+            if c["codigo"] and c["codigo"] not in repetidos and n not in contexto.recusadas
+        },
+    )
     rodada = sessao.begin_nested()
     itens = [
         _uma_linha(

@@ -21,16 +21,15 @@ def exportar(sessao: Session, usuario: UsuarioAtual) -> bytes:
     As perguntas da ficha entram como colunas só se o papel de quem baixa as lê na ficha: a
     restrita a outro papel não aparece. Tudo, a aba Listas inclusive, sai do mesmo instante
     do banco: o nome da função e a versão do ativo nunca vêm de antes e depois de uma
-    reorganização do Mapa de funções.
+    reorganização do Mapa de funções. O arquivo se monta depois que a leitura devolve a
+    conexão.
 
     Returns:
         O conteúdo do arquivo: aba Ativos, aba Listas e aba Como preencher.
     """
 
-    def ler(s: Session) -> bytes:
+    def ler(s: Session) -> tuple:
         perguntas, _ = colunas_das_perguntas_do_papel(s, papel_de(usuario))
-        return arquivo_xlsx_de_ativos.gerar(
-            ativos_da_planilha(s, perguntas), carregar_listas(s), perguntas
-        )
+        return ativos_da_planilha(s, perguntas), carregar_listas(s), perguntas
 
-    return ler_num_instante(sessao, ler)
+    return arquivo_xlsx_de_ativos.gerar(*ler_num_instante(sessao, ler))
