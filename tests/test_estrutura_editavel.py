@@ -247,7 +247,14 @@ def test_a_arvore_traz_o_lider_a_ordem_e_os_bps_por_ultimo(cliente, adm):
     ids = [t["id"] for t in arvore["torres"]]
     assert ids.index(b["id"]) < ids.index(a["id"]) < ids.index(grupo)
     [bps] = [t for t in arvore["torres"] if t["id"] == grupo]
-    assert (bps["bp"], bps["titulo"], len(bps["n2"])) == (True, "Business Partners", 1)
+    [nome_cadastrado] = [t["nome"] for t in _org(cliente)["torres"] if t["id"] == grupo]
+    # CA-416: a torre dos BPs não tem título fixo; as telas mostram o nome cadastrado.
+    assert (bps["bp"], bps["titulo"], bps["torre"], len(bps["n2"])) == (
+        True,
+        "",
+        nome_cadastrado,
+        1,
+    )
 
 
 def test_a_estrutura_mudada_por_outra_replica_aparece_no_pedido_seguinte(cliente, sessao, adm):
