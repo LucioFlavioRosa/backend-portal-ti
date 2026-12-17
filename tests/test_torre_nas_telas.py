@@ -83,6 +83,18 @@ def _ids_na_arvore(cliente) -> set[str]:
     return {i for t in _torres_na_arvore(cliente).values() for i in _ids_do_no(t)}
 
 
+def _nos_da_arvore_com(cliente, ativo_id: str) -> list[str]:
+    """Lista o nome do nó de torre de cada aparição do ativo na árvore (repetição, Sem torre)."""
+    r = cliente.get("/api/tech-for-business")
+    assert r.status_code == 200, r.text
+    return [
+        t["torre"]
+        for t in r.json()["arvore"]["torres"]
+        for i in [*t["sem_n2"], *(i for x in t["n2"] for i in x["ativos"])]
+        if i["id"] == ativo_id
+    ]
+
+
 def _grupos_por_torre(cliente) -> dict[str, set[str]]:
     """Lê o agrupado por torre, na ordem da resposta: a chave é o nome, "" é sem torre."""
     r = cliente.get("/api/tech-for-business", params={"agrupar": "torre"})
@@ -645,8 +657,19 @@ def test_ca415_torre_dos_bps_desativada_some_das_telas_e_os_ativos_vao_para_sem_
     b = _ativo(cliente, csrf, area, torre_id=outra.id)
     bp = apoio.n2(sessao, t.id)
     _editar_torre(cliente, csrf, t, business_partners=True)
-    sessao.get(Ativo, b["id"]).bp_n2_id = bp.id
-    sessao.flush()
+    # Pela API, como na ficha: escolher o BP limpa o "não se aplica".
+    versao = cliente.get(f"/api/ativos/{b['id']}").json()["versao"]
+    corpo = {"versao": versao, "bp_n2_id": bp.id}
+    _gravar(cliente, csrf, "PATCH", f"/api/ativos/{b['id']}/paisagem", corpo)
+
+    def bp_de_b() -> tuple[str | None, bool]:
+        paisagem = cliente.get(f"/api/ativos/{b['id']}").json()["paisagem"]
+        return paisagem["bp_n2_id"], paisagem["bp_nao_se_aplica"]
+
+    def torres_da_lista() -> set[str | None]:
+        return {_ativo_na_lista(cliente, x)["torre_nome"] for x in (pai, modulo)}
+
+    assert bp_de_b() == (bp.id, False)
 
     def aparece_na_torre_dos_bps() -> None:
         torres = _torres_na_arvore(cliente)
@@ -654,9 +677,10 @@ def test_ca415_torre_dos_bps_desativada_some_das_telas_e_os_ativos_vao_para_sem_
             True,
             {pai["id"], modulo["id"]},
         )
-        assert b["id"] in _ids_do_no(torres[outra.nome])
+        assert _nos_da_arvore_com(cliente, b["id"]) == [outra.nome]
         assert pai["id"] in _grupos_por_torre(cliente)[t.nome]
-        assert _ativo_na_lista(cliente, pai, torre=t.id)["torre_nome"] == t.nome
+        assert torres_da_lista() == {t.nome}
+        assert modulo["id"] in _modulos_na_plataforma(cliente, t.id, pai)
         assert _torre_na_busca(cliente, pai) == {t.nome}
         telas = _telas_no_recorte(cliente, t.id, pai["nome"])
         assert [url for url, texto in telas.items() if pai["id"] not in texto] == []
@@ -668,19 +692,20 @@ def test_ca415_torre_dos_bps_desativada_some_das_telas_e_os_ativos_vao_para_sem_
     torres = _torres_na_arvore(cliente)
     assert t.nome not in torres
     assert {pai["id"], modulo["id"]} <= _ids_do_no(torres["Sem torre"])
-    assert b["id"] in _ids_do_no(torres[outra.nome])
+    assert _nos_da_arvore_com(cliente, b["id"]) == [outra.nome]
     assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
     grupos = _grupos_por_torre(cliente)
     assert t.nome not in grupos
     assert pai["id"] in grupos[""]
     assert b["id"] in grupos[outra.nome]
-    assert _ativo_na_lista(cliente, pai)["torre_nome"] is None
+    assert b["id"] not in grupos[""]
+    assert torres_da_lista() == {None}
     assert _torre_na_busca(cliente, pai) == {""}
     assert _telas_que_mostram(cliente, t.id, pai["nome"], pai["id"], modulo["id"]) == []
     assert _torres_na_arvore(cliente, torre=t.id) == {}
     # O cadastro não muda: a ficha mostra a torre e o BP gravados.
     assert _torre_na_ficha(cliente, pai) == t.id
-    assert cliente.get(f"/api/ativos/{b['id']}").json()["paisagem"]["bp_n2_id"] == bp.id
+    assert bp_de_b() == (bp.id, False)
 
     _editar_torre(cliente, csrf, t, ativo=True)
 
