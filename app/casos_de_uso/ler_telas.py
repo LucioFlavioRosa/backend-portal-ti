@@ -733,8 +733,7 @@ def _arvore(
         montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, ()), sem_lider=""), t.dos_bps)
         for t in estrutura.torres
         if recorte.torre in (TODAS_AS_TORRES, t.id)
-        and torre_aparece_nas_telas(t.ativa, t.dos_bps)
-        and (t.ativa or t.id in por_n2 or recorte.torre == t.id)
+        and torre_aparece_nas_telas(t)
         # O grupo dos BPs sem nenhum BP some da página.
         and not (t.dos_bps and not n2s.get(t.id) and t.id not in por_n2)
     ]

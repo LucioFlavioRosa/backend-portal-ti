@@ -21,7 +21,7 @@ from app.casos_de_uso.cache_de_leituras import CacheDeLeituras
 from app.casos_de_uso.manter_organizacao import editar_torre
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.configuracao import obter_configuracao
-from app.dominio.inventario import Recorte, torre_aparece_nas_telas
+from app.dominio.inventario import Recorte, TorreNaBase, torre_aparece_nas_telas
 from app.esquemas.organizacao import TorreEdicao
 from main import app
 from tests import apoio_de_ativos as apoio
@@ -197,17 +197,22 @@ def _com_torre(url: str, torre: str) -> str:
     return f"{url}{'&' if '?' in url else '?'}torre={torre}"
 
 
-def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, csrf, area, sessao):
-    """Cada tela mostra a plataforma no recorte da torre e deixa de mostrar ao desativá-la."""
-    t = apoio.torre(sessao)
+def _plataforma_na_torre(cliente, csrf, area, sessao, torre_id: str) -> tuple[dict, dict]:
+    """Registra na torre uma plataforma com módulo, função e tecnologia (pai, módulo, telas).
+
+    Assim o ativo aparece em toda tela do recorte pela torre, risco e radar inclusive.
+
+    Returns:
+        O pai e o módulo, como a API os devolveu.
+    """
     tec = _tecnologia(cliente, csrf)
-    pai = _instalado(cliente, csrf, area, tec, torre_id=t.id)
+    pai = _instalado(cliente, csrf, area, tec, torre_id=torre_id)
     modulo = apoio.registrar(
         cliente,
         csrf,
         area.id,
         triagem=TRIAGEM,
-        torre_id=t.id,
+        torre_id=torre_id,
         respostas_do_registro={
             "campo": "nao",
             "dentro": "sim",
@@ -216,25 +221,49 @@ def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, cs
         },
     )
     _com_funcao(cliente, csrf, pai, sessao)
-    telas = [
-        *(url for url in TELAS if not url.startswith("/api/busca")),
-        f"/api/busca?q={pai['nome']}",
-    ]
+    return pai, modulo
+
+
+def _telas_no_recorte(cliente, torre_id: str, busca: str) -> dict[str, str]:
+    """Lê cada tela no recorte pela torre (recorte, filtro, `?torre=`, texto da resposta).
+
+    Args:
+        busca: o termo da busca, que só responde com termo.
+    Returns:
+        O texto da resposta de cada tela, pela URL sem o recorte.
+    """
+    telas = [*(url for url in TELAS if not url.startswith("/api/busca")), f"/api/busca?q={busca}"]
+    textos = {}
     for url in telas:
-        r = cliente.get(_com_torre(url, t.id))
+        r = cliente.get(_com_torre(url, torre_id))
         assert r.status_code == 200, (url, r.text)
-        assert pai["id"] in r.text, url
-    plataformas = cliente.get(_com_torre("/api/tech-for-tech/plataformas", t.id)).json()
+        textos[url] = r.text
+    return textos
+
+
+def _telas_que_mostram(cliente, torre_id: str, busca: str, *ids: str) -> list[str]:
+    """Lista as telas do recorte pela torre que mostram algum dos ativos (recorte, aparece)."""
+    textos = _telas_no_recorte(cliente, torre_id, busca)
+    return [url for url, texto in textos.items() if any(i in texto for i in ids)]
+
+
+def _modulos_na_plataforma(cliente, torre_id: str, pai: dict) -> set[str]:
+    plataformas = cliente.get(_com_torre("/api/tech-for-tech/plataformas", torre_id)).json()
     [p] = [x for x in plataformas["plataformas"] if x["id"] == pai["id"]]
-    assert modulo["id"] in {i["id"] for g in p["grupos"] for i in g["itens"]}
+    return {i["id"] for g in p["grupos"] for i in g["itens"]}
+
+
+def test_ca407_recorte_pela_torre_desativada_fica_vazio_em_cada_tela(cliente, csrf, area, sessao):
+    """Cada tela mostra a plataforma no recorte da torre e deixa de mostrar ao desativá-la."""
+    t = apoio.torre(sessao)
+    pai, modulo = _plataforma_na_torre(cliente, csrf, area, sessao, t.id)
+    telas = _telas_no_recorte(cliente, t.id, pai["nome"])
+    assert [url for url, texto in telas.items() if pai["id"] not in texto] == []
+    assert modulo["id"] in _modulos_na_plataforma(cliente, t.id, pai)
 
     _editar_torre(cliente, csrf, t, ativo=False)
 
-    for url in telas:
-        r = cliente.get(_com_torre(url, t.id))
-        assert r.status_code == 200, (url, r.text)
-        assert pai["id"] not in r.text, url
-        assert modulo["id"] not in r.text, url
+    assert _telas_que_mostram(cliente, t.id, pai["nome"], pai["id"], modulo["id"]) == []
     assert _torres_na_arvore(cliente, torre=t.id) == {}
 
 
@@ -603,17 +632,71 @@ def test_ca407_marca_dos_bps_trocada_aparece_nas_duas_torres(cliente, csrf, area
     assert (torres[t1.nome]["bp"], torres[t2.nome]["bp"]) == (False, True)
 
 
-def test_ca407_torre_dos_bps_desativada_com_ativos_fica_na_arvore(cliente, csrf, area, sessao):
-    t = apoio.torre(sessao)
-    a = _ativo(cliente, csrf, area, torre_id=t.id)
+def test_ca415_torre_dos_bps_desativada_some_das_telas_e_os_ativos_vao_para_sem_torre(
+    cliente, csrf, area, sessao
+):
+    """A torre dos BPs desativada sai de toda tela, como as outras; reativada, volta.
+
+    O ativo de outra torre com BP de negócio marcado fica na torre dele, e a ficha mantém o BP.
+    """
+    t, outra = apoio.torre(sessao), apoio.torre(sessao)
+    # Antes do BP: a torre com N2 exige o N2 no registro.
+    pai, modulo = _plataforma_na_torre(cliente, csrf, area, sessao, t.id)
+    b = _ativo(cliente, csrf, area, torre_id=outra.id)
+    bp = apoio.n2(sessao, t.id)
     _editar_torre(cliente, csrf, t, business_partners=True)
-    _abrir_as_telas(cliente)
+    sessao.get(Ativo, b["id"]).bp_n2_id = bp.id
+    sessao.flush()
+
+    def aparece_na_torre_dos_bps() -> None:
+        torres = _torres_na_arvore(cliente)
+        assert (torres[t.nome]["bp"], _ids_do_no(torres[t.nome])) == (
+            True,
+            {pai["id"], modulo["id"]},
+        )
+        assert b["id"] in _ids_do_no(torres[outra.nome])
+        assert pai["id"] in _grupos_por_torre(cliente)[t.nome]
+        assert _ativo_na_lista(cliente, pai, torre=t.id)["torre_nome"] == t.nome
+        assert _torre_na_busca(cliente, pai) == {t.nome}
+        telas = _telas_no_recorte(cliente, t.id, pai["nome"])
+        assert [url for url, texto in telas.items() if pai["id"] not in texto] == []
+
+    aparece_na_torre_dos_bps()
 
     _editar_torre(cliente, csrf, t, ativo=False)
 
     torres = _torres_na_arvore(cliente)
-    assert (torres[t.nome]["bp"], _ids_do_no(torres[t.nome])) == (True, {a["id"]})
-    assert _ativo_na_lista(cliente, a)["torre_id"] == t.id
+    assert t.nome not in torres
+    assert {pai["id"], modulo["id"]} <= _ids_do_no(torres["Sem torre"])
+    assert b["id"] in _ids_do_no(torres[outra.nome])
+    assert _ids_na_arvore(cliente) == _ids_em_uso(cliente)
+    grupos = _grupos_por_torre(cliente)
+    assert t.nome not in grupos
+    assert pai["id"] in grupos[""]
+    assert b["id"] in grupos[outra.nome]
+    assert _ativo_na_lista(cliente, pai)["torre_nome"] is None
+    assert _torre_na_busca(cliente, pai) == {""}
+    assert _telas_que_mostram(cliente, t.id, pai["nome"], pai["id"], modulo["id"]) == []
+    assert _torres_na_arvore(cliente, torre=t.id) == {}
+    # O cadastro não muda: a ficha mostra a torre e o BP gravados.
+    assert _torre_na_ficha(cliente, pai) == t.id
+    assert cliente.get(f"/api/ativos/{b['id']}").json()["paisagem"]["bp_n2_id"] == bp.id
+
+    _editar_torre(cliente, csrf, t, ativo=True)
+
+    aparece_na_torre_dos_bps()
+
+
+def test_ca415_torre_dos_bps_ativa_sem_bp_nem_ativo_some_da_arvore(cliente, csrf, sessao):
+    """A regra própria do grupo dos BPs: ativo, mas sem nenhum BP e sem ativo, ele some."""
+    t = apoio.torre(sessao)
+    _editar_torre(cliente, csrf, t, business_partners=True)
+
+    assert t.nome not in _torres_na_arvore(cliente)
+
+    apoio.n2(sessao, t.id)
+
+    assert _torres_na_arvore(cliente)[t.nome]["bp"] is True
 
 
 def test_ca407_torre_dos_bps_desativada_so_com_bps_sai_da_arvore(cliente, csrf, sessao):
@@ -642,7 +725,8 @@ def test_ca407_a_torre_dos_bps_da_fotografia_e_a_marca_de_agora(sessao):
 
 @pytest.mark.parametrize(
     ("ativa", "dos_bps", "aparece"),
-    [(True, False, True), (False, False, False), (False, True, True), (True, True, True)],
+    [(True, False, True), (False, False, False), (False, True, False), (True, True, True)],
 )
-def test_ca407_so_a_torre_desativada_comum_sai_das_telas(ativa, dos_bps, aparece):
-    assert torre_aparece_nas_telas(ativa, dos_bps) is aparece
+def test_ca415_toda_torre_desativada_sai_das_telas_a_dos_bps_inclusive(ativa, dos_bps, aparece):
+    torre = TorreNaBase(id="t", nome="Torre", ativa=ativa, ordem=0, dos_bps=dos_bps)
+    assert torre_aparece_nas_telas(torre) is aparece
