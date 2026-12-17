@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Tecnologia
-from app.banco.tabelas_organizacao import N2, LiderDaTi, Pessoa, Torre
+from app.banco.tabelas_organizacao import Pessoa
 from app.banco.tabelas_vocabulario import (
     BlocoDeCapability,
     CamadaArquitetura,
@@ -24,13 +24,7 @@ from app.banco.tabelas_vocabulario import (
     TipoTecnologia,
 )
 from app.casos_de_uso import simular_parada
-from app.casos_de_uso.manter_organizacao import (
-    GRUPO_DE_BPS,
-    ORDEM_DA_TORRE,
-    ORDEM_DO_N2,
-    lideres_por_torre,
-    nome_do_lider,
-)
+from app.casos_de_uso.manter_organizacao import GRUPO_DE_BPS, nome_do_lider
 from app.dominio.avaliacao import cobertura
 from app.dominio.busca_por_palavras import contem_o_termo
 from app.dominio.catalogo import FONTE_DA_PROPOSTA, nome_da_tecnologia, situacao_de_suporte
@@ -42,8 +36,13 @@ from app.dominio.inventario import (
     SEM_SUPORTE_PADRAO,
     TODAS_AS_TORRES,
     AtivoNaBase,
+    BaseDoInventario,
+    EstruturaDaBase,
+    LiderNaBase,
+    N2NaBase,
     Recorte,
     porcentagem,
+    torre_aparece_nas_telas,
 )
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.plataformas import GRUPOS, plataformas, riscos
@@ -239,6 +238,12 @@ def _ativo_da_base(a: AtivoNaBase) -> AtivoDaBase:
         a_confirmar=a.a_confirmar,
         sem_uso_90d=a.sem_uso_90d,
     )
+
+
+def _nome_do_grupo(a: AtivoNaBase) -> str:
+    """Diz o nome do grupo de fichas a completar do ativo ("Torre · N2", Sem torre, sem N2)."""
+    torre = a.torre_nome or "Sem torre"
+    return f"{torre} · {a.n2_nome}" if a.n2_nome else f"{torre} · sem N2"
 
 
 def _por_torre(lista: Sequence[AtivoNaBase]) -> str:
@@ -469,13 +474,14 @@ def inicio(
 
     # Pendência por torre e N2, nunca por pessoa (refinamento de campos, PR 7): o ranking por
     # nome expunha quem tinha mais itens.
-    por_grupo: dict[str, list[AtivoNaBase]] = defaultdict(list)
+    # O grupo é o par de ids: dois N2 de mesmo nome em "Sem torre" não se fundem.
+    por_grupo: dict[tuple[str | None, str | None], list[AtivoNaBase]] = defaultdict(list)
     for a in visiveis:
         if a.pendencias:
-            torre = a.torre_nome or "Sem torre"
-            por_grupo[f"{torre} · {a.n2_nome}" if a.n2_nome else f"{torre} · sem N2"].append(a)
+            por_grupo[(a.torre_id, a.n2_id)].append(a)
     ranking = sorted(
-        por_grupo.items(), key=lambda x: (-sum(a.pendencias for a in x[1]), x[0])
+        ((_nome_do_grupo(lista[0]), lista) for lista in por_grupo.values()),
+        key=lambda x: (-sum(a.pendencias for a in x[1]), x[0]),
     )[:RANKING_DE_FICHAS]
 
     n = len(visiveis)
@@ -529,6 +535,8 @@ def inicio(
                 n_sistemas=len(lista),
                 completude=_media(lista),
                 itens=sum(a.pendencias for a in lista),
+                torre_id=lista[0].torre_id,
+                n2_id=lista[0].n2_id,
             )
             for nome, lista in ranking
         ],
@@ -651,26 +659,40 @@ def _mini(a: AtivoNaBase) -> AtivoMini:
 
 
 def tech_for_business(
-    sessao: Session, todos: Sequence[AtivoNaBase], recorte: Recorte, agrupar: str
+    sessao: Session, base: BaseDoInventario, recorte: Recorte, agrupar: str
 ) -> TechForBusinessSaida:
-    visiveis = recorte.aplicar(todos)
+    """Monta a visão de negócio: a árvore ou o agrupado (Tech for Business, organograma).
+
+    Args:
+        base: a fotografia; torre, N2 e líder saem da estrutura dela, nunca da tabela de agora.
+    """
+    visiveis = recorte.aplicar(base)
     if agrupar == "org":
-        return TechForBusinessSaida(arvore=_arvore(sessao, visiveis, recorte), agrupado=None)
-    return TechForBusinessSaida(arvore=None, agrupado=_agrupado(sessao, visiveis, agrupar))
+        arvore = _arvore(base.estrutura, visiveis, recorte)
+        return TechForBusinessSaida(arvore=arvore, agrupado=None)
+    agrupado = _agrupado(sessao, base.estrutura, visiveis, agrupar)
+    return TechForBusinessSaida(arvore=None, agrupado=agrupado)
 
 
-def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) -> Arvore:
-    """Todo ativo da base aparece: o N2 pode ter mudado de torre, e a torre pode estar inativa."""
+def _arvore(
+    estrutura: EstruturaDaBase, visiveis: Sequence[AtivoNaBase], recorte: Recorte
+) -> Arvore:
+    """Monta a árvore torre, N2 e ativos da visão de negócio (organograma, estrutura, Sem torre).
+
+    Todo ativo da base aparece: o da torre desativada, em "Sem torre". A estrutura é a da
+    mesma fotografia dos ativos, então a torre de cada ativo está nela.
+    """
     por_n2: dict[str | None, dict[str | None, list[AtivoNaBase]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for a in visiveis:
         por_n2[a.torre_id][a.n2_id].append(a)
-    n2s: dict[str, list[N2]] = defaultdict(list)
-    for x in sessao.scalars(select(N2).order_by(*ORDEM_DO_N2)):
+    n2s: dict[str, list[N2NaBase]] = defaultdict(list)
+    for x in estrutura.n2s:
         n2s[x.torre_id].append(x)
-    lider = sessao.get(LiderDaTi, True)
-    lideres = lideres_por_torre(sessao)
+    lideres: dict[str, list[LiderNaBase]] = defaultdict(list)
+    for x in estrutura.lideres:
+        lideres[x.torre_id].append(x)
 
     def no(id: str, nome: str, owner: str | None, lista: Sequence[AtivoNaBase]) -> N2NaArvore:
         return N2NaArvore(
@@ -697,7 +719,7 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             n_sem_responsavel=sum(1 for a in todos if a.sem_responsavel),
             n2=[
                 *(no(x.id, x.nome, x.owner, grupos.get(x.id, ())) for x in da_torre),
-                # O N2 foi para outra torre, ou já nem existe: o ativo diz como ele se chamava.
+                # O N2 da torre desativada, em "Sem torre".
                 *(
                     no(k, lista[0].n2_nome or k, lista[0].owner, lista)
                     for k, lista in grupos.items()
@@ -707,25 +729,39 @@ def _arvore(sessao: Session, visiveis: Sequence[AtivoNaBase], recorte: Recorte) 
             sem_n2=[_mini(a) for a in grupos.get(None, ())],
         )
 
-    consulta = select(Torre).order_by(*ORDEM_DA_TORRE)
-    if recorte.torre != TODAS_AS_TORRES:
-        consulta = select(Torre).where(Torre.id == recorte.torre)
     torres = [
-        montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, [])) or "", t.business_partners)
-        for t in sessao.scalars(consulta)
-        if (t.ativo or t.id in por_n2 or recorte.torre == t.id)
+        montar(t.id, t.nome, nome_do_lider(lideres.get(t.id, ()), sem_lider=""), t.dos_bps)
+        for t in estrutura.torres
+        if recorte.torre in (TODAS_AS_TORRES, t.id)
+        and torre_aparece_nas_telas(t.ativa, t.dos_bps)
+        and (t.ativa or t.id in por_n2 or recorte.torre == t.id)
         # O grupo dos BPs sem nenhum BP some da página.
-        and not (t.business_partners and not n2s.get(t.id) and t.id not in por_n2)
+        and not (t.dos_bps and not n2s.get(t.id) and t.id not in por_n2)
     ]
     if None in por_n2:
         torres.append(montar(None, "Sem torre", ""))
+    lider = estrutura.lider_da_ti
     return Arvore(
-        lider=LiderNaArvore(nome=lider.nome, cargo=lider.cargo) if lider else None,
+        lider=LiderNaArvore(nome=lider[0], cargo=lider[1]) if lider else None,
         torres=torres,
     )
 
 
-def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agrupado:
+def _na_ordem_das_torres(
+    estrutura: EstruturaDaBase, grupos: Mapping[str, list[AtivoNaBase]]
+) -> dict[str, list[AtivoNaBase]]:
+    """Ordena os grupos por torre na ordem da Administração (organograma, sequência, mover).
+
+    Args:
+        grupos: os ativos pelo nome da torre; o nome vazio, sem torre, fica por último.
+    """
+    posicao = {t.nome: i for i, t in enumerate(estrutura.torres)}
+    return dict(sorted(grupos.items(), key=lambda x: posicao.get(x[0], len(posicao))))
+
+
+def _agrupado(
+    sessao: Session, estrutura: EstruturaDaBase, visiveis: Sequence[AtivoNaBase], por: str
+) -> Agrupado:
     rotulos = {
         "natureza": {x.codigo: x.rotulo for x in sessao.scalars(select(Natureza))},
         "gestao": {x.codigo: x.rotulo for x in sessao.scalars(select(ModeloGestao))},
@@ -742,6 +778,8 @@ def _agrupado(sessao: Session, visiveis: Sequence[AtivoNaBase], por: str) -> Agr
     for a in visiveis:
         for chave in chaves(a):
             grupos[chave].append(a)
+    if por == "torre":
+        grupos = _na_ordem_das_torres(estrutura, grupos)
     return Agrupado(
         por=por,
         rotulo=ROTULOS_DE_AGRUPAMENTO[por],

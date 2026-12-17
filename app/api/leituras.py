@@ -5,7 +5,7 @@ A permissão roda antes: a tela guardada é a mesma para todo mundo que lê.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
 from app.banco.tabelas_vocabulario import Funcao, SituacaoAtivo
-from app.casos_de_uso import base_do_inventario, ler_telas, manter_organizacao
+from app.casos_de_uso import base_do_inventario, ler_telas
 from app.casos_de_uso.cache_de_leituras import CacheDeLeituras, Fotografia, cache_para
 from app.configuracao import Configuracao, obter_configuracao
 from app.dominio.erros import RegraViolada
@@ -26,7 +26,8 @@ from app.dominio.inventario import (
     BASE_PADRAO,
     TODAS_AS_SITUACOES,
     TODAS_AS_TORRES,
-    AtivoNaBase,
+    BaseDoInventario,
+    EstruturaDaBase,
     Recorte,
 )
 from app.esquemas.leituras import (
@@ -75,13 +76,22 @@ def _fotografia(sessao: Session, cache: CacheDeLeituras) -> Fotografia:
 
     Quem tem a trava pode estar esperando uma conexão: com o pool cheio de quem espera a trava,
     a API para com a CPU em zero até o tempo limite do pool. O commit devolve a conexão.
+
+    A estrutura é lida antes do commit: a estrutura nova força outra fotografia (CA-407).
     """
 
+    def ler_estrutura_e_soltar() -> EstruturaDaBase:
+        estrutura = base_do_inventario.ler_estrutura(sessao)
+        sessao.commit()
+        return estrutura
+
     sessao.commit()
-    return cache.fotografia(lambda: base_do_inventario.carregar_consistente(sessao))
+    return cache.fotografia(
+        lambda: base_do_inventario.carregar_consistente(sessao), ler_estrutura_e_soltar
+    )
 
 
-def base_guardada(sessao: Session, cache: CacheDeLeituras) -> Sequence[AtivoNaBase]:
+def base_guardada(sessao: Session, cache: CacheDeLeituras) -> BaseDoInventario:
     return _fotografia(sessao, cache).base
 
 
@@ -90,7 +100,7 @@ def tela(
     cache: CacheDeLeituras,
     recorte: Recorte,
     chave: Hashable,
-    montar: Callable[[Sequence[AtivoNaBase]], object],
+    montar: Callable[[BaseDoInventario], object],
 ) -> Response:
     """Guarda o JSON pronto: serializar a lista inteira também pesa."""
     foto = _fotografia(sessao, cache)
@@ -155,13 +165,11 @@ def tech_for_business(
     cache: CacheDoPedido,
     agrupar: Literal["org", "resp", "natureza", "gestao", "status", "torre"] = "org",
 ) -> Response:
-    # A estrutura editada aparece na hora, também na outra réplica: o carimbo muda a chave.
-    carimbo = manter_organizacao.carimbo_da_estrutura(sessao) if agrupar == "org" else None
     return tela(
         sessao,
         cache,
         recorte,
-        ("negocio", agrupar, carimbo),
+        ("negocio", agrupar),
         lambda base: ler_telas.tech_for_business(sessao, base, recorte, agrupar),
     )
 
