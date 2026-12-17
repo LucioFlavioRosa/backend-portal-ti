@@ -406,9 +406,11 @@ def _avisar_os_ativos(
 def _travar_os_ligados(sessao: Session, id: str) -> set[UUID]:
     """Trava os ativos ligados à subdivisão até as ligações pararem de mudar (trava, releitura).
 
-    Cada volta relê as ligações já com as travas: a ficha que ligou ou tirou a função enquanto
-    esta esperava já comitou. O ativo que passou a se ligar entra na trava seguinte, sempre
-    pela ordem do id, e o que se desligou fica de fora.
+    Cada volta trava, pela ordem do id, num savepoint, e relê as ligações já com as travas: a
+    ficha que ligou ou tirou a função enquanto esta esperava já comitou. Se apareceu ativo
+    novo, a volta desfaz o savepoint, o que devolve as travas dela, e a seguinte trava tudo de
+    novo pela ordem do id: nunca se espera por um id menor segurando um maior. O que se
+    desligou fica de fora.
 
     Returns:
         Os ativos ligados agora, todos travados.
@@ -417,15 +419,18 @@ def _travar_os_ligados(sessao: Session, id: str) -> set[UUID]:
     """
     ligacoes = _ligacoes()
     ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == id)
-    travados: set[UUID] = set()
+    travar = set(sessao.scalars(select(Ativo.id).where(Ativo.id.in_(ligados))))
     for _ in range(_VOLTAS_DA_TRAVA):
-        agora = set(sessao.scalars(select(Ativo.id).where(Ativo.id.in_(ligados))))
-        if agora <= travados:
-            return agora
-        travados |= agora
+        volta = sessao.begin_nested()
         sessao.execute(
-            select(Ativo.id).where(Ativo.id.in_(travados)).order_by(Ativo.id).with_for_update()
+            select(Ativo.id).where(Ativo.id.in_(travar)).order_by(Ativo.id).with_for_update()
         )
+        agora = set(sessao.scalars(select(Ativo.id).where(Ativo.id.in_(ligados))))
+        if agora <= travar:
+            volta.commit()
+            return agora
+        volta.rollback()
+        travar |= agora
     raise Conflito(_LIGACOES_MUDANDO)
 
 

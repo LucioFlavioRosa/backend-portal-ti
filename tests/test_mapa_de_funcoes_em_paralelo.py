@@ -358,28 +358,151 @@ def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075
     (primeiro, _), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA", "300ms")
+    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA_MS", 300)
     with _engine.connect() as trava, trava.begin():
         trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        with Session(bind=_engine) as s:
+            s.execute(text("set local lock_timeout = '7s'"))
+            s.execute(text("set local statement_timeout = '9s'"))
+            with pytest.raises(Conflito, match="sendo alterado"):
+                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+            # Os prazos de antes voltam, sem virar o padrão do servidor.
+            prazos = s.execute(
+                text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
+            ).one()
+            s.rollback()
+    assert tuple(prazos) == ("7s", "9s")
+
+
+def test_esperas_somadas_alem_do_prazo_do_comando_tambem_dao_409(ativos_da_p075, monkeypatch):
+    """Duas esperas, cada uma abaixo do lock_timeout, que juntas passam o prazo do comando."""
+    (primeiro, segundo), _codigos, autor = ativos_da_p075
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA_MS", 400)
+    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DO_COMANDO_MS", 600)
+    primeira, segunda = _engine.connect(), _engine.connect()
+    t1, t2 = primeira.begin(), segunda.begin()
+    primeira.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+    segunda.execute(text("select 1 from ativo where id = :a for update"), {"a": segundo})
+    # Solta o primeiro (o de id menor, travado antes) com 300 ms: a espera pelo segundo
+    # passa dos 600 ms do comando antes dos 400 ms da trava.
+    solta = threading.Timer(0.3, t1.rollback)
+    solta.start()
+    try:
         with Session(bind=_engine) as s:
             with pytest.raises(Conflito, match="sendo alterado"):
                 importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
             s.rollback()
+    finally:
+        solta.join()
+        t2.rollback()
+        primeira.close()
+        segunda.close()
 
 
-def test_consulta_cancelada_nao_vira_ativo_ocupado(ativos_da_p075):
-    """O statement_timeout (57014) não é disputa de trava: segue como erro, sem o 409."""
+def test_consulta_cancelada_por_outro_motivo_nao_vira_ativo_ocupado(ativos_da_p075):
+    """O cancelamento administrativo (57014) antes do prazo do comando segue como erro."""
     (primeiro, _), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    desfecho: dict[str, object] = {}
+
+    def importar() -> None:
+        with Session(bind=_engine) as s:
+            desfecho["pid"] = _pid(s)
+            try:
+                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+            except Exception as erro:  # noqa: BLE001
+                desfecho["resultado"] = erro
+            s.rollback()
+
     with _engine.connect() as trava, trava.begin():
         trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        pid_da_trava = trava.execute(text("select pg_backend_pid()")).scalar_one()
+        t = threading.Thread(target=importar)
+        t.start()
+        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_trava)
+        with _engine.connect() as c:
+            c.execute(text("select pg_cancel_backend(:p)"), {"p": desfecho["pid"]})
+        t.join(timeout=10)
+    assert not t.is_alive()
+    erro = desfecho["resultado"]
+    assert isinstance(erro, OperationalError) and erro.orig.pgcode == "57014", erro
+
+
+def test_planilha_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da_p075):
+    """A planilha segura B e espera A; a renomeação segura A e descobre B ligado (B < A).
+
+    A renomeação devolve A (volta ao savepoint) e trava os dois pela ordem do id: sem 40P01.
+    """
+    (b, a), _codigos, autor = ativos_da_p075
+    with _engine.begin() as c:
+        c.execute(text("delete from ativo_funcao where ativo_id = :b"), {"b": b})
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    ficha = Session(bind=_engine)
+    ficha.execute(text("select 1 from ativo where id = :a for update"), {"a": a})
+    ficha.execute(
+        text("insert into ativo_funcao (ativo_id, funcao_id) values (:b, 'P075')"), {"b": b}
+    )
+    pid_da_ficha = _pid(ficha)
+    mapa: dict[str, object] = {}
+    planilha: dict[str, object] = {}
+
+    def renomear() -> None:
         with Session(bind=_engine) as s:
-            s.execute(text("set local statement_timeout = '300ms'"))
-            with pytest.raises(OperationalError) as erro:
+            mapa["pid"] = _pid(s)
+            try:
+                p075 = s.get(Funcao, "P075")
+                caso.editar_subdivisao(
+                    s,
+                    "P075",
+                    SubdivisaoEdicao(
+                        divisao_id=p075.bloco_id,
+                        nome="Controle operacional",
+                        grupo=p075.grupo,
+                        versao=p075.versao,
+                    ),
+                    autor,
+                )
+                s.commit()
+                mapa["resultado"] = "ok"
+            except Exception as e:  # noqa: BLE001
+                mapa["resultado"] = e
+
+    def importar() -> None:
+        with Session(bind=_engine) as s:
+            planilha["pid"] = _pid(s)
+            try:
                 importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+                planilha["resultado"] = "ok"
+            except Exception as e:  # noqa: BLE001
+                planilha["resultado"] = e
             s.rollback()
-    assert erro.value.orig.pgcode == "57014"
+
+    t_mapa, t_planilha = threading.Thread(target=renomear), threading.Thread(target=importar)
+    try:
+        t_mapa.start()
+        assert _esperou_por(lambda: mapa.get("pid"), pid_da_ficha)
+        t_planilha.start()
+        assert _esperou_por(lambda: planilha.get("pid"), pid_da_ficha)
+        ficha.commit()
+    finally:
+        ficha.close()
+        t_mapa.join(timeout=15)
+        t_planilha.join(timeout=15)
+    assert not t_mapa.is_alive() and not t_planilha.is_alive()
+    assert mapa["resultado"] == "ok", mapa
+    assert planilha["resultado"] == "ok", planilha
+    with _engine.connect() as c:
+        versoes = dict(
+            c.execute(
+                text("select id::text, versao from ativo where id = any(cast(:i as uuid[]))"),
+                {"i": [a, b]},
+            ).all()
+        )
+    assert versoes == {a: 2, b: 2}
 
 
 def test_ativo_ligado_durante_a_renomeacao_e_travado_antes_da_versao_nova(ativos_da_p075):

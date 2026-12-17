@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Iterable
 from uuid import UUID
 
@@ -62,11 +63,14 @@ ATIVO_OCUPADO = (
     "Um ativo desta planilha está sendo alterado por outra pessoa agora. Suba a planilha de "
     "novo em instantes."
 )
-#: Prazo da trava coletiva (`lock_timeout`), abaixo do `statement_timeout` de 30 s: só a
-#: espera pela trava vira "ativo ocupado"; a consulta cancelada por outro motivo segue erro.
-_PRAZO_DA_TRAVA = "20s"
-#: SQLSTATE `lock_not_available`: o `lock_timeout` esgotou.
+#: Prazos da trava coletiva, em ms, abaixo do `statement_timeout` de 30 s da conexão: o de
+#: cada espera (`lock_timeout`) e o do comando inteiro, que soma as esperas de vários ativos.
+_PRAZO_DA_TRAVA_MS = 20_000
+_PRAZO_DO_COMANDO_MS = 25_000
+#: SQLSTATE `lock_not_available` (o `lock_timeout` esgotou) e `query_canceled` (o
+#: `statement_timeout` esgotou, ou alguém cancelou a consulta).
 _TRAVA_INDISPONIVEL = "55P03"
+_CONSULTA_CANCELADA = "57014"
 
 _log = logging.getLogger(__name__)
 
@@ -260,26 +264,63 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
     arquivo no relatório.
 
+    Os prazos valem só para este comando: os de antes voltam depois dele.
+
     Args:
         codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
     Raises:
-        Conflito: um dos ativos ficou ocupado por outra gravação além de `_PRAZO_DA_TRAVA`.
+        Conflito: uma espera passou de `_PRAZO_DA_TRAVA_MS`, ou as esperas somadas passaram
+            de `_PRAZO_DO_COMANDO_MS`. A consulta cancelada antes disso segue como erro.
     """
     if not codigos:
         return
+    antes = _prazos_de_agora(sessao)
     ponto = sessao.begin_nested()
+    inicio = time.monotonic()
     try:
-        sessao.execute(text(f"set local lock_timeout = '{_PRAZO_DA_TRAVA}'"))
+        _definir_prazos(sessao, _PRAZO_DA_TRAVA_MS, _PRAZO_DO_COMANDO_MS)
         sessao.execute(
             select(Ativo.id).where(Ativo.codigo.in_(codigos)).order_by(Ativo.id).with_for_update()
         )
-        sessao.execute(text("set local lock_timeout to default"))
+        _definir_prazos(sessao, *antes)
     except OperationalError as erro:
-        ponto.rollback()
-        if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
+        ponto.rollback()  # desfaz também os prazos
+        if not _esperou_demais(erro, (time.monotonic() - inicio) * 1000):
             raise
         raise Conflito(ATIVO_OCUPADO) from erro
     ponto.commit()
+
+
+def _prazos_de_agora(sessao: Session) -> tuple[str, str]:
+    """Lê o `lock_timeout` e o `statement_timeout` em vigor na transação (SHOW, prazos)."""
+    return tuple(
+        sessao.execute(
+            text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
+        ).one()
+    )
+
+
+def _definir_prazos(sessao: Session, trava: int | str, comando: int | str) -> None:
+    """Põe o `lock_timeout` e o `statement_timeout` até o fim da transação (SET LOCAL, prazos).
+
+    Args:
+        trava: em ms (número) ou como o Postgres mostra ("20s").
+        comando: idem.
+    """
+    sessao.execute(
+        text(
+            "select set_config('lock_timeout', :t, true), set_config('statement_timeout', :c, true)"
+        ),
+        {"t": str(trava), "c": str(comando)},
+    )
+
+
+def _esperou_demais(erro: OperationalError, decorrido_ms: float) -> bool:
+    """Diz se a trava falhou por espera (prazo da trava, ou do comando já vencido)."""
+    codigo = getattr(erro.orig, "pgcode", None)
+    if codigo == _TRAVA_INDISPONIVEL:
+        return True
+    return codigo == _CONSULTA_CANCELADA and decorrido_ms >= _PRAZO_DO_COMANDO_MS
 
 
 def _rodar(
