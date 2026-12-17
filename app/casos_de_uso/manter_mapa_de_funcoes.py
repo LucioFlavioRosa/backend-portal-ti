@@ -7,6 +7,8 @@ se liga à subdivisão por "Para que serve" (`ativo_funcao`) e pelo impacto de p
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from sqlalchemy import delete, exists, func, or_, select, true, union, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -49,6 +51,11 @@ ORDEM_DA_SUBDIVISAO = (Funcao.ordem, Funcao.id)
 #: A trava de toda escrita no mapa, tomada antes de qualquer linha: cadastrar, editar, mover,
 #: excluir e transferir esperam uma pela outra, numa ordem só (mapa, ativos, caixa).
 _TRAVA_DO_MAPA = "mapa_de_funcoes"
+#: Quantas vezes a edição relê as ligações dos ativos antes de desistir com 409.
+_VOLTAS_DA_TRAVA = 5
+_LIGACOES_MUDANDO = (
+    "Os ativos desta subdivisão estão sendo alterados agora. Tente de novo em instantes."
+)
 
 _DIVISAO_REPETIDA = "Já existe uma divisão com este nome. Use outro nome ou edite a existente."
 _SUBDIVISAO_REPETIDA = (
@@ -383,13 +390,7 @@ def _avisar_os_ativos(
         f"na reorganização do Mapa de funções por {autor.nome}."
     )
     marcar_autor_na_sessao(sessao, autor.id)
-    ligacoes = _ligacoes()
-    ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == atual.id)
-    sessao.execute(
-        select(Ativo.id).where(Ativo.id.in_(ligados)).order_by(Ativo.id).with_for_update()
-    )
-    # Relê as ligações depois das travas: a ficha que tirou a função enquanto esta esperava
-    # já comitou, e o ativo dela não ganha versão nem evento.
+    ligados = _travar_os_ligados(sessao, atual.id)
     for a in sessao.scalars(
         select(Ativo)
         .where(Ativo.id.in_(ligados))
@@ -400,6 +401,32 @@ def _avisar_os_ativos(
         anotar_no_historico(
             sessao, a, autor, tipo, texto, {"funcao": atual.id, "divisao": dados.divisao_id}
         )
+
+
+def _travar_os_ligados(sessao: Session, id: str) -> set[UUID]:
+    """Trava os ativos ligados à subdivisão até as ligações pararem de mudar (trava, releitura).
+
+    Cada volta relê as ligações já com as travas: a ficha que ligou ou tirou a função enquanto
+    esta esperava já comitou. O ativo que passou a se ligar entra na trava seguinte, sempre
+    pela ordem do id, e o que se desligou fica de fora.
+
+    Returns:
+        Os ativos ligados agora, todos travados.
+    Raises:
+        Conflito: as ligações continuaram mudando depois de algumas voltas.
+    """
+    ligacoes = _ligacoes()
+    ligados = select(ligacoes.c.ativo_id).where(ligacoes.c.funcao_id == id)
+    travados: set[UUID] = set()
+    for _ in range(_VOLTAS_DA_TRAVA):
+        agora = set(sessao.scalars(select(Ativo.id).where(Ativo.id.in_(ligados))))
+        if agora <= travados:
+            return agora
+        travados |= agora
+        sessao.execute(
+            select(Ativo.id).where(Ativo.id.in_(travados)).order_by(Ativo.id).with_for_update()
+        )
+    raise Conflito(_LIGACOES_MUDANDO)
 
 
 def _ativos_ligados(sessao: Session, id: str) -> int:

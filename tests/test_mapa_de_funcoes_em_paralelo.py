@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import AtivoFuncao
@@ -352,8 +353,22 @@ def test_ficha_que_desliga_a_funcao_durante_a_renomeacao_nao_ganha_evento(ativos
     assert eventos == {ligado: 1}
 
 
-def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075):
-    """O ativo travado por outra pessoa vira 409 legível, não 500."""
+def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075, monkeypatch):
+    """O prazo da trava (lock_timeout, 55P03) esgotado vira 409 legível, não 500."""
+    (primeiro, _), _codigos, autor = ativos_da_p075
+    with Session(bind=_engine) as s:
+        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
+    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA", "300ms")
+    with _engine.connect() as trava, trava.begin():
+        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        with Session(bind=_engine) as s:
+            with pytest.raises(Conflito, match="sendo alterado"):
+                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+            s.rollback()
+
+
+def test_consulta_cancelada_nao_vira_ativo_ocupado(ativos_da_p075):
+    """O statement_timeout (57014) não é disputa de trava: segue como erro, sem o 409."""
     (primeiro, _), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
@@ -361,9 +376,83 @@ def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075
         trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
         with Session(bind=_engine) as s:
             s.execute(text("set local statement_timeout = '300ms'"))
-            with pytest.raises(Conflito, match="sendo alterado"):
+            with pytest.raises(OperationalError) as erro:
                 importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
             s.rollback()
+    assert erro.value.orig.pgcode == "57014"
+
+
+def test_ativo_ligado_durante_a_renomeacao_e_travado_antes_da_versao_nova(ativos_da_p075):
+    """A ficha liga B à P075 enquanto o mapa espera por A: B é travado antes de ganhar versão.
+
+    Outra gravação segura B (versão 1 para 2); a renomeação espera por ela e dá a versão 3,
+    sem perder a versão da outra.
+    """
+    (a, b), _codigos, autor = ativos_da_p075
+    with _engine.begin() as c:
+        c.execute(text("delete from ativo_funcao where ativo_id = :b"), {"b": b})
+    outra = _engine.connect()
+    da_outra = outra.begin()
+    outra.execute(text("update ativo set versao = versao + 1 where id = :b"), {"b": b})
+    pid_da_outra = outra.execute(text("select pg_backend_pid()")).scalar_one()
+    ficha = Session(bind=_engine)
+    ficha.execute(text("select 1 from ativo where id = :a for update"), {"a": a})
+    ficha.execute(
+        text("insert into ativo_funcao (ativo_id, funcao_id) values (:b, 'P075')"), {"b": b}
+    )
+    pid_da_ficha = _pid(ficha)
+    desfecho: dict[str, object] = {}
+
+    def renomear() -> None:
+        with Session(bind=_engine) as s:
+            desfecho["pid"] = _pid(s)
+            try:
+                p075 = s.get(Funcao, "P075")
+                caso.editar_subdivisao(
+                    s,
+                    "P075",
+                    SubdivisaoEdicao(
+                        divisao_id=p075.bloco_id,
+                        nome="Controle operacional",
+                        grupo=p075.grupo,
+                        versao=p075.versao,
+                    ),
+                    autor,
+                )
+                s.commit()
+                desfecho["resultado"] = "ok"
+            except Exception as e:  # noqa: BLE001
+                desfecho["resultado"] = e
+
+    t = threading.Thread(target=renomear)
+    t.start()
+    try:
+        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_ficha)
+        ficha.commit()
+        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_outra)
+    finally:
+        ficha.close()
+        da_outra.commit()
+        outra.close()
+        t.join(timeout=10)
+    assert not t.is_alive()
+    assert desfecho["resultado"] == "ok", desfecho
+    with _engine.connect() as c:
+        versoes = dict(
+            c.execute(
+                text("select id::text, versao from ativo where id = any(cast(:i as uuid[]))"),
+                {"i": [a, b]},
+            ).all()
+        )
+        eventos = c.execute(
+            text(
+                "select count(*) from ativo_evento "
+                "where tipo = 'funcao_renomeada' and ativo_id = :b"
+            ),
+            {"b": b},
+        ).scalar_one()
+    assert versoes == {a: 2, b: 3}
+    assert eventos == 1
 
 
 def test_linha_que_sera_recusada_nao_trava_o_ativo(ativos_da_p075):

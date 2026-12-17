@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -62,8 +62,11 @@ ATIVO_OCUPADO = (
     "Um ativo desta planilha está sendo alterado por outra pessoa agora. Suba a planilha de "
     "novo em instantes."
 )
-#: Espera pela trava cancelada pelo banco: `statement_timeout` (57014) ou `lock_timeout` (55P03).
-_ESPERA_ESGOTADA = {"57014", "55P03"}
+#: Prazo da trava coletiva (`lock_timeout`), abaixo do `statement_timeout` de 30 s: só a
+#: espera pela trava vira "ativo ocupado"; a consulta cancelada por outro motivo segue erro.
+_PRAZO_DA_TRAVA = "20s"
+#: SQLSTATE `lock_not_available`: o `lock_timeout` esgotou.
+_TRAVA_INDISPONIVEL = "55P03"
 
 _log = logging.getLogger(__name__)
 
@@ -260,18 +263,20 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     Args:
         codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
     Raises:
-        Conflito: um dos ativos ficou ocupado por outra gravação além do prazo do banco.
+        Conflito: um dos ativos ficou ocupado por outra gravação além de `_PRAZO_DA_TRAVA`.
     """
     if not codigos:
         return
     ponto = sessao.begin_nested()
     try:
+        sessao.execute(text(f"set local lock_timeout = '{_PRAZO_DA_TRAVA}'"))
         sessao.execute(
             select(Ativo.id).where(Ativo.codigo.in_(codigos)).order_by(Ativo.id).with_for_update()
         )
+        sessao.execute(text("set local lock_timeout to default"))
     except OperationalError as erro:
         ponto.rollback()
-        if getattr(erro.orig, "pgcode", None) not in _ESPERA_ESGOTADA:
+        if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
             raise
         raise Conflito(ATIVO_OCUPADO) from erro
     ponto.commit()
