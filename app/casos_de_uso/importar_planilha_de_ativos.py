@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -63,14 +63,14 @@ ATIVO_OCUPADO = (
     "Um ativo desta planilha está sendo alterado por outra pessoa agora. Suba a planilha de "
     "novo em instantes."
 )
-#: Prazos da trava coletiva, em ms, abaixo do `statement_timeout` de 30 s da conexão: o de
-#: cada espera (`lock_timeout`) e o do comando inteiro, que soma as esperas de vários ativos.
-_PRAZO_DA_TRAVA_MS = 20_000
-_PRAZO_DO_COMANDO_MS = 25_000
-#: SQLSTATE `lock_not_available` (o `lock_timeout` esgotou) e `query_canceled` (o
-#: `statement_timeout` esgotou, ou alguém cancelou a consulta).
+#: Quanto a planilha insiste em travar os ativos ocupados, e a pausa entre as tentativas.
+_PRAZO_DA_TRAVA_S = 20.0
+_PAUSA_ENTRE_TENTATIVAS_S = 0.2
+#: SQLSTATE `lock_not_available`: o FOR UPDATE NOWAIT achou um ativo travado.
 _TRAVA_INDISPONIVEL = "55P03"
-_CONSULTA_CANCELADA = "57014"
+#: O relógio e a pausa das tentativas (os testes trocam).
+_agora = time.monotonic
+_pausar = time.sleep
 
 _log = logging.getLogger(__name__)
 
@@ -264,63 +264,37 @@ def _travar_na_ordem_do_id(sessao: Session, codigos: set[str]) -> None:
     linhas e as duas escritas podiam esperar uma pela outra. As linhas seguem na ordem do
     arquivo no relatório.
 
-    Os prazos valem só para este comando: os de antes voltam depois dele.
+    Não espera na fila do banco: tenta com NOWAIT num savepoint e, achando um ativo ocupado,
+    volta ao savepoint (solta os que travou), pausa e tenta de novo até `_PRAZO_DA_TRAVA_S`.
+    Os prazos da conexão não mudam.
 
     Args:
         codigos: só os das linhas que podem gravar (sem repetido nem recusada na simulação).
     Raises:
-        Conflito: uma espera passou de `_PRAZO_DA_TRAVA_MS`, ou as esperas somadas passaram
-            de `_PRAZO_DO_COMANDO_MS`. A consulta cancelada antes disso segue como erro.
+        Conflito: um ativo continuou ocupado até o prazo.
     """
     if not codigos:
         return
-    antes = _prazos_de_agora(sessao)
-    ponto = sessao.begin_nested()
-    inicio = time.monotonic()
-    try:
-        _definir_prazos(sessao, _PRAZO_DA_TRAVA_MS, _PRAZO_DO_COMANDO_MS)
-        sessao.execute(
-            select(Ativo.id).where(Ativo.codigo.in_(codigos)).order_by(Ativo.id).with_for_update()
-        )
-        _definir_prazos(sessao, *antes)
-    except OperationalError as erro:
-        ponto.rollback()  # desfaz também os prazos
-        if not _esperou_demais(erro, (time.monotonic() - inicio) * 1000):
-            raise
-        raise Conflito(ATIVO_OCUPADO) from erro
-    ponto.commit()
-
-
-def _prazos_de_agora(sessao: Session) -> tuple[str, str]:
-    """Lê o `lock_timeout` e o `statement_timeout` em vigor na transação (SHOW, prazos)."""
-    return tuple(
-        sessao.execute(
-            text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
-        ).one()
-    )
-
-
-def _definir_prazos(sessao: Session, trava: int | str, comando: int | str) -> None:
-    """Põe o `lock_timeout` e o `statement_timeout` até o fim da transação (SET LOCAL, prazos).
-
-    Args:
-        trava: em ms (número) ou como o Postgres mostra ("20s").
-        comando: idem.
-    """
-    sessao.execute(
-        text(
-            "select set_config('lock_timeout', :t, true), set_config('statement_timeout', :c, true)"
-        ),
-        {"t": str(trava), "c": str(comando)},
-    )
-
-
-def _esperou_demais(erro: OperationalError, decorrido_ms: float) -> bool:
-    """Diz se a trava falhou por espera (prazo da trava, ou do comando já vencido)."""
-    codigo = getattr(erro.orig, "pgcode", None)
-    if codigo == _TRAVA_INDISPONIVEL:
-        return True
-    return codigo == _CONSULTA_CANCELADA and decorrido_ms >= _PRAZO_DO_COMANDO_MS
+    limite = _agora() + _PRAZO_DA_TRAVA_S
+    while True:
+        ponto = sessao.begin_nested()
+        try:
+            sessao.execute(
+                select(Ativo.id)
+                .where(Ativo.codigo.in_(codigos))
+                .order_by(Ativo.id)
+                .with_for_update(nowait=True)
+            )
+        except OperationalError as erro:
+            ponto.rollback()
+            if getattr(erro.orig, "pgcode", None) != _TRAVA_INDISPONIVEL:
+                raise
+            if _agora() >= limite:
+                raise Conflito(ATIVO_OCUPADO) from erro
+            _pausar(_PAUSA_ENTRE_TENTATIVAS_S)
+            continue
+        ponto.commit()
+        return
 
 
 def _rodar(

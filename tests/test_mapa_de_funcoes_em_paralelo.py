@@ -68,8 +68,11 @@ def _pid(s: Session) -> int:
     return s.execute(text("select pg_backend_pid()")).scalar_one()
 
 
-def _esperou_por(quem_espera: Callable[[], int | None], quem_trava: int) -> bool:
-    """Prova que a conexão `quem_espera` está presa atrás de `quem_trava`, e não de outra."""
+def _esperou_por(quem_espera: Callable[[], int | None], *quem_trava: int) -> bool:
+    """Prova que a conexão `quem_espera` está presa atrás de uma de `quem_trava`.
+
+    Na fila de uma linha, o segundo da fila espera o primeiro, não quem segura a linha.
+    """
     limite = time.monotonic() + 5
     while time.monotonic() < limite:
         pid = quem_espera()
@@ -78,7 +81,7 @@ def _esperou_por(quem_espera: Callable[[], int | None], quem_trava: int) -> bool
                 bloqueadores = c.execute(
                     text("select pg_blocking_pids(:p)"), {"p": pid}
                 ).scalar_one()
-            if quem_trava in bloqueadores:
+            if set(quem_trava) & set(bloqueadores):
                 return True
         time.sleep(0.05)
     return False
@@ -262,47 +265,48 @@ def test_download_durante_a_renomeacao_nao_mistura_nome_velho_e_versao_nova(
     assert ligadas == {"P075"}, itens
 
 
-def test_a_importacao_trava_os_ativos_pela_ordem_do_id(ativos_da_p075):
-    """Como a reorganização do mapa: quem espera o primeiro ainda não segura o segundo."""
+def _livre(id: str) -> bool:
+    """Diz se outra conexão consegue travar o ativo agora, sem esperar."""
+    with _engine.connect() as c, c.begin():
+        try:
+            c.execute(text("select 1 from ativo where id = :a for update nowait"), {"a": id})
+        except OperationalError:
+            return False
+    return True
+
+
+def test_a_importacao_tenta_de_novo_e_grava_quando_o_ativo_se_solta(ativos_da_p075, monkeypatch):
+    """Ativo ocupado: a planilha solta tudo, pausa e tenta de novo; na 2ª pausa ele se solta.
+
+    Durante a pausa ela não segura nenhum ativo (o savepoint devolveu as travas), e o
+    relatório segue a ordem das linhas do arquivo.
+    """
     (primeiro, segundo), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    desfecho: dict[str, object] = {}
+    pausas: list[bool] = []
+
+    def pausar(_segundos: float) -> None:
+        pausas.append(_livre(segundo))
+        if len(pausas) == 2:
+            transacao.rollback()
+
+    monkeypatch.setattr(importar_planilha_de_ativos, "_pausar", pausar)
     trava = _engine.connect()
     transacao = trava.begin()
-    trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
-    pid_da_trava = trava.execute(text("select pg_backend_pid()")).scalar_one()
-
-    def importar() -> None:
-        with Session(bind=_engine) as s:
-            desfecho["pid"] = _pid(s)
-            try:
-                desfecho["resultado"] = importar_planilha_de_ativos._rodar(
-                    s, conteudo, autor, aplicar=False
-                )
-            except Exception as erro:  # noqa: BLE001
-                desfecho["resultado"] = erro
-            s.rollback()
-
-    t = threading.Thread(target=importar)
-    t.start()
     try:
-        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_trava)
-        with _engine.connect() as c, c.begin():
-            livre = c.execute(
-                text("select 1 from ativo where id = :a for update nowait"), {"a": segundo}
-            ).scalar_one()
-        assert livre == 1
+        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
+        with Session(bind=_engine) as s:
+            _, itens, _ = importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
+            s.rollback()
     finally:
-        transacao.rollback()
+        if transacao.is_active:
+            transacao.rollback()
         trava.close()
-        t.join(timeout=10)
-    assert not t.is_alive()
-    assert not isinstance(desfecho["resultado"], Exception), desfecho
-    # Travou pela ordem do id, mas o relatório segue a ordem das linhas do arquivo.
-    _, itens, _ = desfecho["resultado"]
+    assert pausas == [True, True]
     linhas = [i.linha for i in itens]
     assert linhas == sorted(linhas) and len(linhas) >= 2
+    assert all(i.acao != p.RECUSADA for i in itens), itens
 
 
 def test_ficha_que_desliga_a_funcao_durante_a_renomeacao_nao_ganha_evento(ativos_da_p075):
@@ -354,93 +358,41 @@ def test_ficha_que_desliga_a_funcao_durante_a_renomeacao_nao_ganha_evento(ativos
 
 
 def test_ativo_ocupado_alem_do_prazo_recusa_a_rodada_com_mensagem(ativos_da_p075, monkeypatch):
-    """O prazo da trava (lock_timeout, 55P03) esgotado vira 409 legível, não 500."""
+    """O ativo segue ocupado até o prazo: 409 legível, contado em tentativas, sem mexer nos prazos.
+
+    O relógio falso anda 5 s por leitura: prazo de 20 s dá 4 tentativas e 3 pausas.
+    """
     (primeiro, _), _codigos, autor = ativos_da_p075
     with Session(bind=_engine) as s:
         conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA_MS", 300)
+    leituras = iter(range(0, 1000, 5))
+    pausas: list[float] = []
+    monkeypatch.setattr(importar_planilha_de_ativos, "_agora", lambda: next(leituras))
+    monkeypatch.setattr(importar_planilha_de_ativos, "_pausar", pausas.append)
     with _engine.connect() as trava, trava.begin():
         trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
         with Session(bind=_engine) as s:
-            s.execute(text("set local lock_timeout = '7s'"))
-            s.execute(text("set local statement_timeout = '9s'"))
+            antes = s.execute(
+                text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
+            ).one()
             with pytest.raises(Conflito, match="sendo alterado"):
                 importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
-            # Os prazos de antes voltam, sem virar o padrão do servidor.
-            prazos = s.execute(
+            depois = s.execute(
                 text("select current_setting('lock_timeout'), current_setting('statement_timeout')")
             ).one()
             s.rollback()
-    assert tuple(prazos) == ("7s", "9s")
+    assert len(pausas) == 3
+    assert tuple(depois) == tuple(antes)
 
 
-def test_esperas_somadas_alem_do_prazo_do_comando_tambem_dao_409(ativos_da_p075, monkeypatch):
-    """Duas esperas, cada uma abaixo do lock_timeout, que juntas passam o prazo do comando."""
-    (primeiro, segundo), _codigos, autor = ativos_da_p075
-    with Session(bind=_engine) as s:
-        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DA_TRAVA_MS", 400)
-    monkeypatch.setattr(importar_planilha_de_ativos, "_PRAZO_DO_COMANDO_MS", 600)
-    primeira, segunda = _engine.connect(), _engine.connect()
-    t1, t2 = primeira.begin(), segunda.begin()
-    primeira.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
-    segunda.execute(text("select 1 from ativo where id = :a for update"), {"a": segundo})
-    # Solta o primeiro (o de id menor, travado antes) com 300 ms: a espera pelo segundo
-    # passa dos 600 ms do comando antes dos 400 ms da trava.
-    solta = threading.Timer(0.3, t1.rollback)
-    solta.start()
-    try:
-        with Session(bind=_engine) as s:
-            with pytest.raises(Conflito, match="sendo alterado"):
-                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
-            s.rollback()
-    finally:
-        solta.join()
-        t2.rollback()
-        primeira.close()
-        segunda.close()
-
-
-def test_consulta_cancelada_por_outro_motivo_nao_vira_ativo_ocupado(ativos_da_p075):
-    """O cancelamento administrativo (57014) antes do prazo do comando segue como erro."""
-    (primeiro, _), _codigos, autor = ativos_da_p075
-    with Session(bind=_engine) as s:
-        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
-    desfecho: dict[str, object] = {}
-
-    def importar() -> None:
-        with Session(bind=_engine) as s:
-            desfecho["pid"] = _pid(s)
-            try:
-                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
-            except Exception as erro:  # noqa: BLE001
-                desfecho["resultado"] = erro
-            s.rollback()
-
-    with _engine.connect() as trava, trava.begin():
-        trava.execute(text("select 1 from ativo where id = :a for update"), {"a": primeiro})
-        pid_da_trava = trava.execute(text("select pg_backend_pid()")).scalar_one()
-        t = threading.Thread(target=importar)
-        t.start()
-        assert _esperou_por(lambda: desfecho.get("pid"), pid_da_trava)
-        with _engine.connect() as c:
-            c.execute(text("select pg_cancel_backend(:p)"), {"p": desfecho["pid"]})
-        t.join(timeout=10)
-    assert not t.is_alive()
-    erro = desfecho["resultado"]
-    assert isinstance(erro, OperationalError) and erro.orig.pgcode == "57014", erro
-
-
-def test_planilha_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da_p075):
-    """A planilha segura B e espera A; a renomeação segura A e descobre B ligado (B < A).
+def test_escrita_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da_p075):
+    """Outra escrita segura B e espera A; a renomeação segura A e descobre B ligado (B < A).
 
     A renomeação devolve A (volta ao savepoint) e trava os dois pela ordem do id: sem 40P01.
     """
     (b, a), _codigos, autor = ativos_da_p075
     with _engine.begin() as c:
         c.execute(text("delete from ativo_funcao where ativo_id = :b"), {"b": b})
-    with Session(bind=_engine) as s:
-        conteudo = exportar_planilha_de_ativos.exportar(s, autor)
     ficha = Session(bind=_engine)
     ficha.execute(text("select 1 from ativo where id = :a for update"), {"a": a})
     ficha.execute(
@@ -448,7 +400,7 @@ def test_planilha_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da
     )
     pid_da_ficha = _pid(ficha)
     mapa: dict[str, object] = {}
-    planilha: dict[str, object] = {}
+    escrita: dict[str, object] = {}
 
     def renomear() -> None:
         with Session(bind=_engine) as s:
@@ -471,30 +423,34 @@ def test_planilha_e_renomeacao_em_ordens_cruzadas_terminam_sem_impasse(ativos_da
             except Exception as e:  # noqa: BLE001
                 mapa["resultado"] = e
 
-    def importar() -> None:
-        with Session(bind=_engine) as s:
-            planilha["pid"] = _pid(s)
+    def segurar_b_e_esperar_a() -> None:
+        with _engine.connect() as c:
             try:
-                importar_planilha_de_ativos._rodar(s, conteudo, autor, aplicar=False)
-                planilha["resultado"] = "ok"
+                with c.begin():
+                    escrita["pid"] = c.execute(text("select pg_backend_pid()")).scalar_one()
+                    for id in (b, a):
+                        c.execute(text("select 1 from ativo where id = :i for update"), {"i": id})
+                escrita["resultado"] = "ok"
             except Exception as e:  # noqa: BLE001
-                planilha["resultado"] = e
-            s.rollback()
+                escrita["resultado"] = e
 
-    t_mapa, t_planilha = threading.Thread(target=renomear), threading.Thread(target=importar)
+    t_mapa, t_escrita = (
+        threading.Thread(target=renomear),
+        threading.Thread(target=segurar_b_e_esperar_a),
+    )
     try:
         t_mapa.start()
         assert _esperou_por(lambda: mapa.get("pid"), pid_da_ficha)
-        t_planilha.start()
-        assert _esperou_por(lambda: planilha.get("pid"), pid_da_ficha)
+        t_escrita.start()
+        assert _esperou_por(lambda: escrita.get("pid"), pid_da_ficha, mapa["pid"])
         ficha.commit()
     finally:
         ficha.close()
         t_mapa.join(timeout=15)
-        t_planilha.join(timeout=15)
-    assert not t_mapa.is_alive() and not t_planilha.is_alive()
+        t_escrita.join(timeout=15)
+    assert not t_mapa.is_alive() and not t_escrita.is_alive()
     assert mapa["resultado"] == "ok", mapa
-    assert planilha["resultado"] == "ok", planilha
+    assert escrita["resultado"] == "ok", escrita
     with _engine.connect() as c:
         versoes = dict(
             c.execute(
