@@ -38,6 +38,7 @@ from app.casos_de_uso.ler_ficha import (
     catalogo_de_perguntas,
     montar_ficha,
 )
+from app.casos_de_uso.listar_fora_do_inventario import citados_com_o_nome
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
@@ -89,6 +90,7 @@ from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
     AtivoExistente,
     AvisosDaIdentificacao,
+    CitadoForaDoInventario,
     DuplicadoParecido,
     Ficha,
     IdentificacaoEntrada,
@@ -208,7 +210,9 @@ def _conflito_do_nome(frase: str, existente: AtivoExistente) -> Conflito:
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
-    """Confere a identificação do ativo novo, antes do registro (nome, duplicado, tecnologia).
+    """Confere a identificação do ativo novo antes do registro (nome, duplicado, citado).
+
+    Avisa também dos sistemas fora do inventário já citados com nome igual ou parecido (CA-427).
 
     Raises:
         RegraViolada: nome ou descrição acima do máximo, como no registro.
@@ -240,6 +244,10 @@ def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> Identi
         avisos=AvisosDaIdentificacao(
             duplicado_parecido=[DuplicadoParecido(id=i, nome=n, torre=t) for i, n, t in parecidos],
             parece_tecnologia=list(tecnologias),
+            citado_sem_cadastro=[
+                CitadoForaDoInventario(nome=c.nome, n_ativos=c.n_ativos)
+                for c in citados_com_o_nome(sessao, dados.nome, TETO_DE_PARECIDOS)
+            ],
         ),
     )
 

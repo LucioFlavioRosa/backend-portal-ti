@@ -12,6 +12,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     SmallInteger,
@@ -36,6 +37,13 @@ def _uuid_gerado() -> Mapped[uuid.UUID]:
 
 def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
     return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
+
+
+def _quando_fez(*, nullable: bool = False) -> Mapped:
+    """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
+    if nullable:
+        return mapped_column(DateTime(timezone=True), nullable=True)
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CamadaDaFicha(Tabela):
@@ -298,6 +306,38 @@ class Dependencia(Tabela):
     a_confirmar: Mapped[bool] = mapped_column(Boolean, default=False)
     varredura_em: Mapped[date | None] = mapped_column(Date)
     varredura_evidencia: Mapped[str | None] = mapped_column(Text)
+
+
+class MesmoSistema(Tabela):
+    """Guarda a junção de um nome ao principal (mesmo sistema, juntar nomes, agrupar, vínculo).
+
+    Só agrupa na tela "Ligações sem cadastro"; desfazer marca quem e quando, sem apagar (0059).
+    """
+
+    __tablename__ = "mesmo_sistema"
+    __table_args__ = (
+        CheckConstraint("length(nome) between 1 and 1000"),
+        CheckConstraint("length(principal) between 1 and 1000"),
+        CheckConstraint("nome <> principal", name="nome_diferente_do_principal"),
+        CheckConstraint(
+            "(desfeito_por is null) = (desfeito_em is null)", name="desfeito_por_inteiro"
+        ),
+        Index(
+            "mesmo_sistema_um_vinculo_vigente",
+            "nome",
+            unique=True,
+            postgresql_where=text("desfeito_em is null"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    #: Os dois são nomes normalizados (`dominio.nome_do_ativo.nome_normalizado`).
+    nome: Mapped[str] = mapped_column(Text)
+    principal: Mapped[str] = mapped_column(Text)
+    decidido_por: Mapped[uuid.UUID] = _chave("usuario.id", nullable=False)
+    decidido_em: Mapped[datetime] = _quando_fez()
+    desfeito_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    desfeito_em: Mapped[datetime | None] = _quando_fez(nullable=True)
 
 
 class AtivoImpactoFuncao(Tabela):

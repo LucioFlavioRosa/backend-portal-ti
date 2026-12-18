@@ -37,9 +37,20 @@ class DuplicadoParecido(BaseModel):
     torre: str | None
 
 
+class CitadoForaDoInventario(BaseModel):
+    """Descreve um sistema fora do inventário já citado (aviso, não registrado, externo)."""
+
+    #: A grafia mais citada do sistema, como na tela "Ligações sem cadastro".
+    nome: str
+    #: Quantos ativos distintos já o citam.
+    n_ativos: int
+
+
 class AvisosDaIdentificacao(BaseModel):
     duplicado_parecido: list[DuplicadoParecido]
     parece_tecnologia: list[str]
+    #: CA-427: sistemas fora do inventário com o nome igual ou parecido; o igual primeiro.
+    citado_sem_cadastro: list[CitadoForaDoInventario]
 
 
 class AtivoExistente(BaseModel):
