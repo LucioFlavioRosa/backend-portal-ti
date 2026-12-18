@@ -300,6 +300,28 @@ class Dependencia(Tabela):
     varredura_evidencia: Mapped[str | None] = mapped_column(Text)
 
 
+class MesmoSistema(Tabela):
+    """Um nome digitado nas ligações juntado a um principal: o mesmo sistema fora do inventário.
+
+    Só agrupa na tela "Ligações sem cadastro"; desfazer marca quem e quando, sem apagar (0059).
+    """
+
+    __tablename__ = "mesmo_sistema"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    #: Os dois são nomes normalizados (`dominio.nome_do_ativo.nome_normalizado`).
+    nome: Mapped[str] = mapped_column(Text)
+    principal: Mapped[str] = mapped_column(Text)
+    decidido_por: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("usuario.id")
+    )
+    decidido_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    desfeito_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
+    desfeito_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AtivoImpactoFuncao(Tabela):
     __tablename__ = "ativo_impacto_funcao"
 

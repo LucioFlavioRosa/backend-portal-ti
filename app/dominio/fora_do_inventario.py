@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from uuid import UUID
 
+from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.nome_do_ativo import nome_normalizado
+
+JA_EM_GRUPO = "Este nome já está num grupo. Separe antes de juntar de novo."
 
 
 @dataclass(frozen=True)
@@ -28,11 +31,13 @@ class SistemaCitado:
         chave: o nome normalizado, a mesma regra do nome duplicado do registro.
         nome: a grafia citada por mais ativos; no empate, a primeira em ordem alfabética.
         sentidos_por_ativo: cada ativo que cita e os sentidos distintos, em ordem alfabética.
+        juntados: os nomes juntados a este pelo superusuário, da chave para a grafia exibida.
     """
 
     chave: str
     nome: str
     sentidos_por_ativo: dict[UUID, tuple[str, ...]]
+    juntados: dict[str, str] = field(default_factory=dict)
 
     @property
     def n_ativos(self) -> int:
@@ -41,36 +46,74 @@ class SistemaCitado:
 
 
 def agrupar_citacoes(
-    citacoes: Iterable[Citacao], *, registrados: set[str]
+    citacoes: Iterable[Citacao],
+    *,
+    registrados: set[str],
+    principal_de: Mapping[str, str] | None = None,
 ) -> list[SistemaCitado]:
     """Agrupa as citações por nome normalizado (sistema não registrado, ligação externa, citado).
 
-    O mesmo ativo citando o mesmo sistema várias vezes conta uma vez.
+    O mesmo ativo citando o mesmo sistema várias vezes conta uma vez. O nome juntado entra na
+    linha do principal; se o principal bate com um ativo, o grupo todo sai, e o nome juntado
+    que bate sozinho sai do grupo.
 
     Args:
         citacoes: as ligações declaradas por pessoas; as sugestões da varredura já ficaram fora.
         registrados: os nomes normalizados dos ativos do inventário; quem bate sai da lista.
+        principal_de: os vínculos vigentes, do nome juntado para o principal (normalizados).
     Returns:
         Os sistemas, mais citados primeiro e, no empate, pelo nome.
     """
+    principal_de = principal_de or {}
     sentidos: dict[str, dict[UUID, set[str]]] = defaultdict(lambda: defaultdict(set))
     grafias: dict[str, set[tuple[str, UUID]]] = defaultdict(set)
     for c in citacoes:
         chave = nome_normalizado(c.nome)
-        if not chave or chave in registrados:
+        grupo = principal_de.get(chave, chave)
+        if not chave or {chave, grupo} & registrados:
             continue
-        sentidos[chave][c.ativo_id].update([c.sentido] if c.sentido else [])
+        sentidos[grupo][c.ativo_id].update([c.sentido] if c.sentido else [])
         grafias[chave].add((c.nome, c.ativo_id))
 
-    sistemas = [
-        SistemaCitado(
-            chave=chave,
-            nome=_grafia_mais_citada(grafias[chave]),
-            sentidos_por_ativo={a: tuple(sorted(s)) for a, s in por_ativo.items()},
+    sistemas = []
+    for grupo, por_ativo in sentidos.items():
+        juntados = sorted(c for c in grafias if c != grupo and principal_de.get(c) == grupo)
+        # Sem citação do principal, o nome exibido vem de quem foi juntado a ele.
+        do_grupo = grafias.get(grupo) or set().union(*(grafias[c] for c in juntados))
+        sistemas.append(
+            SistemaCitado(
+                chave=grupo,
+                nome=_grafia_mais_citada(do_grupo),
+                sentidos_por_ativo={a: tuple(sorted(s)) for a, s in por_ativo.items()},
+                juntados={c: _grafia_mais_citada(grafias[c]) for c in juntados},
+            )
         )
-        for chave, por_ativo in sentidos.items()
-    ]
     return sorted(sistemas, key=lambda s: (-s.n_ativos, *ordem_do_nome(s.nome)))
+
+
+def conferir_juncao(nome: str, principal: str, principal_de: Mapping[str, str]) -> None:
+    """Confere se o nome pode ser juntado ao principal (juntar, mesmo sistema, agrupar, unir).
+
+    Cada nome fica em no máximo um grupo, e o grupo não faz cadeia: junta-se ao principal.
+
+    Args:
+        nome: o nome a juntar, já normalizado.
+        principal: o nome principal do grupo, já normalizado.
+        principal_de: os vínculos vigentes, do nome juntado para o principal.
+    Raises:
+        RegraViolada: nome vazio, ou o nome igual ao principal.
+        Conflito: o nome já está num grupo, ou o principal já foi juntado a outro.
+    """
+    if not nome or not principal:
+        raise RegraViolada("Diga o nome e o nome principal.")
+    if nome == principal:
+        raise RegraViolada("Escolha um nome principal diferente do nome a juntar.")
+    if nome in principal_de or nome in principal_de.values():
+        raise Conflito(JA_EM_GRUPO)
+    if principal in principal_de:
+        raise Conflito(
+            "O nome principal já está junto de outro. Junte ao principal do grupo dele."
+        )
 
 
 def ordem_do_nome(nome: str) -> tuple[str, str]:

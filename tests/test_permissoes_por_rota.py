@@ -168,6 +168,9 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/dependencias/mais-conectadas"): "le_inventario",
     # CA-422: a tela "Ligações sem cadastro" é só do superusuário.
     ("GET", "/api/dependencias/nao-cadastradas"): "administra_acessos",
+    # CA-424, CA-425: juntar e separar nomes, também só do superusuário.
+    ("POST", "/api/dependencias/nao-cadastradas/juncoes"): "administra_acessos",
+    ("DELETE", "/api/dependencias/nao-cadastradas/juncoes/{id}"): "administra_acessos",
     ("GET", "/api/impacto/{id}"): "le_inventario",
     ("GET", "/api/tecnologias"): "le_inventario",
     ("GET", "/api/tecnologias/{tid}"): "le_inventario",
@@ -237,6 +240,10 @@ CORPOS: dict[tuple[str, str], dict] = {
     ("PATCH", "/api/acessos/{id}/situacao"): {"ativo": True},
     ("PUT", "/api/acessos/{id}/ativos-do-owner"): {"ativo_ids": [str(uuid4())]},
     ("POST", "/api/acessos/do-diretorio"): {"oid": "fora-do-grupo"},
+    ("POST", "/api/dependencias/nao-cadastradas/juncoes"): {
+        "nome": "Nome da matriz",
+        "principal": "Principal da matriz",
+    },
 }
 
 
