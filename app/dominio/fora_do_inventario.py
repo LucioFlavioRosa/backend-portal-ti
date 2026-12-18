@@ -12,7 +12,7 @@ from app.dominio.nome_do_ativo import nome_normalizado
 
 @dataclass(frozen=True)
 class Citacao:
-    """Uma ligação declarada de um ativo com um sistema fora do inventário (menção, externo, digitado)."""
+    """Uma ligação declarada com sistema fora do inventário (menção, externo, digitado)."""
 
     ativo_id: UUID
     nome: str

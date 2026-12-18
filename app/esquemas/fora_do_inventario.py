@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 
 class AtivoQueCita(BaseModel):
-    """Um ativo que declarou ligação com o sistema fora do inventário (quem cita, origem, declarante)."""
+    """Um ativo que declarou ligação com o sistema de fora (quem cita, origem, declarante)."""
 
     id: UUID
     nome: str
@@ -20,7 +20,7 @@ class AtivoQueCita(BaseModel):
 
 
 class SistemaForaDoInventarioSaida(BaseModel):
-    """Um sistema citado em ligações e que não é ativo do inventário (não registrado, externo, citado)."""
+    """Um sistema citado nas ligações e ausente do inventário (não registrado, externo, órfão)."""
 
     #: O nome normalizado: identifica a linha.
     chave: str
