@@ -115,22 +115,32 @@ def test_ca426_principal_registrado_tira_o_grupo_todo_da_lista():
     )
 
 
-def test_ca426_nome_juntado_registrado_sai_do_grupo_e_o_principal_fica():
+def test_ca426_nome_juntado_registrado_deixa_de_contar_mas_segue_para_separar():
     citacoes = [Citacao(A, "Folha Antiga", "recebe"), Citacao(B, "Folha Velha", "envia")]
     (sistema,) = agrupar_citacoes(
         citacoes, registrados={"folha velha"}, principal_de={"folha velha": "folha antiga"}
     )
-    assert (sistema.n_ativos, sistema.juntados) == (1, {})
+    assert (sistema.nome, sistema.n_ativos) == ("Folha Antiga", 1)
+    assert sistema.juntados == {"folha velha": "Folha Velha"}
+
+
+CITADOS = {"folha antiga", "folha velha", "folha nova", "folha"}
 
 
 def test_ca426_conferir_juncao_recusa_grupo_vigente_cadeia_e_o_proprio_nome():
     vigentes = {"folha velha": "folha antiga"}
-    conferir_juncao("folha nova", "folha antiga", vigentes)
+    conferir_juncao("folha nova", "folha antiga", vigentes, citados=CITADOS)
     for nome, principal in (("folha velha", "folha nova"), ("folha antiga", "folha nova")):
         with pytest.raises(Conflito):
-            conferir_juncao(nome, principal, vigentes)
+            conferir_juncao(nome, principal, vigentes, citados=CITADOS)
     with pytest.raises(Conflito):
-        conferir_juncao("folha nova", "folha velha", vigentes)
+        conferir_juncao("folha nova", "folha velha", vigentes, citados=CITADOS)
     for nome, principal in (("folha", "folha"), ("", "folha")):
         with pytest.raises(RegraViolada):
-            conferir_juncao(nome, principal, vigentes)
+            conferir_juncao(nome, principal, vigentes, citados=CITADOS)
+
+
+def test_conferir_juncao_recusa_nome_que_nenhuma_ligacao_cita():
+    for nome, principal in (("folha nova", "inexistente"), ("inexistente", "folha nova")):
+        with pytest.raises(RegraViolada):
+            conferir_juncao(nome, principal, {}, citados=CITADOS)

@@ -9,27 +9,20 @@ from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import MesmoSistema
+from app.casos_de_uso.listar_fora_do_inventario import (
+    citacoes_declaradas,
+    juncoes_vigentes,
+    principal_de,
+)
 from app.dominio.erros import Conflito, NaoEncontrado
 from app.dominio.fora_do_inventario import JA_EM_GRUPO, conferir_juncao
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.esquemas.fora_do_inventario import JuncaoEntrada, JuncaoSaida
 
-#: Uma junção por vez: a conferência de grupo e de cadeia lê os vínculos antes de gravar.
+#: Uma mudança de junção por vez: a conferência de grupo e de cadeia lê as vigentes antes.
 _TRAVA_DAS_JUNCOES = "mesmo_sistema"
-JA_DESFEITA = "Esta junção já foi desfeita."
-
-
-def vinculos_vigentes(sessao: Session) -> dict[str, MesmoSistema]:
-    """Lê as junções vigentes, do nome juntado para o vínculo (grupos, mesmo sistema, ativos).
-
-    Returns:
-        Do nome normalizado juntado para a linha de `mesmo_sistema` que o liga ao principal.
-    """
-    return {
-        v.nome: v
-        for v in sessao.scalars(select(MesmoSistema).where(MesmoSistema.desfeito_em.is_(None)))
-    }
+JA_DESFEITA = "Esta junção já foi desfeita. Recarregue a página."
 
 
 def juntar(sessao: Session, dados: JuncaoEntrada, usuario: UsuarioAtual) -> JuncaoSaida:
@@ -38,25 +31,20 @@ def juntar(sessao: Session, dados: JuncaoEntrada, usuario: UsuarioAtual) -> Junc
     Só agrupa na tela: o texto das fichas não muda. Guarda quem decidiu e quando.
 
     Raises:
-        RegraViolada: nome vazio ou igual ao principal.
+        RegraViolada: nome vazio, igual ao principal ou que nenhuma ligação declarada cita.
         Conflito: o nome já está num grupo, ou o principal já foi juntado a outro.
     """
-    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DAS_JUNCOES))))
+    _travar(sessao)
     nome, principal = nome_normalizado(dados.nome), nome_normalizado(dados.principal)
-    vigentes = {n: v.principal for n, v in vinculos_vigentes(sessao).items()}
-    conferir_juncao(nome, principal, vigentes)
-    vinculo = inserir(
+    citados = {nome_normalizado(c.nome) for c in citacoes_declaradas(sessao)}
+    conferir_juncao(nome, principal, principal_de(juncoes_vigentes(sessao)), citados=citados)
+    juncao = inserir(
         sessao,
         MesmoSistema(nome=nome, principal=principal, decidido_por=usuario.id),
         ao_colidir=JA_EM_GRUPO,
     )
-    sessao.refresh(vinculo)
-    return JuncaoSaida(
-        id=vinculo.id,
-        nome=vinculo.nome,
-        principal=vinculo.principal,
-        decidido_em=vinculo.decidido_em,
-    )
+    sessao.refresh(juncao)
+    return JuncaoSaida.model_validate(juncao, from_attributes=True)
 
 
 def separar(sessao: Session, id: UUID, usuario: UsuarioAtual) -> None:
@@ -66,11 +54,16 @@ def separar(sessao: Session, id: UUID, usuario: UsuarioAtual) -> None:
         NaoEncontrado: a junção não existe.
         Conflito: a junção já foi desfeita.
     """
-    vinculo = sessao.get(MesmoSistema, id, with_for_update=True)
-    if vinculo is None:
+    _travar(sessao)
+    juncao = sessao.get(MesmoSistema, id)
+    if juncao is None:
         raise NaoEncontrado("Esta junção não existe mais. Recarregue a página.")
-    if vinculo.desfeito_em is not None:
+    if juncao.desfeito_em is not None:
         raise Conflito(JA_DESFEITA)
-    vinculo.desfeito_por = usuario.id
-    vinculo.desfeito_em = func.now()
+    juncao.desfeito_por = usuario.id
+    juncao.desfeito_em = func.now()
     sessao.flush()
+
+
+def _travar(sessao: Session) -> None:
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(_TRAVA_DAS_JUNCOES))))

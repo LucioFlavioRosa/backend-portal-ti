@@ -54,13 +54,13 @@ def agrupar_citacoes(
     """Agrupa as citações por nome normalizado (sistema não registrado, ligação externa, citado).
 
     O mesmo ativo citando o mesmo sistema várias vezes conta uma vez. O nome juntado entra na
-    linha do principal; se o principal bate com um ativo, o grupo todo sai, e o nome juntado
-    que bate sozinho sai do grupo.
+    linha do principal; se o principal bate com um ativo, o grupo todo sai. O nome juntado que
+    bate sozinho deixa de contar, mas segue em `juntados` para a junção poder ser desfeita.
 
     Args:
         citacoes: as ligações declaradas por pessoas; as sugestões da varredura já ficaram fora.
         registrados: os nomes normalizados dos ativos do inventário; quem bate sai da lista.
-        principal_de: os vínculos vigentes, do nome juntado para o principal (normalizados).
+        principal_de: as junções vigentes, do nome juntado para o principal (normalizados).
     Returns:
         Os sistemas, mais citados primeiro e, no empate, pelo nome.
     """
@@ -70,16 +70,19 @@ def agrupar_citacoes(
     for c in citacoes:
         chave = nome_normalizado(c.nome)
         grupo = principal_de.get(chave, chave)
-        if not chave or {chave, grupo} & registrados:
+        if not chave or grupo in registrados:
+            continue
+        grafias[chave].add((c.nome, c.ativo_id))
+        if chave in registrados:
             continue
         sentidos[grupo][c.ativo_id].update([c.sentido] if c.sentido else [])
-        grafias[chave].add((c.nome, c.ativo_id))
 
     sistemas = []
     for grupo, por_ativo in sentidos.items():
         juntados = sorted(c for c in grafias if c != grupo and principal_de.get(c) == grupo)
-        # Sem citação do principal, o nome exibido vem de quem foi juntado a ele.
-        do_grupo = grafias.get(grupo) or set().union(*(grafias[c] for c in juntados))
+        # Sem citação do principal, o nome exibido vem de quem foi juntado a ele e conta.
+        contam = (c for c in juntados if c not in registrados)
+        do_grupo = grafias.get(grupo) or set().union(*(grafias[c] for c in contam))
         sistemas.append(
             SistemaCitado(
                 chave=grupo,
@@ -91,7 +94,9 @@ def agrupar_citacoes(
     return sorted(sistemas, key=lambda s: (-s.n_ativos, *ordem_do_nome(s.nome)))
 
 
-def conferir_juncao(nome: str, principal: str, principal_de: Mapping[str, str]) -> None:
+def conferir_juncao(
+    nome: str, principal: str, principal_de: Mapping[str, str], *, citados: set[str]
+) -> None:
     """Confere se o nome pode ser juntado ao principal (juntar, mesmo sistema, agrupar, unir).
 
     Cada nome fica em no máximo um grupo, e o grupo não faz cadeia: junta-se ao principal.
@@ -99,15 +104,18 @@ def conferir_juncao(nome: str, principal: str, principal_de: Mapping[str, str]) 
     Args:
         nome: o nome a juntar, já normalizado.
         principal: o nome principal do grupo, já normalizado.
-        principal_de: os vínculos vigentes, do nome juntado para o principal.
+        principal_de: as junções vigentes, do nome juntado para o principal.
+        citados: os nomes normalizados que as ligações declaradas citam hoje.
     Raises:
-        RegraViolada: nome vazio, ou o nome igual ao principal.
+        RegraViolada: nome vazio, igual ao principal ou que nenhuma ligação cita.
         Conflito: o nome já está num grupo, ou o principal já foi juntado a outro.
     """
     if not nome or not principal:
         raise RegraViolada("Diga o nome e o nome principal.")
     if nome == principal:
         raise RegraViolada("Escolha um nome principal diferente do nome a juntar.")
+    if not {nome, principal} <= citados:
+        raise RegraViolada("Escolha nomes que aparecem na lista das ligações sem cadastro.")
     if nome in principal_de or nome in principal_de.values():
         raise Conflito(JA_EM_GRUPO)
     if principal in principal_de:

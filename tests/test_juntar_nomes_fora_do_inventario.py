@@ -122,6 +122,22 @@ def test_ca426_juntar_um_nome_a_ele_mesmo_e_422(cliente, adm):
     assert _juntar(cliente, adm, "  ", "Folha Antiga").status_code == 422
 
 
+def test_juntar_nome_que_nenhuma_ligacao_cita_e_422(cliente, adm, dois_nomes):
+    s, _ = dois_nomes
+    r = _juntar(cliente, adm, f"Folha Velha {s}", f"Sem Citação {s}")
+    assert r.status_code == 422, r.text
+
+
+def test_ca426_juntado_registrado_segue_visivel_para_separar(cliente, adm, dois_nomes):
+    s, _ = dois_nomes
+    juncao = _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").json()
+    apoio.registrar(cliente, adm, nome=f"Folha Velha {s}")
+    (linha,) = _linhas(cliente, s)
+    # Só os ativos `a` e `b`, que citam o principal; `c` citava o nome agora registrado.
+    assert linha["n_ativos"] == 2
+    assert [j["id"] for j in linha["juntados"]] == [juncao["id"]]
+
+
 def test_ca426_principal_registrado_tira_o_grupo_todo(cliente, adm, dois_nomes):
     s, _ = dois_nomes
     _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}")

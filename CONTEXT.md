@@ -261,8 +261,8 @@ _Evite_: sistema não cadastrado (nos nomes do código), sombra
 **Mesmo sistema (juntar nomes)**:
 A decisão do superusuário de que um nome fora do inventário é o mesmo sistema que outro, o
 **principal** (`mesmo_sistema`). Só agrupa na tela "Ligações sem cadastro"; o texto das fichas
-fica. Separar desfaz sem apagar a decisão.
-_Evite_: mesclar, fundir (o texto não muda)
+fica. Cada decisão é uma **junção** (`/juncoes`); separar desfaz a junção sem apagar a decisão.
+_Evite_: mesclar, fundir (o texto não muda), vínculo
 
 **Simulação de parada (Impacto)**:
 O que para, o que degrada e quais funções de negócio são afetadas se um ativo
