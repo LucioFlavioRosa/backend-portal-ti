@@ -95,29 +95,54 @@ def test_ca431_nomes_com_acento_emoji_e_espaco_largo_batem(conexao):
     assert _no_banco(conexao, ["Café ☕️"]) == ["cafe ☕"]
 
 
+def test_ca431_o_que_nao_e_marca_sem_espaco_fica_como_no_python(conexao):
+    """As faixas antigas tiravam também marcas que envolvem (`Me`, como U+20DD): elas ficam."""
+    antigas = [(0x0300, 0x036F), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF), (0x20D0, 0x20FF),
+               (0xFE20, 0xFE2F)]
+    fora = [
+        chr(c)
+        for a, b in antigas
+        for c in range(a, b + 1)
+        if unicodedata.category(chr(c)) not in ("Mn", "Cn")
+    ]
+    assert "⃝" in fora
+    assert _divergencias(conexao, [f"a{m}b" for m in fora]) == []
+
+
 # -- CA-432: a 0060 recalcula o Mapa de funções, ou para se dois nomes ficarem iguais --------
 
-#: O que a 0058 gravava: o seletor de variação ficava no nome normalizado.
-_EMOJI = "\u2615\ufe0f"
+_0058 = (
+    Path(__file__).resolve().parents[1] / "app/banco/migrations/0058_mapa_de_funcoes_editavel.sql"
+).read_text("utf-8")
+#: A regra da 0058: tirava só cinco faixas, e o seletor de variação ficava.
+_FUNCAO_DA_0058 = _0058[
+    _0058.index("create or replace function mapa_nome_normalizado") : _0058.index(
+        "$f$;", _0058.index("create or replace function mapa_nome_normalizado")
+    )
+    + len("$f$;")
+]
+_EMOJI = "☕️"
 
 
-def _divisao(c, id: str, nome: str, normalizado: str) -> None:
+@pytest.fixture
+def antes_da_0060(conexao):
+    """O banco como a 0058 o deixou: a função antiga, que o gatilho usa ao gravar o nome."""
+    conexao.exec_driver_sql(_FUNCAO_DA_0058)
+    assert _no_banco(conexao, [f"x{_EMOJI}"]) == [f"x{_EMOJI}"]
+    return conexao
+
+
+def _divisao(c, id: str, nome: str) -> None:
     c.execute(
-        text(
-            "insert into bloco_de_capability (id, nome, nome_normalizado, ordem)"
-            " values (:i, :n, :z, 99)"
-        ),
-        {"i": id, "n": nome, "z": normalizado},
+        text("insert into bloco_de_capability (id, nome, ordem) values (:i, :n, 99)"),
+        {"i": id, "n": nome},
     )
 
 
-def _subdivisao(c, id: str, divisao: str, nome: str, normalizado: str) -> None:
+def _subdivisao(c, id: str, divisao: str, nome: str) -> None:
     c.execute(
-        text(
-            "insert into funcao (id, bloco_id, nome, nome_normalizado, ordem)"
-            " values (:i, :b, :n, :z, 99)"
-        ),
-        {"i": id, "b": divisao, "n": nome, "z": normalizado},
+        text("insert into funcao (id, bloco_id, nome, ordem) values (:i, :b, :n, 99)"),
+        {"i": id, "b": divisao, "n": nome},
     )
 
 
@@ -134,29 +159,6 @@ def _normalizados(c, s: str, coluna: str = "nome_normalizado") -> dict[str, str]
     )
 
 
-def test_ca432_a_0060_recalcula_o_nome_e_rodar_de_novo_nao_muda_nada(conexao):
-    s = apoio.sufixo()
-    _divisao(conexao, f"B{s}", f"Café {s} {_EMOJI}", f"cafe {s} {_EMOJI}")
-    _divisao(conexao, f"C{s}", f"Outra {s}", f"outra {s}")
-    _subdivisao(conexao, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}", f"painel {s} {_EMOJI}")
-    # Mesmo nome em outra divisão não é colisão: o banco só exige o nome único na divisão.
-    _subdivisao(conexao, f"Q{s}", f"C{s}", f"Painel {s} \u2615", f"painel {s} \u2615")
-
-    _aplicar_0060(conexao)
-    depois = _normalizados(conexao, s)
-    _aplicar_0060(conexao)
-
-    assert depois == {
-        f"B{s}": f"cafe {s} \u2615",
-        f"C{s}": f"outra {s}",
-        f"P{s}": f"painel {s} \u2615",
-        f"Q{s}": f"painel {s} \u2615",
-    }
-    nomes = _normalizados(conexao, s, "nome")
-    assert depois == {i: nome_normalizado(n) for i, n in nomes.items()}
-    assert _normalizados(conexao, s) == depois
-
-
 def _aplicar_0060(c) -> None:
     """Pelo cursor, sem parâmetros, como o `migrar.py`: o `%` do `format` é literal."""
     with c.connection.dbapi_connection.cursor() as cursor:
@@ -169,33 +171,70 @@ def _aplicar_e_recusar(c) -> str:
     return recusa.value.pgerror
 
 
-def test_ca432_duas_divisoes_que_ficam_iguais_param_a_0060_sem_gravar(conexao):
-    s = apoio.sufixo()
-    _divisao(conexao, f"B{s}", f"Café {s} {_EMOJI}", f"cafe {s} {_EMOJI}")
-    _divisao(conexao, f"C{s}", f"Cafe {s} \u2615", f"cafe {s} \u2615")
-    antes = _normalizados(conexao, s)
+def test_ca432_a_0060_recalcula_o_nome_e_rodar_de_novo_nao_muda_nada(antes_da_0060):
+    c, s = antes_da_0060, apoio.sufixo()
+    _divisao(c, f"B{s}", f"Café {s} {_EMOJI}")
+    _divisao(c, f"C{s}", f"Outra {s}")
+    _subdivisao(c, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}")
+    # Mesmo nome em outra divisão não é colisão: o banco só exige o nome único na divisão.
+    _subdivisao(c, f"Q{s}", f"C{s}", f"Painel {s} ☕")
+    assert _normalizados(c, s)[f"B{s}"] == f"cafe {s} {_EMOJI}"
 
-    mensagem = _aplicar_e_recusar(conexao)
+    _aplicar_0060(c)
+    depois = _normalizados(c, s)
+    _aplicar_0060(c)
 
-    assert f'divisões "Cafe {s} \u2615", "Café {s} {_EMOJI}"' in mensagem
+    assert depois == {
+        f"B{s}": f"cafe {s} ☕",
+        f"C{s}": f"outra {s}",
+        f"P{s}": f"painel {s} ☕",
+        f"Q{s}": f"painel {s} ☕",
+    }
+    nomes = _normalizados(c, s, "nome")
+    assert depois == {i: nome_normalizado(n) for i, n in nomes.items()}
+    assert _normalizados(c, s) == depois
+
+
+def test_ca432_o_nome_novo_de_uma_divisao_pode_ser_o_antigo_de_outra(antes_da_0060):
+    """A 0058 tirava U+20DD, que não é `Mn`: as duas trocam de nome normalizado sem colidir."""
+    c, s = antes_da_0060, apoio.sufixo()
+    _divisao(c, f"B{s}", f"Painel {s}️")
+    _divisao(c, f"C{s}", f"Painel {s}⃝")
+    assert _normalizados(c, s) == {f"B{s}": f"painel {s}️", f"C{s}": f"painel {s}"}
+
+    _aplicar_0060(c)
+
+    assert _normalizados(c, s) == {f"B{s}": f"painel {s}", f"C{s}": f"painel {s}⃝"}
+
+
+def test_ca432_duas_divisoes_que_ficam_iguais_param_a_0060_sem_gravar(antes_da_0060):
+    c, s = antes_da_0060, apoio.sufixo()
+    _divisao(c, f"B{s}", f"Café {s} {_EMOJI}")
+    _divisao(c, f"C{s}", f"Cafe {s} ☕")
+    antes = _normalizados(c, s)
+
+    mensagem = _aplicar_e_recusar(c)
+
+    assert f'divisões "Cafe {s} ☕", "Café {s} {_EMOJI}"' in mensagem
     assert "Renomeie um de cada grupo" in mensagem
-    assert _normalizados(conexao, s) == antes
+    assert _normalizados(c, s) == antes
+    assert _no_banco(c, [f"x{_EMOJI}"]) == [f"x{_EMOJI}"], "a função da 0058 ficou"
 
 
-def test_ca432_duas_subdivisoes_da_mesma_divisao_que_ficam_iguais_param_a_0060(conexao):
-    s = apoio.sufixo()
-    _divisao(conexao, f"B{s}", f"Divisão {s}", f"divisao {s}")
-    _subdivisao(conexao, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}", f"painel {s} {_EMOJI}")
-    _subdivisao(conexao, f"Q{s}", f"B{s}", f"Painel {s} \u2615", f"painel {s} \u2615")
-    antes = _normalizados(conexao, s)
+def test_ca432_duas_subdivisoes_da_mesma_divisao_que_ficam_iguais_param_a_0060(antes_da_0060):
+    c, s = antes_da_0060, apoio.sufixo()
+    _divisao(c, f"B{s}", f"Divisão {s}")
+    _subdivisao(c, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}")
+    _subdivisao(c, f"Q{s}", f"B{s}", f"Painel {s} ☕")
+    antes = _normalizados(c, s)
 
-    mensagem = _aplicar_e_recusar(conexao)
+    mensagem = _aplicar_e_recusar(c)
 
     assert (
-        f'subdivisões da divisão "Divisão {s}": "Painel {s} \u2615", "Painel {s} {_EMOJI}"'
+        f'subdivisões da divisão "Divisão {s}": "Painel {s} ☕", "Painel {s} {_EMOJI}"'
         in mensagem
     )
-    assert _normalizados(conexao, s) == antes
+    assert _normalizados(c, s) == antes
 
 
 # -- CA-429: a busca do citado usa índice -------------------------------------------------------

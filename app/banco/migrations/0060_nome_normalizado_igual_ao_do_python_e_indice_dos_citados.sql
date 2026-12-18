@@ -12,12 +12,16 @@
 -- migration PARA antes de gravar e diz quais: renomeie um pela aba "Mapa de funções" e rode de
 -- novo. Rodar de novo não muda nada.
 
--- A regra nova e a conferência das colisões num comando só: se ele parar, nem a função muda,
--- com qualquer jeito de aplicar (transação única ou `psql` linha a linha).
+-- Tudo num comando só, com as duas tabelas do Mapa de funções travadas para escrita: se ele
+-- parar, nada muda (nem a função, nem os índices), com qualquer jeito de aplicar.
 do $$
 declare
   colisoes text;
+  tabela text;
 begin
+  -- Ninguém grava divisão ou subdivisão entre a conferência e o recálculo.
+  lock table bloco_de_capability, funcao in share row exclusive mode;
+
   -- `public.` porque o índice de expressão lá embaixo usa a função: o Postgres 17 monta e analisa o
   -- índice com `search_path` só de `pg_catalog`, e o nome solto não se acharia. Sem `set
   -- search_path` na função, para o planejador continuar a expandi-la na consulta.
@@ -98,25 +102,32 @@ begin
   if colisoes is not null then
     raise exception 'A migration 0060 não foi aplicada: com a regra nova do nome normalizado, estes nomes do Mapa de funções ficam iguais: %. Renomeie um de cada grupo na aba "Mapa de funções" da Organização e rode a migration de novo.', colisoes;
   end if;
+
+  -- `create or replace` guarda os grants da 0058: só `painel_app` executa.
+  comment on function mapa_nome_normalizado(text) is
+    'A regra de dominio/nome_do_ativo.nome_normalizado: NFD sem marcas Mn, minúsculo, espaços colapsados.';
+
+  -- Em duas passadas: o nome novo de uma linha pode ser o antigo de outra (a 0058 tirava marcas
+  -- que não são `Mn`, como U+20DD), e o índice único confere linha a linha. A primeira passada põe
+  -- uma chave provisória que nome nenhum tem (começa por U+0001, e o id não se repete).
+  foreach tabela in array array['bloco_de_capability', 'funcao'] loop
+    execute format(
+      'update %I set nome_normalizado = chr(1) || id
+        where nome_normalizado is distinct from mapa_nome_normalizado(nome)', tabela);
+    execute format(
+      'update %I set nome_normalizado = mapa_nome_normalizado(nome)
+        where nome_normalizado = chr(1) || id', tabela);
+  end loop;
+
+  -- O aviso do registro procura o nome citado parecido (`%` de trigramas) OU igual pelo nome
+  -- normalizado, e lê as citações dos grupos pelo nome normalizado. Com um `or`, o Postgres só
+  -- usa índice se os dois lados tiverem: sem o segundo, lê a tabela toda. Só a ligação com
+  -- sistema fora do inventário tem `destino_externo`, e a consulta precisa dizer
+  -- `destino_externo is not null` para o índice parcial valer. Mudar `mapa_nome_normalizado` de
+  -- novo pede `reindex index dependencia_destino_externo_normalizado` na mesma migration.
+  create index if not exists dependencia_destino_externo_trgm on dependencia
+    using gin (destino_externo gin_trgm_ops) where destino_externo is not null;
+  create index if not exists dependencia_destino_externo_normalizado on dependencia
+    (mapa_nome_normalizado(destino_externo)) where destino_externo is not null;
 end
 $$;
-
--- `create or replace` guarda os grants da 0058: só `painel_app` executa.
-comment on function mapa_nome_normalizado(text) is
-  'A regra de dominio/nome_do_ativo.nome_normalizado: NFD sem marcas Mn, minúsculo, espaços colapsados.';
-
-update bloco_de_capability set nome_normalizado = mapa_nome_normalizado(nome)
- where nome_normalizado is distinct from mapa_nome_normalizado(nome);
-update funcao set nome_normalizado = mapa_nome_normalizado(nome)
- where nome_normalizado is distinct from mapa_nome_normalizado(nome);
-
--- O aviso do registro procura o nome citado parecido (`%` de trigramas) OU igual pelo nome
--- normalizado, e lê as citações dos grupos pelo nome normalizado. Com um `or`, o Postgres só usa
--- índice se os dois lados tiverem: sem o segundo, lê a tabela toda. Só a ligação com sistema
--- fora do inventário tem `destino_externo`, e a consulta precisa dizer `destino_externo is not
--- null` para o índice parcial valer. Mudar `mapa_nome_normalizado` de novo pede
--- `reindex index dependencia_destino_externo_normalizado` na mesma migration.
-create index if not exists dependencia_destino_externo_trgm on dependencia
-  using gin (destino_externo gin_trgm_ops) where destino_externo is not null;
-create index if not exists dependencia_destino_externo_normalizado on dependencia
-  (mapa_nome_normalizado(destino_externo)) where destino_externo is not null;

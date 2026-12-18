@@ -43,6 +43,8 @@ def constantes_sql(faixas: list[tuple[int, int]]) -> list[str]:
 
     Cada ponto sai como escape `\\uXXXX` ou, fora do plano básico, `\\UXXXXXXXX`.
 
+    Args:
+        faixas: pares (primeiro, último), os dois inclusos; um par de pontos iguais é um ponto só.
     Returns:
         Uma constante `'...'` por linha, de até `LARGURA` caracteres.
     """
