@@ -278,8 +278,27 @@ class DocumentacaoVersao(Tabela):
     )
 
 
+#: Só a ligação com sistema fora do inventário entra nos índices do nome citado (0060). A consulta
+#: precisa repetir a condição (`CITACAO_DECLARADA` repete) para o Postgres usar o índice.
+_CITA_FORA_DO_INVENTARIO = text("destino_externo is not null")
+
+
 class Dependencia(Tabela):
     __tablename__ = "dependencia"
+    __table_args__ = (
+        Index(
+            "dependencia_destino_externo_trgm",
+            "destino_externo",
+            postgresql_using="gin",
+            postgresql_ops={"destino_externo": "gin_trgm_ops"},
+            postgresql_where=_CITA_FORA_DO_INVENTARIO,
+        ),
+        Index(
+            "dependencia_destino_externo_normalizado",
+            text("mapa_nome_normalizado(destino_externo)"),
+            postgresql_where=_CITA_FORA_DO_INVENTARIO,
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     origem_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
