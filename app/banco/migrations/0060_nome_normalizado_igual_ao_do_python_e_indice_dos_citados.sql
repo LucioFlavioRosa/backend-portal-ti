@@ -9,8 +9,8 @@
 -- (`tests/test_nome_normalizado_no_banco.py` acusa). Os espaços já batiam com `str.split()`.
 --
 -- Recalcular pode juntar dois nomes do Mapa de funções que hoje são diferentes. Nesse caso a
--- migration PARA antes de gravar e diz quais: renomeie um pela aba "Mapa de funções" e rode de
--- novo. Rodar de novo não muda nada.
+-- migration PARA antes de gravar e diz quais: renomeie pela aba "Mapa de funções" até os nomes
+-- de cada grupo ficarem diferentes e rode de novo. Rodar de novo não muda nada.
 
 -- Tudo num comando só, com as duas tabelas do Mapa de funções travadas para escrita: se ele
 -- parar, nada muda (nem a função, nem os índices), com qualquer jeito de aplicar.
@@ -100,7 +100,7 @@ begin
       having count(*) > 1
     ) iguais;
   if colisoes is not null then
-    raise exception 'A migration 0060 não foi aplicada: com a regra nova do nome normalizado, estes nomes do Mapa de funções ficam iguais: %. Renomeie um de cada grupo na aba "Mapa de funções" da Organização e rode a migration de novo.', colisoes;
+    raise exception 'A migration 0060 não foi aplicada: com a regra nova do nome normalizado, estes nomes do Mapa de funções ficam iguais: %. Renomeie na aba "Mapa de funções" da Organização até os nomes de cada grupo ficarem diferentes e rode a migration de novo.', colisoes;
   end if;
 
   -- `create or replace` guarda os grants da 0058: só `painel_app` executa.

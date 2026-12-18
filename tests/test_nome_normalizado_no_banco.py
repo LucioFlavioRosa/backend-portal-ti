@@ -6,6 +6,7 @@ tela "Ligações sem cadastro", o aviso do registro e o Mapa de funções compar
 
 # ruff: noqa: F811
 
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -228,16 +229,28 @@ def test_ca432_a_chave_provisoria_do_recalculo_nao_e_nome_de_ninguem(antes_da_00
     }
 
 
-def test_ca432_duas_divisoes_que_ficam_iguais_param_a_0060_sem_gravar(antes_da_0060):
+def _grupo(mensagem: str, cabeca: str) -> set[str]:
+    """Os nomes entre aspas do grupo de colisão que começa por `cabeca`, em qualquer ordem."""
+    trecho = mensagem[mensagem.index(cabeca) + len(cabeca) :]
+    trecho = re.split(r"; |\. Renomeie", trecho)[0]
+    return set(re.findall(r'"([^"]*)"', trecho))
+
+
+def test_ca432_divisoes_que_ficam_iguais_param_a_0060_sem_gravar(antes_da_0060):
     c, s = antes_da_0060, apoio.sufixo()
     _divisao(c, f"B{s}", f"Café {s} {_EMOJI}")
     _divisao(c, f"C{s}", f"Cafe {s} \u2615")
+    _divisao(c, f"D{s}", f"CAFE {s} \u2615\u302a")
     antes = _normalizados(c, s)
 
     mensagem = _aplicar_e_recusar(c)
 
-    assert f'divisões "Cafe {s} \u2615", "Café {s} {_EMOJI}"' in mensagem
-    assert "Renomeie um de cada grupo" in mensagem
+    assert _grupo(mensagem, "divisões ") == {
+        f"Café {s} {_EMOJI}",
+        f"Cafe {s} \u2615",
+        f"CAFE {s} \u2615\u302a",
+    }
+    assert "até os nomes de cada grupo ficarem diferentes" in mensagem
     assert _normalizados(c, s) == antes
     assert _no_banco(c, [f"x{_EMOJI}"]) == [f"x{_EMOJI}"], "a função da 0058 ficou"
 
@@ -251,10 +264,10 @@ def test_ca432_duas_subdivisoes_da_mesma_divisao_que_ficam_iguais_param_a_0060(a
 
     mensagem = _aplicar_e_recusar(c)
 
-    assert (
-        f'subdivisões da divisão "Divisão {s}": "Painel {s} \u2615", "Painel {s} {_EMOJI}"'
-        in mensagem
-    )
+    assert _grupo(mensagem, f'subdivisões da divisão "Divisão {s}": ') == {
+        f"Painel {s} \u2615",
+        f"Painel {s} {_EMOJI}",
+    }
     assert _normalizados(c, s) == antes
 
 
