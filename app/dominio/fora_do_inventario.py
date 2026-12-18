@@ -129,7 +129,8 @@ def conferir_juncao(
         raise Conflito(JA_EM_GRUPO)
     if principal in principal_de:
         raise Conflito(
-            "O nome principal já está junto de outro. Junte ao principal do grupo dele."
+            "O nome principal já está junto de outro. Junte ao principal do grupo dele, "
+            "ou separe essa junção antes de formar outro grupo."
         )
 
 

@@ -65,12 +65,38 @@ def test_ca424_juntar_mostra_uma_linha_so_com_ativos_distintos(cliente, adm, doi
     ]
 
 
-def test_ca424_guarda_quem_decidiu_e_quando(cliente, sessao, adm, dois_nomes):
+def test_ca424_ca425_guarda_quem_juntou_e_quem_separou(cliente, sessao, dois_nomes):
     s, _ = dois_nomes
-    juncao = _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").json()
+    quem_junta = apoio.usuario_com_papel(sessao, "superusuario")
+    juncao = _juntar(
+        cliente, apoio.entra(cliente, quem_junta), f"Folha Velha {s}", f"Folha Antiga {s}"
+    ).json()
     registro = sessao.get(MesmoSistema, UUID(juncao["id"]))
-    assert registro.decidido_por is not None and registro.decidido_em is not None
-    assert registro.desfeito_em is None
+    assert (registro.decidido_por, registro.desfeito_em) == (quem_junta.id, None)
+    assert registro.decidido_em is not None
+
+    quem_separa = apoio.usuario_com_papel(sessao, "superusuario")
+    r = cliente.delete(f"{JUNCOES}/{juncao['id']}", headers=apoio.entra(cliente, quem_separa))
+    assert r.status_code == 204, r.text
+    sessao.refresh(registro)
+    assert (registro.decidido_por, registro.desfeito_por) == (quem_junta.id, quem_separa.id)
+    assert registro.desfeito_em is not None
+
+
+def test_juntar_ao_nome_juntado_cujo_principal_sumiu_orienta_separar(
+    cliente, sessao, adm, dois_nomes
+):
+    s, (a, _, _) = dois_nomes
+    _citar(sessao, a, f"Folha Nova {s}")
+    _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}")
+    for d in sessao.scalars(
+        select(Dependencia).where(Dependencia.destino_externo.ilike(f"folha antiga {s}"))
+    ):
+        sessao.delete(d)
+    sessao.flush()
+    r = _juntar(cliente, adm, f"Folha Nova {s}", f"Folha Velha {s}")
+    assert r.status_code == 409, r.text
+    assert "separe essa junção" in r.json()["detalhe"]
 
 
 def test_ca425_separar_desfaz_sem_apagar_a_decisao(cliente, sessao, adm, dois_nomes):
