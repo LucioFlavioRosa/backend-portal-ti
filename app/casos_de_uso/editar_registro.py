@@ -512,8 +512,9 @@ def editar_registro(
 
     Cada bloco grava pelo miolo da sua rota individual, e qualquer recusa desfaz tudo. O que já
     faltava no registro não recusa o pedido: segue como pendência da ficha. A falta que a edição
-    cria (um obrigatório respondido que fica sem resposta) recusa. O "Não sei" substitui o
-    valor: o antigo fica na trilha.
+    cria recusa: o obrigatório respondido que fica sem resposta, ou o que passa a se aplicar
+    pelo que o pedido muda (`_faltas_que_a_edicao_cria`). O "Não sei" substitui o valor: o
+    antigo fica na trilha.
 
     Args:
         dados: só os campos enviados contam; `versao` é a do ativo e vale uma vez.

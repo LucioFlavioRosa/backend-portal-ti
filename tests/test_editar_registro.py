@@ -155,7 +155,9 @@ def test_ca439_edicao_com_obrigatorias_em_branco_grava_e_as_faltas_ficam_como_pe
     # A pré-checagem segue listando as faltas, no mesmo formato.
     assert previa.status_code == 200, previa.text
     assert set(previa.json()) == {"faltas", "avisos"}
-    assert _PENDENCIAS_DA_CARGA <= {f["campo"] for f in previa.json()["faltas"]}
+    # O tipo declarado é falta do registro, mas não pendência da completude da ficha.
+    faltas = {f["campo"] for f in previa.json()["faltas"]}
+    assert _PENDENCIAS_DA_CARGA | {"natureza_declarada"} <= faltas
     assert _previa(cliente, csrf, nova).json()["faltas"] == previa.json()["faltas"]
 
 
@@ -300,6 +302,9 @@ def test_ca342_marcar_nao_sei_nas_faltas_deixa_a_edicao_passar(cliente, sessao):
     # A marca responde o obrigatório: ele sai das faltas e fica na ficha como "Não sei".
     depois = {f["campo"] for f in _previa(cliente, csrf, r.json()).json()["faltas"]}
     assert not depois & set(marcaveis)
+    textos = {p["chave"]: p["texto"] for p in r.json()["pendencias"]}
+    assert textos["tolerancia"].startswith("Não sei")
+    assert textos["responsavel_tecnico"].startswith("Não sei")
 
 
 @pytest.mark.parametrize(
