@@ -150,7 +150,7 @@ def _linha_de_ativo(
         atual=atual,
     )
     contexto.conferir_a_simulacao(numero, mudadas, gravacao)
-    editar_registro(sessao, a.id, _edicao(a, gravacao), autor)
+    editar_registro(sessao, a.id, _edicao(a, gravacao), autor, como_pendencia=True)
     rotulos = p.rotulos_das_colunas(mudadas, contexto.perguntas)
     return p.ItemDaPlanilha(numero, a.codigo, a.nome, p.ATUALIZA, rotulos)
 

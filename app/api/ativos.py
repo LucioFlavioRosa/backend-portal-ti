@@ -268,8 +268,8 @@ _publicar_edicao_do_registro(
     Ficha,
     "Grava a edição do registro do ativo numa transação e numa versão (modal em modo edição).\n\n"
     'O nome, a régua, a gestão, o produto digital e a triagem não entram; o "Não sei" substitui '
-    "o valor. O que falta no registro não recusa o salvar: fica como pendência da ficha, e "
-    "`POST /registro/faltas` lista o que falta.",
+    "o valor. O que já faltava no registro não recusa: segue como pendência da ficha. Só a falta "
+    "que a edição cria (obrigatório respondido que fica sem resposta) volta em 422, com o campo.",
 )
 _publicar_edicao_do_registro(
     "POST",
@@ -277,7 +277,7 @@ _publicar_edicao_do_registro(
     editar_registro.conferir_faltas_da_edicao,
     FaltasDoRegistro,
     "Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição). "
-    "As faltas não travam o `PUT`: ficam como pendências da ficha.",
+    "O `PUT` só recusa as faltas que a edição cria.",
 )
 
 

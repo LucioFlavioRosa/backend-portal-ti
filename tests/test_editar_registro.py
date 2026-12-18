@@ -2,7 +2,8 @@
 CA-439 e CA-441).
 
 Uma transação e uma versão. O "Não sei" substitui o valor (Q3), e as faltas são as da mesma
-regra do registro novo; na edição, elas não travam o salvar e ficam como pendências da ficha.
+regra do registro novo; na edição, só a falta que a edição cria recusa, e as que o ativo já
+tinha seguem como pendências da ficha.
 """
 
 from __future__ import annotations
@@ -137,20 +138,58 @@ def test_ca439_edicao_com_obrigatorias_em_branco_grava_e_as_faltas_ficam_como_pe
     csrf = admin if quem == "superusuario" else apoio.entra(cliente, dono)
     corpo = {"ligacoes": [_INTEGRACAO_FORA_DO_INVENTARIO]}
     previa = _previa(cliente, csrf, ficha, **corpo)
+    # A pré-checagem não grava.
+    assert _ativo(sessao, ficha).versao == ficha["versao"]
+    assert ficha["dependencias"]["externos"] == []
 
     r = _put(cliente, csrf, ficha, **corpo)
 
     assert r.status_code == 200, r.text
     nova = r.json()
     assert nova["versao"] == ficha["versao"] + 1
-    assert [x["destino_externo"] for x in nova["dependencias"]["externos"]] == ["Sistema de fora"]
-    # O que falta não trava o salvar: segue como pendência da ficha.
-    assert _PENDENCIAS_DA_CARGA <= {p["chave"] for p in nova["pendencias"]}
+    relida = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    assert [x["destino_externo"] for x in relida["dependencias"]["externos"]] == ["Sistema de fora"]
+    # O que falta não trava o gravar: segue como pendência da ficha.
+    assert _PENDENCIAS_DA_CARGA <= {p["chave"] for p in relida["pendencias"]}
     # A pré-checagem segue listando as faltas, no mesmo formato.
     assert previa.status_code == 200, previa.text
     assert set(previa.json()) == {"faltas", "avisos"}
     assert _PENDENCIAS_DA_CARGA <= {f["campo"] for f in previa.json()["faltas"]}
     assert _previa(cliente, csrf, nova).json()["faltas"] == previa.json()["faltas"]
+
+
+@pytest.mark.parametrize(
+    ("corpo", "campo"),
+    [
+        ({"criticidade": None}, "criticidade"),
+        ({"natureza_declarada": None}, "natureza_declarada"),
+        ({"situacao": "confirmar"}, "situacao"),
+        ({"hospedagens": []}, "onde_roda"),
+    ],
+)
+def test_ca439_esvaziar_um_obrigatorio_respondido_segue_recusado(cliente, sessao, corpo, campo):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    r = _put(cliente, csrf, ficha, familia="Não deve gravar", **corpo)
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == campo
+    a = _ativo(sessao, ficha)
+    assert a.versao == ficha["versao"]
+    assert a.familia == "Família de teste"
+
+
+def test_ca439_com_faltas_antigas_so_a_que_a_edicao_cria_recusa(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha_da_carga(cliente, sessao, csrf)
+
+    r = _put(cliente, csrf, ficha, fornecedor=None, ligacoes=[_INTEGRACAO_FORA_DO_INVENTARIO])
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "fornecedor"
+    assert "faltas" not in r.json()
+    assert _ativo(sessao, ficha).versao == ficha["versao"]
 
 
 def test_ca439_a_edicao_com_faltas_ainda_recusa_valor_invalido_e_nao_grava(cliente, sessao):  # noqa: F811
@@ -221,6 +260,9 @@ def test_ca342_marcar_nao_sei_nas_faltas_deixa_a_edicao_passar(cliente, sessao):
 
     assert r.status_code == 200, r.text
     assert set(r.json()["campos_nao_sei"]) == set(marcaveis)
+    # A marca responde o obrigatório: ele sai das faltas e fica na ficha como "Não sei".
+    depois = {f["campo"] for f in _previa(cliente, csrf, r.json()).json()["faltas"]}
+    assert not depois & set(marcaveis)
 
 
 @pytest.mark.parametrize(

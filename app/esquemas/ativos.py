@@ -284,7 +284,7 @@ class FaltasDoRegistro(BaseModel):
     faltas: list[FaltaSaida] = Field(
         description=(
             "Todas as faltas, na ordem do modal; vazia quando nada falta. No registro novo elas "
-            "travam o envio; na edição, ficam como pendências da ficha."
+            "travam o envio; na edição, só a que a edição cria trava."
         )
     )
     avisos: list[FaltaSaida] = Field(
