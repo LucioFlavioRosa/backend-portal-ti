@@ -672,6 +672,8 @@ O mapa `resposta → ativo provedor` é tabela, não constante.
 
 **Sistemas com mais conexões** (daily de 19/11/2026): a tela das Interdependências, sem sistema escolhido, mostra os 12 sistemas da base com mais dependências registradas. Conta as duas pontas de cada ligação, as confirmadas e as "a confirmar" (o cartão diz quantas são a confirmar), e a ligação de um ativo com ele mesmo conta uma vez. Segue o filtro de torre e de status da base: a ligação com quem está fora conta para quem está dentro. Sem nenhuma dependência registrada, o bloco não aparece.
 
+**Ligações sem cadastro** (CA-420 a CA-422, pedido de 17/12/2026): a tela, só do superusuário, lista os sistemas fora do inventário citados nas ligações (`destino_externo`), para a TI ver as conexões que não conhece. Entram só as ligações declaradas por pessoas: a sugestão da varredura ("a confirmar") fica de fora. As grafias se agrupam pelo nome normalizado do §1 (sem acento, sem caixa, espaços colapsados), e a linha mostra a grafia citada por mais ativos (no empate, a primeira em ordem alfabética). Conta ativos distintos: o mesmo ativo citando o mesmo sistema várias vezes conta uma vez, e o sentido mostra os valores distintos (recebe, envia ou os dois). O nome que bate com um ativo do inventário, pela mesma regra que recusa o nome duplicado no registro, sai da lista sozinho. Ordem: mais citados primeiro e, no empate, pelo nome. A torre desativada não aparece no ativo (CA-415). O texto das fichas não muda.
+
 ### 7.3 Simulação de parada
 
 A entrada é um ativo. O cálculo:
