@@ -78,6 +78,31 @@ def nomes_registrados(sessao: Session, chaves: set[str]) -> set[str]:
     )
 
 
+def citados_com_o_nome(sessao: Session, nome: str, teto: int) -> list[SistemaCitado]:
+    """Acha os sistemas fora do inventário com o nome igual ou parecido (aviso, citado, homônimo).
+
+    Igual é pelo nome normalizado; parecido, pelo operador `%` de trigramas do aviso de
+    duplicado do registro. O nome juntado leva ao grupo do principal.
+
+    Args:
+        nome: o nome digitado no registro.
+        teto: quantos sistemas, no máximo.
+    Returns:
+        Os sistemas, mais citados primeiro.
+    """
+    parecidos = {
+        nome_normalizado(n)
+        for n in sessao.scalars(
+            select(Dependencia.destino_externo)
+            .where(Dependencia.destino_externo.op("%")(nome), ~Dependencia.a_confirmar)
+            .distinct()
+        )
+    }
+    alvo = parecidos | {nome_normalizado(nome)}
+    sistemas = sistemas_citados(sessao, principal_de(juncoes_vigentes(sessao)))
+    return [s for s in sistemas if alvo & {s.chave, *s.juntados}][:teto]
+
+
 def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
     """Lista os sistemas não registrados que os ativos citam (ligação externa, citado, órfão).
 
