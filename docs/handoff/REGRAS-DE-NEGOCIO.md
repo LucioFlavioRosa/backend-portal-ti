@@ -64,7 +64,7 @@ A exigência vale só para o registro pela rota: os ativos que já existem e os 
 não são cobrados aqui, e a falta deles aparece na completude (§5.3). A edição pelo modal
 (`PUT /api/ativos/{id}/registro`) não cobra o que já faltava: grava o que mudou, e o que falta
 segue na completude da ficha (CA-439). Ela só recusa a falta que cria: o obrigatório que estava
-respondido e o pedido deixa sem resposta. A pré-checagem da edição lista todas as faltas.
+respondido e o pedido deixa sem resposta, ou o que passa a se aplicar pelo que o pedido muda. A pré-checagem da edição lista todas as faltas.
 
 | Dado | Regra | Frase |
 |---|---|---|

@@ -197,10 +197,11 @@ def _escolha_ou_nao_se_aplica(a: Ativo, p: dict, escolha: str, marca: str) -> tu
 
 def _pessoa_tem(a: Ativo, p: dict, campo: str) -> bool:
     """Diz se o campo de pessoa fica com alguém, pelo id ou pelo nome informado."""
-    campos = (f"{campo}_id", f"{campo}_informado")
-    if any(c in p for c in campos):
-        return any(p.get(c) for c in campos)
-    return bool(getattr(a, campos[0]))
+    escolhida, informado = f"{campo}_id", f"{campo}_informado"
+    # O nome informado nulo não troca ninguém (como em `editar_paisagem`): só o id enviado troca.
+    if p.get(informado):
+        return True
+    return bool(p[escolhida] if escolhida in p else getattr(a, escolhida))
 
 
 def _suporte_depois(
@@ -344,13 +345,15 @@ def planejar_a_edicao(
 def _faltas_que_a_edicao_cria(sessao: Session, a: Ativo, faltas: list[Falta]) -> list[Falta]:
     """Separa as faltas que o pedido cria (esvaziar, apagar, tirar a resposta de um obrigatório).
 
-    A falta que o ativo já tinha antes do pedido fica como pendência da ficha; a do campo que
-    estava respondido e o pedido deixa sem resposta é recusada. A conta é por campo da API.
+    A falta que o ativo já tinha antes do pedido fica como pendência da ficha. É criada a do
+    campo que estava respondido e o pedido deixa sem resposta, e a do obrigatório que passa a se
+    aplicar pelo que o pedido muda (a empresa terceira do suporte terceirizado). A conta é por
+    campo da API.
 
     Args:
         faltas: as faltas do registro depois da edição (`PlanoDaEdicao.faltas`).
     Returns:
-        As faltas cujo campo estava respondido antes do pedido, na ordem recebida.
+        As faltas cujo campo não faltava antes do pedido, na ordem recebida.
     """
     if not faltas:
         return []

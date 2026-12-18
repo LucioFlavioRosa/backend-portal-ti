@@ -139,8 +139,9 @@ def test_ca439_edicao_com_obrigatorias_em_branco_grava_e_as_faltas_ficam_como_pe
     corpo = {"ligacoes": [_INTEGRACAO_FORA_DO_INVENTARIO]}
     previa = _previa(cliente, csrf, ficha, **corpo)
     # A pré-checagem não grava.
-    assert _ativo(sessao, ficha).versao == ficha["versao"]
-    assert ficha["dependencias"]["externos"] == []
+    depois_da_previa = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    assert depois_da_previa["versao"] == ficha["versao"]
+    assert depois_da_previa["dependencias"]["externos"] == []
 
     r = _put(cliente, csrf, ficha, **corpo)
 
@@ -178,6 +179,42 @@ def test_ca439_esvaziar_um_obrigatorio_respondido_segue_recusado(cliente, sessao
     a = _ativo(sessao, ficha)
     assert a.versao == ficha["versao"]
     assert a.familia == "Família de teste"
+
+
+def test_ca439_duas_faltas_criadas_voltam_juntas_na_ordem_do_modal(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    r = _put(cliente, csrf, ficha, tolerancia=None, criticidade=None)
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "criticidade"
+    assert [f["campo"] for f in r.json()["faltas"]] == ["criticidade", "tolerancia"]
+    a = _ativo(sessao, ficha)
+    assert (a.versao, a.criticidade) == (ficha["versao"], "Média")
+
+
+def test_ca439_obrigatorio_que_passa_a_se_aplicar_sem_resposta_e_falta_criada(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    terceiro = {"pergunta_id": "o2", "valor": "Fornecedor do produto"}
+
+    r = _put(cliente, csrf, ficha, respostas_da_ficha=[terceiro])
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "empresa_terceira"
+    com_empresa = _put(cliente, csrf, ficha, respostas_da_ficha=[{**terceiro, "complemento": "X"}])
+    assert com_empresa.status_code == 200, com_empresa.text
+
+
+def test_ca439_owner_informado_nulo_nao_tira_o_owner_nem_cria_falta(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    r = _put(cliente, csrf, ficha, familia="Outra", owner_informado=None)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["paisagem"]["owner_id"] == ficha["paisagem"]["owner_id"]
 
 
 def test_ca439_com_faltas_antigas_so_a_que_a_edicao_cria_recusa(cliente, sessao):  # noqa: F811
