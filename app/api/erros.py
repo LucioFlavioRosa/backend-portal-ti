@@ -263,7 +263,7 @@ def registrar_tratadores(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status,
             content={
-                **(erro.dados if isinstance(erro, Conflito) else {}),
+                **(erro.dados if isinstance(erro, Conflito | RegraViolada) else {}),
                 "detalhe": publica,
                 **(
                     _campo_e_faltas(erro)

@@ -79,8 +79,15 @@ O que o ativo é, em oito classificações fechadas: Produto de mercado, Módulo
 plataforma, Extensão de plataforma, Solução desenvolvida, Automação de
 processo, Automação operacional (TO), Dados e analytics, Componente técnico.
 Ela decide quais perguntas a ficha faz. Sai das respostas do registro e não é
-escolhida numa lista.
+escolhida numa lista. Quando a das respostas difere da informada (o Tipo declarado, no
+registro novo; a da ficha, na edição), quem grava escolhe qual vale: a **Natureza que vale**.
 _Evite_: tipo, categoria, classe
+
+**Natureza que vale**:
+A escolha, ao gravar o registro, entre a natureza das respostas (`respostas`) e a informada
+(`informado`), quando as duas existem e diferem. Na tela, a pergunta é `Pelas respostas o tipo
+é X; você deu Y. Qual vale?`. A escolha fica no histórico (`natureza_escolhida`).
+_Evite_: divergência (é outro conceito, da qualidade)
 
 **Plataforma-pai**:
 O ativo dentro do qual um módulo ou uma extensão roda. O módulo é do mesmo
@@ -101,8 +108,8 @@ _Evite_: governança, dono
 O modal que cria o ativo e, depois, edita a ficha dele, em oito passos: Identificação →
 Responsáveis → Criticidade → Funções de negócio → Suporte e continuidade → Tecnologia e
 acesso → Integrações → Revisão e envio. É o **único** lugar onde a natureza é decidida. Na
-edição, o nome e a classificação (régua, gestão, triagem e produto digital) ficam só para
-leitura: mudam pela Reclassificação.
+edição, o nome fica só para leitura; a classificação (régua, gestão, triagem e produto digital)
+é editável e muda como na Reclassificação (ou conclui a da fila).
 _Evite_: cadastro (cadastro é do catálogo), onboarding
 
 **Funil**:

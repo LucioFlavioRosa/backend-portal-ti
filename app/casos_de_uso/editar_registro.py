@@ -12,6 +12,7 @@ from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.classificar_ativo import aplicar_a_classificacao, principal_atual
 from app.casos_de_uso.conferir_faltas_do_registro import avisos_do_owner, conferir_blocos_da_ficha
 from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
 from app.casos_de_uso.editar_paisagem import (
@@ -23,16 +24,36 @@ from app.casos_de_uso.editar_paisagem import (
     trocar_funcoes,
     trocar_hospedagem,
 )
-from app.casos_de_uso.ler_ficha import buscar_ativo, de_quem_herda
+from app.casos_de_uso.ler_ficha import buscar_ativo, de_quem_herda, triagem_vigente
 from app.casos_de_uso.manter_dependencias import gravar_dependencias
-from app.casos_de_uso.registrar_ativo import marcas_do_corpo
+from app.casos_de_uso.natureza_que_vale import (
+    EscolhaDaNatureza,
+    anotar_a_escolha,
+    escolha_da_natureza,
+)
+from app.casos_de_uso.registrar_ativo import (
+    ClassificacaoCalculada,
+    calcular_classificacao,
+    classificacao_prevista,
+    exigir_principal_em_uso,
+    faltas_da_classificacao,
+    gestao_escolhida,
+    marcas_do_corpo,
+)
 from app.casos_de_uso.registrar_ativo_completo import ligacao_de_dados
 from app.casos_de_uso.responder_ficha import gravar_resposta
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
+from app.dominio.classificacao import (
+    VALORES_DAS_RESPOSTAS,
+    Classificacao,
+    gestao_fixa,
+    produto_vigente,
+)
 from app.dominio.dados_do_registro import (
     RegistroParaConferir,
     faltas_da_identificacao,
     faltas_do_registro,
+    na_ordem_do_modal,
 )
 from app.dominio.erros import Falta, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -42,6 +63,7 @@ from app.dominio.nao_sei import (
     na_ordem_da_lista,
     sem_as_respondidas,
 )
+from app.dominio.profundidade import profundidade_da_triagem
 from app.dominio.registro_completo import Pontas, conferir_opcao_do_registro
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 from app.esquemas.ativos import (
@@ -59,9 +81,18 @@ from app.esquemas.ativos import (
 )
 
 NOME_SO_PARA_LEITURA = "O nome não muda por aqui: ele identifica o ativo e fica só para leitura."
-CLASSIFICACAO_SO_PELA_RECLASSIFICACAO = "A classificação muda pela reclassificação."
-#: Os campos da régua e da gestão que o corpo do registro novo tem e a edição não aceita.
-CAMPOS_DA_REGUA_NA_EDICAO = CAMPOS_DE_CLASSIFICACAO | {"respostas_do_registro", "produto"}
+DERIVADOS_SAEM_DAS_RESPOSTAS = (
+    "O tipo, o sistema principal, a profundidade e a camada saem das respostas: mande a régua, "
+    "a gestão e a triagem."
+)
+FORNECEDOR_FORA_DA_REGUA = "O fornecedor vai no campo fornecedor, fora da régua."
+SEM_TRIAGEM = "Este ativo não tem triagem: responda as quatro perguntas."
+#: O que o pedido manda para recalcular a classificação (régua, gestão, produto, triagem).
+CAMPOS_DA_CLASSIFICACAO_NA_EDICAO = frozenset(
+    {"respostas_do_registro", "produto", "modelo_gestao", "triagem"}
+)
+#: As chaves da régua gravada que voltam ao cálculo; produto e fornecedor ficam de fora.
+CHAVES_DA_REGUA = frozenset(VALORES_DAS_RESPOSTAS) | {"pai"}
 #: O que a marca "Não sei" esvazia no ativo (Q3: o "Não sei" substitui o valor). Fornecedor,
 #: funções, empresa terceira e onde roda esvaziam em outro lugar.
 LIMPA_NA_MARCA: dict[str, dict] = {
@@ -84,6 +115,31 @@ PERGUNTA_DO_SUPORTE = "o2"
 
 
 @dataclass(frozen=True)
+class ClassificacaoDaEdicao:
+    """A classificação que a edição recalcula (régua, gestão, produto, triagem, natureza).
+
+    Args:
+        depois: a natureza, o principal e o `quem` da régua depois da edição, mesmo quando
+            outra falta impede gravar (as funções e a herança de onde roda seguem eles).
+        calc: a classificação a gravar; nula quando há faltas.
+        triagem: as quatro respostas da triagem que passam a valer; nula sem triagem.
+        escolha: as duas naturezas, quando diferem, e a escolha.
+        faltas: o que falta para recalcular, cada uma com o campo.
+    """
+
+    depois: tuple[str | None, UUID | None, str | None]
+    calc: ClassificacaoCalculada | None
+    triagem: list[str] | None
+    escolha: EscolhaDaNatureza
+    faltas: list[Falta]
+
+    @property
+    def natureza(self) -> str | None:
+        """Dá a natureza depois da edição (recalculada, escolhida, mantida)."""
+        return self.depois[0]
+
+
+@dataclass(frozen=True)
 class PlanoDaEdicao:
     """O que a edição vai gravar, já conferido: os campos, as marcas e as faltas que sobram."""
 
@@ -91,10 +147,12 @@ class PlanoDaEdicao:
     marcas: frozenset[str]
     respostas: list[RespostaDoRegistro]
     faltas: list[Falta]
+    #: Nula quando o pedido não manda régua, gestão, produto nem triagem.
+    classificacao: ClassificacaoDaEdicao | None = None
 
 
 def _recusar_o_que_a_edicao_nao_aceita(dados: RegistroEdicao) -> None:
-    """Recusa o nome, a classificação e o status "desativado" (só leitura, reclassificar, D11).
+    """Recusa o nome, os derivados da classificação e o status "desativado" (só leitura, D11).
 
     Raises:
         RegraViolada: campo que a edição não grava, com o campo e a frase que diz o caminho.
@@ -102,9 +160,11 @@ def _recusar_o_que_a_edicao_nao_aceita(dados: RegistroEdicao) -> None:
     extras = set(dados.model_extra or ())
     if "nome" in extras:
         raise RegraViolada(NOME_SO_PARA_LEITURA, campo="nome")
-    da_regua = extras & CAMPOS_DA_REGUA_NA_EDICAO
-    if da_regua:
-        raise RegraViolada(CLASSIFICACAO_SO_PELA_RECLASSIFICACAO, campo=sorted(da_regua)[0])
+    derivados = extras & CAMPOS_DE_CLASSIFICACAO
+    if derivados:
+        raise RegraViolada(DERIVADOS_SAEM_DAS_RESPOSTAS, campo=sorted(derivados)[0])
+    if "fornecedor" in (dados.respostas_do_registro or {}):
+        raise RegraViolada(FORNECEDOR_FORA_DA_REGUA, campo="fornecedor")
     if extras:
         raise RegraViolada(f"Campo desconhecido: {sorted(extras)[0]}.")
     if dados.situacao == "desativado":
@@ -121,21 +181,200 @@ def _o2_do_pedido(dados: RegistroEdicao) -> RespostaDoRegistro | None:
     return next((r for r in dados.respostas_da_ficha if r.pergunta_id == PERGUNTA_DO_SUPORTE), None)
 
 
-def _plataforma_ligada(sessao: Session, a: Ativo) -> UUID | None:
-    pai = de_quem_herda(sessao, a)
-    return pai.id if pai else None
+def _regua_depois(a: Ativo, dados: RegistroEdicao) -> dict:
+    """A régua depois da edição: a enviada, inteira, ou a gravada sem produto e fornecedor."""
+    if "respostas_do_registro" in dados.model_fields_set:
+        return dict(dados.respostas_do_registro or {})
+    return {k: v for k, v in (a.respostas_do_registro or {}).items() if k in CHAVES_DA_REGUA}
 
 
-def _corpo_do_pedido(sessao: Session, a: Ativo, dados: RegistroEdicao) -> RegistroDeAtivo:
+def _respostas_dadas(respostas: dict) -> dict:
+    """Separa as respostas dadas da régua, para comparar (a em branco conta como não dada)."""
+    return {k: v for k, v in respostas.items() if k in CHAVES_DA_REGUA and v}
+
+
+def _principal_em_vigor(a: Ativo) -> str | None:
+    """O principal que vale hoje: o ligado; o das respostas só no ativo ainda sem natureza."""
+    if a.natureza is None:
+        return principal_atual(a)
+    ligado = a.pai_id or a.parte_de_id
+    return str(ligado) if ligado else None
+
+
+def _id_ou_nulo(texto: str | None) -> UUID | None:
+    try:
+        return UUID(texto) if texto else None
+    except ValueError:
+        return None
+
+
+def _natureza_da_ficha(a: Ativo) -> Classificacao:
+    """O tipo que o ativo tem, com principal, subtipo e "parte de" (o informado, na edição)."""
+    return Classificacao(
+        natureza=a.natureza,
+        pai=str(a.pai_id) if a.pai_id else None,
+        subtipo=a.subtipo_extensao,
+        parte_de=str(a.parte_de_id) if a.parte_de_id else None,
+    )
+
+
+@dataclass(frozen=True)
+class _PedidoDaClassificacao:
+    """A régua, o produto, a gestão e a triagem que valem depois da edição (enviado ou gravado).
+
+    Args:
+        enviados: os campos da classificação que o pedido manda.
+        triagem: nula sem triagem enviada nem gravada.
+    """
+
+    enviados: frozenset[str]
+    regua: dict
+    produto: dict
+    gestao: str | None
+    triagem: list[str] | None
+
+
+def _pedido_com_o_gravado(
+    sessao: Session, a: Ativo, dados: RegistroEdicao, enviados: frozenset[str]
+) -> _PedidoDaClassificacao:
+    """Completa o que o pedido não manda com o gravado (régua, produto, gestão, triagem)."""
+    gravado = produto_vigente((a.respostas_do_registro or {}).get("produto") or {})
+    if "triagem" in enviados:
+        triagem = dados.triagem
+    else:
+        vigente = triagem_vigente(sessao, a)
+        triagem = list(vigente.respostas) if vigente else None
+    return _PedidoDaClassificacao(
+        enviados=enviados,
+        regua=_regua_depois(a, dados),
+        produto=(dados.produto or {}) if "produto" in enviados else gravado,
+        # Sem gestão gravada (ativo na fila), o pedido que não a manda a deixa em "Não sei".
+        gestao=dados.modelo_gestao
+        if "modelo_gestao" in enviados
+        else a.modelo_gestao or GESTAO_NAO_SEI,
+        triagem=triagem,
+    )
+
+
+def _escolha_na_edicao(
+    sessao: Session, a: Ativo, dados: RegistroEdicao, c: Classificacao, com_regua: bool
+) -> tuple[EscolhaDaNatureza, Classificacao | None]:
+    """Diz se a natureza está em jogo e qual fica (escolha, informada, mantida).
+
+    Só a régua enviada põe a natureza em jogo: a informada é a da ficha. Com a escolha
+    `informado`, ou sem a régua no pedido, fica a natureza da ficha com o principal dela.
+
+    Returns:
+        A escolha e a natureza mantida; nula quando vale a das respostas.
+    """
+    if com_regua:
+        escolha = escolha_da_natureza(sessao, c.natureza, a.natureza, dados.natureza_que_vale)
+        mantem = escolha.vale_o_informado
+    else:
+        escolha = EscolhaDaNatureza(a_escolher=None, escolha=None)
+        mantem = a.natureza is not None
+    return escolha, _natureza_da_ficha(a) if mantem else None
+
+
+def _faltas_do_pedido(
+    sessao: Session,
+    pedido: _PedidoDaClassificacao,
+    escolhida: Classificacao | None,
+    natureza: str | None,
+    sem_produto: bool,
+) -> list[Falta]:
+    """Lista o que falta para recalcular (régua, gestão, produto digital, triagem)."""
+    faltas = faltas_da_classificacao(
+        sessao,
+        pedido.regua,
+        pedido.produto,
+        pedido.gestao,
+        aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
+        aceita_sem_produto=sem_produto,
+    )
+    if "modelo_gestao" in pedido.enviados and gestao_fixa(natureza):
+        # A gestão fixa do componente não vale para o código enviado: fora da lista é falta.
+        try:
+            gestao_escolhida(sessao, pedido.gestao, aceita_nao_sei=True)
+        except RegraViolada as erro:
+            faltas.append(Falta("modelo_gestao", str(erro)))
+    try:
+        profundidade_da_triagem(pedido.triagem or [])
+    except RegraViolada as erro:
+        faltas.append(Falta("triagem", str(erro) if pedido.triagem else SEM_TRIAGEM))
+    return faltas
+
+
+def _classificacao_da_edicao(
+    sessao: Session, a: Ativo, dados: RegistroEdicao
+) -> ClassificacaoDaEdicao | None:
+    """Recalcula a classificação com a régua, a gestão, o produto e a triagem do pedido.
+
+    O que o pedido não manda vem do gravado. Com a natureza mantida (`_escolha_na_edicao`), o
+    ativo fica com natureza, principal, subtipo, "parte de" e camada.
+
+    Returns:
+        Nula quando o pedido não manda nada da classificação.
+    Raises:
+        RegraViolada: resposta fora da lista, ou sistema principal escolhido desativado.
+    """
+    enviados = frozenset(dados.model_fields_set & CAMPOS_DA_CLASSIFICACAO_NA_EDICAO)
+    if not enviados:
+        return None
+    pedido = _pedido_com_o_gravado(sessao, a, dados, enviados)
+    com_regua = "respostas_do_registro" in enviados
+    c, _r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
+    escolha, escolhida = _escolha_na_edicao(sessao, a, dados, c, com_regua)
+    vale = escolhida or c
+    principal = _id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
+    depois = (vale.natureza, principal, pedido.regua.get("quem"))
+    # O produto que já faltava não recusa: é pendência antiga, se a natureza não muda (CA-439).
+    sem_produto = "produto" not in enviados and vale.natureza == a.natureza
+    faltas = _faltas_do_pedido(sessao, pedido, escolhida, vale.natureza, sem_produto)
+    if faltas:
+        return ClassificacaoDaEdicao(depois, None, pedido.triagem, escolha, faltas)
+    calc = calcular_classificacao(
+        sessao,
+        pedido.regua,
+        pedido.produto,
+        pedido.gestao,
+        pedido.triagem,
+        aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
+        camada=a.camada_arquitetura if escolhida else None,
+        aceita_sem_produto=sem_produto,
+    )
+    exigir_principal_em_uso(calc.pai, _principal_em_vigor(a))
+    if com_regua:
+        # A régua fica como veio, mesmo valendo a natureza informada: o principal escolhido
+        # agora nela também precisa estar em uso (o já respondido antes passa).
+        respondido = _id_ou_nulo((a.respostas_do_registro or {}).get("pai"))
+        exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
+    return ClassificacaoDaEdicao(depois, calc, pedido.triagem, escolha, [])
+
+
+def _de_quem_herda_depois(
+    sessao: Session, a: Ativo, classificacao: ClassificacaoDaEdicao | None
+) -> Ativo | None:
+    """Acha de quem o ativo herda onde roda depois da edição (principal, plataforma, herança).
+
+    Com a classificação recalculada, a regra de `de_quem_herda` vale para a de depois, mesmo
+    com faltas; sem ela, para a gravada.
+    """
+    return de_quem_herda(sessao, a, classificacao.depois if classificacao else None)
+
+
+def _corpo_do_pedido(
+    sessao: Session, a: Ativo, dados: RegistroEdicao, herda_de: Ativo | None
+) -> RegistroDeAtivo:
     """O pedido na forma do registro novo, para conferir as marcas pela mesma função.
 
     Só o que o pedido traz conta como valor (exclusividade valor e marca). A herança de onde
-    roda vem do ativo gravado.
+    roda é a de depois da edição (`herda_de`).
     """
-    campos = {
-        c: getattr(dados, c) for c in dados.model_fields_set & set(RegistroDeAtivo.model_fields)
-    }
-    dentro = (a.respostas_do_registro or {}).get("dentro")
+    enviados = dados.model_fields_set & set(RegistroDeAtivo.model_fields)
+    campos = {c: getattr(dados, c) for c in enviados - {"respostas_do_registro"}}
     if _o2_do_pedido(dados) is None:
         # O suporte gravado vale para saber se a empresa terceira se aplica; sem complemento,
         # ele não conta como valor da empresa.
@@ -146,8 +385,8 @@ def _corpo_do_pedido(sessao: Session, a: Ativo, dados: RegistroEdicao) -> Regist
             ]
     return RegistroDeAtivo.model_construct(
         **campos,
-        respostas_do_registro={"fornecedor": dados.fornecedor, "dentro": dentro},
-        ferramenta_id=_plataforma_ligada(sessao, a),
+        respostas_do_registro={"fornecedor": dados.fornecedor},
+        ferramenta_id=herda_de.id if herda_de else None,
     )
 
 
@@ -166,13 +405,25 @@ def _respondidos_pelo_pedido(dados: RegistroEdicao, paisagem: dict) -> set[str]:
     return {c for c in codigos if c}
 
 
+def _natureza_depois(a: Ativo, classificacao: ClassificacaoDaEdicao | None) -> str | None:
+    """A natureza do ativo depois da edição: a recalculada, ou a gravada."""
+    return classificacao.natureza if classificacao else a.natureza
+
+
 def _marcas_do_pedido(
-    sessao: Session, a: Ativo, dados: RegistroEdicao, paisagem: dict
+    sessao: Session,
+    a: Ativo,
+    dados: RegistroEdicao,
+    paisagem: dict,
+    classificacao: ClassificacaoDaEdicao | None = None,
 ) -> frozenset[str]:
     """Confere e devolve as marcas que ficam gravadas depois da edição.
 
     O pedido que traz `campos_nao_sei` diz a lista inteira; sem ela, ficam as gravadas que o
     pedido não respondeu. A conferência é a do registro novo: `marcas_do_corpo`.
+
+    Args:
+        classificacao: a classificação recalculada pelo pedido; nula, vale a gravada.
     """
     if "campos_nao_sei" in dados.model_fields_set:
         pedidas = list(dados.campos_nao_sei)
@@ -180,8 +431,11 @@ def _marcas_do_pedido(
         pedidas = sem_as_respondidas(
             a.campos_nao_sei or (), _respondidos_pelo_pedido(dados, paisagem)
         )
-    corpo = _corpo_do_pedido(sessao, a, dados).model_copy(update={"campos_nao_sei": pedidas})
-    return marcas_do_corpo(corpo, natureza=a.natureza)
+    herda_de = _de_quem_herda_depois(sessao, a, classificacao)
+    corpo = _corpo_do_pedido(sessao, a, dados, herda_de).model_copy(
+        update={"campos_nao_sei": pedidas}
+    )
+    return marcas_do_corpo(corpo, natureza=_natureza_depois(a, classificacao))
 
 
 def _escolha_ou_nao_se_aplica(a: Ativo, p: dict, escolha: str, marca: str) -> tuple[object, bool]:
@@ -230,24 +484,33 @@ def _tem_funcoes(sessao: Session, a: Ativo, dados: RegistroEdicao, marcas: froze
 
 
 def _onde_roda_depois(
-    sessao: Session, a: Ativo, dados: RegistroEdicao, marcas: frozenset[str]
+    a: Ativo, dados: RegistroEdicao, marcas: frozenset[str], herda_de: Ativo | None
 ) -> bool:
     if "hospedagens" in dados.model_fields_set and "onde_roda" not in marcas:
         resposta = bool(set(dados.hospedagens) - {"confirmar"})
     else:
         resposta = a.hospedagem_confirmada and "onde_roda" not in marcas
-    return resposta or _plataforma_ligada(sessao, a) is not None
+    return resposta or herda_de is not None
 
 
-def _faltas_da_edicao(
-    sessao: Session, a: Ativo, dados: RegistroEdicao, p: dict, marcas: frozenset[str]
+def _faltas_da_edicao(  # noqa: PLR0913
+    sessao: Session,
+    a: Ativo,
+    dados: RegistroEdicao,
+    p: dict,
+    marcas: frozenset[str],
+    classificacao: ClassificacaoDaEdicao | None = None,
 ) -> list[Falta]:
     """Lista o que falta no registro do ativo depois da edição, pela regra do registro novo.
 
     Monta o `RegistroParaConferir` do ativo gravado com o pedido por cima e chama
-    `faltas_do_registro`, a mesma regra do envio. A régua e a gestão ficam de fora: são só
-    leitura na edição, e a fila e a reclassificação cuidam delas.
+    `faltas_do_registro`, a mesma regra do envio. As faltas da régua e da gestão enviadas são
+    de `_classificacao_da_edicao`; aqui a gestão em "Não sei" (ativo na fila) não é falta.
+
+    Args:
+        classificacao: a classificação recalculada pelo pedido; nula, vale a gravada.
     """
+    calc = classificacao.calc if classificacao else None
 
     def depois(campo: str) -> object:
         return p[campo] if campo in p else getattr(a, campo)
@@ -295,12 +558,13 @@ def _faltas_da_edicao(
             criticidade=depois("criticidade"),
             tolerancia=depois("tolerancia"),
             funcoes=_tem_funcoes(sessao, a, dados, marcas),
-            pede_funcoes=a.natureza != "componente",
-            # A gestão é só leitura: o ativo na fila já aparece como a classificar, e a
-            # falta dela não é desta edição.
-            gestao=a.modelo_gestao or GESTAO_NAO_SEI,
+            pede_funcoes=_natureza_depois(a, classificacao) != "componente",
+            # O ativo na fila já aparece como a classificar: a gestão dele não é falta aqui.
+            gestao=(calc.gestao if calc else a.modelo_gestao) or GESTAO_NAO_SEI,
             acesso_canal=depois("acesso_canal"),
-            onde_roda=_onde_roda_depois(sessao, a, dados, marcas),
+            onde_roda=_onde_roda_depois(
+                a, dados, marcas, _de_quem_herda_depois(sessao, a, classificacao)
+            ),
             suporte=suporte,
             empresa_terceira=empresa,
             nao_sei=marcas,
@@ -321,7 +585,8 @@ def planejar_a_edicao(
         a: o ativo, com a linha travada quando quem chama vai gravar.
     Returns:
         O plano: os campos da paisagem já com o que a marca "Não sei" esvazia, as marcas que
-        ficam, as respostas do pedido e as faltas do registro depois da edição.
+        ficam, as respostas do pedido, as faltas do registro depois da edição (com as da
+        classificação enviada) e a classificação recalculada.
     Raises:
         NaoAutorizado: a pessoa não edita este ativo, ou troca o Owner sem ser superusuário.
         Conflito: versão desatualizada.
@@ -333,12 +598,19 @@ def planejar_a_edicao(
     conferir_versao(a, dados.versao)
     if a.situacao == "desativado" and paisagem.get("situacao", a.situacao) != a.situacao:
         raise RegraViolada(ATIVO_DESCONTINUADO_NAO_VOLTA, campo="situacao")
-    marcas = _marcas_do_pedido(sessao, a, dados, paisagem)
+    classificacao = _classificacao_da_edicao(sessao, a, dados)
+    marcas = _marcas_do_pedido(sessao, a, dados, paisagem, classificacao)
     for codigo in marcas:
         paisagem |= LIMPA_NA_MARCA.get(codigo, {})
-    faltas = _faltas_da_edicao(sessao, a, dados, paisagem, marcas)
+    faltas = _faltas_da_edicao(sessao, a, dados, paisagem, marcas, classificacao)
+    if classificacao:
+        faltas = na_ordem_do_modal([*classificacao.faltas, *faltas])
     return PlanoDaEdicao(
-        paisagem=paisagem, marcas=marcas, respostas=list(dados.respostas_da_ficha), faltas=faltas
+        paisagem=paisagem,
+        marcas=marcas,
+        respostas=list(dados.respostas_da_ficha),
+        faltas=faltas,
+        classificacao=classificacao,
     )
 
 
@@ -379,6 +651,9 @@ def conferir_faltas_da_edicao(
     return FaltasDoRegistro(
         faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in plano.faltas],
         avisos=avisos_do_owner(sessao, owner_id, dados.owner_informado),
+        natureza_a_escolher=(
+            plano.classificacao.escolha.a_escolher if plano.classificacao else None
+        ),
     )
 
 
@@ -498,6 +773,38 @@ def _gravar_blocos(
             ),
             autor,
         )
+    if plano.classificacao is not None:
+        _gravar_a_classificacao(sessao, a, plano.classificacao, autor)
+
+
+def _muda_a_classificacao(sessao: Session, a: Ativo, c: ClassificacaoDaEdicao) -> bool:
+    """Diz se a classificação recalculada difere da gravada (tipo, gestão, respostas, triagem)."""
+    calc = c.calc
+    vigente = triagem_vigente(sessao, a)
+    gravado = a.respostas_do_registro or {}
+    return (
+        (a.natureza, a.pai_id, a.subtipo_extensao, a.parte_de_id, a.produto_digital)
+        != (calc.natureza, calc.pai_id, calc.subtipo, calc.parte_de_id, calc.produto_digital)
+        or (a.modelo_gestao, a.camada_arquitetura) != (calc.gestao, calc.camada)
+        or _respostas_dadas(gravado) != _respostas_dadas(calc.respostas)
+        or produto_vigente(gravado.get("produto") or {}) != calc.respostas["produto"]
+        or vigente is None
+        or list(vigente.respostas) != c.triagem
+    )
+
+
+def _gravar_a_classificacao(
+    sessao: Session, a: Ativo, c: ClassificacaoDaEdicao, autor: UsuarioAtual
+) -> None:
+    """Grava a classificação recalculada, quando muda, e a escolha do tipo no histórico.
+
+    Ativo na fila conclui a classificação; fora dela, é uma reclassificação, com o selo
+    quebrado (`aplicar_a_classificacao`).
+    """
+    # Mandar de novo o que já está gravado não muda nada, nem o histórico da escolha.
+    if _muda_a_classificacao(sessao, a, c):
+        aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
+        anotar_a_escolha(sessao, a, autor, c.escolha)
 
 
 def editar_registro(
@@ -514,7 +821,8 @@ def editar_registro(
     faltava no registro não recusa o pedido: segue como pendência da ficha. A falta que a edição
     cria recusa: o obrigatório respondido que fica sem resposta, ou o que passa a se aplicar
     pelo que o pedido muda (`_faltas_que_a_edicao_cria`). O "Não sei" substitui o valor: o
-    antigo fica na trilha.
+    antigo fica na trilha. A régua, a gestão, o produto e a triagem enviados recalculam a
+    classificação; com o tipo das respostas diferente do da ficha, vale o `natureza_que_vale`.
 
     Args:
         dados: só os campos enviados contam; `versao` é a do ativo e vale uma vez.
@@ -525,8 +833,9 @@ def editar_registro(
     Raises:
         NaoAutorizado: a pessoa não edita este ativo, ou troca o Owner sem ser superusuário.
         Conflito: versão desatualizada.
-        RegraViolada: campo que a edição não grava, marca recusada, valor fora da lista, ou
-            falta que a edição cria (sem `como_pendencia`).
+        RegraViolada: campo que a edição não grava, marca recusada, valor fora da lista,
+            falta que a edição cria (sem `como_pendencia`), falta da classificação enviada, ou
+            divergência de tipo sem `natureza_que_vale` (com `natureza_a_escolher`).
     """
     a = buscar_ativo(sessao, id, trava=True)
     plano = planejar_a_edicao(sessao, a, dados, autor)
@@ -534,6 +843,10 @@ def editar_registro(
         criadas = _faltas_que_a_edicao_cria(sessao, a, plano.faltas)
         if criadas:
             raise RegraViolada.das_faltas(criadas)
+    if plano.classificacao is not None:
+        if plano.classificacao.calc is None:
+            raise RegraViolada.das_faltas(plano.classificacao.faltas)
+        plano.classificacao.escolha.exigir()
     pontas = conferir_blocos_da_ficha(a.id, dados)
     marcar_autor_na_sessao(sessao, autor.id)
     inicial = a.versao

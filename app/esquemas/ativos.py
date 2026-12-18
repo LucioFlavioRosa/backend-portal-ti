@@ -151,6 +151,26 @@ def _opcional(descricao: str) -> Any:  # noqa: ANN401
     return Field(default=None, description=descricao)
 
 
+#: Qual tipo vale quando o das respostas diverge do informado (escolha do tipo, divergência).
+NaturezaQueVale = Literal["respostas", "informado"]
+
+
+class NaturezaRotulada(BaseModel):
+    """Um tipo (natureza) com o código e o nome que a tela mostra."""
+
+    codigo: str
+    rotulo: str
+
+
+class NaturezaAEscolher(BaseModel):
+    """O tipo das respostas e o informado, quando diferem (pergunta "qual vale?", escolha)."""
+
+    pelas_respostas: NaturezaRotulada = Field(description="O tipo que a régua de respostas dá.")
+    informado: NaturezaRotulada = Field(
+        description="O tipo declarado (registro novo) ou o que a ficha tem (edição)."
+    )
+
+
 class RespostaDoRegistro(BaseModel):
     """Uma resposta das camadas 2 a 5 dada no registro (pergunta da ficha, não sei, complemento)."""
 
@@ -258,6 +278,10 @@ class RegistroDeAtivo(BaseModel):
         'O link da documentação, só com a i10 = "Sim": grava a versão 1. O arquivo sobe '
         "depois, por `POST /api/ativos/{id}/documentacao/arquivo`."
     )
+    natureza_que_vale: NaturezaQueVale | None = _opcional(
+        "Com o tipo das respostas diferente de `natureza_declarada`: `respostas` grava a "
+        "classificação das respostas; `informado`, o tipo declarado. Sem divergência, é ignorado."
+    )
     campos_nao_sei: list[str] = Field(
         default_factory=list,
         max_length=20,
@@ -292,6 +316,13 @@ class FaltasDoRegistro(BaseModel):
         description=(
             "Pendências que não travam o envio. Hoje, `owner`: o Owner sem e-mail nem conta "
             "ligada, que só o superusuário edita."
+        ),
+    )
+    natureza_a_escolher: NaturezaAEscolher | None = Field(
+        default=None,
+        description=(
+            "O tipo das respostas diverge do informado: o envio pede `natureza_que_vale`. Nulo sem "
+            "divergência."
         ),
     )
 
@@ -387,11 +418,22 @@ class HospedagemEdicao(BaseModel):
 class RegistroEdicao(PaisagemEdicao):
     """O registro de um ativo que já existe, no corpo do modal em modo edição (PUT, pré-checagem).
 
-    Os campos de `PaisagemEdicao` valem como lá. O nome, a régua, a gestão, o produto digital e
-    a triagem ficam de fora: caem em `model_extra` e o caso de uso os recusa com a frase deles.
-    Só os campos enviados contam; um campo marcado em `campos_nao_sei` perde o valor que tinha.
+    Os campos de `PaisagemEdicao` valem como lá. O nome e os derivados da classificação ficam de
+    fora: caem em `model_extra` e o caso de uso os recusa com a frase deles. Só os campos
+    enviados contam; um campo marcado em `campos_nao_sei` perde o valor que tinha.
     """
 
+    respostas_do_registro: dict[str, str | None] | None = _opcional(
+        "A régua inteira (`campo`, `dentro`, `pai`, `quemDentro`, `uso`, `quem`), sem o "
+        "fornecedor: substitui a gravada e a classificação é recalculada."
+    )
+    produto: dict[str, str] | None = _opcional('Se é gerido como produto digital: `{"produto"}`.')
+    modelo_gestao: str | None = _opcional('O modelo de gestão; `ns` ("Não sei") deixa na fila.')
+    triagem: list[str] | None = _opcional("As 4 respostas da triagem.")
+    natureza_que_vale: NaturezaQueVale | None = _opcional(
+        "Com o tipo das respostas diferente do da ficha: `respostas` grava a classificação das "
+        "respostas; `informado` mantém o tipo da ficha. Sem divergência, é ignorado."
+    )
     fornecedor: str | None = Field(default=None, max_length=200)
     funcoes: list[str] = Field(default_factory=list, max_length=200)
     hospedagens: list[str] = Field(default_factory=list, max_length=10)

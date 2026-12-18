@@ -93,9 +93,31 @@ dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu
 Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
 (pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
 vierem no corpo (a P94 perdeu o objeto). Toda recusa de pessoa diz o campo
-(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. O tipo
-declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
-não mudam a classificação nem o Catálogo.
+(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. As
+tecnologias de base em texto livre são gravadas e não mudam o Catálogo. O tipo declarado
+(`natureza_declarada`) é gravado como veio e só muda a classificação pela escolha abaixo.
+
+**Escolher o tipo ao gravar (CA-442 a CA-445, decisão do dono do produto).** Quando o tipo que
+a régua dá (a natureza calculada) existe e difere do **tipo informado** (no registro novo, o
+declarado; na edição, o que a ficha tem, e só quando o pedido manda a régua), o envio pede a escolha `natureza_que_vale`: sem ela, 422
+com o campo `natureza_que_vale` e `natureza_a_escolher` (os dois tipos, código e nome), para a tela
+perguntar "Pelas respostas o tipo é X; você deu Y. Qual vale?". As pré-checagens devolvem a
+mesma `natureza_a_escolher` antes do envio. Sem um dos dois tipos (régua em "Não sei", tipo
+declarado vazio ou em "Não sei", ativo sem tipo) não há divergência. `respostas` aplica a
+classificação inteira das respostas. `informado` mantém o tipo: na edição, o ativo fica com o
+tipo, o principal, o subtipo, o "parte de" e a camada que tem; no registro novo, vale o
+declarado com o principal da régua (módulo e extensão; a extensão tira o subtipo de quem fez a
+parte) e a camada do tipo, e o que o tipo pede e as respostas não dão é 422 no campo
+`natureza_que_vale`, sem adivinhar. A gestão, o produto digital e a profundidade seguem as
+respostas, e as respostas ficam como vieram. O histórico ganha o evento `natureza_escolhida` com os
+dois tipos, a escolha, quem e quando. A planilha não pergunta: vale o das respostas. Na edição
+(`PUT /api/ativos/{id}/registro`), a régua (inteira, sem o fornecedor, que segue no campo
+próprio), a gestão, o produto digital e a triagem são editáveis e recalculam a classificação
+pela regra de sempre (§2); o que o pedido não manda vem do gravado. Mudou a classificação: o
+ativo na fila conclui a classificação e sai dela quando ficam o tipo e a gestão (CA-445); fora
+da fila, é uma reclassificação (§10), com o selo quebrado. Mandar o que já está gravado não
+muda nada. Os derivados (`natureza`, `pai_id`, `profundidade`, `camada_arquitetura`) seguem
+recusados no corpo.
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que

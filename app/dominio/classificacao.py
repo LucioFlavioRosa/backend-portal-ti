@@ -11,6 +11,8 @@ from app.dominio.erros import RegraViolada
 CONSTRUIDO_PELA_AEGEA = frozenset({"ti", "area", "fabrica"})
 CAMPO_DE_OPERACAO = frozenset({"sinais", "supervisorio"})
 USO_DE_COMPONENTE = frozenset({"b", "c", "g"})
+#: O subtipo da extensão pela resposta de quem fez a parte que roda dentro de outro sistema.
+SUBTIPO_POR_QUEM_DENTRO = {"outro": "terceiro", "aegea": "aegea"}
 
 
 @dataclass(frozen=True)
@@ -230,7 +232,7 @@ def _dentro_de_outro(r: RespostasDoRegistro, pai_e_desenvolvida: bool) -> Classi
         return Classificacao(
             natureza="extensao",
             pai=r.pai,
-            subtipo="terceiro",
+            subtipo=SUBTIPO_POR_QUEM_DENTRO["outro"],
             porque="dentro do sistema principal · outro fornecedor",
         )
     if pai_e_desenvolvida:
@@ -242,7 +244,7 @@ def _dentro_de_outro(r: RespostasDoRegistro, pai_e_desenvolvida: bool) -> Classi
     return Classificacao(
         natureza="extensao",
         pai=r.pai,
-        subtipo="aegea",
+        subtipo=SUBTIPO_POR_QUEM_DENTRO["aegea"],
         porque="customização da Aegea · produto de mercado",
     )
 
@@ -276,6 +278,42 @@ def _pelo_construtor(r: RespostasDoRegistro) -> Classificacao:
             else "uso por pessoas · produto de fornecedor"
         ),
     )
+
+
+#: O campo da escolha entre o tipo das respostas e o informado, nas recusas e nas faltas.
+CAMPO_DA_NATUREZA_QUE_VALE = "natureza_que_vale"
+
+
+def classificacao_informada(natureza: str, r: RespostasDoRegistro, *, rotulo: str) -> Classificacao:
+    """Monta a classificação do tipo informado, com derivados coerentes (tipo declarado, escolha).
+
+    Módulo e extensão usam o sistema principal das respostas; a extensão tira o subtipo de quem
+    fez a parte. Os outros tipos ficam sem principal. Nada é adivinhado.
+
+    Args:
+        natureza: o código do tipo informado, que vale no lugar do das respostas.
+        rotulo: o nome do tipo, para a frase da recusa.
+    Raises:
+        RegraViolada: o tipo precisa de algo que as respostas não dão, com o campo
+            `natureza_que_vale`.
+    """
+    if natureza not in {"modulo", "extensao"}:
+        return Classificacao(natureza=natureza)
+    if r.dentro != "sim" or not r.pai:
+        raise RegraViolada(
+            f"Para valer {rotulo}, responda que ele roda dentro de outro sistema e escolha o "
+            "sistema principal.",
+            campo=CAMPO_DA_NATUREZA_QUE_VALE,
+        )
+    if natureza == "modulo":
+        return Classificacao(natureza=natureza, pai=r.pai)
+    subtipo = SUBTIPO_POR_QUEM_DENTRO.get(r.quem_dentro or "")
+    if subtipo is None:
+        raise RegraViolada(
+            f"Para valer {rotulo}, diga quem fez esta parte: outro fornecedor ou a Aegea.",
+            campo=CAMPO_DA_NATUREZA_QUE_VALE,
+        )
+    return Classificacao(natureza=natureza, pai=r.pai, subtipo=subtipo)
 
 
 def camada_de(

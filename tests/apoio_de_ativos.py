@@ -199,6 +199,8 @@ def corpo_do_registro(_area_id=None, *, _sessao=None, **ajustes) -> dict:
         "familia": "Família de teste",
         # FN-1: o registro exige estes, com o valor ou com "Não sei" (CA-303, CA-307).
         "natureza_declarada": "produto_mercado",
+        # CA-443: com a régua de outra natureza, vale a das respostas (o teste que pergunta tira).
+        "natureza_que_vale": "respostas",
         # Média e 1 dia não elevam a profundidade nem abrem divergência com a triagem.
         "criticidade": "Média",
         "tolerancia": _TOLERANCIA_DA_CRITICIDADE["Média"],

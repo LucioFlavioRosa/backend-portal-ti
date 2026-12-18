@@ -70,8 +70,14 @@ def _conferir_sem_ciclo(sessao: Session, a: Ativo, calc: ClassificacaoCalculada)
         a_visitar = {x for linha in acima for x in linha if x is not None} - vistos
 
 
-def _principal_atual(a: Ativo) -> str | None:
-    """O principal que o ativo já tem: na fila, ainda só nas respostas do registro."""
+def principal_atual(a: Ativo) -> str | None:
+    """Acha o principal que o ativo já tem (pai, parte de, sistema principal, plataforma-pai).
+
+    Na fila, ele ainda está só nas respostas do registro.
+
+    Returns:
+        O id em texto, ou nulo sem principal.
+    """
     atual = a.pai_id or a.parte_de_id or (a.respostas_do_registro or {}).get("pai")
     return str(atual) if atual else None
 
@@ -103,7 +109,8 @@ def _aplicar(
     manter = {"fornecedor": fornecedor} if fornecedor and "fornecedor" not in calc.respostas else {}
     a.respostas_do_registro = {**calc.respostas, **manter}
     a.modelo_gestao = calc.gestao
-    a.gestao_confirmada = True
+    # A gestão em "Não sei" (edição do registro) fica sem código e sem confirmar.
+    a.gestao_confirmada = calc.gestao is not None
     a.profundidade = calc.profundidade
     # A criticidade Alta ou Crítica pede no mínimo a Intermediária também aqui (§6.2).
     elevar_o_ativo(sessao, a, autor_id)
@@ -157,7 +164,10 @@ def _herdar_onde_roda(
 
 
 def _principal(calc: ClassificacaoCalculada) -> Ativo | None:
-    return calc.pai if calc.respostas_lidas.dentro == "sim" else None
+    # A natureza mantida pela escolha (edição) traz o principal dela, mesmo com a régua dizendo
+    # que ele não roda dentro de outro.
+    ligado = calc.pai_id or calc.parte_de_id
+    return calc.pai if calc.respostas_lidas.dentro == "sim" or ligado else None
 
 
 def _rotulo(sessao: Session, modelo, codigo: str | None, sem: str = "sem resposta") -> str:  # noqa: ANN001
@@ -198,23 +208,14 @@ def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: Usua
         dados.triagem,
     )
     _conferir_sem_ciclo(sessao, a, calc)
-    exigir_principal_em_uso(calc.pai, _principal_atual(a))
+    exigir_principal_em_uso(calc.pai, principal_atual(a))
     if not calc.natureza:
         falta = falta_saber(calc.respostas_lidas) or "Falta saber a natureza."
         raise RegraViolada(f"Para concluir, responda sem “Não sei”. {falta}")
     quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, calc.natureza)
-    marcar_autor_na_sessao(sessao, autor.id)
-    _aplicar(sessao, a, calc, triagem=dados.triagem, origem="fila", autor_id=autor.id)
+    aplicar_a_classificacao(sessao, a, calc, dados.triagem, autor)
     ligar_quem_usa(sessao, a, quem_usa, autor)
-    _anotar_no_historico(
-        sessao,
-        a,
-        autor,
-        "classificacao_concluida",
-        f"Classificação concluída por {autor.nome}: {_classificacao_em_texto(sessao, a)}",
-    )
     return montar_ficha(sessao, a, autor)
-
 
 
 def _classificacao_em_texto(sessao: Session, a: Ativo) -> str:
@@ -237,8 +238,7 @@ def _reclassificar(
 ) -> None:
     """Aplica a nova classificação na hora (reclassificar, mudar natureza, gestão, triagem).
 
-    Sem pedido nem aprovação. A trilha do banco guarda cada campo que mudou, com o valor
-    anterior, o novo, quem e quando; o evento resume a mudança em frase.
+    Sem pedido nem aprovação.
 
     Args:
         triagem: as quatro respostas da triagem que passam a valer.
@@ -249,8 +249,49 @@ def _reclassificar(
     """
     if esta_na_fila(a):
         raise Conflito(PRIMEIRO_CONCLUA)
+    aplicar_a_classificacao(sessao, a, calc, triagem, autor, justificativa=justificativa)
+
+
+def aplicar_a_classificacao(  # noqa: PLR0913
+    sessao: Session,
+    a: Ativo,
+    calc: ClassificacaoCalculada,
+    triagem: list[str],
+    autor: UsuarioAtual,
+    *,
+    justificativa: str | None = None,
+) -> None:
+    """Grava a classificação e conta no histórico (concluir a fila, reclassificar, editar).
+
+    O ativo na fila conclui a classificação (origem `fila`), ou segue nela quando a natureza ou
+    a gestão ficam sem resposta. Fora dela, é uma reclassificação:
+    o selo quebra e o evento diz o antes e o depois. A trilha do banco guarda cada campo que
+    mudou, com o valor anterior, o novo, quem e quando.
+
+    Args:
+        triagem: as quatro respostas da triagem que passam a valer.
+        justificativa: o porquê escrito por quem reclassifica; vazio fica fora do histórico.
+    Raises:
+        RegraViolada: o ativo ficaria dentro dele mesmo.
+    """
     _conferir_sem_ciclo(sessao, a, calc)
     marcar_autor_na_sessao(sessao, autor.id)
+    if esta_na_fila(a):
+        _aplicar(sessao, a, calc, triagem=triagem, origem="fila", autor_id=autor.id)
+        # Na edição do registro, a régua ou a gestão em "Não sei" deixa o ativo na fila.
+        tipo, frase = (
+            ("classificacao_atualizada_na_fila", "Classificação atualizada na fila")
+            if esta_na_fila(a)
+            else ("classificacao_concluida", "Classificação concluída")
+        )
+        _anotar_no_historico(
+            sessao,
+            a,
+            autor,
+            tipo,
+            f"{frase} por {autor.nome}: {_classificacao_em_texto(sessao, a)}",
+        )
+        return
     antes = _classificacao_em_texto(sessao, a)
     _aplicar(sessao, a, calc, triagem=triagem, origem="reclassificada", autor_id=autor.id)
     quebrar_selo(sessao, a.id, [MOTIVO_DA_QUEBRA], autor.id, veio_de_fora=True)
@@ -289,7 +330,7 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
         dados.modelo_gestao,
         dados.triagem,
     )
-    exigir_principal_em_uso(calc.pai, _principal_atual(a))
+    exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(
         sessao, a, calc, dados.triagem, autor, justificativa=dados.justificativa.strip() or None
     )
@@ -325,7 +366,7 @@ def reclassificar_pela_divergencia(
         triagem[int(patch["pergunta"])] = str(patch["valor"])
     gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
     calc = calcular_classificacao(sessao, guardadas, produto, gestao, triagem)
-    exigir_principal_em_uso(calc.pai, _principal_atual(a))
+    exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(sessao, a, calc, triagem, autor, justificativa=None)
 
 

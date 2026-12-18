@@ -410,6 +410,10 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-406 | Planilha antiga com colunas que saíram (Camada, pergunta fora do modal) é aceita; as colunas são ignoradas e o `aviso` da linha as cita | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 | CA-439 | `PUT /api/ativos/{id}/registro` com obrigatórias já em branco grava o que mudou (200, versão seguinte) e o que falta fica como pendência da ficha; deixar sem resposta um obrigatório respondido segue 422 com o `campo`; a pré-checagem segue com todas as faltas no mesmo formato; valor inválido segue 422, versão desatualizada 409, Owner de outro ativo e comum 403 | `test_editar_registro.py` |
 | CA-441 | `POST /api/ativos` com as mesmas faltas segue recusado (422 com todas as faltas) | `test_editar_registro.py` |
+| CA-442 | na edição, a régua, a gestão, o produto e a triagem são editáveis e recalculam a classificação; mandar o gravado não muda nada; régua incompleta, fornecedor dentro da régua e gestão fora da lista são 422 com o campo; os derivados seguem 422; mudar a classificação quebra o selo; superusuário e Owner do ativo editam, Owner de outro ativo e comum 403 | `test_escolher_a_natureza.py`, `test_editar_registro.py` |
+| CA-443 | tipo das respostas diferente do informado (declarado no registro novo, o da ficha na edição): as pré-checagens mostram `natureza_a_escolher`; o envio sem `natureza_que_vale` é 422 com os dois tipos e nada grava; `respostas` aplica a classificação das respostas; `informado` mantém o tipo (edição) ou vale o declarado com derivados coerentes (registro novo), e o que ele pede e as respostas não dão é 422 no campo `natureza_que_vale`; sem divergência a escolha é ignorada | `test_escolher_a_natureza.py`, `test_a_natureza_informada.py` |
+| CA-444 | o histórico guarda o evento `natureza_escolhida` com os dois tipos, a escolha, quem e quando; as respostas ficam como vieram | `test_escolher_a_natureza.py` |
+| CA-445 | o ativo na fila sai dela quando a edição grava tipo e gestão (classificação concluída); o sem tipo ganha o das respostas sem pergunta | `test_escolher_a_natureza.py` |
 
 ## 4. Critério de pronto
 
