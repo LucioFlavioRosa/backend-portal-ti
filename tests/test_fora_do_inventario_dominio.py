@@ -7,7 +7,12 @@ from uuid import uuid4
 import pytest
 
 from app.dominio.erros import Conflito, RegraViolada
-from app.dominio.fora_do_inventario import Citacao, agrupar_citacoes, conferir_juncao
+from app.dominio.fora_do_inventario import (
+    Citacao,
+    agrupar_citacoes,
+    conferir_juncao,
+    o_igual_primeiro,
+)
 
 A, B, C = uuid4(), uuid4(), uuid4()
 
@@ -157,3 +162,22 @@ def test_conferir_juncao_recusa_nome_normalizado_acima_do_tamanho_da_tabela():
     longo = "a" * 1001
     with pytest.raises(RegraViolada):
         conferir_juncao(longo, "folha antiga", {}, citados={longo, "folha antiga"})
+
+
+def test_ca427_o_igual_vem_primeiro_e_o_resto_segue_na_ordem():
+    sistemas = agrupar_citacoes(
+        [
+            Citacao(A, "Portal 1", "recebe"),
+            Citacao(B, "Portal 1", "envia"),
+            Citacao(A, "Portal", None),
+            Citacao(C, "Portal 2", "recebe"),
+        ],
+        registrados=set(),
+    )
+    assert [s.chave for s in sistemas] == ["portal 1", "portal", "portal 2"]
+    assert [s.chave for s in o_igual_primeiro(sistemas, "portal 2")] == [
+        "portal 2",
+        "portal 1",
+        "portal",
+    ]
+    assert o_igual_primeiro(sistemas, None) == sistemas

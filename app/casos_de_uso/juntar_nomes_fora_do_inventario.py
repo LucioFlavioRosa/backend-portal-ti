@@ -11,9 +11,8 @@ from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import MesmoSistema
 from app.casos_de_uso.listar_fora_do_inventario import (
     citacoes_declaradas,
-    juncoes_vigentes,
     nomes_registrados,
-    principal_de,
+    principais_vigentes,
 )
 from app.dominio.erros import Conflito, NaoEncontrado
 from app.dominio.fora_do_inventario import JA_EM_GRUPO, conferir_juncao
@@ -41,7 +40,7 @@ def juntar(sessao: Session, dados: JuncaoEntrada, usuario: UsuarioAtual) -> Junc
     citados = {nome_normalizado(c.nome) for c in citacoes_declaradas(sessao)}
     # O nome que já é de um ativo saiu da lista: juntá-lo criaria uma junção invisível.
     citados -= nomes_registrados(sessao, {nome, principal})
-    conferir_juncao(nome, principal, principal_de(juncoes_vigentes(sessao)), citados=citados)
+    conferir_juncao(nome, principal, principais_vigentes(sessao), citados=citados)
     juncao = inserir(
         sessao,
         MesmoSistema(nome=nome, principal=principal, decidido_por=usuario.id),
