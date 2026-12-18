@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.dominio.fora_do_inventario import NOME_MAXIMO_DA_JUNCAO
 
 
 class AtivoQueCita(BaseModel):
@@ -28,3 +31,37 @@ class SistemaForaDoInventarioSaida(BaseModel):
     nome: str
     n_ativos: int
     ativos: list[AtivoQueCita]
+    #: Os nomes que o superusuário juntou a este (CA-424); separar usa o `id` de cada um.
+    juntados: list[NomeJuntado]
+
+
+class NomeJuntado(BaseModel):
+    """Um nome juntado ao principal da linha (mesmo sistema, agrupado, unido)."""
+
+    #: O id da junção, para separar (`DELETE .../juncoes/{id}`).
+    id: UUID
+    chave: str
+    #: A grafia citada por mais ativos com este nome.
+    nome: str
+
+
+class JuncaoEntrada(BaseModel):
+    """O pedido de juntar um nome a um principal (mesmo sistema, agrupar, unir)."""
+
+    nome: str = Field(
+        max_length=NOME_MAXIMO_DA_JUNCAO, description="O nome a juntar, como aparece na tela."
+    )
+    principal: str = Field(
+        max_length=NOME_MAXIMO_DA_JUNCAO,
+        description="O nome principal do grupo, como aparece na tela.",
+    )
+
+
+class JuncaoSaida(BaseModel):
+    """A junção gravada: os nomes normalizados e quando (mesmo sistema, decisão, agrupamento)."""
+
+    id: UUID
+    #: Os dois normalizados.
+    nome: str
+    principal: str
+    decidido_em: datetime

@@ -8,13 +8,14 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 
 from app.api.dependencias import UsuarioLogado, exigir_bandeira
 from app.api.leituras import CacheDoPedido, RecorteDoPedido, base_guardada, conferir_situacao
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
     administrar_acessos,
+    juntar_nomes_fora_do_inventario,
     ler_ficha,
     listar_fora_do_inventario,
     listar_mais_conectadas,
@@ -30,7 +31,11 @@ from app.esquemas.ativos import (
     LigacaoSaida,
     MaisConectadoSaida,
 )
-from app.esquemas.fora_do_inventario import SistemaForaDoInventarioSaida
+from app.esquemas.fora_do_inventario import (
+    JuncaoEntrada,
+    JuncaoSaida,
+    SistemaForaDoInventarioSaida,
+)
 
 rotas = APIRouter(prefix="/api", tags=["dependências e impacto"])
 
@@ -79,6 +84,24 @@ def fora_do_inventario(
     """
     administrar_acessos.exigir_administrador(usuario)
     return listar_fora_do_inventario.listar(sessao)
+
+
+@rotas.post("/dependencias/nao-cadastradas/juncoes", status_code=status.HTTP_201_CREATED)
+def juntar_nomes(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado, dados: JuncaoEntrada
+) -> JuncaoSaida:
+    """Junta um nome fora do inventário a um principal (mesmo sistema, agrupar, unir)."""
+    administrar_acessos.exigir_administrador(usuario)
+    return juntar_nomes_fora_do_inventario.juntar(sessao, dados, usuario)
+
+
+@rotas.delete(
+    "/dependencias/nao-cadastradas/juncoes/{id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def separar_nomes(sessao: SessaoDoPedido, usuario: UsuarioLogado, id: UUID) -> None:
+    """Desfaz a junção de nomes, guardando quem e quando (separar, desagrupar, desfazer)."""
+    administrar_acessos.exigir_administrador(usuario)
+    juntar_nomes_fora_do_inventario.separar(sessao, id, usuario)
 
 
 @rotas.get("/impacto/{id}")

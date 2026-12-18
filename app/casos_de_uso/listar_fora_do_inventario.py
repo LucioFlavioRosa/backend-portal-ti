@@ -5,34 +5,88 @@ from __future__ import annotations
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, Dependencia
+from app.banco.tabelas_ativos import Ativo, Dependencia, MesmoSistema
 from app.banco.tabelas_organizacao import Torre
-from app.dominio.fora_do_inventario import Citacao, agrupar_citacoes, ordem_do_nome
+from app.dominio.fora_do_inventario import (
+    Citacao,
+    SistemaCitado,
+    agrupar_citacoes,
+    ordem_do_nome,
+)
 from app.dominio.nome_do_ativo import nome_normalizado
-from app.esquemas.fora_do_inventario import AtivoQueCita, SistemaForaDoInventarioSaida
+from app.esquemas.fora_do_inventario import (
+    AtivoQueCita,
+    NomeJuntado,
+    SistemaForaDoInventarioSaida,
+)
 
 
-def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
-    """Lista os sistemas não registrados que os ativos citam (ligação externa, citado, órfão).
+def citacoes_declaradas(sessao: Session) -> list[Citacao]:
+    """Lê as ligações declaradas com sistema fora do inventário (citações, externos, menções).
 
-    Só as ligações declaradas por pessoas: a sugestão da varredura fica de fora. O nome que
-    bate com um ativo, pela regra do nome duplicado do registro, sai da lista.
-
-    Returns:
-        Um item por sistema, mais citados primeiro; os ativos de cada um em ordem de nome.
+    A sugestão da varredura ("a confirmar") fica de fora.
     """
-    citacoes = [
+    return [
         Citacao(*linha)
         for linha in sessao.execute(
             select(Dependencia.origem_id, Dependencia.destino_externo, Dependencia.sentido_externo)
             .where(Dependencia.destino_externo.is_not(None), ~Dependencia.a_confirmar)
         )
     ]
-    chaves = {nome_normalizado(c.nome) for c in citacoes}
-    registrados = set(
+
+
+def juncoes_vigentes(sessao: Session) -> dict[str, MesmoSistema]:
+    """Lê as junções vigentes de nomes (mesmo sistema, grupos, vínculos, juntados).
+
+    Returns:
+        Do nome normalizado juntado para a linha de `mesmo_sistema` que o liga ao principal.
+    """
+    return {
+        j.nome: j
+        for j in sessao.scalars(select(MesmoSistema).where(MesmoSistema.desfeito_em.is_(None)))
+    }
+
+
+def principal_de(vigentes: dict[str, MesmoSistema]) -> dict[str, str]:
+    """Diz o principal de cada nome juntado (grupo, mesmo sistema, agrupamento)."""
+    return {nome: j.principal for nome, j in vigentes.items()}
+
+
+def sistemas_citados(sessao: Session, principais: dict[str, str]) -> list[SistemaCitado]:
+    """Agrupa os sistemas fora do inventário citados (não registrados, externos, órfãos).
+
+    O nome que bate com um ativo, pela regra do nome duplicado do registro, sai.
+
+    Args:
+        principais: as junções vigentes, do nome juntado para o principal.
+    Returns:
+        Os sistemas, mais citados primeiro.
+    """
+    citacoes = citacoes_declaradas(sessao)
+    chaves = {nome_normalizado(c.nome) for c in citacoes} | set(principais.values())
+    registrados = nomes_registrados(sessao, chaves)
+    return agrupar_citacoes(citacoes, registrados=registrados, principal_de=principais)
+
+
+def nomes_registrados(sessao: Session, chaves: set[str]) -> set[str]:
+    """Diz quais nomes normalizados já são de um ativo (registrado, inventário, duplicado).
+
+    A mesma regra que recusa o nome duplicado no registro, em qualquer situação do ativo.
+    """
+    return set(
         sessao.scalars(select(Ativo.nome_normalizado).where(Ativo.nome_normalizado.in_(chaves)))
     )
-    sistemas = agrupar_citacoes(citacoes, registrados=registrados)
+
+
+def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
+    """Lista os sistemas não registrados que os ativos citam (ligação externa, citado, órfão).
+
+    Returns:
+        Um item por sistema, mais citados primeiro; os ativos de cada um em ordem de nome, e
+        os nomes juntados com o id da junção.
+    """
+    vigentes = juncoes_vigentes(sessao)
+    sistemas = sistemas_citados(sessao, principal_de(vigentes))
 
     ids = {a for s in sistemas for a in s.sentidos_por_ativo}
     ativos = {
@@ -58,6 +112,10 @@ def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
                 ),
                 key=lambda a: ordem_do_nome(a.nome),
             ),
+            juntados=[
+                NomeJuntado(id=vigentes[chave].id, chave=chave, nome=nome)
+                for chave, nome in s.juntados.items()
+            ],
         )
         for s in sistemas
     ]
