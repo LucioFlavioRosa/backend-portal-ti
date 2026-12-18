@@ -336,16 +336,29 @@ def test_ca429_as_consultas_do_aviso_leem_pelos_indices_do_nome_citado(conexao):
     finally:
         event.remove(conexao, "before_cursor_execute", guardar)
     planos = [
-        "\n".join(r[0] for r in conexao.exec_driver_sql(f"explain (costs off) {sql}", p))
+        _nos(conexao.exec_driver_sql(f"explain (format json, costs off) {sql}", p).scalar())
         for sql, p in consultas
     ]
 
     assert [c.nome for c in citados] == [f"Faturamento {s}"]
     assert len(planos) == 2
     parecido_ou_igual, do_grupo = planos
-    assert "BitmapOr" in parecido_ou_igual
-    assert all(nome in parecido_ou_igual for nome in _INDICES_DOS_CITADOS)
-    # Busca pelo índice (`Index Cond`), não varredura dele inteiro com filtro.
-    assert "Bitmap Index Scan on dependencia_destino_externo_normalizado" in do_grupo
-    assert "Index Cond: (" in do_grupo
-    assert parecido_ou_igual.count("Index Cond: (") == 2
+    assert any(n["Node Type"] == "BitmapOr" for n in parecido_ou_igual)
+    # Busca pelo índice (`Index Cond`), não varredura dele inteiro com filtro; bitmap ou não.
+    assert _buscados(parecido_ou_igual) == set(_INDICES_DOS_CITADOS)
+    assert _buscados(do_grupo) == {"dependencia_destino_externo_normalizado"}
+
+
+def _nos(plano) -> list[dict]:
+    """Todos os nós de um `explain (format json)`, do topo às folhas."""
+    pendentes, nos = [plano[0]["Plan"]], []
+    while pendentes:
+        no = pendentes.pop()
+        nos.append(no)
+        pendentes.extend(no.get("Plans", []))
+    return nos
+
+
+def _buscados(nos: list[dict]) -> set[str]:
+    """Os índices em que o plano busca por condição (`Index Cond`), em qualquer tipo de leitura."""
+    return {n["Index Name"] for n in nos if "Index Name" in n and n.get("Index Cond")}

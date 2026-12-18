@@ -1,5 +1,6 @@
--- O nome normalizado do banco passa a ser exatamente o do Python, e a busca dos sistemas citados
--- nas ligações ganha índice (CA-429 a CA-432).
+-- O nome normalizado do banco passa a tirar as marcas e a colapsar os espaços exatamente como o
+-- Python, e a busca dos sistemas citados nas ligações ganha índice (CA-429 a CA-432). O minúsculo
+-- ainda segue a localização do servidor em letras raras (PENDENCIAS T19).
 --
 -- `mapa_nome_normalizado` (0058) repete em SQL `dominio/nome_do_ativo.nome_normalizado`, mas
 -- tirava só cinco faixas de marcas: o Python tira toda marca sem espaço (`Mn`), como o seletor de
