@@ -127,6 +127,13 @@
  "schemas": {
   "AvisosDaIdentificacao": {
    "properties": {
+    "citado_sem_cadastro": {
+     "items": {
+      "$ref": "#/components/schemas/CitadoForaDoInventario"
+     },
+     "title": "Citado Sem Cadastro",
+     "type": "array"
+    },
     "duplicado_parecido": {
      "items": {
       "$ref": "#/components/schemas/DuplicadoParecido"
@@ -144,9 +151,29 @@
    },
    "required": [
     "duplicado_parecido",
-    "parece_tecnologia"
+    "parece_tecnologia",
+    "citado_sem_cadastro"
    ],
    "title": "AvisosDaIdentificacao",
+   "type": "object"
+  },
+  "CitadoForaDoInventario": {
+   "description": "Descreve um sistema fora do inventário já citado (aviso, não registrado, externo).",
+   "properties": {
+    "n_ativos": {
+     "title": "N Ativos",
+     "type": "integer"
+    },
+    "nome": {
+     "title": "Nome",
+     "type": "string"
+    }
+   },
+   "required": [
+    "nome",
+    "n_ativos"
+   ],
+   "title": "CitadoForaDoInventario",
    "type": "object"
   },
   "DescartadasSaida": {

@@ -11,6 +11,7 @@ from main import app
 
 PRECHECAGENS = ("/api/registro/identificacao", "/api/registro/funil", "/api/registro/profundidade")
 #: O recorte do OpenAPI das três pré-checagens, tirado da `main` antes do registro em fluxo único.
+#: Depois, só o acréscimo aprovado de `avisos.citado_sem_cadastro` na identificação (CA-427).
 RECORTE_DA_MAIN = Path(__file__).parent / "fixtures/registro_unico/prechecagens_da_main.json"
 CAMPOS_NOVOS = (
     "n2_id",
