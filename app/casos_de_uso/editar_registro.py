@@ -12,7 +12,12 @@ from app.banco.autoria import marcar_autor_na_sessao
 from app.banco.tabelas_ativos import Ativo, AtivoFuncao, Resposta
 from app.banco.tabelas_organizacao import N2, LiderDaTorre
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.classificar_ativo import aplicar_a_classificacao, principal_atual
+from app.casos_de_uso.classificar_ativo import (
+    aplicar_a_classificacao,
+    classificacao_da_ficha,
+    id_ou_nulo,
+    principal_atual,
+)
 from app.casos_de_uso.conferir_faltas_do_registro import avisos_do_owner, conferir_blocos_da_ficha
 from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
 from app.casos_de_uso.editar_paisagem import (
@@ -201,23 +206,6 @@ def _principal_em_vigor(a: Ativo) -> str | None:
     return str(ligado) if ligado else None
 
 
-def _id_ou_nulo(texto: str | None) -> UUID | None:
-    try:
-        return UUID(texto) if texto else None
-    except ValueError:
-        return None
-
-
-def _natureza_da_ficha(a: Ativo) -> Classificacao:
-    """O tipo que o ativo tem, com principal, subtipo e "parte de" (o informado, na edição)."""
-    return Classificacao(
-        natureza=a.natureza,
-        pai=str(a.pai_id) if a.pai_id else None,
-        subtipo=a.subtipo_extensao,
-        parte_de=str(a.parte_de_id) if a.parte_de_id else None,
-    )
-
-
 @dataclass(frozen=True)
 class _PedidoDaClassificacao:
     """A régua, o produto, a gestão e a triagem que valem depois da edição (enviado ou gravado).
@@ -273,7 +261,7 @@ def _escolha_na_edicao(
     else:
         escolha = EscolhaDaNatureza(a_escolher=None, escolha=None)
         mantem = a.natureza is not None
-    return escolha, _natureza_da_ficha(a) if mantem else None
+    return escolha, classificacao_da_ficha(a) if mantem else None
 
 
 def _faltas_do_pedido(
@@ -327,7 +315,7 @@ def _classificacao_da_edicao(
     c, _r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
     escolha, escolhida = _escolha_na_edicao(sessao, a, dados, c, com_regua)
     vale = escolhida or c
-    principal = _id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
+    principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
     # O produto que já faltava não recusa: é pendência antiga, se a natureza não muda (CA-439).
     sem_produto = "produto" not in enviados and vale.natureza == a.natureza
@@ -349,7 +337,7 @@ def _classificacao_da_edicao(
     if com_regua:
         # A régua fica como veio, mesmo valendo a natureza informada: o principal escolhido
         # agora nela também precisa estar em uso (o já respondido antes passa).
-        respondido = _id_ou_nulo((a.respostas_do_registro or {}).get("pai"))
+        respondido = id_ou_nulo((a.respostas_do_registro or {}).get("pai"))
         exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
     return ClassificacaoDaEdicao(depois, calc, pedido.triagem, escolha, [])
 

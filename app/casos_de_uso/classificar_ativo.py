@@ -35,11 +35,23 @@ from app.casos_de_uso.registrar_ativo import (
     ClassificacaoCalculada,
     calcular_classificacao,
     exigir_principal_em_uso,
+    gestao_escolhida,
     ligar_quem_usa,
+    montar_a_classificacao,
+    principal_da_escolhida,
     sistemas_que_usam,
 )
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
-from app.dominio.classificacao import falta_saber, produto_vigente
+from app.dominio.classificacao import (
+    CAMPO_DO_PRINCIPAL,
+    NATUREZAS_COM_PRINCIPAL,
+    Classificacao,
+    classificacao_da_natureza,
+    falta_saber,
+    gestao_fixa,
+    produto_vigente,
+    respostas_do_json,
+)
 from app.dominio.derivados import origens_da_triagem
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -82,19 +94,140 @@ def principal_atual(a: Ativo) -> str | None:
     return str(atual) if atual else None
 
 
+def id_ou_nulo(texto: str | None) -> UUID | None:
+    """Lê um id em texto, como a régua o guarda (uuid, identificador, texto inválido).
+
+    Returns:
+        O id; nulo com texto vazio ou que não é um id.
+    """
+    try:
+        return UUID(texto) if texto else None
+    except ValueError:
+        return None
+
+
+def classificacao_da_ficha(a: Ativo) -> Classificacao:
+    """Dá a classificação que o ativo tem hoje (natureza, principal, subtipo, parte de)."""
+    return Classificacao(
+        natureza=a.natureza,
+        pai=str(a.pai_id) if a.pai_id else None,
+        subtipo=a.subtipo_extensao,
+        parte_de=str(a.parte_de_id) if a.parte_de_id else None,
+    )
+
+
+FORA_DA_LISTA_DE_NATUREZAS = "Escolha o tipo entre as opções da lista."
+PRINCIPAL_SO_DENTRO_DE_OUTRO = "O sistema principal vale só para módulo e extensão."
+PRINCIPAL_QUE_NAO_EXISTE = "Escolha um sistema principal que exista no inventário."
+SO_O_TIPO = "Mande só o tipo, sem as respostas da régua e a triagem."
+#: Os campos da forma pela régua, que não vão junto com a natureza escolhida.
+CAMPOS_DA_REGUA_NO_PEDIDO = frozenset({"respostas_do_registro", "triagem", "produto"})
+
+
+def _natureza_do_dicionario(sessao: Session, codigo: str) -> str:
+    natureza = sessao.get(Natureza, codigo)
+    if natureza is None or not natureza.ativo:
+        raise RegraViolada(FORA_DA_LISTA_DE_NATUREZAS, campo="natureza")
+    return natureza.codigo
+
+
+def _gestao_pela_natureza(sessao: Session, a: Ativo, natureza: str, enviada: str | None) -> str:
+    """Confere a gestão que fica com a natureza escolhida (enviada, gravada, fixa do componente).
+
+    Raises:
+        RegraViolada: gestão enviada fora da lista, ou nenhuma gestão, com o campo
+            `modelo_gestao`.
+    """
+    if enviada is not None or not gestao_fixa(natureza):
+        gestao_escolhida(sessao, enviada or a.modelo_gestao, aceita_nao_sei=False)
+    return enviada or a.modelo_gestao
+
+
+def classificacao_pela_natureza(
+    sessao: Session, a: Ativo, dados: ClassificacaoEntrada
+) -> ClassificacaoCalculada:
+    """Calcula a classificação só pela natureza escolhida (reclassificar, concluir, tipo, campo).
+
+    A régua, a triagem, a profundidade e a resposta de produto do ativo ficam como estão; o
+    principal sem `principal_id` é o que o ativo já tem. A camada fica quando a natureza e o
+    principal não mudam.
+
+    Args:
+        dados: `natureza`, e opcionais `principal_id` e `modelo_gestao`.
+    Raises:
+        RegraViolada: natureza fora do dicionário, principal que falta, sobra ou não existe,
+            gestão sem resposta ou fora da lista, cada uma com o campo.
+    """
+    natureza = _natureza_do_dicionario(sessao, dados.natureza or "")
+    if dados.principal_id is not None and natureza not in NATUREZAS_COM_PRINCIPAL:
+        raise RegraViolada(PRINCIPAL_SO_DENTRO_DE_OUTRO, campo=CAMPO_DO_PRINCIPAL)
+    gravadas = a.respostas_do_registro or {}
+    respostas = respostas_do_json(gravadas)
+    principal = dados.principal_id or id_ou_nulo(principal_atual(a))
+    atual = classificacao_da_ficha(a)
+    c = classificacao_da_natureza(
+        natureza,
+        principal=str(principal) if principal else None,
+        atual=atual,
+        quem_dentro=respostas.quem_dentro,
+    )
+    pai = principal_da_escolhida(sessao, c)
+    if (c.pai or c.parte_de) and pai is None:
+        raise RegraViolada(PRINCIPAL_QUE_NAO_EXISTE, campo=CAMPO_DO_PRINCIPAL)
+    mesma = (c.natureza, c.pai, c.parte_de) == (atual.natureza, atual.pai, atual.parte_de)
+    return montar_a_classificacao(
+        sessao,
+        c,
+        respostas,
+        None,
+        pai=pai,
+        produto=produto_vigente(gravadas.get("produto") or {}),
+        modelo_gestao=_gestao_pela_natureza(sessao, a, natureza, dados.modelo_gestao),
+        profundidade=None,
+        camada=a.camada_arquitetura if mesma else None,
+    )
+
+
+def _classificacao_do_pedido(
+    sessao: Session, a: Ativo, dados: ClassificacaoEntrada
+) -> tuple[ClassificacaoCalculada, list[str] | None]:
+    """Calcula a classificação pela natureza escolhida ou pela régua (forma nova, forma antiga).
+
+    Returns:
+        A classificação e a triagem que passa a valer; nula pela natureza (a gravada fica).
+    Raises:
+        RegraViolada: as duas formas juntas, ou nenhuma, com o campo `natureza`; e as recusas de
+            cada forma.
+    """
+    if dados.natureza is not None:
+        if dados.model_fields_set & CAMPOS_DA_REGUA_NO_PEDIDO:
+            raise RegraViolada(SO_O_TIPO, campo="natureza")
+        return classificacao_pela_natureza(sessao, a, dados), None
+    if dados.respostas_do_registro is None or dados.triagem is None:
+        raise RegraViolada("Escolha o tipo.", campo="natureza")
+    calc = calcular_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto or {},
+        dados.modelo_gestao,
+        dados.triagem,
+    )
+    return calc, dados.triagem
+
+
 def _aplicar(
     sessao: Session,
     a: Ativo,
     calc: ClassificacaoCalculada,
     *,
-    triagem: list[str],
+    triagem: list[str] | None,
     origem: str,
     autor_id: UUID,
 ) -> None:
     """Grava no ativo a classificação calculada (natureza, gestão, profundidade, triagem).
 
     Args:
-        triagem: as quatro respostas da triagem que passam a valer.
+        triagem: as quatro respostas da triagem que passam a valer; nula, a gravada fica.
         origem: `fila` (conclusão) ou `reclassificada`.
         autor_id: quem respondeu e decidiu; vai para a triagem e para as quebras de selo.
     """
@@ -104,18 +237,33 @@ def _aplicar(
     a.subtipo_extensao = calc.subtipo
     a.parte_de_id = calc.parte_de_id
     a.produto_digital = calc.produto_digital
-    # O fornecedor não muda a classificação: sem ele na resposta nova, o gravado fica.
-    fornecedor = (a.respostas_do_registro or {}).get("fornecedor")
-    manter = {"fornecedor": fornecedor} if fornecedor and "fornecedor" not in calc.respostas else {}
-    a.respostas_do_registro = {**calc.respostas, **manter}
+    if calc.respostas is not None:
+        # O fornecedor não muda a classificação: sem ele na resposta nova, o gravado fica.
+        fornecedor = (a.respostas_do_registro or {}).get("fornecedor")
+        sem_ele = "fornecedor" not in calc.respostas
+        manter = {"fornecedor": fornecedor} if fornecedor and sem_ele else {}
+        a.respostas_do_registro = {**calc.respostas, **manter}
     a.modelo_gestao = calc.gestao
     # A gestão em "Não sei" (edição do registro) fica sem código e sem confirmar.
     a.gestao_confirmada = calc.gestao is not None
-    a.profundidade = calc.profundidade
+    if calc.profundidade is not None:
+        a.profundidade = calc.profundidade
     # A criticidade Alta ou Crítica pede no mínimo a Intermediária também aqui (§6.2).
     elevar_o_ativo(sessao, a, autor_id)
     a.camada_arquitetura = calc.camada
     a.classificacao_origem = origem
+    if triagem is not None:
+        _trocar_a_triagem(sessao, a, triagem, calc.profundidade, autor_id)
+    _herdar_onde_roda(sessao, a, _principal(calc), autor_id)
+    carimbar(a)
+    sessao.flush()
+    reaplicar_derivados(sessao, a)
+
+
+def _trocar_a_triagem(
+    sessao: Session, a: Ativo, triagem: list[str], profundidade: str | None, autor_id: UUID
+) -> None:
+    """Grava a triagem respondida como a vigente (triagem nova, respostas, profundidade)."""
     # A anterior fica no histórico; o índice só aceita uma vigente, então ela sai antes.
     anterior = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
     if anterior is not None:
@@ -127,15 +275,11 @@ def _aplicar(
             respostas=list(triagem),
             # A pergunta 3 marcada pelo SaaS segue derivada, como no registro (§4.3).
             origens=origens_da_triagem(triagem, _hospedagens(sessao, a.id)),
-            profundidade=calc.profundidade,
+            profundidade=profundidade,
             respondida_por=autor_id,
             vigente=True,
         )
     )
-    _herdar_onde_roda(sessao, a, _principal(calc), autor_id)
-    carimbar(a)
-    sessao.flush()
-    reaplicar_derivados(sessao, a)
 
 
 def _hospedagens(sessao: Session, ativo_id: UUID) -> set[str]:
@@ -200,20 +344,14 @@ def concluir(sessao: Session, id: UUID, dados: ClassificacaoEntrada, autor: Usua
     exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     if not esta_na_fila(a):
         raise Conflito(FORA_DA_FILA)
-    calc = calcular_classificacao(
-        sessao,
-        dados.respostas_do_registro,
-        dados.produto,
-        dados.modelo_gestao,
-        dados.triagem,
-    )
+    calc, triagem = _classificacao_do_pedido(sessao, a, dados)
     _conferir_sem_ciclo(sessao, a, calc)
     exigir_principal_em_uso(calc.pai, principal_atual(a))
     if not calc.natureza:
         falta = falta_saber(calc.respostas_lidas) or "Falta saber a natureza."
         raise RegraViolada(f"Para concluir, responda sem “Não sei”. {falta}")
     quem_usa = sistemas_que_usam(sessao, dados.sistemas_que_usam, calc.natureza)
-    aplicar_a_classificacao(sessao, a, calc, dados.triagem, autor)
+    aplicar_a_classificacao(sessao, a, calc, triagem, autor)
     ligar_quem_usa(sessao, a, quem_usa, autor)
     return montar_ficha(sessao, a, autor)
 
@@ -231,7 +369,7 @@ def _reclassificar(
     sessao: Session,
     a: Ativo,
     calc: ClassificacaoCalculada,
-    triagem: list[str],
+    triagem: list[str] | None,
     autor: UsuarioAtual,
     *,
     justificativa: str | None,
@@ -241,7 +379,7 @@ def _reclassificar(
     Sem pedido nem aprovação.
 
     Args:
-        triagem: as quatro respostas da triagem que passam a valer.
+        triagem: as quatro respostas da triagem que passam a valer; nula, a gravada fica.
         justificativa: o porquê escrito por quem reclassifica; vazio fica fora do histórico.
     Raises:
         Conflito: o ativo ainda está na fila de classificação.
@@ -256,7 +394,7 @@ def aplicar_a_classificacao(  # noqa: PLR0913
     sessao: Session,
     a: Ativo,
     calc: ClassificacaoCalculada,
-    triagem: list[str],
+    triagem: list[str] | None,
     autor: UsuarioAtual,
     *,
     justificativa: str | None = None,
@@ -269,7 +407,7 @@ def aplicar_a_classificacao(  # noqa: PLR0913
     mudou, com o valor anterior, o novo, quem e quando.
 
     Args:
-        triagem: as quatro respostas da triagem que passam a valer.
+        triagem: as quatro respostas da triagem que passam a valer; nula, a gravada fica.
         justificativa: o porquê escrito por quem reclassifica; vazio fica fora do histórico.
     Raises:
         RegraViolada: o ativo ficaria dentro dele mesmo.
@@ -311,7 +449,8 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
     Quem pode editar o ativo reclassifica. A justificativa é opcional.
 
     Args:
-        dados: respostas do registro, modelo de gestão, triagem e, se houver, o porquê.
+        dados: a natureza escolhida (e o principal), ou a régua e a triagem; o modelo de gestão
+            e, se houver, o porquê.
     Raises:
         NaoAutorizado: quem chama não pode reclassificar este ativo.
         RegraViolada: a reclassificação leva os sistemas que usam o componente.
@@ -323,16 +462,10 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
             "A reclassificação não leva os sistemas que usam o componente: "
             "ligue-os em Dependências, na ficha."
         )
-    calc = calcular_classificacao(
-        sessao,
-        dados.respostas_do_registro,
-        dados.produto,
-        dados.modelo_gestao,
-        dados.triagem,
-    )
+    calc, triagem = _classificacao_do_pedido(sessao, a, dados)
     exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(
-        sessao, a, calc, dados.triagem, autor, justificativa=dados.justificativa.strip() or None
+        sessao, a, calc, triagem, autor, justificativa=dados.justificativa.strip() or None
     )
     return montar_ficha(sessao, a, autor)
 

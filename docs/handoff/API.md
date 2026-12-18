@@ -363,8 +363,8 @@ só o superusuário). Pessoa que não existe: 422 no campo `owner`; esvaziar o O
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
-| POST | `/api/ativos/{id}/classificacao` | edição | conclui: mesmo corpo do registro, sem nome e descrição e sem os blocos do registro em fluxo único (paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`). Só para ativo na fila (409 se não estiver) |
-| POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
+| POST | `/api/ativos/{id}/classificacao` | edição | conclui: `{natureza, principal_id?, modelo_gestao?, sistemas_que_usam?}` (§10.1 das regras; a régua, a triagem e o produto ficam), ou o corpo de antes (o do registro, sem nome e descrição e sem os blocos do registro em fluxo único: paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`). As duas formas juntas, ou nenhuma: 422 no campo `natureza`. Só para ativo na fila (409 se não estiver) |
+| POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): `{natureza, principal_id?, modelo_gestao?, justificativa?}` (§10.1), ou o corpo de antes (respostas do registro, gestão, produto, triagem e `justificativa` opcional). 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
 | GET | `/api/reclassificacoes?situacao=…` | `le` | os pedidos gravados antes da reclassificação direta, só para leitura. `situacao`: `pendente`, `aprovado`, `recusado` ou `arquivado`. Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
 
 A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovação (405).
