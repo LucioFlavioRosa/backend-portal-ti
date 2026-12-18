@@ -166,6 +166,8 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("PUT", "/api/ativos/{id}/dependencias"): EDICAO,
     ("GET", "/api/dependencias"): "le_inventario",
     ("GET", "/api/dependencias/mais-conectadas"): "le_inventario",
+    # CA-422: a tela "Ligações sem cadastro" é só do superusuário.
+    ("GET", "/api/dependencias/nao-cadastradas"): "administra_acessos",
     ("GET", "/api/impacto/{id}"): "le_inventario",
     ("GET", "/api/tecnologias"): "le_inventario",
     ("GET", "/api/tecnologias/{tid}"): "le_inventario",

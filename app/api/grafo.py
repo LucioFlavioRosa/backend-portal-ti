@@ -1,4 +1,7 @@
-"""Dependências e simulação de parada. O grafo é aberto a quem lê o inventário."""
+"""Dependências e simulação de parada. O grafo é aberto a quem lê o inventário.
+
+A exceção é a lista dos sistemas fora do inventário, que só o superusuário vê (CA-422).
+"""
 
 from __future__ import annotations
 
@@ -11,7 +14,9 @@ from app.api.dependencias import UsuarioLogado, exigir_bandeira
 from app.api.leituras import CacheDoPedido, RecorteDoPedido, base_guardada, conferir_situacao
 from app.banco.sessao import SessaoDoPedido
 from app.casos_de_uso import (
+    administrar_acessos,
     ler_ficha,
+    listar_fora_do_inventario,
     listar_mais_conectadas,
     manter_dependencias,
     simular_parada,
@@ -25,6 +30,7 @@ from app.esquemas.ativos import (
     LigacaoSaida,
     MaisConectadoSaida,
 )
+from app.esquemas.fora_do_inventario import SistemaForaDoInventarioSaida
 
 rotas = APIRouter(prefix="/api", tags=["dependências e impacto"])
 
@@ -61,6 +67,15 @@ def mais_conectadas(
     conferir_situacao(sessao, recorte.situacao)
     base = recorte.aplicar(base_guardada(sessao, cache))
     return listar_mais_conectadas.mais_conectados(sessao, base, limite)
+
+
+@rotas.get("/dependencias/nao-cadastradas")
+def fora_do_inventario(
+    sessao: SessaoDoPedido, usuario: UsuarioLogado
+) -> list[SistemaForaDoInventarioSaida]:
+    """Tela "Ligações sem cadastro": só o superusuário, como as rotas de `/api/acessos`."""
+    administrar_acessos.exigir_administrador(usuario)
+    return listar_fora_do_inventario.listar(sessao)
 
 
 @rotas.get("/impacto/{id}")
