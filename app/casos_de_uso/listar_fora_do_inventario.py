@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, Dependencia, MesmoSistema
@@ -20,17 +20,19 @@ from app.esquemas.fora_do_inventario import (
     SistemaForaDoInventarioSaida,
 )
 
+#: A ligação declarada com sistema fora do inventário; a sugestão da varredura ("a confirmar")
+#: fica de fora.
+CITACAO_DECLARADA = and_(Dependencia.destino_externo.is_not(None), ~Dependencia.a_confirmar)
+
 
 def citacoes_declaradas(sessao: Session) -> list[Citacao]:
-    """Lê as ligações declaradas com sistema fora do inventário (citações, externos, menções).
-
-    A sugestão da varredura ("a confirmar") fica de fora.
-    """
+    """Lê as ligações declaradas com sistema fora do inventário (citações, externos, menções)."""
     return [
         Citacao(*linha)
         for linha in sessao.execute(
-            select(Dependencia.origem_id, Dependencia.destino_externo, Dependencia.sentido_externo)
-            .where(Dependencia.destino_externo.is_not(None), ~Dependencia.a_confirmar)
+            select(
+                Dependencia.origem_id, Dependencia.destino_externo, Dependencia.sentido_externo
+            ).where(CITACAO_DECLARADA)
         )
     ]
 
@@ -50,6 +52,11 @@ def juncoes_vigentes(sessao: Session) -> dict[str, MesmoSistema]:
 def principal_de(vigentes: dict[str, MesmoSistema]) -> dict[str, str]:
     """Diz o principal de cada nome juntado (grupo, mesmo sistema, agrupamento)."""
     return {nome: j.principal for nome, j in vigentes.items()}
+
+
+def principais_vigentes(sessao: Session) -> dict[str, str]:
+    """Lê o principal de cada nome juntado nas junções vigentes (grupo, mesmo sistema)."""
+    return principal_de(juncoes_vigentes(sessao))
 
 
 def sistemas_citados(sessao: Session, principais: dict[str, str]) -> list[SistemaCitado]:
@@ -82,24 +89,35 @@ def citados_com_o_nome(sessao: Session, nome: str, teto: int) -> list[SistemaCit
     """Acha os sistemas fora do inventário com o nome igual ou parecido (aviso, citado, homônimo).
 
     Igual é pelo nome normalizado; parecido, pelo operador `%` de trigramas do aviso de
-    duplicado do registro. O nome juntado leva ao grupo do principal.
+    duplicado do registro. O nome juntado leva ao grupo do principal. Sem nome citado nem
+    junção que bata, nem agrupa as citações: o registro chama isto a cada checagem.
 
     Args:
         nome: o nome digitado no registro.
-        teto: quantos sistemas, no máximo.
+        teto: o tamanho máximo do aviso, como o dos duplicados parecidos.
     Returns:
         Os sistemas, mais citados primeiro.
     """
-    parecidos = {
+    chave = nome_normalizado(nome)
+    citados = {
         nome_normalizado(n)
         for n in sessao.scalars(
             select(Dependencia.destino_externo)
-            .where(Dependencia.destino_externo.op("%")(nome), ~Dependencia.a_confirmar)
+            .where(
+                CITACAO_DECLARADA,
+                or_(
+                    Dependencia.destino_externo.op("%")(nome),
+                    func.mapa_nome_normalizado(Dependencia.destino_externo) == chave,
+                ),
+            )
             .distinct()
         )
     }
-    alvo = parecidos | {nome_normalizado(nome)}
-    sistemas = sistemas_citados(sessao, principal_de(juncoes_vigentes(sessao)))
+    principais = principais_vigentes(sessao)
+    alvo = citados | {chave}
+    if not citados and not alvo & {*principais, *principais.values()}:
+        return []
+    sistemas = sistemas_citados(sessao, principais)
     return [s for s in sistemas if alvo & {s.chave, *s.juntados}][:teto]
 
 

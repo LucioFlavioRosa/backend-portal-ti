@@ -62,6 +62,9 @@ def test_ca427_sugestao_da_varredura_e_nome_sem_relacao_nao_avisam(cliente, sess
     a = apoio.registrar(cliente, adm)
     _citar(sessao, a, f"Sugerido {s}", a_confirmar=True)
     assert _citado(cliente, adm, f"Sugerido {s}") == []
+    _citar(sessao, a, f"Contabilidade {s}")
+    # Sem o sufixo: o sufixo comum já basta para os trigramas acharem parecido.
+    assert _citado(cliente, adm, "Xyzwq Kvmbj Pqrtz") == []
 
 
 def test_ca427_o_nome_juntado_avisa_pelo_grupo(cliente, sessao, adm):

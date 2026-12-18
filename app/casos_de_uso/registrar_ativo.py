@@ -90,7 +90,7 @@ from app.dominio.selo import MESES_DO_SELO
 from app.esquemas.ativos import (
     AtivoExistente,
     AvisosDaIdentificacao,
-    CitadoSemCadastro,
+    CitadoForaDoInventario,
     DuplicadoParecido,
     Ficha,
     IdentificacaoEntrada,
@@ -210,7 +210,7 @@ def _conflito_do_nome(frase: str, existente: AtivoExistente) -> Conflito:
 
 
 def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> IdentificacaoSaida:
-    """Confere a identificação do ativo novo, antes do registro (nome, duplicado, tecnologia).
+    """Confere a identificação do ativo novo antes do registro (nome, duplicado, citado).
 
     Avisa também dos sistemas fora do inventário já citados com nome igual ou parecido (CA-427).
 
@@ -245,7 +245,7 @@ def checar_identificacao(sessao: Session, dados: IdentificacaoEntrada) -> Identi
             duplicado_parecido=[DuplicadoParecido(id=i, nome=n, torre=t) for i, n, t in parecidos],
             parece_tecnologia=list(tecnologias),
             citado_sem_cadastro=[
-                CitadoSemCadastro(nome=c.nome, n_ativos=c.n_ativos)
+                CitadoForaDoInventario(nome=c.nome, n_ativos=c.n_ativos)
                 for c in citados_com_o_nome(sessao, dados.nome, TETO_DE_PARECIDOS)
             ],
         ),
