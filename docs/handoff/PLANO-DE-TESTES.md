@@ -394,7 +394,7 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-339 | A ficha traz `campos_nao_sei` e, em cada pendência, o `campo` da API que a tela abre (a chave da Camada 1 com outro nome vira `descricao`, `cmdb_codigo`, `acesso_suporte_url` ou `tecnologias_texto`; a pergunta leva o próprio id) | `test_ficha_com_campo_e_nao_sei.py` |
 | CA-340 | `PUT /api/ativos/{id}/registro` grava os passos numa transação e numa versão, devolve a ficha com a versão seguinte, e o fornecedor é editável (P102) | `test_editar_registro.py` |
 | CA-341 | Versão desatualizada é 409 com a frase de `edicao_de_ativo`, e nada é gravado | `test_editar_registro.py` |
-| CA-342 | Recusa em qualquer bloco desfaz tudo; o 422 traz todas as faltas com o `campo`, as mesmas da pré-checagem; marcar "Não sei" nas faltas deixa passar | `test_editar_registro.py` |
+| CA-342 | Recusa em qualquer bloco desfaz tudo; marcar "Não sei" nas faltas tira a pendência (desde o CA-439 a falta não é mais 422) | `test_editar_registro.py` |
 | CA-343 | Nome, régua, gestão, produto, triagem e `desativado` são 422 com a frase que diz o caminho (D3, D4, D11) | `test_editar_registro.py` |
 | CA-344 | Permissão: o Owner do ativo e o superusuário editam; Owner de outro ativo e comum levam 403, na edição e na pré-checagem; só o superusuário troca o Owner | `test_editar_registro.py`, `test_permissoes_por_rota.py` |
 | CA-345 | Uma edição é uma versão, um autor e uma linha da trilha por coluna; o selo quebra com os motivos, sem repetir | `test_editar_registro.py` |
@@ -408,6 +408,8 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-404 | A planilha baixada só tem colunas de campos do modal de registro (perguntas o2 com a empresa terceira, s4, o3, i8 e i10), mesmo com pergunta ativa fora do modal no catálogo; i10 "Sim" sem link grava | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 | CA-405 | Sem a coluna Camada, a linha nova exige só Nome e O que faz e cria o ativo na fila de classificação | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
 | CA-406 | Planilha antiga com colunas que saíram (Camada, pergunta fora do modal) é aceita; as colunas são ignoradas e o `aviso` da linha as cita | `test_planilha_de_ativos.py`, `test_planilha_de_ativos_dominio.py` |
+| CA-439 | `PUT /api/ativos/{id}/registro` com obrigatórias em branco grava o que mudou (200, versão seguinte) e o que falta fica como pendência da ficha; a pré-checagem segue com as faltas no mesmo formato; valor inválido segue 422, versão desatualizada 409, Owner de outro ativo e comum 403 | `test_editar_registro.py` |
+| CA-441 | `POST /api/ativos` com as mesmas faltas segue recusado (422 com todas as faltas) | `test_editar_registro.py` |
 
 ## 4. Critério de pronto
 

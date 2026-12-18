@@ -1,7 +1,8 @@
-"""A edição pelo registro: `PUT /api/ativos/{id}/registro` e a pré-checagem dela (CA-340 a CA-347).
+"""A edição pelo registro: `PUT /api/ativos/{id}/registro` e a pré-checagem dela (CA-340 a CA-348,
+CA-439 e CA-441).
 
 Uma transação e uma versão. O "Não sei" substitui o valor (Q3), e as faltas são as da mesma
-regra do registro novo.
+regra do registro novo; na edição, elas não travam o salvar e ficam como pendências da ficha.
 """
 
 from __future__ import annotations
@@ -113,25 +114,96 @@ def test_ca342_a_recusa_do_bloco_depois_de_gravar_o_anterior_desfaz_tudo(cliente
     assert _ativo(sessao, ficha).familia == "Família de teste"
 
 
-def test_ca342_o_422_traz_todas_as_faltas_com_o_campo_como_a_pre_checagem(cliente, sessao):  # noqa: F811
-    csrf = apoio.entra_com_papel(cliente, sessao)
+#: O que a carga deixa sem resposta e a ficha mostra como pendência (`registrar_como_carga`).
+_PENDENCIAS_DA_CARGA = {"tolerancia", "responsavel_tecnico"}
+_INTEGRACAO_FORA_DO_INVENTARIO = {"sentido": "envia", "destino_externo": "Sistema de fora"}
+
+
+def _ficha_da_carga(cliente, sessao, csrf) -> dict:  # noqa: F811
+    """Um ativo da carga, com obrigatórias em branco, como a ficha o devolve a quem edita."""
     ficha = apoio.registrar_como_carga(sessao)
-    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    return cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
 
-    previa = _previa(cliente, csrf, ficha, fornecedor="Fornecedor corrigido")
-    envio = _put(cliente, csrf, ficha, fornecedor="Fornecedor corrigido")
 
+@pytest.mark.parametrize("quem", ["superusuario", "owner_do_ativo"])
+def test_ca439_edicao_com_obrigatorias_em_branco_grava_e_as_faltas_ficam_como_pendencias(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    quem,
+):
+    admin = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha_da_carga(cliente, sessao, admin)
+    dono = apoio.owner(sessao, ficha["id"])
+    csrf = admin if quem == "superusuario" else apoio.entra(cliente, dono)
+    corpo = {"ligacoes": [_INTEGRACAO_FORA_DO_INVENTARIO]}
+    previa = _previa(cliente, csrf, ficha, **corpo)
+
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 200, r.text
+    nova = r.json()
+    assert nova["versao"] == ficha["versao"] + 1
+    assert [x["destino_externo"] for x in nova["dependencias"]["externos"]] == ["Sistema de fora"]
+    # O que falta não trava o salvar: segue como pendência da ficha.
+    assert _PENDENCIAS_DA_CARGA <= {p["chave"] for p in nova["pendencias"]}
+    # A pré-checagem segue listando as faltas, no mesmo formato.
     assert previa.status_code == 200, previa.text
-    faltas = previa.json()["faltas"]
-    campos = [f["campo"] for f in faltas]
-    assert {"natureza_declarada", "responsavel_tecnico"} <= set(campos)
-    assert envio.status_code == 422, envio.text
-    assert envio.json()["faltas"] == faltas
-    assert envio.json()["campo"] == faltas[0]["campo"]
-    # A pré-checagem não grava, e o PUT recusado também não.
+    assert set(previa.json()) == {"faltas", "avisos"}
+    assert _PENDENCIAS_DA_CARGA <= {f["campo"] for f in previa.json()["faltas"]}
+    assert _previa(cliente, csrf, nova).json()["faltas"] == previa.json()["faltas"]
+
+
+def test_ca439_a_edicao_com_faltas_ainda_recusa_valor_invalido_e_nao_grava(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha_da_carga(cliente, sessao, csrf)
+
+    r = _put(cliente, csrf, ficha, familia="Não deve gravar", criticidade="Fora da lista")
+
+    assert r.status_code == 422, r.text
+    assert "criticidade" in r.json()["detalhe"]
     a = _ativo(sessao, ficha)
     assert a.versao == ficha["versao"]
-    assert a.respostas_do_registro["fornecedor"] != "Fornecedor corrigido"
+    assert a.familia != "Não deve gravar"
+
+
+def test_ca439_a_edicao_com_faltas_e_versao_desatualizada_e_409(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha_da_carga(cliente, sessao, csrf)
+    assert _put(cliente, csrf, ficha, familia="Primeira").status_code == 200
+
+    r = _put(cliente, csrf, ficha, familia="Segunda")
+
+    assert r.status_code == 409, r.text
+    assert _ativo(sessao, ficha).familia == "Primeira"
+
+
+@pytest.mark.parametrize("papel", ["owner", "comum"])
+def test_ca439_owner_de_outro_ativo_e_comum_seguem_com_403_na_edicao_com_faltas(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    papel,
+):
+    admin = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha_da_carga(cliente, sessao, admin)
+    csrf = apoio.entra_com_papel(cliente, sessao, papel)
+
+    assert _put(cliente, csrf, ficha, familia="Sem permissão").status_code == 403
+    assert _previa(cliente, csrf, ficha).status_code == 403
+    assert _ativo(sessao, ficha).versao == ficha["versao"]
+
+
+def test_ca441_o_registro_novo_com_as_mesmas_faltas_segue_recusado(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    corpo = apoio.corpo_do_registro(ligacoes=[_INTEGRACAO_FORA_DO_INVENTARIO])
+    for campo in ("criticidade", "tolerancia", "responsavel_tecnico_id"):
+        corpo.pop(campo, None)
+
+    r = cliente.post("/api/ativos", json=corpo, headers=csrf)
+
+    assert r.status_code == 422, r.text
+    assert {"criticidade", "tolerancia", "responsavel_tecnico"} <= {
+        f["campo"] for f in r.json()["faltas"]
+    }
 
 
 def test_ca342_marcar_nao_sei_nas_faltas_deixa_a_edicao_passar(cliente, sessao):  # noqa: F811
@@ -452,7 +524,7 @@ def _com_descricao_vazia(sessao, ficha: dict) -> None:  # noqa: F811
     sessao.commit()
 
 
-def test_ca348_descricao_vazia_no_estado_final_e_falta_na_previa_e_no_envio(cliente, sessao):  # noqa: F811
+def test_ca348_ca439_descricao_vazia_e_falta_na_previa_e_nao_trava_o_envio(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
     _com_descricao_vazia(sessao, ficha)
@@ -461,13 +533,14 @@ def test_ca348_descricao_vazia_no_estado_final_e_falta_na_previa_e_no_envio(clie
     envio = _put(cliente, csrf, ficha, familia="Outra")
 
     assert "descricao" in [f["campo"] for f in previa.json()["faltas"]], previa.text
-    assert envio.status_code == 422, envio.text
-    assert envio.json()["campo"] == "descricao"
-    corrigido = _put(cliente, csrf, ficha, descricao="Descrição já corrigida")
+    assert envio.status_code == 200, envio.text
+    curta = _put(cliente, csrf, envio.json(), descricao="abc")
+    assert curta.status_code == 422, curta.text
+    corrigido = _put(cliente, csrf, envio.json(), descricao="Descrição já corrigida")
     assert corrigido.status_code == 200, corrigido.text
 
 
-def test_ca348_status_a_confirmar_e_falta_e_um_status_da_lista_resolve(cliente, sessao):  # noqa: F811
+def test_ca348_ca439_status_a_confirmar_e_falta_na_previa_e_nao_trava_o_envio(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
     sessao.execute(
@@ -479,10 +552,12 @@ def test_ca348_status_a_confirmar_e_falta_e_um_status_da_lista_resolve(cliente, 
     envio = _put(cliente, csrf, ficha, familia="Outra")
 
     assert "situacao" in [f["campo"] for f in previa.json()["faltas"]], previa.text
-    assert envio.status_code == 422, envio.text
-    assert envio.json()["campo"] == "situacao"
-    resolvido = _put(cliente, csrf, ficha, situacao="em-uso")
+    assert envio.status_code == 200, envio.text
+    assert envio.json()["paisagem"]["situacao"] == "confirmar"
+    resolvido = _put(cliente, csrf, envio.json(), situacao="em-uso")
     assert resolvido.status_code == 200, resolvido.text
+    depois = _previa(cliente, csrf, resolvido.json()).json()["faltas"]
+    assert "situacao" not in [f["campo"] for f in depois]
 
 
 _VALORES = {
