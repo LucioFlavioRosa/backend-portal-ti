@@ -13,7 +13,7 @@ from app.esquemas.fora_do_inventario import AtivoQueCita, SistemaForaDoInventari
 
 
 def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
-    """Lista os sistemas não registrados que os ativos citam (sombra, ligação externa, órfão).
+    """Lista os sistemas não registrados que os ativos citam (ligação externa, citado, órfão).
 
     Só as ligações declaradas por pessoas: a sugestão da varredura fica de fora. O nome que
     bate com um ativo, pela regra do nome duplicado do registro, sai da lista.
@@ -34,11 +34,11 @@ def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
     )
     sistemas = agrupar_citacoes(citacoes, registrados=registrados)
 
-    ids = {a for s in sistemas for a in s.sentidos}
+    ids = {a for s in sistemas for a in s.sentidos_por_ativo}
     ativos = {
-        i: (nome, torre)
-        for i, nome, torre in sessao.execute(
-            select(Ativo.id, Ativo.nome, Torre.nome)
+        linha.id: linha
+        for linha in sessao.execute(
+            select(Ativo.id, Ativo.nome, Torre.nome.label("torre"))
             # CA-415: a torre desativada some de toda tela.
             .outerjoin(Torre, and_(Torre.id == Ativo.torre_id, Torre.ativo))
             .where(Ativo.id.in_(ids))
@@ -51,8 +51,10 @@ def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:
             n_ativos=s.n_ativos,
             ativos=sorted(
                 (
-                    AtivoQueCita(id=i, nome=ativos[i][0], torre=ativos[i][1], sentidos=list(sent))
-                    for i, sent in s.sentidos.items()
+                    AtivoQueCita(
+                        id=i, nome=ativos[i].nome, torre=ativos[i].torre, sentidos=list(sentidos)
+                    )
+                    for i, sentidos in s.sentidos_por_ativo.items()
                 ),
                 key=lambda a: ordem_do_nome(a.nome),
             ),

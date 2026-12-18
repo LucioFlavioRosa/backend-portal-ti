@@ -19,7 +19,7 @@ def test_agrupa_pelo_nome_normalizado_e_conta_ativos_distintos():
     (sistema,) = agrupar_citacoes(citacoes, registrados=set())
     assert sistema.chave == "folha antiga"
     assert sistema.n_ativos == 2
-    assert sistema.sentidos == {A: ("envia", "recebe"), B: ("recebe",)}
+    assert sistema.sentidos_por_ativo == {A: ("envia", "recebe"), B: ("recebe",)}
 
 
 def test_o_nome_exibido_e_a_grafia_mais_citada_e_no_empate_a_primeira_em_ordem_alfabetica():
@@ -67,4 +67,4 @@ def test_o_nome_que_bate_com_ativo_registrado_sai_da_lista():
 def test_sentido_nao_informado_nao_entra_na_lista_de_sentidos():
     (sistema,) = agrupar_citacoes([Citacao(A, "Folha Antiga", None)], registrados=set())
     assert sistema.n_ativos == 1
-    assert sistema.sentidos == {A: ()}
+    assert sistema.sentidos_por_ativo == {A: ()}

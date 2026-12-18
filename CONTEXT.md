@@ -254,8 +254,9 @@ para ou degrada).
 **Sistema fora do inventário**:
 O outro lado de uma ligação que não é ativo do inventário: o nome digitado na ficha
 (`dependencia.destino_externo`). A tela "Ligações sem cadastro" junta os citados por nome
-normalizado; quando um ativo com esse nome é registrado, ele sai da lista.
-_Evite_: sistema não cadastrado (no código), sombra
+normalizado; quando um ativo com esse nome é registrado, ele sai da lista. A rota
+(`/api/dependencias/nao-cadastradas`) e o título da tela seguem o nome do pedido aprovado.
+_Evite_: sistema não cadastrado (nos nomes do código), sombra
 
 **Simulação de parada (Impacto)**:
 O que para, o que degrada e quais funções de negócio são afetadas se um ativo

@@ -73,7 +73,10 @@ def mais_conectadas(
 def fora_do_inventario(
     sessao: SessaoDoPedido, usuario: UsuarioLogado
 ) -> list[SistemaForaDoInventarioSaida]:
-    """Tela "Ligações sem cadastro": só o superusuário, como as rotas de `/api/acessos`."""
+    """Lista os sistemas fora do inventário citados nas ligações (sem cadastro, externos).
+
+    Só o superusuário, conferido no corpo como nas rotas de `/api/acessos`.
+    """
     administrar_acessos.exigir_administrador(usuario)
     return listar_fora_do_inventario.listar(sessao)
 

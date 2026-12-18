@@ -22,28 +22,28 @@ class Citacao:
 
 @dataclass(frozen=True)
 class SistemaCitado:
-    """Um sistema fora do inventário e os ativos que o citam (sombra, não registrado, externo).
+    """Um sistema fora do inventário e os ativos que o citam (não registrado, externo, citado).
 
     Attributes:
         chave: o nome normalizado, a mesma regra do nome duplicado do registro.
         nome: a grafia citada por mais ativos; no empate, a primeira em ordem alfabética.
-        sentidos: de cada ativo que cita, os sentidos distintos em ordem alfabética.
+        sentidos_por_ativo: cada ativo que cita e os sentidos distintos, em ordem alfabética.
     """
 
     chave: str
     nome: str
-    sentidos: dict[UUID, tuple[str, ...]]
+    sentidos_por_ativo: dict[UUID, tuple[str, ...]]
 
     @property
     def n_ativos(self) -> int:
-        """Diz quantos ativos distintos citam o sistema."""
-        return len(self.sentidos)
+        """Conta os ativos distintos que citam o sistema (quantos, total, citações, contagem)."""
+        return len(self.sentidos_por_ativo)
 
 
 def agrupar_citacoes(
     citacoes: Iterable[Citacao], *, registrados: set[str]
 ) -> list[SistemaCitado]:
-    """Agrupa as citações por nome normalizado (sistema não registrado, sombra, ligação externa).
+    """Agrupa as citações por nome normalizado (sistema não registrado, ligação externa, citado).
 
     O mesmo ativo citando o mesmo sistema várias vezes conta uma vez.
 
@@ -66,7 +66,7 @@ def agrupar_citacoes(
         SistemaCitado(
             chave=chave,
             nome=_grafia_mais_citada(grafias[chave]),
-            sentidos={a: tuple(sorted(s)) for a, s in por_ativo.items()},
+            sentidos_por_ativo={a: tuple(sorted(s)) for a, s in por_ativo.items()},
         )
         for chave, por_ativo in sentidos.items()
     ]

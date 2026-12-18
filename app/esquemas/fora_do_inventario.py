@@ -20,7 +20,7 @@ class AtivoQueCita(BaseModel):
 
 
 class SistemaForaDoInventarioSaida(BaseModel):
-    """Um sistema citado em ligações e que não é ativo do inventário (sombra, não registrado)."""
+    """Um sistema citado em ligações e que não é ativo do inventário (não registrado, externo)."""
 
     #: O nome normalizado: identifica a linha.
     chave: str
