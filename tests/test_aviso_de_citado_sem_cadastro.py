@@ -108,6 +108,18 @@ def test_ca427_o_nome_juntado_avisa_pelo_grupo_ate_a_juncao_ser_desfeita(
     assert folha not in _nomes(citados)
 
 
+def test_ca427_o_ativo_que_cita_o_principal_e_o_juntado_conta_uma_vez_no_grupo(
+    cliente, sessao, adm, atlas_junto_de_folha
+):
+    atlas, folha, _ = atlas_junto_de_folha
+    _citar(sessao, apoio.registrar(cliente, adm), atlas, "envia")
+    terceiro = apoio.registrar(cliente, adm)
+    _citar(sessao, terceiro, atlas, "recebe")
+    _citar(sessao, terceiro, folha, "envia")
+    for nome in (atlas, folha):
+        assert {"nome": folha, "n_ativos": 4} in _citado(cliente, adm, nome)
+
+
 def test_ca427_o_nome_juntado_ja_registrado_nao_avisa_pelo_grupo(
     cliente, adm, atlas_junto_de_folha
 ):

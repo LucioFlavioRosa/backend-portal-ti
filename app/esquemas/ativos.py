@@ -49,7 +49,7 @@ class CitadoForaDoInventario(BaseModel):
 class AvisosDaIdentificacao(BaseModel):
     duplicado_parecido: list[DuplicadoParecido]
     parece_tecnologia: list[str]
-    #: CA-427: sistemas fora do inventário com o nome igual ou parecido, mais citados primeiro.
+    #: CA-427: sistemas fora do inventário com o nome igual ou parecido; o igual primeiro.
     citado_sem_cadastro: list[CitadoForaDoInventario]
 
 
