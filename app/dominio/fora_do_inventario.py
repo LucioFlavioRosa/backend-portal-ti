@@ -90,6 +90,17 @@ def agrupar_citacoes(
     return sorted(sistemas, key=lambda s: (-s.n_ativos, *ordem_do_nome(s.nome)))
 
 
+def o_igual_primeiro(sistemas: list[SistemaCitado], chave: str | None) -> list[SistemaCitado]:
+    """Põe na frente o sistema do nome igual ao digitado (aviso, teto, prioridade, homônimo).
+
+    O resto segue na ordem em que veio; assim o teto do aviso nunca deixa o igual de fora.
+
+    Args:
+        chave: o principal do grupo do nome igual, ou None se nenhum o cita.
+    """
+    return sorted(sistemas, key=lambda s: s.chave != chave)
+
+
 def conferir_juncao(
     nome: str, principal: str, principal_de: Mapping[str, str], *, citados: set[str]
 ) -> None:

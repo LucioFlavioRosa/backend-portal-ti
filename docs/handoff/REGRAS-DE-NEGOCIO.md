@@ -49,7 +49,7 @@ frase da sua edição na ficha.
 | quem registra | vem da sessão (`UsuarioAtual`). O protótipo pede o nome porque não tem login |
 | **nome normalizado igual ao de outro ativo** | 409: "Já existe um ativo com este nome. Abra a ficha existente ou diferencie o nome (ex.: unidade ou ambiente)." |
 | nome parecido com o de outro ativo (trigrama, `pg_trgm`) | só aviso, na rota de pré-checagem: "Já existe no inventário: …" |
-| nome igual ou parecido com o de um sistema fora do inventário já citado em ligações declaradas (CA-427) | só aviso, na mesma pré-checagem: "N ativos já citam este sistema", com o nome e quantos ativos distintos o citam, até 5, mais citados primeiro |
+| nome igual ou parecido com o de um sistema fora do inventário já citado em ligações declaradas (CA-427) | só aviso, na mesma pré-checagem: "N ativos já citam este sistema", com o nome e quantos ativos distintos o citam, até 5: o do nome igual primeiro, depois os mais citados |
 | nome que parece tecnologia | aviso **e** bloqueio, a não ser que venha `instancia_propria = true` |
 | **situação** | o registro pergunta o status, com os 4 do protótipo HTML (Rodada AL, Q1): `em-uso` "Em uso", `implementacao` "Em implantação", `substituicao` "Em transição / descontinuação" e `desativado` "Desativado". O campo é opcional na entrada (padrão `em-uso`); `confirmar` ou outro valor → 422 "Escolha o status entre as opções da lista.". Registrar como Desativado grava o mesmo evento `desativado` da desativação (§11), sem motivo nem substituto |
 

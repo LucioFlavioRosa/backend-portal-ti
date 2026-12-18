@@ -13,14 +13,9 @@ from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_juntar_nomes_fora_do_inventario import JUNCOES, _juntar
-from tests.test_ligacoes_fora_do_inventario import _citar, _linha
+from tests.test_ligacoes_fora_do_inventario import _citar, _linha, adm  # noqa: F401
 
 IDENTIFICACAO = "/api/registro/identificacao"
-
-
-@pytest.fixture
-def adm(cliente, sessao):
-    return apoio.entra_com_papel(cliente, sessao)
 
 
 def _avisos(cliente, csrf, nome: str) -> dict:
@@ -128,6 +123,29 @@ def test_ca427_o_nome_juntado_que_ninguem_cita_mais_nao_avisa(
     sessao.execute(delete(Dependencia).where(Dependencia.destino_externo == atlas))
     sessao.flush()
     assert not {atlas, folha} & _nomes(_citado(cliente, adm, atlas))
+
+
+def test_ca427_o_principal_que_ninguem_cita_mais_nao_avisa(
+    cliente, sessao, adm, atlas_junto_de_folha
+):
+    atlas, folha, _ = atlas_junto_de_folha
+    sessao.execute(delete(Dependencia).where(Dependencia.destino_externo == folha))
+    sessao.flush()
+    assert not {atlas, folha} & _nomes(_citado(cliente, adm, folha))
+
+
+def test_ca427_o_nome_igual_entra_no_aviso_mesmo_com_o_teto_cheio_de_mais_citados(
+    cliente, sessao, adm
+):
+    s = apoio.sufixo()
+    a, b = apoio.registrar(cliente, adm), apoio.registrar(cliente, adm)
+    _citar(sessao, a, f"Portal Interno {s}")
+    for i in range(TETO_DE_PARECIDOS):
+        _citar(sessao, a, f"Portal Interno {s} {i}")
+        _citar(sessao, b, f"Portal Interno {s} {i}")
+    citados = _citado(cliente, adm, f"Portal Interno {s}")
+    assert citados[0] == {"nome": f"Portal Interno {s}", "n_ativos": 1}
+    assert len(citados) == TETO_DE_PARECIDOS
 
 
 def test_ca427_registrar_o_principal_tira_o_grupo_do_aviso(cliente, adm, atlas_junto_de_folha):

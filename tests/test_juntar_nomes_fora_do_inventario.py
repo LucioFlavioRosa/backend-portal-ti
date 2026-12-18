@@ -12,14 +12,9 @@ from sqlalchemy import select
 from app.banco.tabelas_ativos import Dependencia, MesmoSistema
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
-from tests.test_ligacoes_fora_do_inventario import ROTA, _citar, _lista
+from tests.test_ligacoes_fora_do_inventario import ROTA, _citar, _lista, adm  # noqa: F401
 
 JUNCOES = f"{ROTA}/juncoes"
-
-
-@pytest.fixture
-def adm(cliente, sessao):
-    return apoio.entra_com_papel(cliente, sessao)
 
 
 def _juntar(cliente, adm, nome: str, principal: str):
