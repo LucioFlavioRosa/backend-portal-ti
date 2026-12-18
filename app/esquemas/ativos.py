@@ -282,7 +282,10 @@ class FaltasDoRegistro(BaseModel):
     """Lista o que falta para enviar o registro (pré-checagem, Revisão, faltas, obrigatórios)."""
 
     faltas: list[FaltaSaida] = Field(
-        description="Todas as faltas, na ordem do modal; vazia quando o envio passa."
+        description=(
+            "Todas as faltas, na ordem do modal; vazia quando nada falta. No registro novo elas "
+            "travam o envio; na edição, só a que a edição cria trava."
+        )
     )
     avisos: list[FaltaSaida] = Field(
         default_factory=list,

@@ -61,7 +61,10 @@ FN-1): `{detalhe, campo}` da primeira e, com mais de uma, `faltas: [{campo, deta
 `POST /api/registro/faltas` devolve as mesmas faltas para o mesmo corpo, sem gravar. Cada dado
 da lista do "Não sei" (§6.4) vale respondido com o valor **ou** com a marca "Não sei".
 A exigência vale só para o registro pela rota: os ativos que já existem e os da carga
-não são cobrados aqui, e a falta deles aparece na completude (§5.3).
+não são cobrados aqui, e a falta deles aparece na completude (§5.3). A edição pelo modal
+(`PUT /api/ativos/{id}/registro`) não cobra o que já faltava: grava o que mudou, e o que falta
+segue na completude da ficha (CA-439). Ela só recusa a falta que cria: o obrigatório que estava
+respondido e o pedido deixa sem resposta, ou o que passa a se aplicar pelo que o pedido muda. A pré-checagem da edição lista todas as faltas.
 
 | Dado | Regra | Frase |
 |---|---|---|

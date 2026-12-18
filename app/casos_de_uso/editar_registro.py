@@ -197,10 +197,11 @@ def _escolha_ou_nao_se_aplica(a: Ativo, p: dict, escolha: str, marca: str) -> tu
 
 def _pessoa_tem(a: Ativo, p: dict, campo: str) -> bool:
     """Diz se o campo de pessoa fica com alguém, pelo id ou pelo nome informado."""
-    campos = (f"{campo}_id", f"{campo}_informado")
-    if any(c in p for c in campos):
-        return any(p.get(c) for c in campos)
-    return bool(getattr(a, campos[0]))
+    escolhida, informado = f"{campo}_id", f"{campo}_informado"
+    # O nome informado nulo não troca ninguém (como em `editar_paisagem`): só o id enviado troca.
+    if p.get(informado):
+        return True
+    return bool(p[escolhida] if escolhida in p else getattr(a, escolhida))
 
 
 def _suporte_depois(
@@ -313,7 +314,8 @@ def planejar_a_edicao(
 ) -> PlanoDaEdicao:
     """Confere o pedido de edição do registro sem gravar (marcas, faltas, permissão do Owner).
 
-    O envio e a pré-checagem chamam esta função: as duas dão as mesmas faltas.
+    O envio e a pré-checagem chamam esta função: as duas calculam as mesmas faltas, e o envio só
+    recusa as que a edição cria (`_faltas_que_a_edicao_cria`).
 
     Args:
         a: o ativo, com a linha travada quando quem chama vai gravar.
@@ -338,6 +340,27 @@ def planejar_a_edicao(
     return PlanoDaEdicao(
         paisagem=paisagem, marcas=marcas, respostas=list(dados.respostas_da_ficha), faltas=faltas
     )
+
+
+def _faltas_que_a_edicao_cria(sessao: Session, a: Ativo, faltas: list[Falta]) -> list[Falta]:
+    """Separa as faltas que o pedido cria (esvaziar, apagar, tirar a resposta de um obrigatório).
+
+    A falta que o ativo já tinha antes do pedido fica como pendência da ficha. É criada a do
+    campo que estava respondido e o pedido deixa sem resposta, e a do obrigatório que passa a se
+    aplicar pelo que o pedido muda (a empresa terceira do suporte terceirizado). A conta é por
+    campo da API.
+
+    Args:
+        faltas: as faltas do registro depois da edição (`PlanoDaEdicao.faltas`).
+    Returns:
+        As faltas cujo campo não faltava antes do pedido, na ordem recebida.
+    """
+    if not faltas:
+        return []
+    sem_pedido = RegistroEdicao(versao=a.versao)
+    marcas = _marcas_do_pedido(sessao, a, sem_pedido, {})
+    antes = {f.campo for f in _faltas_da_edicao(sessao, a, sem_pedido, {}, marcas)}
+    return [f for f in faltas if f.campo not in antes]
 
 
 def conferir_faltas_da_edicao(
@@ -487,25 +510,30 @@ def editar_registro(
 ) -> Ficha:
     """Grava a edição do registro do ativo numa transação e numa versão (modal, ficha, editar).
 
-    Cada bloco grava pelo miolo da sua rota individual. Qualquer recusa, inclusive as faltas
-    do registro, desfaz tudo. O "Não sei" substitui o valor: o antigo fica na trilha.
+    Cada bloco grava pelo miolo da sua rota individual, e qualquer recusa desfaz tudo. O que já
+    faltava no registro não recusa o pedido: segue como pendência da ficha. A falta que a edição
+    cria recusa: o obrigatório respondido que fica sem resposta, ou o que passa a se aplicar
+    pelo que o pedido muda (`_faltas_que_a_edicao_cria`). O "Não sei" substitui o valor: o
+    antigo fica na trilha.
 
     Args:
         dados: só os campos enviados contam; `versao` é a do ativo e vale uma vez.
-        como_pendencia: o que ainda falta no registro depois da edição não recusa o pedido:
-            fica como pendência da ficha (planilha de ativos, que muda um campo por vez).
+        como_pendencia: nem a falta que a edição cria recusa o pedido: fica como pendência da
+            ficha (planilha de ativos, em que a célula esvaziada apaga o valor).
     Returns:
         A ficha, com a versão seguinte à que a pessoa viu.
     Raises:
         NaoAutorizado: a pessoa não edita este ativo, ou troca o Owner sem ser superusuário.
         Conflito: versão desatualizada.
-        RegraViolada: campo que a edição não grava, marca recusada, ou faltas do registro
-            (sem `como_pendencia`).
+        RegraViolada: campo que a edição não grava, marca recusada, valor fora da lista, ou
+            falta que a edição cria (sem `como_pendencia`).
     """
     a = buscar_ativo(sessao, id, trava=True)
     plano = planejar_a_edicao(sessao, a, dados, autor)
-    if plano.faltas and not como_pendencia:
-        raise RegraViolada.das_faltas(plano.faltas)
+    if not como_pendencia:
+        criadas = _faltas_que_a_edicao_cria(sessao, a, plano.faltas)
+        if criadas:
+            raise RegraViolada.das_faltas(criadas)
     pontas = conferir_blocos_da_ficha(a.id, dados)
     marcar_autor_na_sessao(sessao, autor.id)
     inicial = a.versao
