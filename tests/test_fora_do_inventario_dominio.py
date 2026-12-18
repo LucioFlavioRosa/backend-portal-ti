@@ -25,10 +25,11 @@ def test_agrupa_pelo_nome_normalizado_e_conta_ativos_distintos():
 def test_o_nome_exibido_e_a_grafia_mais_citada_e_no_empate_a_primeira_em_ordem_alfabetica():
     mais_citada = [
         Citacao(A, "folha antiga", "recebe"),
-        Citacao(B, "Folha Antiga", "recebe"),
+        Citacao(B, "folha antiga", "recebe"),
         Citacao(C, "Folha Antiga", "envia"),
     ]
-    assert agrupar_citacoes(mais_citada, registrados=set())[0].nome == "Folha Antiga"
+    # A mais citada vence mesmo perdendo no desempate alfabético.
+    assert agrupar_citacoes(mais_citada, registrados=set())[0].nome == "folha antiga"
     empate = [Citacao(A, "folha antiga", "recebe"), Citacao(B, "Folha Antiga", "recebe")]
     assert agrupar_citacoes(empate, registrados=set())[0].nome == "Folha Antiga"
 

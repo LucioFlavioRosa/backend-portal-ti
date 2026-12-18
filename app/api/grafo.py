@@ -73,7 +73,7 @@ def mais_conectadas(
 def fora_do_inventario(
     sessao: SessaoDoPedido, usuario: UsuarioLogado
 ) -> list[SistemaForaDoInventarioSaida]:
-    """Lista os sistemas fora do inventário citados nas ligações (sem cadastro, externos).
+    """Lista os sistemas fora do inventário citados nas ligações (sem cadastro, externos, citados).
 
     Só o superusuário, conferido no corpo como nas rotas de `/api/acessos`.
     """

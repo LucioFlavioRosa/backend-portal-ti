@@ -58,8 +58,10 @@ def test_ca420_uma_linha_por_nome_com_os_ativos_distintos_e_o_sentido(cliente, s
     _citar(sessao, a, f"folha  antiga {s}", "envia")
     _citar(sessao, b, f"Fólha Antiga {s}", "envia")
 
-    linha = _linha(cliente, f"folha antiga {s}")
-    assert linha is not None
+    linhas = [x for x in _lista(cliente) if x["chave"] == f"folha antiga {s}"]
+    assert len(linhas) == 1
+    linha = linhas[0]
+    assert len(linha["ativos"]) == linha["n_ativos"] == 2
     assert linha["nome"] in {f"Folha Antiga {s}", f"Fólha Antiga {s}", f"folha  antiga {s}"}
     assert linha["n_ativos"] == 2
     torre_de_a = sessao.get(Torre, sessao.get(Ativo, UUID(a["id"])).torre_id).nome
