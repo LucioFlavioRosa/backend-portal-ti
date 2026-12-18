@@ -12,11 +12,13 @@ from pathlib import Path
 
 import psycopg2
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateIndex
 
 from app.banco.tabelas_ativos import Dependencia
+from app.casos_de_uso.listar_fora_do_inventario import citados_com_o_nome
 from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_conversoes_do_refinamento import conexao  # noqa: F401
@@ -35,14 +37,14 @@ _ESPACOS = [chr(c) for c in _TODOS if chr(c).isspace()]
 
 _NOMES = [
     "Sistema de Faturamento",
-    "  SÃO  PAULO\tÁgua Tratada ",
+    "  SÃO  PAULO\tÁgua\u00a0Tratada ",
     "Gestão de Ações — Ônibus",
-    "Café ☕️",
-    "Painel 📊️ da Operação",
-    "ño​ quebra",
-    "ẹ́̂ marcas empilhadas",
+    "Café \u2615\ufe0f",
+    "Painel 📊\ufe0f da Operação",
+    "n\u0303o\u200b quebra",
+    "e\u0301\u0302\u0323 marcas empilhadas",
     "ÇÉÍÓÚÀÈÌÒÙÂÊÎÔÛÄËÏÖÜ",
-    "　espaço largo ",
+    "\u3000espaço\u2003largo\u205f",
     "",
 ]
 
@@ -92,7 +94,7 @@ def test_ca430_a_funcao_segue_imutavel_e_so_o_papel_da_aplicacao_a_executa(conex
 
 def test_ca431_nomes_com_acento_emoji_e_espaco_largo_batem(conexao):
     assert _divergencias(conexao, _NOMES) == []
-    assert _no_banco(conexao, ["Café ☕️"]) == ["cafe ☕"]
+    assert _no_banco(conexao, ["Café \u2615\ufe0f"]) == ["cafe \u2615"]
 
 
 def test_ca431_o_que_nao_e_marca_sem_espaco_fica_como_no_python(conexao):
@@ -105,7 +107,7 @@ def test_ca431_o_que_nao_e_marca_sem_espaco_fica_como_no_python(conexao):
         for c in range(a, b + 1)
         if unicodedata.category(chr(c)) not in ("Mn", "Cn")
     ]
-    assert "⃝" in fora
+    assert "\u20dd" in fora
     assert _divergencias(conexao, [f"a{m}b" for m in fora]) == []
 
 
@@ -121,12 +123,15 @@ _FUNCAO_DA_0058 = _0058[
     )
     + len("$f$;")
 ]
-_EMOJI = "☕️"
+_EMOJI = "\u2615\ufe0f"
 
 
 @pytest.fixture
 def antes_da_0060(conexao):
-    """O banco como a 0058 o deixou: a função antiga, que o gatilho usa ao gravar o nome."""
+    """Restaura a regra anterior do nome normalizado (função da 0058, gatilho, recálculo).
+
+    Só a função volta; os índices da 0060 ficam. O gatilho da 0058 grava o nome com ela.
+    """
     conexao.exec_driver_sql(_FUNCAO_DA_0058)
     assert _no_banco(conexao, [f"x{_EMOJI}"]) == [f"x{_EMOJI}"]
     return conexao
@@ -177,7 +182,7 @@ def test_ca432_a_0060_recalcula_o_nome_e_rodar_de_novo_nao_muda_nada(antes_da_00
     _divisao(c, f"C{s}", f"Outra {s}")
     _subdivisao(c, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}")
     # Mesmo nome em outra divisão não é colisão: o banco só exige o nome único na divisão.
-    _subdivisao(c, f"Q{s}", f"C{s}", f"Painel {s} ☕")
+    _subdivisao(c, f"Q{s}", f"C{s}", f"Painel {s} \u2615")
     assert _normalizados(c, s)[f"B{s}"] == f"cafe {s} {_EMOJI}"
 
     _aplicar_0060(c)
@@ -185,10 +190,10 @@ def test_ca432_a_0060_recalcula_o_nome_e_rodar_de_novo_nao_muda_nada(antes_da_00
     _aplicar_0060(c)
 
     assert depois == {
-        f"B{s}": f"cafe {s} ☕",
+        f"B{s}": f"cafe {s} \u2615",
         f"C{s}": f"outra {s}",
-        f"P{s}": f"painel {s} ☕",
-        f"Q{s}": f"painel {s} ☕",
+        f"P{s}": f"painel {s} \u2615",
+        f"Q{s}": f"painel {s} \u2615",
     }
     nomes = _normalizados(c, s, "nome")
     assert depois == {i: nome_normalizado(n) for i, n in nomes.items()}
@@ -198,24 +203,40 @@ def test_ca432_a_0060_recalcula_o_nome_e_rodar_de_novo_nao_muda_nada(antes_da_00
 def test_ca432_o_nome_novo_de_uma_divisao_pode_ser_o_antigo_de_outra(antes_da_0060):
     """A 0058 tirava U+20DD, que não é `Mn`: as duas trocam de nome normalizado sem colidir."""
     c, s = antes_da_0060, apoio.sufixo()
-    _divisao(c, f"B{s}", f"Painel {s}️")
-    _divisao(c, f"C{s}", f"Painel {s}⃝")
-    assert _normalizados(c, s) == {f"B{s}": f"painel {s}️", f"C{s}": f"painel {s}"}
+    _divisao(c, f"B{s}", f"Painel {s}\ufe0f")
+    _divisao(c, f"C{s}", f"Painel {s}\u20dd")
+    assert _normalizados(c, s) == {f"B{s}": f"painel {s}\ufe0f", f"C{s}": f"painel {s}"}
 
     _aplicar_0060(c)
 
-    assert _normalizados(c, s) == {f"B{s}": f"painel {s}", f"C{s}": f"painel {s}⃝"}
+    assert _normalizados(c, s) == {f"B{s}": f"painel {s}", f"C{s}": f"painel {s}\u20dd"}
+
+
+def test_ca432_a_chave_provisoria_do_recalculo_nao_e_nome_de_ninguem(antes_da_0060):
+    """Um nome com caractere de controle e o id de outra divisão não atrapalha o recálculo."""
+    c, s = antes_da_0060, apoio.sufixo()
+    _divisao(c, f"b{s}", f"Café {s} {_EMOJI}")
+    _divisao(c, f"C{s}", f"\x01b{s}")
+    _divisao(c, f"D{s}", f" b{s}")
+
+    _aplicar_0060(c)
+
+    assert _normalizados(c, s) == {
+        f"b{s}": f"cafe {s} \u2615",
+        f"C{s}": f"\x01b{s}",
+        f"D{s}": f"b{s}",
+    }
 
 
 def test_ca432_duas_divisoes_que_ficam_iguais_param_a_0060_sem_gravar(antes_da_0060):
     c, s = antes_da_0060, apoio.sufixo()
     _divisao(c, f"B{s}", f"Café {s} {_EMOJI}")
-    _divisao(c, f"C{s}", f"Cafe {s} ☕")
+    _divisao(c, f"C{s}", f"Cafe {s} \u2615")
     antes = _normalizados(c, s)
 
     mensagem = _aplicar_e_recusar(c)
 
-    assert f'divisões "Cafe {s} ☕", "Café {s} {_EMOJI}"' in mensagem
+    assert f'divisões "Cafe {s} \u2615", "Café {s} {_EMOJI}"' in mensagem
     assert "Renomeie um de cada grupo" in mensagem
     assert _normalizados(c, s) == antes
     assert _no_banco(c, [f"x{_EMOJI}"]) == [f"x{_EMOJI}"], "a função da 0058 ficou"
@@ -225,13 +246,13 @@ def test_ca432_duas_subdivisoes_da_mesma_divisao_que_ficam_iguais_param_a_0060(a
     c, s = antes_da_0060, apoio.sufixo()
     _divisao(c, f"B{s}", f"Divisão {s}")
     _subdivisao(c, f"P{s}", f"B{s}", f"Painel {s} {_EMOJI}")
-    _subdivisao(c, f"Q{s}", f"B{s}", f"Painel {s} ☕")
+    _subdivisao(c, f"Q{s}", f"B{s}", f"Painel {s} \u2615")
     antes = _normalizados(c, s)
 
     mensagem = _aplicar_e_recusar(c)
 
     assert (
-        f'subdivisões da divisão "Divisão {s}": "Painel {s} ☕", "Painel {s} {_EMOJI}"'
+        f'subdivisões da divisão "Divisão {s}": "Painel {s} \u2615", "Painel {s} {_EMOJI}"'
         in mensagem
     )
     assert _normalizados(c, s) == antes
@@ -265,8 +286,11 @@ def test_ca429_o_banco_e_o_orm_tem_os_indices_do_nome_citado(conexao):
         assert orm.replace("create index", "create index if not exists") + ";" in migration
 
 
-def test_ca429_o_nome_igual_ou_parecido_do_aviso_le_pelos_dois_indices(conexao):
-    """O `or` do aviso (`_grupos_que_batem`) só deixa de ler a tabela toda com os dois índices."""
+def test_ca429_as_consultas_do_aviso_leem_pelos_indices_do_nome_citado(conexao):
+    """O `or` do aviso (`_grupos_que_batem`) só deixa de ler a tabela toda com os dois índices.
+
+    Explica as consultas que `citados_com_o_nome` de fato manda ao banco.
+    """
     s = apoio.sufixo()
     ativo = conexao.scalar(
         text(
@@ -280,22 +304,32 @@ def test_ca429_o_nome_igual_ou_parecido_do_aviso_le_pelos_dois_indices(conexao):
             "insert into dependencia (origem_id, destino_externo, sentido_externo, tipo, fonte,"
             " declarada_no_ativo) select :a, 'Sistema ' || md5(g::text), 'envia', 'dados',"
             " 'pessoa', :a from generate_series(1, 5000) g"
+            " union all select :a, :n, 'envia', 'dados', 'pessoa', :a"
         ),
-        {"a": ativo},
+        {"a": ativo, "n": f"Faturamento {s}"},
     )
     conexao.execute(text("analyze dependencia"))
     # Numa tabela de teste o Postgres prefere ler tudo; o que se prova é que ele PODE usar os dois.
     conexao.execute(text("set local enable_seqscan = off"))
-    plano = "\n".join(
-        conexao.scalars(
-            text(
-                "explain (costs off) select distinct destino_externo from dependencia"
-                " where destino_externo is not null and not a_confirmar"
-                " and (destino_externo % :n or mapa_nome_normalizado(destino_externo) = :c)"
-            ),
-            {"n": "Faturamento", "c": "faturamento"},
-        )
-    )
+    consultas: list[tuple[str, dict]] = []
 
-    assert "BitmapOr" in plano
-    assert all(nome in plano for nome in _INDICES_DOS_CITADOS)
+    def guardar(_conexao, _cursor, sql, parametros, _contexto, _varios) -> None:
+        if "FROM dependencia" in sql:
+            consultas.append((sql, parametros))
+
+    event.listen(conexao, "before_cursor_execute", guardar)
+    try:
+        citados = citados_com_o_nome(Session(bind=conexao), f"Faturamento {s}", 5)
+    finally:
+        event.remove(conexao, "before_cursor_execute", guardar)
+    planos = [
+        "\n".join(r[0] for r in conexao.exec_driver_sql(f"explain (costs off) {sql}", p))
+        for sql, p in consultas
+    ]
+
+    assert [c.nome for c in citados] == [f"Faturamento {s}"]
+    assert len(planos) == 2
+    parecido_ou_igual, do_grupo = planos
+    assert "BitmapOr" in parecido_ou_igual
+    assert all(nome in parecido_ou_igual for nome in _INDICES_DOS_CITADOS)
+    assert "dependencia_destino_externo_normalizado" in do_grupo

@@ -109,14 +109,15 @@ begin
 
   -- Em duas passadas: o nome novo de uma linha pode ser o antigo de outra (a 0058 tirava marcas
   -- que não são `Mn`, como U+20DD), e o índice único confere linha a linha. A primeira passada põe
-  -- uma chave provisória que nome nenhum tem (começa por U+0001, e o id não se repete).
+  -- uma chave provisória que nome normalizado nenhum tem: começa por espaço, que a regra sempre
+  -- apara, e o id não se repete.
   foreach tabela in array array['bloco_de_capability', 'funcao'] loop
     execute format(
-      'update %I set nome_normalizado = chr(1) || id
+      'update %I set nome_normalizado = '' '' || id
         where nome_normalizado is distinct from mapa_nome_normalizado(nome)', tabela);
     execute format(
       'update %I set nome_normalizado = mapa_nome_normalizado(nome)
-        where nome_normalizado = chr(1) || id', tabela);
+        where nome_normalizado = '' '' || id', tabela);
   end loop;
 
   -- O aviso do registro procura o nome citado parecido (`%` de trigramas) OU igual pelo nome
