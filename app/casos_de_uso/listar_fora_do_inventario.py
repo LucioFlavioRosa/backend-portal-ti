@@ -64,10 +64,18 @@ def sistemas_citados(sessao: Session, principais: dict[str, str]) -> list[Sistem
     """
     citacoes = citacoes_declaradas(sessao)
     chaves = {nome_normalizado(c.nome) for c in citacoes} | set(principais.values())
-    registrados = set(
+    registrados = nomes_registrados(sessao, chaves)
+    return agrupar_citacoes(citacoes, registrados=registrados, principal_de=principais)
+
+
+def nomes_registrados(sessao: Session, chaves: set[str]) -> set[str]:
+    """Diz quais nomes normalizados já são de um ativo (registrado, inventário, duplicado).
+
+    A mesma regra que recusa o nome duplicado no registro, em qualquer situação do ativo.
+    """
+    return set(
         sessao.scalars(select(Ativo.nome_normalizado).where(Ativo.nome_normalizado.in_(chaves)))
     )
-    return agrupar_citacoes(citacoes, registrados=registrados, principal_de=principais)
 
 
 def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:

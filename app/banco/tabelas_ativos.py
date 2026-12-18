@@ -309,6 +309,8 @@ class MesmoSistema(Tabela):
 
     __tablename__ = "mesmo_sistema"
     __table_args__ = (
+        CheckConstraint("length(nome) between 1 and 1000"),
+        CheckConstraint("length(principal) between 1 and 1000"),
         CheckConstraint("nome <> principal", name="nome_diferente_do_principal"),
         CheckConstraint(
             "(desfeito_por is null) = (desfeito_em is null)", name="desfeito_por_inteiro"

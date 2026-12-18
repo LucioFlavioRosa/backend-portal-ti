@@ -53,7 +53,7 @@ class JuncaoEntrada(BaseModel):
 
 
 class JuncaoSaida(BaseModel):
-    """A junção gravada: quem decidiu e quando (mesmo sistema, decisão, vínculo)."""
+    """A junção gravada: os nomes normalizados e quando (mesmo sistema, decisão, agrupamento)."""
 
     id: UUID
     #: Os dois normalizados.

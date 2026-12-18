@@ -144,3 +144,11 @@ def test_conferir_juncao_recusa_nome_que_nenhuma_ligacao_cita():
     for nome, principal in (("folha nova", "inexistente"), ("inexistente", "folha nova")):
         with pytest.raises(RegraViolada):
             conferir_juncao(nome, principal, {}, citados=CITADOS)
+
+def test_ca425_juncao_cujo_nome_ninguem_cita_mais_segue_visivel_para_separar():
+    (sistema,) = agrupar_citacoes(
+        [Citacao(A, "Folha Antiga", "recebe")],
+        registrados=set(),
+        principal_de={"folha velha": "folha antiga"},
+    )
+    assert sistema.juntados == {"folha velha": "folha velha"}

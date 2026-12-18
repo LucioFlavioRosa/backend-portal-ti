@@ -55,7 +55,8 @@ def agrupar_citacoes(
 
     O mesmo ativo citando o mesmo sistema várias vezes conta uma vez. O nome juntado entra na
     linha do principal; se o principal bate com um ativo, o grupo todo sai. O nome juntado que
-    bate sozinho deixa de contar, mas segue em `juntados` para a junção poder ser desfeita.
+    bate sozinho, ou que nenhuma ligação cita mais, deixa de contar, mas segue em `juntados`
+    para a junção poder ser desfeita.
 
     Args:
         citacoes: as ligações declaradas por pessoas; as sugestões da varredura já ficaram fora.
@@ -77,18 +78,26 @@ def agrupar_citacoes(
             continue
         sentidos[grupo][c.ativo_id].update([c.sentido] if c.sentido else [])
 
+    juntados_a: dict[str, list[str]] = defaultdict(list)
+    for nome, principal in sorted(principal_de.items()):
+        juntados_a[principal].append(nome)
+
     sistemas = []
     for grupo, por_ativo in sentidos.items():
-        juntados = sorted(c for c in grafias if c != grupo and principal_de.get(c) == grupo)
+        juntados = juntados_a.get(grupo, [])
         # Sem citação do principal, o nome exibido vem de quem foi juntado a ele e conta.
-        contam = (c for c in juntados if c not in registrados)
+        contam = (c for c in juntados if c in grafias and c not in registrados)
         do_grupo = grafias.get(grupo) or set().union(*(grafias[c] for c in contam))
         sistemas.append(
             SistemaCitado(
                 chave=grupo,
                 nome=_grafia_mais_citada(do_grupo),
                 sentidos_por_ativo={a: tuple(sorted(s)) for a, s in por_ativo.items()},
-                juntados={c: _grafia_mais_citada(grafias[c]) for c in juntados},
+                # Toda junção vigente aparece, para poder ser separada; o nome que nenhuma
+                # ligação cita mais aparece como a chave.
+                juntados={
+                    c: _grafia_mais_citada(grafias[c]) if c in grafias else c for c in juntados
+                },
             )
         )
     return sorted(sistemas, key=lambda s: (-s.n_ativos, *ordem_do_nome(s.nome)))

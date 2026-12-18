@@ -128,6 +128,32 @@ def test_juntar_nome_que_nenhuma_ligacao_cita_e_422(cliente, adm, dois_nomes):
     assert r.status_code == 422, r.text
 
 
+@pytest.mark.parametrize("registrado", ["nome", "principal"])
+def test_juntar_nome_que_ja_e_de_um_ativo_e_422(cliente, adm, dois_nomes, registrado):
+    s, _ = dois_nomes
+    nomes = {"nome": f"Folha Velha {s}", "principal": f"Folha Antiga {s}"}
+    apoio.registrar(cliente, adm, nome=nomes[registrado])
+    r = _juntar(cliente, adm, nomes["nome"], nomes["principal"])
+    assert r.status_code == 422, r.text
+
+
+def test_ca425_juncao_segue_visivel_quando_ninguem_cita_mais_o_nome(
+    cliente, sessao, adm, dois_nomes
+):
+    s, (a, _, c) = dois_nomes
+    juncao = _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").json()
+    for d in sessao.scalars(
+        select(Dependencia).where(Dependencia.destino_externo.ilike(f"folha velha {s}"))
+    ):
+        sessao.delete(d)
+    sessao.flush()
+    (linha,) = _linhas(cliente, s)
+    assert linha["juntados"] == [
+        {"id": juncao["id"], "chave": f"folha velha {s}", "nome": f"folha velha {s}"}
+    ]
+    assert cliente.delete(f"{JUNCOES}/{juncao['id']}", headers=adm).status_code == 204
+
+
 def test_ca426_juntado_registrado_segue_visivel_para_separar(cliente, adm, dois_nomes):
     s, _ = dois_nomes
     juncao = _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").json()
