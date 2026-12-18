@@ -63,7 +63,6 @@ def test_ca420_uma_linha_por_nome_com_os_ativos_distintos_e_o_sentido(cliente, s
     linha = linhas[0]
     assert len(linha["ativos"]) == linha["n_ativos"] == 2
     assert linha["nome"] in {f"Folha Antiga {s}", f"Fólha Antiga {s}", f"folha  antiga {s}"}
-    assert linha["n_ativos"] == 2
     torre_de_a = sessao.get(Torre, sessao.get(Ativo, UUID(a["id"])).torre_id).nome
     por_id = {x["id"]: x for x in linha["ativos"]}
     assert por_id[a["id"]] == {
@@ -78,11 +77,12 @@ def test_ca420_uma_linha_por_nome_com_os_ativos_distintos_e_o_sentido(cliente, s
 def test_ca420_mais_citados_primeiro(cliente, sessao, adm):
     s = apoio.sufixo()
     a, b = apoio.registrar(cliente, adm), apoio.registrar(cliente, adm)
-    _citar(sessao, a, f"Pouco Citado {s}")
-    _citar(sessao, a, f"Muito Citado {s}")
-    _citar(sessao, b, f"Muito Citado {s}")
+    # O mais citado vem antes mesmo sendo o último na ordem alfabética.
+    _citar(sessao, a, f"Alfa Pouco Citado {s}")
+    _citar(sessao, a, f"Zeta Muito Citado {s}")
+    _citar(sessao, b, f"Zeta Muito Citado {s}")
     chaves = [x["chave"] for x in _lista(cliente)]
-    assert chaves.index(f"muito citado {s}") < chaves.index(f"pouco citado {s}")
+    assert chaves.index(f"zeta muito citado {s}") < chaves.index(f"alfa pouco citado {s}")
     contagens = [x["n_ativos"] for x in _lista(cliente)]
     assert contagens == sorted(contagens, reverse=True)
 

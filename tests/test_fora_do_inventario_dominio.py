@@ -47,14 +47,15 @@ def test_o_mesmo_ativo_citando_a_mesma_grafia_varias_vezes_conta_uma_vez_na_graf
 def test_mais_citados_primeiro_e_o_nome_no_empate():
     citacoes = [
         Citacao(A, "Zeta", "recebe"),
+        Citacao(B, "Zeta", "recebe"),
         Citacao(A, "beta", "recebe"),
         Citacao(A, "Alfa", "envia"),
-        Citacao(B, "Alfa", "envia"),
     ]
+    # O mais citado vem primeiro mesmo sendo o último na ordem alfabética.
     assert [s.nome for s in agrupar_citacoes(citacoes, registrados=set())] == [
+        "Zeta",
         "Alfa",
         "beta",
-        "Zeta",
     ]
 
 
