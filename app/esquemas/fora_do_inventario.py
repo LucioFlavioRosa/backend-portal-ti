@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.dominio.fora_do_inventario import NOME_MAXIMO_DA_JUNCAO
+
 
 class AtivoQueCita(BaseModel):
     """Um ativo que declarou ligação com o sistema de fora (quem cita, origem, declarante)."""
@@ -46,9 +48,12 @@ class NomeJuntado(BaseModel):
 class JuncaoEntrada(BaseModel):
     """O pedido de juntar um nome a um principal (mesmo sistema, agrupar, unir)."""
 
-    nome: str = Field(max_length=1000, description="O nome a juntar, como aparece na tela.")
+    nome: str = Field(
+        max_length=NOME_MAXIMO_DA_JUNCAO, description="O nome a juntar, como aparece na tela."
+    )
     principal: str = Field(
-        max_length=1000, description="O nome principal do grupo, como aparece na tela."
+        max_length=NOME_MAXIMO_DA_JUNCAO,
+        description="O nome principal do grupo, como aparece na tela.",
     )
 
 

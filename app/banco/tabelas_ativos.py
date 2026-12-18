@@ -39,11 +39,6 @@ def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
     return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
 
 
-def _quem_fez(*, nullable: bool = False) -> Mapped:
-    """Mapeia a conta que fez a ação (autor, decidido por, usuário, quem)."""
-    return mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"), nullable=nullable)
-
-
 def _quando_fez(*, nullable: bool = False) -> Mapped:
     """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
     if nullable:
@@ -339,9 +334,9 @@ class MesmoSistema(Tabela):
     #: Os dois são nomes normalizados (`dominio.nome_do_ativo.nome_normalizado`).
     nome: Mapped[str] = mapped_column(Text)
     principal: Mapped[str] = mapped_column(Text)
-    decidido_por: Mapped[uuid.UUID] = _quem_fez()
+    decidido_por: Mapped[uuid.UUID] = _chave("usuario.id", nullable=False)
     decidido_em: Mapped[datetime] = _quando_fez()
-    desfeito_por: Mapped[uuid.UUID | None] = _quem_fez(nullable=True)
+    desfeito_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     desfeito_em: Mapped[datetime | None] = _quando_fez(nullable=True)
 
 

@@ -121,7 +121,7 @@ def test_ca425_separar_o_que_nao_existe_e_404(cliente, adm):
 
 def test_ca426_o_texto_das_fichas_nao_muda(cliente, sessao, adm, dois_nomes):
     s, (_, _, c) = dois_nomes
-    _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}")
+    assert _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").status_code == 201
     textos = sessao.scalars(
         select(Dependencia.destino_externo).where(Dependencia.origem_id == UUID(c["id"]))
     ).all()

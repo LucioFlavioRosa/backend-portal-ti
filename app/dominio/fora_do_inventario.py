@@ -10,7 +10,9 @@ from uuid import UUID
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.nome_do_ativo import nome_normalizado
 
-JA_EM_GRUPO = "Este nome já está num grupo. Separe antes de juntar de novo."
+#: O tamanho do nome normalizado que a tabela `mesmo_sistema` aceita (0059).
+NOME_MAXIMO_DA_JUNCAO = 1000
+JA_EM_GRUPO ="Este nome já está num grupo. Separe antes de juntar de novo."
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,8 @@ def conferir_juncao(
     """
     if not nome or not principal:
         raise RegraViolada("Diga o nome e o nome principal.")
+    if max(len(nome), len(principal)) > NOME_MAXIMO_DA_JUNCAO:
+        raise RegraViolada(f"Use nomes com até {NOME_MAXIMO_DA_JUNCAO} caracteres.")
     if nome == principal:
         raise RegraViolada("Escolha um nome principal diferente do nome a juntar.")
     if not {nome, principal} <= citados:

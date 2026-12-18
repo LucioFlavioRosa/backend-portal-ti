@@ -152,3 +152,8 @@ def test_ca425_juncao_cujo_nome_ninguem_cita_mais_segue_visivel_para_separar():
         principal_de={"folha velha": "folha antiga"},
     )
     assert sistema.juntados == {"folha velha": "folha velha"}
+
+def test_conferir_juncao_recusa_nome_normalizado_acima_do_tamanho_da_tabela():
+    longo = "a" * 1001
+    with pytest.raises(RegraViolada):
+        conferir_juncao(longo, "folha antiga", {}, citados={longo, "folha antiga"})
