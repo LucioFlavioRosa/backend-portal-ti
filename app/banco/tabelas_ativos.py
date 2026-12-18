@@ -39,6 +39,18 @@ def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
     return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
 
 
+def _quem_fez(*, nullable: bool = False) -> Mapped:
+    """Mapeia a conta que fez a ação (autor, decidido por, usuário, quem)."""
+    return mapped_column(PG_UUID(as_uuid=True), ForeignKey("usuario.id"), nullable=nullable)
+
+
+def _quando_fez(*, nullable: bool = False) -> Mapped:
+    """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
+    if nullable:
+        return mapped_column(DateTime(timezone=True), nullable=True)
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class CamadaDaFicha(Tabela):
     __tablename__ = "camada_da_ficha"
 
@@ -327,14 +339,10 @@ class MesmoSistema(Tabela):
     #: Os dois são nomes normalizados (`dominio.nome_do_ativo.nome_normalizado`).
     nome: Mapped[str] = mapped_column(Text)
     principal: Mapped[str] = mapped_column(Text)
-    decidido_por: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("usuario.id")
-    )
-    decidido_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    desfeito_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
-    desfeito_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decidido_por: Mapped[uuid.UUID] = _quem_fez()
+    decidido_em: Mapped[datetime] = _quando_fez()
+    desfeito_por: Mapped[uuid.UUID | None] = _quem_fez(nullable=True)
+    desfeito_em: Mapped[datetime | None] = _quando_fez(nullable=True)
 
 
 class AtivoImpactoFuncao(Tabela):

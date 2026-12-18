@@ -66,18 +66,7 @@ def agrupar_citacoes(
         Os sistemas, mais citados primeiro e, no empate, pelo nome.
     """
     principal_de = principal_de or {}
-    sentidos: dict[str, dict[UUID, set[str]]] = defaultdict(lambda: defaultdict(set))
-    grafias: dict[str, set[tuple[str, UUID]]] = defaultdict(set)
-    for c in citacoes:
-        chave = nome_normalizado(c.nome)
-        grupo = principal_de.get(chave, chave)
-        if not chave or grupo in registrados:
-            continue
-        grafias[chave].add((c.nome, c.ativo_id))
-        if chave in registrados:
-            continue
-        sentidos[grupo][c.ativo_id].update([c.sentido] if c.sentido else [])
-
+    sentidos, grafias = _contar_por_grupo(citacoes, registrados, principal_de)
     juntados_a: dict[str, list[str]] = defaultdict(list)
     for nome, principal in sorted(principal_de.items()):
         juntados_a[principal].append(nome)
@@ -93,11 +82,7 @@ def agrupar_citacoes(
                 chave=grupo,
                 nome=_grafia_mais_citada(do_grupo),
                 sentidos_por_ativo={a: tuple(sorted(s)) for a, s in por_ativo.items()},
-                # Toda junção vigente aparece, para poder ser separada; o nome que nenhuma
-                # ligação cita mais aparece como a chave.
-                juntados={
-                    c: _grafia_mais_citada(grafias[c]) if c in grafias else c for c in juntados
-                },
+                juntados={c: _grafia_do_juntado(c, grafias) for c in juntados},
             )
         )
     return sorted(sistemas, key=lambda s: (-s.n_ativos, *ordem_do_nome(s.nome)))
@@ -137,6 +122,35 @@ def conferir_juncao(
 def ordem_do_nome(nome: str) -> tuple[str, str]:
     """Diz a chave da ordem alfabética do nome (ordenar, sem caixa, desempate pela grafia)."""
     return nome.casefold(), nome
+
+
+def _contar_por_grupo(
+    citacoes: Iterable[Citacao], registrados: set[str], principal_de: Mapping[str, str]
+) -> tuple[dict[str, dict[UUID, set[str]]], dict[str, set[tuple[str, UUID]]]]:
+    """Conta, por grupo, os ativos e seus sentidos; e, por nome, as grafias citadas.
+
+    O grupo cujo principal bate com um ativo some inteiro. O nome que bate sozinho guarda as
+    grafias, para aparecer entre os juntados, mas não conta ativos.
+    """
+    sentidos: dict[str, dict[UUID, set[str]]] = defaultdict(lambda: defaultdict(set))
+    grafias: dict[str, set[tuple[str, UUID]]] = defaultdict(set)
+    for c in citacoes:
+        chave = nome_normalizado(c.nome)
+        grupo = principal_de.get(chave, chave)
+        if not chave or grupo in registrados:
+            continue
+        grafias[chave].add((c.nome, c.ativo_id))
+        if chave not in registrados:
+            sentidos[grupo][c.ativo_id].update([c.sentido] if c.sentido else [])
+    return sentidos, grafias
+
+
+def _grafia_do_juntado(chave: str, grafias: Mapping[str, set[tuple[str, UUID]]]) -> str:
+    """A grafia mais citada do nome juntado; a chave, quando nenhuma ligação o cita mais.
+
+    Toda junção vigente aparece, para poder ser separada.
+    """
+    return _grafia_mais_citada(grafias[chave]) if chave in grafias else chave
 
 
 def _grafia_mais_citada(citadas: set[tuple[str, UUID]]) -> str:
