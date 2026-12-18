@@ -3,6 +3,7 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-18 | dependências | `GET /api/dependencias/nao-cadastradas`: os sistemas fora do inventário citados nas ligações declaradas, agrupados pelo nome normalizado, com os ativos que os citam; só o superusuário (CA-420 a CA-422). O código diz "fora do inventário" (CONTEXT: "cadastro" é do catálogo); a rota segue o nome do plano aprovado | pedido de 17/12/2026: a TI não sabe as conexões com sistemas não registrados | feat/ligacoes-sem-cadastro-1
 2026-12-17 | torres, leituras | a torre dos BPs vem na árvore do Tech for Business com `titulo` vazio, como as outras, e as telas mostram o nome cadastrado; `GRUPO_DE_BPS` sai (CA-416) | o título fixo "Business Partners" escondia o nome que o superusuário deu à torre marcada | fix/torre-dos-bps-com-nome
 2026-12-17 | torres, leituras | a torre dos BPs desativada deixa de ser exceção: some de toda tela e os ativos dela vão para "Sem torre" (CA-415); `torre_aparece_nas_telas` recebe a torre e devolve só `ativa`; a regra do grupo dos BPs ativo sem BP nem ativo fica | o dono do produto aprovou que qualquer torre desativada some das visualizações | fix/torre-dos-bps-desativada
 2026-12-17 | planilha de ativos | a trava coletiva confere o prazo antes de cada nova tentativa, limita a pausa ao que resta e não começa tentativa depois do prazo | 7ª revisão cruzada: a última pausa e tentativa podiam passar dos 20 s | feat/mapa-de-funcoes-editavel

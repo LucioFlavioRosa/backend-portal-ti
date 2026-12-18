@@ -85,7 +85,8 @@ superusuário. O comum só lê.
 
 O **registro** (`POST /ativos` e as pré-checagens `/registro/*`), as sugestões de pessoa, a
 lista de Owners e os tipos de identificador ficam com o superusuário e o perfil Owner
-(bandeira `registra_ativo`). As leituras, com todos.
+(bandeira `registra_ativo`). As leituras, com todos, menos a tela "Ligações sem cadastro"
+(`GET /dependencias/nao-cadastradas`), só do superusuário (`administra_acessos`, CA-422).
 
 ## 3. As bandeiras de `papel`
 
