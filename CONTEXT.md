@@ -258,6 +258,12 @@ normalizado; quando um ativo com esse nome é registrado, ele sai da lista. A ro
 (`/api/dependencias/nao-cadastradas`) e o título da tela seguem o nome do pedido aprovado.
 _Evite_: sistema não cadastrado (nos nomes do código), sombra
 
+**Mesmo sistema (juntar nomes)**:
+A decisão do superusuário de que um nome fora do inventário é o mesmo sistema que outro, o
+**principal** (`mesmo_sistema`). Só agrupa na tela "Ligações sem cadastro"; o texto das fichas
+fica. Separar desfaz sem apagar a decisão.
+_Evite_: mesclar, fundir (o texto não muda)
+
 **Simulação de parada (Impacto)**:
 O que para, o que degrada e quais funções de negócio são afetadas se um ativo
 parar. Segue as dependências de infra e de parada, em níveis.
