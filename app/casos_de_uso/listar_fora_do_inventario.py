@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, Dependencia, MesmoSistema
@@ -25,14 +25,22 @@ from app.esquemas.fora_do_inventario import (
 CITACAO_DECLARADA = and_(Dependencia.destino_externo.is_not(None), ~Dependencia.a_confirmar)
 
 
-def citacoes_declaradas(sessao: Session) -> list[Citacao]:
-    """Lê as ligações declaradas com sistema fora do inventário (citações, externos, menções)."""
+#: A junção que não foi desfeita.
+JUNCAO_VIGENTE = MesmoSistema.desfeito_em.is_(None)
+
+
+def citacoes_declaradas(sessao: Session, *filtros: ColumnElement[bool]) -> list[Citacao]:
+    """Lê as ligações declaradas com sistema fora do inventário (citações, externos, menções).
+
+    Args:
+        filtros: condições a mais sobre `dependencia`, para ler só uma parte.
+    """
     return [
         Citacao(*linha)
         for linha in sessao.execute(
             select(
                 Dependencia.origem_id, Dependencia.destino_externo, Dependencia.sentido_externo
-            ).where(CITACAO_DECLARADA)
+            ).where(CITACAO_DECLARADA, *filtros)
         )
     ]
 
@@ -43,10 +51,7 @@ def juncoes_vigentes(sessao: Session) -> dict[str, MesmoSistema]:
     Returns:
         Do nome normalizado juntado para a linha de `mesmo_sistema` que o liga ao principal.
     """
-    return {
-        j.nome: j
-        for j in sessao.scalars(select(MesmoSistema).where(MesmoSistema.desfeito_em.is_(None)))
-    }
+    return {j.nome: j for j in sessao.scalars(select(MesmoSistema).where(JUNCAO_VIGENTE))}
 
 
 def principal_de(vigentes: dict[str, MesmoSistema]) -> dict[str, str]:
@@ -54,9 +59,19 @@ def principal_de(vigentes: dict[str, MesmoSistema]) -> dict[str, str]:
     return {nome: j.principal for nome, j in vigentes.items()}
 
 
-def principais_vigentes(sessao: Session) -> dict[str, str]:
-    """Lê o principal de cada nome juntado nas junções vigentes (grupo, mesmo sistema)."""
-    return principal_de(juncoes_vigentes(sessao))
+def principais_vigentes(sessao: Session, *filtros: ColumnElement[bool]) -> dict[str, str]:
+    """Lê o principal de cada nome juntado (junções vigentes, grupo, mesmo sistema, vínculo).
+
+    Args:
+        filtros: condições a mais sobre `mesmo_sistema`, para ler só uma parte.
+    Returns:
+        Do nome normalizado juntado para o principal.
+    """
+    return dict(
+        sessao.execute(
+            select(MesmoSistema.nome, MesmoSistema.principal).where(JUNCAO_VIGENTE, *filtros)
+        ).all()
+    )
 
 
 def sistemas_citados(sessao: Session, principais: dict[str, str]) -> list[SistemaCitado]:
@@ -88,9 +103,10 @@ def nomes_registrados(sessao: Session, chaves: set[str]) -> set[str]:
 def citados_com_o_nome(sessao: Session, nome: str, teto: int) -> list[SistemaCitado]:
     """Acha os sistemas fora do inventário com o nome igual ou parecido (aviso, citado, homônimo).
 
-    Igual é pelo nome normalizado; parecido, pelo operador `%` de trigramas do aviso de
-    duplicado do registro. O nome juntado leva ao grupo do principal. Sem nome citado nem
-    junção que bata, nem agrupa as citações: o registro chama isto a cada checagem.
+    Bate o nome que alguma ligação declarada cita e que não é de um ativo: igual pelo nome
+    normalizado, parecido pelo operador `%` de trigramas do aviso de duplicado do registro. O
+    nome juntado leva ao grupo do principal, e o nome digitado igual a um principal também. Só
+    lê as citações dos grupos que bateram: o registro chama isto a cada checagem.
 
     Args:
         nome: o nome digitado no registro.
@@ -99,6 +115,20 @@ def citados_com_o_nome(sessao: Session, nome: str, teto: int) -> list[SistemaCit
         Os sistemas, mais citados primeiro.
     """
     chave = nome_normalizado(nome)
+    grupos = _grupos_que_batem(sessao, nome, chave)
+    if not grupos:
+        return []
+    principais = principais_vigentes(sessao, MesmoSistema.principal.in_(grupos))
+    integrantes = grupos | set(principais)
+    citacoes = citacoes_declaradas(
+        sessao, func.mapa_nome_normalizado(Dependencia.destino_externo).in_(integrantes)
+    )
+    registrados = nomes_registrados(sessao, integrantes)
+    return agrupar_citacoes(citacoes, registrados=registrados, principal_de=principais)[:teto]
+
+
+def _grupos_que_batem(sessao: Session, nome: str, chave: str) -> set[str]:
+    """Acha os principais dos nomes citados iguais ou parecidos com o digitado (grupo, aviso)."""
     citados = {
         nome_normalizado(n)
         for n in sessao.scalars(
@@ -113,12 +143,15 @@ def citados_com_o_nome(sessao: Session, nome: str, teto: int) -> list[SistemaCit
             .distinct()
         )
     }
-    principais = principais_vigentes(sessao)
-    alvo = citados | {chave}
-    if not citados and not alvo & {*principais, *principais.values()}:
-        return []
-    sistemas = sistemas_citados(sessao, principais)
-    return [s for s in sistemas if alvo & {s.chave, *s.juntados}][:teto]
+    # O nome que já é de um ativo não conta, nem leva ao grupo em que foi juntado.
+    citados -= nomes_registrados(sessao, citados)
+    juntado_a = principais_vigentes(
+        sessao, or_(MesmoSistema.nome.in_(citados), MesmoSistema.principal == chave)
+    )
+    grupos = {juntado_a.get(n, n) for n in citados}
+    if chave in juntado_a.values():
+        grupos.add(chave)
+    return grupos
 
 
 def listar(sessao: Session) -> list[SistemaForaDoInventarioSaida]:

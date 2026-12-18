@@ -38,7 +38,7 @@ class DuplicadoParecido(BaseModel):
 
 
 class CitadoForaDoInventario(BaseModel):
-    """Um sistema fora do inventário já citado em ligações (não registrado, externo, citado)."""
+    """Descreve um sistema fora do inventário já citado (aviso, não registrado, externo)."""
 
     #: A grafia mais citada do sistema, como na tela "Ligações sem cadastro".
     nome: str

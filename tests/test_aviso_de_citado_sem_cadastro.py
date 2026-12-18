@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import delete, func, select
 
+from app.banco.tabelas_ativos import Dependencia
 from app.casos_de_uso.registrar_ativo import TETO_DE_PARECIDOS
+from app.dominio.nome_do_ativo import nome_normalizado
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
-from tests.test_juntar_nomes_fora_do_inventario import _juntar
+from tests.test_juntar_nomes_fora_do_inventario import JUNCOES, _juntar
 from tests.test_ligacoes_fora_do_inventario import _citar, _linha
 
 IDENTIFICACAO = "/api/registro/identificacao"
@@ -32,6 +35,10 @@ def _avisos(cliente, csrf, nome: str) -> dict:
 
 def _citado(cliente, csrf, nome: str) -> list[dict]:
     return _avisos(cliente, csrf, nome)["citado_sem_cadastro"]
+
+
+def _nomes(citados: list[dict]) -> set[str]:
+    return {c["nome"] for c in citados}
 
 
 def test_ca428_dois_ativos_citam_o_sistema_e_o_registro_avisa_e_tira_da_tela(
@@ -67,15 +74,66 @@ def test_ca427_sugestao_da_varredura_e_nome_sem_relacao_nao_avisam(cliente, sess
     assert _citado(cliente, adm, "Xyzwq Kvmbj Pqrtz") == []
 
 
-def test_ca427_o_nome_juntado_avisa_pelo_grupo(cliente, sessao, adm):
-    s = apoio.sufixo()
-    a, b = apoio.registrar(cliente, adm), apoio.registrar(cliente, adm)
-    _citar(sessao, a, f"Folha Antiga {s}")
-    _citar(sessao, b, f"Folha Velha {s}")
-    assert _juntar(cliente, adm, f"Folha Velha {s}", f"Folha Antiga {s}").status_code == 201
-    assert {"nome": f"Folha Antiga {s}", "n_ativos": 2} in _citado(
-        cliente, adm, f"Folha Velha {s}"
-    )
+def test_ca427_igual_pelo_nome_normalizado_avisa_sem_depender_dos_trigramas(
+    cliente, sessao, adm
+):
+    """Acento e caixa mudam quase todos os trigramas; o nome normalizado ainda é o mesmo."""
+    a = apoio.registrar(cliente, adm)
+    _citar(sessao, a, "Ágüé Ôçã")
+    assert _citado(cliente, adm, "ague oca") == [{"nome": "Ágüé Ôçã", "n_ativos": 1}]
+
+
+@pytest.mark.parametrize("nome", ["  SAP   ERP ", "Fólha Antiga", "ÁGÜÉ ôçã", "Ação\tFiscal"])
+def test_ca427_o_nome_normalizado_no_banco_e_o_do_registro(sessao, nome):
+    """O aviso acha o igual pela função do banco e agrupa pela do registro: as duas batem."""
+    assert sessao.scalar(select(func.mapa_nome_normalizado(nome))) == nome_normalizado(nome)
+
+
+@pytest.fixture
+def atlas_junto_de_folha(cliente, sessao, adm):
+    """Dois nomes sem trigramas em comum, cada um com o seu sufixo; o primeiro junto do outro."""
+    atlas, folha = f"Atlas {apoio.sufixo()}", f"Folha {apoio.sufixo()}"
+    _citar(sessao, apoio.registrar(cliente, adm), atlas)
+    _citar(sessao, apoio.registrar(cliente, adm), folha)
+    r = _juntar(cliente, adm, atlas, folha)
+    assert r.status_code == 201, r.text
+    return atlas, folha, r.json()["id"]
+
+
+def test_ca427_o_nome_juntado_avisa_pelo_grupo_ate_a_juncao_ser_desfeita(
+    cliente, adm, atlas_junto_de_folha
+):
+    atlas, folha, juncao = atlas_junto_de_folha
+    assert {"nome": folha, "n_ativos": 2} in _citado(cliente, adm, atlas)
+    assert {"nome": folha, "n_ativos": 2} in _citado(cliente, adm, folha)
+
+    assert cliente.delete(f"{JUNCOES}/{juncao}", headers=adm).status_code == 204
+    citados = _citado(cliente, adm, atlas)
+    assert {"nome": atlas, "n_ativos": 1} in citados
+    assert folha not in _nomes(citados)
+
+
+def test_ca427_o_nome_juntado_ja_registrado_nao_avisa_pelo_grupo(
+    cliente, adm, atlas_junto_de_folha
+):
+    atlas, folha, _ = atlas_junto_de_folha
+    apoio.registrar(cliente, adm, nome=atlas)
+    assert not {atlas, folha} & _nomes(_citado(cliente, adm, atlas))
+
+
+def test_ca427_o_nome_juntado_que_ninguem_cita_mais_nao_avisa(
+    cliente, sessao, adm, atlas_junto_de_folha
+):
+    atlas, folha, _ = atlas_junto_de_folha
+    sessao.execute(delete(Dependencia).where(Dependencia.destino_externo == atlas))
+    sessao.flush()
+    assert not {atlas, folha} & _nomes(_citado(cliente, adm, atlas))
+
+
+def test_ca427_registrar_o_principal_tira_o_grupo_do_aviso(cliente, adm, atlas_junto_de_folha):
+    atlas, folha, _ = atlas_junto_de_folha
+    apoio.registrar(cliente, adm, nome=folha)
+    assert not {atlas, folha} & _nomes(_citado(cliente, adm, atlas))
 
 
 def test_ca427_o_aviso_respeita_o_teto_e_os_mais_citados_primeiro(cliente, sessao, adm):
@@ -85,7 +143,8 @@ def test_ca427_o_aviso_respeita_o_teto_e_os_mais_citados_primeiro(cliente, sessa
         _citar(sessao, ativos[0], f"Portal Interno {s} {i}")
     _citar(sessao, ativos[1], f"Portal Interno {s} 3")
     citados = _citado(cliente, adm, f"Portal Interno {s}")
-    assert len(citados) <= TETO_DE_PARECIDOS
+    assert len(citados) == TETO_DE_PARECIDOS
+    assert len({c["nome"] for c in citados}) == TETO_DE_PARECIDOS
     assert citados[0] == {"nome": f"Portal Interno {s} 3", "n_ativos": 2}
 
 
