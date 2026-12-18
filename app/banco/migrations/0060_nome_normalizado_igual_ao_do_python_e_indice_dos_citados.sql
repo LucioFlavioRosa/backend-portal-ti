@@ -25,7 +25,7 @@ begin
   -- `public.` porque o índice de expressão lá embaixo usa a função: o Postgres 17 monta e analisa o
   -- índice com `search_path` só de `pg_catalog`, e o nome solto não se acharia. Sem `set
   -- search_path` na função, para o planejador continuar a expandi-la na consulta.
-  create or replace function mapa_nome_normalizado(texto text) returns text
+  create or replace function public.mapa_nome_normalizado(texto text) returns text
   language sql immutable as $f$
     select public.mapa_espacos_colapsados(lower(regexp_replace(normalize(coalesce(texto, ''), NFD),
       '['
@@ -104,7 +104,7 @@ begin
   end if;
 
   -- `create or replace` guarda os grants da 0058: só `painel_app` executa.
-  comment on function mapa_nome_normalizado(text) is
+  comment on function public.mapa_nome_normalizado(text) is
     'A regra de dominio/nome_do_ativo.nome_normalizado: NFD sem marcas Mn, minúsculo, espaços colapsados.';
 
   -- Em duas passadas: o nome novo de uma linha pode ser o antigo de outra (a 0058 tirava marcas

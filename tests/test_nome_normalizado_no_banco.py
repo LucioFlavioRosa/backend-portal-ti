@@ -345,4 +345,7 @@ def test_ca429_as_consultas_do_aviso_leem_pelos_indices_do_nome_citado(conexao):
     parecido_ou_igual, do_grupo = planos
     assert "BitmapOr" in parecido_ou_igual
     assert all(nome in parecido_ou_igual for nome in _INDICES_DOS_CITADOS)
-    assert "dependencia_destino_externo_normalizado" in do_grupo
+    # Busca pelo índice (`Index Cond`), não varredura dele inteiro com filtro.
+    assert "Bitmap Index Scan on dependencia_destino_externo_normalizado" in do_grupo
+    assert "Index Cond: (" in do_grupo
+    assert parecido_ou_igual.count("Index Cond: (") == 2
