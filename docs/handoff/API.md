@@ -373,9 +373,9 @@ A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovaçã
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso: a correção que reclassifica vale na hora |
+| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `gestao`, `campo`, `resposta`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` reclassificam na hora (mesmas permissões de `POST /reclassificacoes`) e resolvem a divergência |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. Toda opção aplica direto, sem perguntas (§8.5 das regras): `triagem` muda só aquela resposta da triagem; `gestao` muda o modelo de gestão; natureza, principal e régua ficam. Mesmas permissões da edição; resolve a divergência (`via = correcao`) |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | o Owner do ativo ou superusuário | aprova. Quem não pode: 403 "Só o Owner deste ativo, ou um superusuário, aprova o selo. Peça a um deles a conferência da ficha."; bloqueado: 409 com a mensagem do bloqueio. O responsável técnico e o de negócio não aprovam. `aprovador` da leitura é o Owner do ativo (`papel: "Owner"`; `sem_acesso` quando a pessoa não tem conta que possa ser Owner: sem conta, sem o perfil, desativada ou com o acesso vencido), e o papel gravado é "Owner", ou "plataforma" quando aprova um superusuário que não é o Owner |
 

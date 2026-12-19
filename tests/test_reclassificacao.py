@@ -488,22 +488,23 @@ def _divergencia(f, did):
     return next((d for d in f["divergencias"] if d["id"] == did), None)
 
 
-def test_corrigir_a_triagem_reclassifica_na_hora_e_resolve(cliente, csrf, area, sessao):
-    """§8.5: a correção que muda a classificação vale na hora e resolve a divergência."""
+def test_ca447_corrigir_a_triagem_muda_so_aquela_resposta_e_resolve(cliente, csrf, area, sessao):
+    """§8.5: um clique muda a resposta apontada, sem perguntar mais nada, e resolve."""
     from app.banco.tabelas_ativos import DivergenciaResolvida
 
     a = _com_divergencia_de_triagem(cliente, csrf, area)
+    antes = _ficha(cliente, a)
     r = _corrigir(cliente, csrf, a, "tri0", "triagem")
     assert r.status_code == 200, r.text
     f = r.json()
-    assert f["triagem"]["respostas"][0] == "sim"
-    assert f["classificacao"]["origem"] == "reclassificada"
+    assert f["triagem"]["respostas"] == ["sim", *antes["triagem"]["respostas"][1:]]
+    assert f["classificacao"]["natureza"] == antes["classificacao"]["natureza"]
     assert f["reclassificacao_pendente"] is None
     assert _divergencia(f, "tri0") is None
     via = sessao.scalars(
         select(DivergenciaResolvida.via).where(DivergenciaResolvida.ativo_id == a["id"])
     ).all()
-    assert via == ["reclassificacao"]
+    assert via == ["correcao"]
     historico = _historico(cliente, a)
     assert any(t.startswith("Reclassificação feita por") for t in historico)
     assert any(t.startswith("Divergência corrigida") for t in historico), historico
@@ -514,14 +515,21 @@ def test_divergencia_nao_aguarda_reclassificacao(cliente, csrf, area):
     assert _divergencia(f, "tri0")["aguardando_reclassificacao"] is False
 
 
-def test_a_opcao_de_triagem_diz_que_reclassifica(cliente, csrf, area):
+def test_ca447_a_opcao_de_triagem_diz_o_que_muda(cliente, csrf, area):
     f = _ficha(cliente, _com_divergencia_de_triagem(cliente, csrf, area))
-    rotulos = [o["rotulo"] for o in _divergencia(f, "tri0")["opcoes_de_correcao"]]
-    assert "Reclassificar (pergunta 1 = Sim)" in rotulos
+    opcoes = _divergencia(f, "tri0")["opcoes_de_correcao"]
+    assert [(o["tipo"], o["rotulo"]) for o in opcoes] == [
+        ("triagem", "Mudar a resposta da pergunta 1 da triagem para Sim"),
+        ("campo", "Corrigir criticidade para Média"),
+    ]
 
 
-def test_corrigir_a_gestao_reclassifica_com_a_gestao_indicada(cliente, csrf, area, sessao):
+def test_ca447_corrigir_a_gestao_muda_direto_para_a_indicada(cliente, csrf, area, sessao):
     a = _ativo(cliente, csrf, area)
+    antes = _ficha(cliente, a)
+    triagens = sessao.scalar(
+        select(func.count()).select_from(Triagem).where(Triagem.ativo_id == a["id"])
+    )
     x = sessao.get(Ativo, a["id"])
     x.modelo_gestao = "fornecedor"
     x.gestao_confirmada = True
@@ -538,10 +546,20 @@ def test_corrigir_a_gestao_reclassifica_com_a_gestao_indicada(cliente, csrf, are
         headers=csrf,
     )
     assert r.status_code == 200, r.text
+    opcoes = _divergencia(r.json(), "gest-o2")["opcoes_de_correcao"]
+    assert [o["tipo"] for o in opcoes] == ["resposta", "gestao"]
     r = _corrigir(cliente, csrf, a, "gest-o2", "gestao")
     assert r.status_code == 200, r.text
-    assert r.json()["classificacao"]["modelo_gestao"] == "ti"
-    assert "gest-o2" not in [d["id"] for d in r.json()["divergencias"]]
+    f = r.json()
+    assert f["classificacao"]["modelo_gestao"] == "ti"
+    assert f["classificacao"]["natureza"] == antes["classificacao"]["natureza"]
+    assert f["triagem"]["respostas"] == antes["triagem"]["respostas"]
+    assert "gest-o2" not in [d["id"] for d in f["divergencias"]]
+    # A gestão muda sem gravar uma triagem nova.
+    assert triagens == sessao.scalar(
+        select(func.count()).select_from(Triagem).where(Triagem.ativo_id == a["id"])
+    )
+    assert any(t.startswith("Divergência corrigida") for t in _historico(cliente, a))
 
 
 # -- revisão ---------------------------------------------------------------------------
@@ -555,9 +573,11 @@ def test_correcao_que_reclassifica_e_do_owner_deste_ativo(cliente, csrf, area, s
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is False
     assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
     assert _ficha(cliente, a)["triagem"]["respostas"][0] == "nao"
+    h = apoio.entra_com_papel(cliente, sessao, "comum")
+    assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 403
     h = apoio.entra(cliente, apoio.owner(sessao, a["id"]))
     assert _ficha(cliente, a)["permissoes"]["pedir_reclassificacao"] is True
-    assert _corrigir(cliente, h, a, "tri0", "triagem").status_code != 403
+    assert _corrigir(cliente, h, a, "tri0", "triagem").status_code == 200
 
 
 def test_concluir_fora_do_escopo_e_403(cliente, csrf, area, sessao):

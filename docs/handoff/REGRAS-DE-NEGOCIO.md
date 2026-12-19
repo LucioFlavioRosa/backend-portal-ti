@@ -821,14 +821,22 @@ Uma divergência sai de "aberta" de três jeitos:
 - aplicando uma correção;
 - com justificativa de 10+ caracteres, que grava
   `divergencia_resolvida(assinatura, justificativa, por, quando)`;
-- por uma correção que reclassifica (`via = reclassificacao`).
+- por uma correção que muda a triagem ou a gestão (`via = correcao`).
 
 **A resolução vale para aquela assinatura.** Se os dados mudam e a divergência
 volta com outra assinatura, ela reabre.
 
-**As correções `triagem` e `reclassificacao` reclassificam na hora** (§10): a
-triagem ou a gestão muda, o resto da classificação fica, e a divergência fica
-resolvida. O rótulo diz isso: "Reclassificar (pergunta 3 = Sim)".
+**Toda correção é um clique, sem perguntas**, como na criticidade × tolerância
+(CA-447). A divergência aponta o conflito e cada opção diz o que muda:
+
+- `triagem`: muda só a resposta apontada da triagem para o valor da evidência
+  ("Mudar a resposta da pergunta 3 da triagem para Sim"); as outras três ficam;
+- `gestao`: muda o modelo de gestão para o indicado ("Mudar o modelo para …");
+- a natureza, o principal, a camada e a régua ficam; a profundidade segue a
+  triagem; a correção da gestão não grava triagem;
+- como toda mudança de classificação fora da fila (§10), o selo quebra e o
+  histórico conta antes → depois, além de "Divergência corrigida".
+
 `aguardando_reclassificacao` continua na resposta, sempre falso.
 
 - [ ] Ficha com divergência aberta não pode ser aprovada.
@@ -906,9 +914,9 @@ respondeu é inventado:
   da natureza e da resposta gravada;
 - o selo, o histórico, a fila e as permissões são os de sempre (§9 e §10).
 
-A correção de divergência que muda a classificação (§8.5) também não refaz a
-natureza pela régua: mantém a natureza, o principal e a camada da ficha e muda
-só a gestão ou a pergunta da triagem indicada. A da gestão não grava triagem.
+A correção de divergência que muda a triagem ou a gestão (§8.5) também não
+refaz a natureza pela régua: é um clique que muda só a resposta ou a gestão
+indicada.
 
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
 reclassificação passou a valer na hora foram **arquivados sem aplicar**

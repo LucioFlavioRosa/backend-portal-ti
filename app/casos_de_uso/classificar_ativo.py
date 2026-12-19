@@ -493,10 +493,10 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
     return montar_ficha(sessao, a, autor)
 
 
-def reclassificar_pela_divergencia(
+def corrigir_a_classificacao(
     sessao: Session, a: Ativo, *, patch: dict, autor: UsuarioAtual
 ) -> None:
-    """Aplica na hora a correção de divergência que muda a classificação (triagem, gestão).
+    """Aplica direto a correção de divergência na classificação (triagem, gestão, um clique).
 
     O resto da classificação é o que o ativo já tem, inclusive a natureza, o principal e a
     camada: muda só a resposta da triagem ou o modelo de gestão que a correção indica. A

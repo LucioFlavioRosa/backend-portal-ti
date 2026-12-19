@@ -390,7 +390,7 @@ def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
     sessao,  # noqa: F811
     csrf,
 ):
-    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+    from app.casos_de_uso.classificar_ativo import corrigir_a_classificacao
 
     principal = apoio.registrar(cliente, csrf)
     ficha = apoio.registrar(cliente, csrf)
@@ -404,7 +404,7 @@ def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
     a.respostas_do_registro = regua
     sessao.flush()
     patch = {"modelo_gestao": "compartilhada"}
-    reclassificar_pela_divergencia(sessao, a, patch=patch, autor=_autor(sessao))
+    corrigir_a_classificacao(sessao, a, patch=patch, autor=_autor(sessao))
     sessao.flush()
 
     a = _ativo(sessao, ficha["id"])
@@ -416,7 +416,7 @@ def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
 
 
 def test_ca446_corrigir_uma_pergunta_da_triagem_nao_toca_a_regua(cliente, sessao, csrf):  # noqa: F811
-    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+    from app.casos_de_uso.classificar_ativo import corrigir_a_classificacao
 
     ficha = apoio.registrar(cliente, csrf)
     _reclassificar(cliente, csrf, ficha, natureza="dados")
@@ -424,7 +424,7 @@ def test_ca446_corrigir_uma_pergunta_da_triagem_nao_toca_a_regua(cliente, sessao
     regua = dict(a.respostas_do_registro)
 
     patch = {"pergunta": 0, "valor": "nao"}
-    reclassificar_pela_divergencia(sessao, a, patch=patch, autor=_autor(sessao))
+    corrigir_a_classificacao(sessao, a, patch=patch, autor=_autor(sessao))
     sessao.flush()
 
     a = _ativo(sessao, ficha["id"])
@@ -465,14 +465,14 @@ def test_ca446_o_pai_da_regua_sem_dentro_nao_isenta_o_principal_desativado_na_ed
 
 
 def test_ca447_corrigir_a_gestao_pela_divergencia_sem_triagem(cliente, sessao, csrf):  # noqa: F811
-    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+    from app.casos_de_uso.classificar_ativo import corrigir_a_classificacao
 
     ficha = apoio.registrar(cliente, csrf)
     sessao.execute(Triagem.__table__.delete().where(Triagem.ativo_id == ficha["id"]))
     a = _ativo(sessao, ficha["id"])
     profundidade = a.profundidade
 
-    reclassificar_pela_divergencia(
+    corrigir_a_classificacao(
         sessao, a, patch={"modelo_gestao": "compartilhada"}, autor=_autor(sessao)
     )
     sessao.flush()

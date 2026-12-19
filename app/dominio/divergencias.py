@@ -60,7 +60,8 @@ _GESTAO_QUE_O2_INDICA = {
 @dataclass(frozen=True)
 class OpcaoDeCorrecao:
     id: str
-    #: `triagem` e `reclassificacao` mudam a classificação: aplicam como uma reclassificação.
+    #: `triagem` (uma resposta da triagem) e `gestao` (o modelo de gestão) mudam a classificação
+    #: direto, num clique, sem perguntar mais nada.
     tipo: str
     rotulo: str
     patch: Mapping[str, object]
@@ -194,8 +195,7 @@ def _da_triagem(f: FatosDaFicha) -> list[Divergencia]:
             OpcaoDeCorrecao(
                 "triagem",
                 "triagem",
-                # A triagem muda pela reclassificação: o rótulo diz que reclassifica.
-                f"Reclassificar (pergunta {i + 1} = {outra})",
+                f"Mudar a resposta da pergunta {i + 1} da triagem para {outra}",
                 {"pergunta": i, "valor": e.valor},
             )
         ]
@@ -282,7 +282,7 @@ def _gestao_e_quem_sustenta(f: FatosDaFicha) -> Divergencia | None:
             ),
             OpcaoDeCorrecao(
                 "gestao",
-                "reclassificacao",
+                "gestao",
                 f"Mudar o modelo para “{f.rotulos_de_gestao.get(indicada, indicada)}”",
                 {"modelo_gestao": indicada},
             ),

@@ -169,7 +169,7 @@ def test_gestao_sem_confirmar_nao_diverge():
     assert "gest-o2" not in _ids(gestao="ti", o2="A própria área de negócio")
 
 
-def test_gestao_corrige_a_resposta_ou_vira_pedido():
+def test_ca447_gestao_corrige_a_resposta_ou_a_gestao_direto():
     [d] = divergencias(
         FatosDaFicha(
             gestao="ti",
@@ -180,7 +180,7 @@ def test_gestao_corrige_a_resposta_ou_vira_pedido():
     )
     assert [(o.tipo, o.patch) for o in d.opcoes] == [
         ("resposta", {"pergunta_id": "o2", "valor": "Equipe interna da Aegea"}),
-        ("reclassificacao", {"modelo_gestao": "isolada"}),
+        ("gestao", {"modelo_gestao": "isolada"}),
     ]
 
 
