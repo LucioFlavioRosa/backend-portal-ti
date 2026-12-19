@@ -319,9 +319,12 @@ perfil Owner a um superusuário.".
   `{campo: "respostas_do_registro", detalhe: "Escolha o sistema principal."}`, 422 no envio; a
   pré-checagem a mostra já antes da escolha, junto com `natureza_a_escolher`. A triagem não é
   exigida. A planilha só grava o campo.
-- Na edição, a régua, a gestão, o produto e a triagem iguais aos gravados (e o campo sem mudar a
-  natureza) não recalculam nada nem exigem nada: salvar o modal de novo não muda a classificação.
-  Triagem omitida ou `null` num ativo sem triagem vigente conta como igual. A escolha vai ao
+- Na edição, cada campo da classificação (régua, gestão, produto, triagem) enviado igual ao
+  gravado conta como não enviado: salvar o modal de novo não muda a classificação, e a régua
+  devolvida igual não põe a natureza em jogo. A régua compara as respostas dadas; o produto, na
+  forma de hoje; a gestão `null` ou `ns` sem gestão gravada é igual; a triagem omitida ou `null`
+  sem triagem vigente também. Chave ou valor fora da lista continua 422. A triagem igual à
+  vigente não é regravada. As funções são conferidas pela natureza de depois da edição. A escolha vai ao
   histórico a cada envio aceito que responde à pergunta; o reenvio com a versão antiga é 409. Com
   o campo em jogo, `triagem: null` é a vigente.
 - Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é

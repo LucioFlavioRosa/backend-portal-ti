@@ -60,6 +60,8 @@ from app.dominio.classificacao import (
     VALORES_DAS_RESPOSTAS,
     Classificacao,
     RespostasDoRegistro,
+    conferir_produto,
+    conferir_respostas,
     gestao_fixa,
     produto_vigente,
 )
@@ -275,10 +277,9 @@ def _pedido_com_o_gravado(
         enviados=enviados,
         regua=_regua_depois(a, dados),
         produto=(dados.produto or {}) if "produto" in enviados else gravado,
-        # Sem gestão gravada (ativo na fila), o pedido que não a manda, ou a manda nula como a
-        # gravada, a deixa em "Não sei".
+        # Sem gestão gravada (ativo na fila), o pedido que não a muda a deixa em "Não sei".
         gestao=dados.modelo_gestao
-        if dados.modelo_gestao != a.modelo_gestao and "modelo_gestao" in enviados
+        if "modelo_gestao" in enviados
         else a.modelo_gestao or GESTAO_NAO_SEI,
         triagem=triagem,
         declarada=declarada,
@@ -419,13 +420,22 @@ def _natureza_que_fica(
     )
 
 
-def _o_pedido_repete_o_gravado(
-    sessao: Session, a: Ativo, dados: RegistroEdicao, enviados: frozenset[str]
-) -> bool:
-    """Diz se a classificação do pedido é a gravada (reenvio, repetir, igual, nada muda).
+def _campos_que_mudam(sessao: Session, a: Ativo, dados: RegistroEdicao) -> frozenset[str]:
+    """Separa os campos da classificação enviados com valor diferente do gravado (muda, reenvio).
 
-    A régua compara só as respostas dadas; a gestão sem resposta gravada conta como "Não sei".
+    O enviado igual ao gravado conta como não enviado: reabrir o modal e salvar não recalcula
+    nada. A régua e o produto são conferidos antes, para a chave ou o valor fora da lista não
+    passarem por iguais. A régua compara só as respostas dadas; o produto, na forma de hoje; a
+    gestão sem resposta gravada conta como "Não sei".
+
+    Raises:
+        RegraViolada: resposta da régua ou do produto fora da lista.
     """
+    enviados = dados.model_fields_set & CAMPOS_DA_CLASSIFICACAO_NA_EDICAO
+    if "respostas_do_registro" in enviados:
+        conferir_respostas(dados.respostas_do_registro or {})
+    if "produto" in enviados:
+        conferir_produto(dados.produto or {})
     gravado = a.respostas_do_registro or {}
     iguais = {
         "respostas_do_registro": lambda: (
@@ -433,11 +443,12 @@ def _o_pedido_repete_o_gravado(
         ),
         "modelo_gestao": lambda: dados.modelo_gestao
         in {a.modelo_gestao, a.modelo_gestao or GESTAO_NAO_SEI},
-        # Cru, para o valor fora da lista não passar por igual.
-        "produto": lambda: (dados.produto or {}) == (gravado.get("produto") or {}),
+        "produto": lambda: (
+            produto_vigente(dados.produto or {}) == produto_vigente(gravado.get("produto") or {})
+        ),
         "triagem": lambda: _triagem_gravada(sessao, a) == dados.triagem,
     }
-    return all(iguais[campo]() for campo in enviados)
+    return frozenset(campo for campo in enviados if not iguais[campo]())
 
 
 def _faltas_do_pedido(
@@ -491,8 +502,8 @@ def _classificacao_da_edicao(
         RegraViolada: resposta fora da lista, ou sistema principal escolhido desativado.
     """
     declarada = _declarada_em_jogo(sessao, a, dados) if campo_vale else None
-    enviados = frozenset(dados.model_fields_set & CAMPOS_DA_CLASSIFICACAO_NA_EDICAO)
-    if declarada is None and _o_pedido_repete_o_gravado(sessao, a, dados, enviados):
+    enviados = _campos_que_mudam(sessao, a, dados)
+    if declarada is None and not enviados:
         return None
     pedido = _pedido_com_o_gravado(sessao, a, dados, enviados, declarada)
     c, r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
@@ -512,7 +523,8 @@ def _classificacao_da_edicao(
         se_valer_o_campo=fica.se_valer_o_campo,
         pergunta_antes=fica.pergunta_antes,
     )
-    if faltas:
+    if faltas or fica.pergunta_antes:
+        # A pergunta do campo sem resposta: o principal e o resto dependem da escolha.
         return parcial(calc=None, faltas=faltas)
     calc = calcular_classificacao(
         sessao,
@@ -835,7 +847,8 @@ def conferir_faltas_da_edicao(
     plano = planejar_a_edicao(sessao, a, dados, autor)
     owner_id = plano.paisagem["owner_id"] if "owner_id" in plano.paisagem else a.owner_id
     # Antes da escolha, a pré-checagem já diz o que a natureza do campo vai pedir.
-    faltas = plano.faltas + (plano.classificacao.se_valer_o_campo if plano.classificacao else [])
+    se_valer = plano.classificacao.se_valer_o_campo if plano.classificacao else []
+    faltas = na_ordem_do_modal([*plano.faltas, *se_valer])
     return FaltasDoRegistro(
         faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in faltas],
         avisos=avisos_do_owner(sessao, owner_id, dados.owner_informado),
@@ -931,6 +944,7 @@ def _gravar_blocos(
             a,
             FuncoesEdicao(versao=a.versao, funcoes=funcoes, funcoes_confirmadas=True),
             autor,
+            natureza=plano.classificacao.natureza if plano.classificacao else a.natureza,
         )
         a.funcoes_confirmadas = bool(funcoes)
     if "onde_roda" in plano.marcas or "hospedagens" in dados.model_fields_set:
@@ -990,7 +1004,9 @@ def _gravar_a_classificacao(
     # A pergunta respondida vai ao histórico mesmo quando valem as respostas de antes: cada
     # envio aceito é uma escolha nova, porque o reenvio com a versão antiga é recusado.
     if _muda_a_classificacao(sessao, a, c):
-        aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
+        # A triagem que não muda fica a gravada, com quem a respondeu.
+        nova = None if c.triagem == _triagem_gravada(sessao, a) else c.triagem
+        aplicar_a_classificacao(sessao, a, c.calc, nova, autor)
     anotar_a_escolha(sessao, a, autor, c.escolha)
 
 

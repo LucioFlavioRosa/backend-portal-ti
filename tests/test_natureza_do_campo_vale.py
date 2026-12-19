@@ -744,3 +744,154 @@ def test_ca443_ca446_a_pergunta_do_campo_vem_antes_das_faltas_que_dependem_dela(
     assert r.status_code == 422, r.text
     assert r.json()["campo"] == "natureza_que_vale"
     assert _ativo(sessao, ficha["id"]).versao == ficha["versao"]
+
+
+def test_ca445_ca446_completar_a_gestao_com_a_regua_de_volta_mantem_a_natureza(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao)
+    _ativo(sessao, ficha["id"]).modelo_gestao = None
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    gravada = _ativo(sessao, ficha["id"]).respostas_do_registro
+    regua = {k: v for k, v in gravada.items() if k not in {"produto", "fornecedor"}}
+    ficha = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado").json()
+    assert ficha["na_fila"]
+
+    modal = {
+        "natureza_declarada": "produto_mercado",
+        "respostas_do_registro": regua,
+        "modelo_gestao": "ti",
+    }
+    r = _put(cliente, csrf, ficha, **modal)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "produto_mercado"
+    assert not r.json()["na_fila"]
+    assert len(_eventos(sessao, ficha["id"], "classificacao_concluida")) == 1
+
+
+@pytest.mark.parametrize("triagem", [{}, {"triagem": None}], ids=["omitida", "nula"])
+def test_ca446_ca447_o_campo_nao_regrava_a_triagem_vigente(cliente, sessao, triagem):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    vigente = sessao.scalars(
+        select(Triagem).where(Triagem.ativo_id == ficha["id"], Triagem.vigente)
+    ).one()
+    antes = (vigente.id, vigente.respondida_por, _ativo(sessao, ficha["id"]).profundidade)
+    todas = select(func.count()).select_from(Triagem).where(Triagem.ativo_id == ficha["id"])
+    n = sessao.scalar(todas)
+
+    r = _put(
+        cliente,
+        csrf,
+        ficha,
+        natureza_declarada="desenvolvida",
+        natureza_que_vale="informado",
+        **triagem,
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "desenvolvida"
+    depois = sessao.scalars(
+        select(Triagem).where(Triagem.ativo_id == ficha["id"], Triagem.vigente)
+    ).one()
+    a = _ativo(sessao, ficha["id"])
+    assert (depois.id, depois.respondida_por, a.profundidade) == antes
+    assert sessao.scalar(todas) == n
+
+
+def test_ca446_o_principal_desativado_da_regua_nao_esconde_a_pergunta_do_campo(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    principal = apoio.registrar(cliente, csrf)
+    ficha = _modulo_de(cliente, csrf, principal)
+    r0 = _put(
+        cliente,
+        csrf,
+        ficha,
+        natureza_declarada="produto_mercado",
+        natureza_que_vale="informado",
+        hospedagens=apoio.ONDE_RODA_DOS_TESTES,
+    )
+    assert r0.status_code == 200, r0.text
+    ficha = r0.json()
+    assert ficha["classificacao"]["natureza"] == "produto_mercado"
+    _ativo(sessao, principal["id"]).situacao = "desativado"
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+
+    previa = _previa(cliente, csrf, ficha, natureza_declarada="automacao")
+    r = _put(cliente, csrf, ficha, natureza_declarada="automacao")
+    informado = _put(
+        cliente, csrf, ficha, natureza_declarada="automacao", natureza_que_vale="informado"
+    )
+
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["natureza_a_escolher"]["informado"]["codigo"] == "automacao"
+    assert (r.status_code, r.json()["campo"]) == (422, "natureza_que_vale")
+    assert informado.status_code == 200, informado.text
+    assert informado.json()["classificacao"]["natureza"] == "automacao"
+
+
+def test_ca446_o_campo_para_componente_aceita_ficar_sem_funcoes(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {"natureza_declarada": "componente", "natureza_que_vale": "informado", "funcoes": []}
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert "funcoes" not in {f["campo"] for f in previa.json()["faltas"]}
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "componente"
+
+
+def test_ca446_a_regua_igual_com_chave_desconhecida_e_recusada(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    regua = {**_ativo(sessao, ficha["id"]).respostas_do_registro, "quemDenttro": "outro"}
+
+    r = _put(cliente, csrf, ficha, respostas_do_registro=regua)
+
+    assert r.status_code == 422, r.text
+    assert _ativo(sessao, ficha["id"]).versao == ficha["versao"]
+
+
+def test_ca446_o_produto_antigo_reenviado_na_forma_de_hoje_nao_recalcula(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    a = _ativo(sessao, ficha["id"])
+    a.respostas_do_registro = {
+        **a.respostas_do_registro,
+        "produto": {"po": "sim", "backlog": "sim", "metrica": "sim"},
+    }
+    sessao.scalars(select(Triagem).where(Triagem.ativo_id == ficha["id"])).one().vigente = False
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+
+    previa = _previa(cliente, csrf, ficha, produto={"produto": "sim"})
+    r = _put(cliente, csrf, ficha, produto={"produto": "sim"})
+
+    assert "triagem" not in {f["campo"] for f in previa.json()["faltas"]}
+    assert r.status_code == 200, r.text
+
+
+def test_ca446_a_falta_do_principal_na_previa_fica_na_ordem_e_sem_repetir(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {
+        "natureza_declarada": "modulo",
+        "respostas_do_registro": REGUA_DESENVOLVIDA,
+        "produto": {},
+    }
+
+    faltas = _previa(cliente, csrf, ficha, **corpo).json()["faltas"]
+
+    campos = [f["campo"] for f in faltas]
+    assert campos.count("respostas_do_registro") == 1
+    assert campos.index("respostas_do_registro") < campos.index("produto")
