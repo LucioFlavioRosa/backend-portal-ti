@@ -215,9 +215,9 @@ def _o2_do_pedido(dados: RegistroEdicao) -> RespostaDoRegistro | None:
     return next((r for r in dados.respostas_da_ficha if r.pergunta_id == PERGUNTA_DO_SUPORTE), None)
 
 
-def _regua_depois(a: Ativo, dados: RegistroEdicao) -> dict:
-    """A régua depois da edição: a enviada, inteira, ou a gravada sem produto e fornecedor."""
-    if "respostas_do_registro" in dados.model_fields_set:
+def _regua_depois(a: Ativo, dados: RegistroEdicao, enviados: frozenset[str]) -> dict:
+    """A régua depois da edição: a enviada que muda, inteira, ou a gravada sem produto."""
+    if "respostas_do_registro" in enviados:
         return dict(dados.respostas_do_registro or {})
     return {k: v for k, v in (a.respostas_do_registro or {}).items() if k in CHAVES_DA_REGUA}
 
@@ -275,7 +275,7 @@ def _pedido_com_o_gravado(
         triagem = _triagem_gravada(sessao, a)
     return _PedidoDaClassificacao(
         enviados=enviados,
-        regua=_regua_depois(a, dados),
+        regua=_regua_depois(a, dados, enviados),
         produto=(dados.produto or {}) if "produto" in enviados else gravado,
         # Sem gestão gravada (ativo na fila), o pedido que não a muda a deixa em "Não sei".
         gestao=dados.modelo_gestao
@@ -944,7 +944,7 @@ def _gravar_blocos(
             a,
             FuncoesEdicao(versao=a.versao, funcoes=funcoes, funcoes_confirmadas=True),
             autor,
-            natureza=plano.classificacao.natureza if plano.classificacao else a.natureza,
+            natureza=_natureza_depois(a, plano.classificacao),
         )
         a.funcoes_confirmadas = bool(funcoes)
     if "onde_roda" in plano.marcas or "hospedagens" in dados.model_fields_set:

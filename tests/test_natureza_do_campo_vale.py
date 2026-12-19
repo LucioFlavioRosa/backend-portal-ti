@@ -755,8 +755,7 @@ def test_ca445_ca446_completar_a_gestao_com_a_regua_de_volta_mantem_a_natureza(
     _ativo(sessao, ficha["id"]).modelo_gestao = None
     sessao.commit()
     ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
-    gravada = _ativo(sessao, ficha["id"]).respostas_do_registro
-    regua = {k: v for k, v in gravada.items() if k not in {"produto", "fornecedor"}}
+    regua = _regua_gravada(sessao, ficha["id"])
     ficha = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado").json()
     assert ficha["na_fila"]
 
@@ -851,15 +850,37 @@ def test_ca446_o_campo_para_componente_aceita_ficar_sem_funcoes(cliente, sessao)
     assert r.json()["classificacao"]["natureza"] == "componente"
 
 
+def _regua_gravada(sessao, id_) -> dict:  # noqa: F811
+    """A régua gravada como o modal a devolve: sem o produto e o fornecedor."""
+    gravada = _ativo(sessao, id_).respostas_do_registro
+    return {k: v for k, v in gravada.items() if k not in {"produto", "fornecedor"}}
+
+
 def test_ca446_a_regua_igual_com_chave_desconhecida_e_recusada(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
-    regua = {**_ativo(sessao, ficha["id"]).respostas_do_registro, "quemDenttro": "outro"}
+    regua = _regua_gravada(sessao, ficha["id"])
+    assert _put(cliente, csrf, ficha, respostas_do_registro=regua).status_code == 200
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
 
-    r = _put(cliente, csrf, ficha, respostas_do_registro=regua)
+    r = _put(cliente, csrf, ficha, respostas_do_registro={**regua, "quemDenttro": "outro"})
 
     assert r.status_code == 422, r.text
+    assert r.json()["detalhe"] == "Resposta desconhecida: quemDenttro."
     assert _ativo(sessao, ficha["id"]).versao == ficha["versao"]
+
+
+def test_ca446_a_regua_igual_com_respostas_em_branco_nao_regrava_a_regua(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    antes = dict(_ativo(sessao, ficha["id"]).respostas_do_registro)
+    regua = {**_regua_gravada(sessao, ficha["id"]), "pai": "", "quemDentro": ""}
+
+    r = _put(cliente, csrf, ficha, respostas_do_registro=regua, modelo_gestao="compartilhada")
+
+    assert r.status_code == 200, r.text
+    a = _ativo(sessao, ficha["id"])
+    assert (a.modelo_gestao, a.respostas_do_registro) == ("compartilhada", antes)
 
 
 def test_ca446_o_produto_antigo_reenviado_na_forma_de_hoje_nao_recalcula(cliente, sessao):  # noqa: F811
