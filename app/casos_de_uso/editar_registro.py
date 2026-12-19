@@ -370,7 +370,8 @@ def _o_pedido_repete_o_gravado(
         "respostas_do_registro": lambda: (
             _respostas_dadas(dados.respostas_do_registro or {}) == _respostas_dadas(gravado)
         ),
-        "modelo_gestao": lambda: dados.modelo_gestao == (a.modelo_gestao or GESTAO_NAO_SEI),
+        "modelo_gestao": lambda: dados.modelo_gestao
+        in {a.modelo_gestao, a.modelo_gestao or GESTAO_NAO_SEI},
         # Cru, para o valor fora da lista não passar por igual.
         "produto": lambda: (dados.produto or {}) == (gravado.get("produto") or {}),
         "triagem": lambda: _triagem_gravada(sessao, a) == dados.triagem,
@@ -439,7 +440,9 @@ def _classificacao_da_edicao(
     sem_escolha_ainda = escolha.a_escolher is not None and escolha.escolha is None
     se_valer_o_campo = falta_do_campo if sem_escolha_ainda else []
     faltas = list(falta_do_campo) if qual == "campo" else []
-    escolhida = {"campo": do_campo, "ficha": classificacao_da_ficha(a)}.get(qual)
+    escolhida = {"campo": lambda: do_campo, "ficha": lambda: classificacao_da_ficha(a)}.get(
+        qual, lambda: None
+    )()
     vale = escolhida or c
     principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
@@ -450,7 +453,6 @@ def _classificacao_da_edicao(
         return ClassificacaoDaEdicao(
             depois, None, pedido.triagem, escolha, faltas, se_valer_o_campo=se_valer_o_campo
         )
-    da_ficha = escolhida is not None and escolhida == classificacao_da_ficha(a)
     calc = calcular_classificacao(
         sessao,
         pedido.regua,
@@ -459,7 +461,7 @@ def _classificacao_da_edicao(
         pedido.triagem,
         aceita_gestao_nao_sei=True,
         escolhida=escolhida,
-        camada=a.camada_arquitetura if da_ficha else None,
+        camada=a.camada_arquitetura if qual == "ficha" else None,
         aceita_sem_produto=sem_produto,
     )
     exigir_principal_em_uso(calc.pai, _principal_em_vigor(a))

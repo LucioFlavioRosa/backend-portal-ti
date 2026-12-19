@@ -646,3 +646,26 @@ def test_ca447_triagem_nula_com_o_campo_em_jogo_mantem_a_triagem_e_o_selo(
     assert de_novo.json()["selo"]["estado"] == "aprovado"
     assert _eventos(sessao, ficha["id"], "reclassificacao_feita") == []
     assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2
+
+
+def test_ca446_reenviar_a_gestao_nula_gravada_nao_pede_nada(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao)
+    _ativo(sessao, ficha["id"]).modelo_gestao = None
+    sessao.scalars(select(Triagem).where(Triagem.ativo_id == ficha["id"])).one().vigente = False
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    ficha = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado").json()
+    assert _ativo(sessao, ficha["id"]).modelo_gestao is None
+    na_fila = "classificacao_atualizada_na_fila"
+    eventos = len(_eventos(sessao, ficha["id"], na_fila))
+    modal = {"natureza_declarada": "produto_mercado", "modelo_gestao": None, "triagem": None}
+
+    previa = _previa(cliente, csrf, ficha, **modal)
+    r = _put(cliente, csrf, ficha, **modal)
+
+    campos = {f["campo"] for f in previa.json()["faltas"]}
+    assert not campos & {"triagem", "modelo_gestao", "respostas_do_registro", "produto"}
+    assert previa.json()["natureza_a_escolher"] is None
+    assert r.status_code == 200, r.text
+    assert len(_eventos(sessao, ficha["id"], na_fila)) == eventos == 1
