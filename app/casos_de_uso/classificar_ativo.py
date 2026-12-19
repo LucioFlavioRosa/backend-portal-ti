@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -92,10 +93,17 @@ def principal_atual(a: Ativo) -> str | None:
     Returns:
         O id em texto, ou nulo sem principal.
     """
-    regua = respostas_do_json(a.respostas_do_registro or {})
-    respondido = id_ou_nulo(regua.pai) if regua.dentro == "sim" else None
-    atual = a.pai_id or a.parte_de_id or respondido
+    atual = a.pai_id or a.parte_de_id or principal_da_regua(a)
     return str(atual) if atual else None
+
+
+def principal_da_regua(a: Ativo) -> UUID | None:
+    """Acha o sistema principal respondido na régua gravada (pai, dentro de outro, respondido).
+
+    Só conta com a resposta de que ele roda dentro de outro sistema.
+    """
+    regua = respostas_do_json(a.respostas_do_registro or {})
+    return id_ou_nulo(regua.pai) if regua.dentro == "sim" else None
 
 
 def id_ou_nulo(texto: str | None) -> UUID | None:
@@ -213,10 +221,10 @@ def _classificacao_do_pedido(
         if dados.model_fields_set & CAMPOS_DA_REGUA_NO_PEDIDO:
             raise RegraViolada(SO_A_NATUREZA, campo="natureza")
         return classificacao_pela_natureza(sessao, a, dados), None
-    if dados.principal_id is not None:
-        raise RegraViolada(PRINCIPAL_SO_COM_A_NATUREZA, campo=CAMPO_DO_PRINCIPAL)
     if dados.respostas_do_registro is None or dados.triagem is None:
         raise RegraViolada("Escolha o tipo.", campo="natureza")
+    if dados.principal_id is not None:
+        raise RegraViolada(PRINCIPAL_SO_COM_A_NATUREZA, campo=CAMPO_DO_PRINCIPAL)
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -528,7 +536,8 @@ def reclassificar_pela_divergencia(
         aceita_sem_produto=True,
     )
     exigir_principal_em_uso(calc.pai, principal_atual(a))
-    _reclassificar(sessao, a, calc, triagem, autor, justificativa=None)
+    # A correção não responde a régua nem o produto: o gravado fica como está.
+    _reclassificar(sessao, a, replace(calc, respostas=None), triagem, autor, justificativa=None)
 
 
 def listar_pedidos(

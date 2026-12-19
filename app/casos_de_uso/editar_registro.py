@@ -17,6 +17,7 @@ from app.casos_de_uso.classificar_ativo import (
     classificacao_da_ficha,
     id_ou_nulo,
     principal_atual,
+    principal_da_regua,
 )
 from app.casos_de_uso.conferir_faltas_do_registro import avisos_do_owner, conferir_blocos_da_ficha
 from app.casos_de_uso.edicao_de_ativo import conferir_versao, quebrar_selo
@@ -337,7 +338,7 @@ def _classificacao_da_edicao(
     if com_regua:
         # A régua fica como veio, mesmo valendo a natureza informada: o principal escolhido
         # agora nela também precisa estar em uso (o já respondido antes passa).
-        respondido = id_ou_nulo((a.respostas_do_registro or {}).get("pai"))
+        respondido = principal_da_regua(a)
         exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
     return ClassificacaoDaEdicao(depois, calc, pedido.triagem, escolha, [])
 

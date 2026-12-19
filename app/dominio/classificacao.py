@@ -297,7 +297,7 @@ def classificacao_informada(natureza: str, r: RespostasDoRegistro, *, rotulo: st
         RegraViolada: o tipo precisa de algo que as respostas não dão, com o campo
             `natureza_que_vale`.
     """
-    if natureza not in {"modulo", "extensao"}:
+    if natureza not in NATUREZAS_COM_PRINCIPAL:
         return Classificacao(natureza=natureza)
     if r.dentro != "sim" or not r.pai:
         raise RegraViolada(
@@ -367,7 +367,7 @@ def camada_de(
         return "dados"
     if c.natureza == "automacao":
         return "integ"
-    if c.natureza in {"modulo", "extensao"} or c.parte_de:
+    if c.natureza in NATUREZAS_COM_PRINCIPAL or c.parte_de:
         return camada_do_pai
     if c.natureza == "componente":
         return {"b": "integ", "g": "infra", "c": "seg"}.get(uso or "")

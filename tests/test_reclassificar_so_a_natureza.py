@@ -203,6 +203,7 @@ def test_ca446_a_gestao_enviada_vale(cliente, sessao, csrf):  # noqa: F811
         ({"natureza": "desenvolvida", "produto": {}}, "natureza", "Mande só o tipo, sem as respostas da régua e a triagem."),  # noqa: E501
         ({}, "natureza", "Escolha o tipo."),
         ({"respostas_do_registro": SEM_SABER}, "natureza", "Escolha o tipo."),
+        ({"principal_id": "P"}, "natureza", "Escolha o tipo."),
         ({"respostas_do_registro": SEM_SABER, "triagem": ["nao"] * 4, "principal_id": "P"}, "principal_id", "O sistema principal vai junto com o tipo escolhido."),  # noqa: E501
         ({"natureza": "desenvolvida", "modelo_gestao": ""}, "modelo_gestao", "Escolha o modelo de gestão."),  # noqa: E501
     ],
@@ -397,6 +398,11 @@ def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
     triagens = _triagens(sessao, ficha["id"])
 
     a = _ativo(sessao, ficha["id"])
+    # O produto na forma antiga, como nos ativos gravados antes de uma pergunta só.
+    antigo = {"po": "sim", "backlog": "nao", "metrica": "sim"}
+    regua = {**a.respostas_do_registro, "produto": antigo}
+    a.respostas_do_registro = regua
+    sessao.flush()
     patch = {"modelo_gestao": "compartilhada"}
     reclassificar_pela_divergencia(sessao, a, patch=patch, autor=_autor(sessao))
     sessao.flush()
@@ -404,8 +410,58 @@ def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
     a = _ativo(sessao, ficha["id"])
     assert a.natureza == "modulo" and str(a.pai_id) == principal["id"]
     assert a.modelo_gestao == "compartilhada"
+    assert a.respostas_do_registro == regua
     # A correção da gestão não grava uma triagem que ninguém respondeu.
     assert _triagens(sessao, ficha["id"]) == triagens
+
+
+def test_ca446_corrigir_uma_pergunta_da_triagem_nao_toca_a_regua(cliente, sessao, csrf):  # noqa: F811
+    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+
+    ficha = apoio.registrar(cliente, csrf)
+    _reclassificar(cliente, csrf, ficha, natureza="dados")
+    a = _ativo(sessao, ficha["id"])
+    regua = dict(a.respostas_do_registro)
+
+    patch = {"pergunta": 0, "valor": "nao"}
+    reclassificar_pela_divergencia(sessao, a, patch=patch, autor=_autor(sessao))
+    sessao.flush()
+
+    a = _ativo(sessao, ficha["id"])
+    assert a.natureza == "dados"
+    assert a.respostas_do_registro == regua
+    vigente = sessao.scalar(
+        select(Triagem).where(Triagem.ativo_id == ficha["id"], Triagem.vigente)
+    )
+    assert vigente.respostas[0] == "nao"
+
+
+def test_ca446_o_pai_da_regua_sem_dentro_nao_isenta_o_principal_desativado_na_edicao(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    csrf,
+):
+    principal = apoio.registrar(cliente, csrf)
+    url = f"/api/ativos/{principal['id']}/desativacao"
+    cliente.post(url, json={"versao": principal["versao"]}, headers=csrf)
+    ficha = apoio.registrar(cliente, csrf)
+    a = _ativo(sessao, ficha["id"])
+    a.respostas_do_registro = {**a.respostas_do_registro, "pai": principal["id"]}
+    sessao.flush()
+    regua = {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": "mesmo"}
+
+    r = cliente.put(
+        f"/api/ativos/{ficha['id']}/registro",
+        json={
+            "versao": _ativo(sessao, ficha["id"]).versao,
+            "respostas_do_registro": regua,
+            "natureza_que_vale": "informado",
+        },
+        headers=csrf,
+    )
+
+    assert r.status_code == 422, r.text
+    assert "desativado" in r.json()["detalhe"]
 
 
 def test_ca447_corrigir_a_gestao_pela_divergencia_sem_triagem(cliente, sessao, csrf):  # noqa: F811
