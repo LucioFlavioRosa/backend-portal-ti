@@ -285,16 +285,20 @@ def test_ca443_sem_principal_a_pergunta_continua_e_as_respostas_gravam(cliente, 
     assert r.json()["classificacao"]["natureza"] == "produto_mercado"
 
 
-def test_ca444_repetir_a_mesma_escolha_nao_repete_o_historico(cliente, sessao):  # noqa: F811
+def test_ca444_cada_envio_que_responde_a_pergunta_vai_ao_historico(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = apoio.registrar(cliente, csrf)
     corpo = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "respostas"}
+    antiga = dict(ficha)
 
     ficha = _put(cliente, csrf, ficha, **corpo).json()
     r = _put(cliente, csrf, ficha, **corpo)
+    reenvio = _put(cliente, csrf, antiga, **corpo)
 
     assert r.status_code == 200, r.text
-    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 1
+    # O reenvio com a versão antiga é recusado: não vira uma escolha a mais.
+    assert reenvio.status_code == 409, reenvio.text
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2
 
 
 def test_ca446_da_extensao_para_outra_natureza_sai_o_principal_e_o_subtipo(cliente, sessao):  # noqa: F811
@@ -524,7 +528,6 @@ def test_ca444_a_primeira_escolha_com_o_campo_ja_gravado_pela_planilha_vai_ao_hi
     ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
     corpo = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "respostas"}
 
-    ficha = _put(cliente, csrf, ficha, **corpo).json()
     r = _put(cliente, csrf, ficha, **corpo)
 
     assert r.status_code == 200, r.text
@@ -577,7 +580,6 @@ def test_ca444_escolher_de_novo_depois_de_voltar_o_campo_anota_de_novo(cliente, 
 
     ficha = _put(cliente, csrf, ficha, **escolha).json()
     ficha = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado").json()
-    ficha = _put(cliente, csrf, ficha, **escolha).json()
     r = _put(cliente, csrf, ficha, **escolha)
 
     assert r.status_code == 200, r.text
@@ -619,3 +621,28 @@ def test_ca446_o_principal_que_nao_existe_na_regua_enviada_e_recusado(cliente, s
     assert r.json()["campo"] == "respostas_do_registro"
     a = _ativo(sessao, ficha["id"])
     assert (a.versao, a.natureza, str(a.pai_id)) == (ficha["versao"], "modulo", ligado["id"])
+
+
+def test_ca447_triagem_nula_com_o_campo_em_jogo_mantem_a_triagem_e_o_selo(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    apoio.deixar_aprovavel(cliente, ficha["id"], sessao)
+    assert cliente.post(f"/api/ativos/{ficha['id']}/selo", headers=csrf).status_code == 200
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    corpo = {
+        "natureza_declarada": "desenvolvida",
+        "natureza_que_vale": "respostas",
+        "triagem": None,
+    }
+
+    r = _put(cliente, csrf, ficha, **corpo)
+    de_novo = _put(cliente, csrf, r.json(), **corpo)
+
+    assert r.status_code == 200, r.text
+    assert de_novo.status_code == 200, de_novo.text
+    assert de_novo.json()["selo"]["estado"] == "aprovado"
+    assert _eventos(sessao, ficha["id"], "reclassificacao_feita") == []
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2

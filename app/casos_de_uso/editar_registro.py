@@ -41,7 +41,6 @@ from app.casos_de_uso.natureza_que_vale import (
     EscolhaDaNatureza,
     anotar_a_escolha,
     escolha_da_natureza,
-    escolha_ja_anotada,
 )
 from app.casos_de_uso.registrar_ativo import (
     CAMPO_DA_REGUA,
@@ -141,7 +140,6 @@ class ClassificacaoDaEdicao:
         faltas: o que falta para recalcular, cada uma com o campo.
         se_valer_o_campo: o que falta se a pessoa escolher a natureza do campo, ainda sem
             escolha; só a pré-checagem mostra.
-        muda_o_campo: o campo em jogo difere do gravado nele; a escolha que ele abriu é nova.
     """
 
     depois: tuple[str | None, UUID | None, str | None]
@@ -150,7 +148,6 @@ class ClassificacaoDaEdicao:
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
     se_valer_o_campo: list[Falta] = field(default_factory=list)
-    muda_o_campo: bool = False
 
     @property
     def natureza(self) -> str | None:
@@ -250,13 +247,14 @@ def _pedido_com_o_gravado(
     enviados: frozenset[str],
     declarada: str | None,
 ) -> _PedidoDaClassificacao:
-    """Completa o que o pedido não manda com o gravado (régua, produto, gestão, triagem)."""
+    """Completa o que o pedido não manda com o gravado (régua, produto, gestão, triagem).
+
+    Com a natureza do campo em jogo, a triagem nula é a que já vale: ela não é exigida (CA-447).
+    """
     gravado = produto_vigente((a.respostas_do_registro or {}).get("produto") or {})
-    if "triagem" in enviados:
-        triagem = dados.triagem
-    else:
-        vigente = triagem_vigente(sessao, a)
-        triagem = list(vigente.respostas) if vigente else None
+    triagem = dados.triagem if "triagem" in enviados else None
+    if triagem is None and ("triagem" not in enviados or declarada is not None):
+        triagem = _triagem_gravada(sessao, a)
     return _PedidoDaClassificacao(
         enviados=enviados,
         regua=_regua_depois(a, dados),
@@ -268,6 +266,12 @@ def _pedido_com_o_gravado(
         triagem=triagem,
         declarada=declarada,
     )
+
+
+def _triagem_gravada(sessao: Session, a: Ativo) -> list[str] | None:
+    """Lê as respostas da triagem vigente (gravada, atual, triagem), ou nula sem ela."""
+    vigente = triagem_vigente(sessao, a)
+    return list(vigente.respostas) if vigente else None
 
 
 def _declarada_em_jogo(sessao: Session, a: Ativo, dados: RegistroEdicao) -> str | None:
@@ -362,7 +366,6 @@ def _o_pedido_repete_o_gravado(
     A régua compara só as respostas dadas; a gestão sem resposta gravada conta como "Não sei".
     """
     gravado = a.respostas_do_registro or {}
-    vigente = triagem_vigente(sessao, a)
     iguais = {
         "respostas_do_registro": lambda: (
             _respostas_dadas(dados.respostas_do_registro or {}) == _respostas_dadas(gravado)
@@ -370,7 +373,7 @@ def _o_pedido_repete_o_gravado(
         "modelo_gestao": lambda: dados.modelo_gestao == (a.modelo_gestao or GESTAO_NAO_SEI),
         # Cru, para o valor fora da lista não passar por igual.
         "produto": lambda: (dados.produto or {}) == (gravado.get("produto") or {}),
-        "triagem": lambda: (list(vigente.respostas) if vigente else None) == dados.triagem,
+        "triagem": lambda: _triagem_gravada(sessao, a) == dados.triagem,
     }
     return all(iguais[campo]() for campo in enviados)
 
@@ -472,7 +475,6 @@ def _classificacao_da_edicao(
         escolha,
         [],
         se_valer_o_campo=se_valer_o_campo,
-        muda_o_campo=declarada is not None and declarada != a.natureza_declarada,
     )
 
 
@@ -910,7 +912,6 @@ def _gravar_blocos(
 def _muda_a_classificacao(sessao: Session, a: Ativo, c: ClassificacaoDaEdicao) -> bool:
     """Diz se a classificação recalculada difere da gravada (tipo, gestão, respostas, triagem)."""
     calc = c.calc
-    vigente = triagem_vigente(sessao, a)
     gravado = a.respostas_do_registro or {}
     return (
         (a.natureza, a.pai_id, a.subtipo_extensao, a.parte_de_id, a.produto_digital)
@@ -918,7 +919,7 @@ def _muda_a_classificacao(sessao: Session, a: Ativo, c: ClassificacaoDaEdicao) -
         or (a.modelo_gestao, a.camada_arquitetura) != (calc.gestao, calc.camada)
         or _respostas_dadas(gravado) != _respostas_dadas(calc.respostas)
         or produto_vigente(gravado.get("produto") or {}) != calc.respostas["produto"]
-        or (list(vigente.respostas) if vigente else None) != c.triagem
+        or _triagem_gravada(sessao, a) != c.triagem
     )
 
 
@@ -930,14 +931,11 @@ def _gravar_a_classificacao(
     Ativo na fila conclui a classificação; fora dela, é uma reclassificação, com o selo
     quebrado (`aplicar_a_classificacao`).
     """
-    # Mandar de novo o que já está gravado não muda nada, nem o histórico da escolha. A
-    # escolha feita vai ao histórico mesmo quando valem as respostas de antes: quando o campo
-    # muda, ou quando ela ainda não é a última anotada (o campo já gravado pela planilha).
-    muda = _muda_a_classificacao(sessao, a, c)
-    if muda:
+    # A pergunta respondida vai ao histórico mesmo quando valem as respostas de antes: cada
+    # envio aceito é uma escolha nova, porque o reenvio com a versão antiga é recusado.
+    if _muda_a_classificacao(sessao, a, c):
         aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
-    if muda or c.muda_o_campo or not escolha_ja_anotada(sessao, a, c.escolha):
-        anotar_a_escolha(sessao, a, autor, c.escolha)
+    anotar_a_escolha(sessao, a, autor, c.escolha)
 
 
 def editar_registro(

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento
+from app.banco.tabelas_ativos import Ativo
 from app.banco.tabelas_vocabulario import Natureza
 from app.casos_de_uso.edicao_de_ativo import anotar_no_historico
 from app.dominio.classificacao import (
@@ -107,30 +106,6 @@ def natureza_declarada_que_vale(
         return None
     informado = escolha.a_escolher.informado
     return classificacao_informada(informado.codigo, r, rotulo=informado.rotulo)
-
-
-def escolha_ja_anotada(sessao: Session, a: Ativo, escolha: EscolhaDaNatureza) -> bool:
-    """Diz se a última escolha no histórico é esta (repetida, reenvio, anotada, mesma).
-
-    Returns:
-        Verdadeiro quando o último `natureza_escolhida` do ativo tem as mesmas duas naturezas
-        e a mesma escolha; falso sem escolha.
-    """
-    d = escolha.a_escolher
-    if d is None or escolha.escolha is None:
-        return False
-    ultimo = sessao.scalar(
-        select(AtivoEvento.dados)
-        .where(AtivoEvento.ativo_id == a.id, AtivoEvento.tipo == EVENTO_DA_ESCOLHA)
-        .order_by(AtivoEvento.id.desc())
-        .limit(1)
-    )
-    esta = (d.pelas_respostas.codigo, d.informado.codigo, escolha.escolha)
-    return ultimo is not None and esta == (
-        ultimo.get("pelas_respostas"),
-        ultimo.get("informado"),
-        ultimo.get("escolha"),
-    )
 
 
 def anotar_a_escolha(

@@ -322,7 +322,8 @@ perfil Owner a um superusuário.".
 - Na edição, a régua, a gestão, o produto e a triagem iguais aos gravados (e o campo sem mudar a
   natureza) não recalculam nada nem exigem nada: salvar o modal de novo não muda a classificação.
   Triagem omitida ou `null` num ativo sem triagem vigente conta como igual. A escolha vai ao
-  histórico uma vez por pedido novo: repetir o mesmo não a anota de novo; mudar o campo, sim.
+  histórico a cada envio aceito que responde à pergunta; o reenvio com a versão antiga é 409. Com
+  o campo em jogo, `triagem: null` é a vigente.
 - Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é
   X; você deu Y. Qual vale?", campo: "natureza_que_vale", natureza_a_escolher, referencia}`, e nada é
   gravado. As faltas recusam antes.
