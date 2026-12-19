@@ -326,7 +326,8 @@ perfil Owner a um superusuário.".
   o campo em jogo, `triagem: null` é a vigente.
 - Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é
   X; você deu Y. Qual vale?", campo: "natureza_que_vale", natureza_a_escolher, referencia}`, e nada é
-  gravado. As faltas recusam antes.
+  gravado. As faltas recusam antes, salvo quando a pergunta veio do campo `natureza_declarada`: aí
+  ela vem primeiro, porque as faltas dependem da escolha.
 - `informado` sem o que o tipo pede (módulo ou extensão sem `dentro = sim` e `pai`; extensão sem
   `quemDentro` `outro` ou `aegea`): 422 no campo `natureza_que_vale`, e falta com o mesmo campo na
   pré-checagem do registro novo.

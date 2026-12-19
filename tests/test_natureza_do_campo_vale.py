@@ -721,3 +721,26 @@ def test_ca443_ca446_a_regua_gravada_vence_uma_escolha_anterior_pelas_respostas(
     )
     assert a.respostas_do_registro == regua
     assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2
+
+
+def test_ca443_ca446_a_pergunta_do_campo_vem_antes_das_faltas_que_dependem_dela(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {
+        "natureza_declarada": "modulo",
+        "respostas_do_registro": REGUA_DESENVOLVIDA,
+        "produto": {},
+    }
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    campos = {f["campo"] for f in previa.json()["faltas"]}
+    assert {"respostas_do_registro", "produto"} <= campos
+    assert previa.json()["natureza_a_escolher"]["informado"]["codigo"] == "modulo"
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "natureza_que_vale"
+    assert _ativo(sessao, ficha["id"]).versao == ficha["versao"]

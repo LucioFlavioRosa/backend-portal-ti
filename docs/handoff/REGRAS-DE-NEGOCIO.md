@@ -104,7 +104,8 @@ dicionário e difere da natureza atual do ativo muda a classificação. Igual à
 "Não sei", ele só é gravado no campo. A natureza das respostas vem da régua do pedido, ou da
 gravada. Sem régua que dê uma natureza (incompleta, como no ativo da fila vindo da carga), vale a
 do campo, direto. Com a régua dando a mesma, vale a classificação da régua, sem pergunta. Com a
-régua dando outra, o tipo informado da escolha abaixo é o do campo. A natureza do campo é
+régua dando outra, o tipo informado da escolha abaixo é o do campo, e o envio sem a escolha a
+pede antes de qualquer outra falta, que depende dela. A natureza do campo é
 gravada pela regra da reclassificação só pela natureza (§10): o principal é o `pai` da régua
 enviada com `dentro = sim`, ou o que o ativo já tem; módulo ou extensão sem principal é falta no
 campo `respostas_do_registro` ("Escolha o sistema principal."), sem adivinhar. A camada sai da

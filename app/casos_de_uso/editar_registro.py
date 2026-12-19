@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Literal
 from uuid import UUID
 
@@ -140,6 +141,8 @@ class ClassificacaoDaEdicao:
         faltas: o que falta para recalcular, cada uma com o campo.
         se_valer_o_campo: o que falta se a pessoa escolher a natureza do campo, ainda sem
             escolha; só a pré-checagem mostra.
+        pergunta_antes: a natureza do campo abriu a pergunta e ela segue sem resposta: as
+            faltas dependem da escolha, então o envio pergunta antes de recusar qualquer uma.
     """
 
     depois: tuple[str | None, UUID | None, str | None]
@@ -148,11 +151,24 @@ class ClassificacaoDaEdicao:
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
     se_valer_o_campo: list[Falta] = field(default_factory=list)
+    pergunta_antes: bool = False
 
     @property
     def natureza(self) -> str | None:
         """Dá a natureza depois da edição (recalculada, escolhida, mantida)."""
         return self.depois[0]
+
+    def exigir(self) -> None:
+        """Recusa o envio que não pode gravar (faltas, pergunta, escolha, recusar).
+
+        A divergência de tipo sem resposta recusa depois das faltas, como na etapa 2.
+
+        Raises:
+            RegraViolada: faltas, ou divergência sem `natureza_que_vale`.
+        """
+        if self.calc is None:
+            raise RegraViolada.das_faltas(self.faltas)
+        self.escolha.exigir()
 
 
 @dataclass(frozen=True)
@@ -359,6 +375,50 @@ def _natureza_do_campo(
         return Classificacao(natureza=pedido.declarada), [Falta(CAMPO_DA_REGUA, str(erro))]
 
 
+@dataclass(frozen=True)
+class _NaturezaQueFica:
+    """A natureza que fica no lugar da das respostas e o que falta nela (campo, ficha, escolha).
+
+    Args:
+        escolhida: a classificação do campo ou da ficha; nula quando valem as respostas.
+        faltas: o que falta na natureza do campo, quando é ela que fica.
+        se_valer_o_campo: o que falta na natureza do campo, enquanto a pessoa não escolheu.
+        pergunta_antes: o campo abriu a pergunta e ela segue sem resposta.
+    """
+
+    escolha: EscolhaDaNatureza
+    qual: QualFica
+    escolhida: Classificacao | None
+    faltas: list[Falta]
+    se_valer_o_campo: list[Falta]
+    pergunta_antes: bool
+
+
+def _natureza_que_fica(
+    sessao: Session,
+    a: Ativo,
+    dados: RegistroEdicao,
+    c: Classificacao,
+    r: RespostasDoRegistro,
+    pedido: _PedidoDaClassificacao,
+) -> _NaturezaQueFica:
+    """Decide a natureza que fica e monta a dela (campo, ficha, respostas, escolhida)."""
+    escolha, qual = _escolha_na_edicao(sessao, a, dados, c, pedido)
+    do_campo, falta = _natureza_do_campo(a, pedido, r) if pedido.declarada else (None, [])
+    sem_resposta = escolha.a_escolher is not None and escolha.escolha is None
+    escolhida = {"campo": lambda: do_campo, "ficha": lambda: classificacao_da_ficha(a)}.get(
+        qual, lambda: None
+    )()
+    return _NaturezaQueFica(
+        escolha,
+        qual,
+        escolhida,
+        faltas=list(falta) if qual == "campo" else [],
+        se_valer_o_campo=falta if sem_resposta else [],
+        pergunta_antes=sem_resposta and pedido.declarada is not None,
+    )
+
+
 def _o_pedido_repete_o_gravado(
     sessao: Session, a: Ativo, dados: RegistroEdicao, enviados: frozenset[str]
 ) -> bool:
@@ -436,24 +496,24 @@ def _classificacao_da_edicao(
         return None
     pedido = _pedido_com_o_gravado(sessao, a, dados, enviados, declarada)
     c, r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
-    escolha, qual = _escolha_na_edicao(sessao, a, dados, c, pedido)
-    do_campo, falta_do_campo = _natureza_do_campo(a, pedido, r) if declarada else (None, [])
-    sem_escolha_ainda = escolha.a_escolher is not None and escolha.escolha is None
-    se_valer_o_campo = falta_do_campo if sem_escolha_ainda else []
-    faltas = list(falta_do_campo) if qual == "campo" else []
-    escolhida = {"campo": lambda: do_campo, "ficha": lambda: classificacao_da_ficha(a)}.get(
-        qual, lambda: None
-    )()
+    fica = _natureza_que_fica(sessao, a, dados, c, r, pedido)
+    escolhida = fica.escolhida
     vale = escolhida or c
     principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
     # O produto que já faltava não recusa: é pendência antiga, se a natureza não muda (CA-439).
     sem_produto = "produto" not in enviados and vale.natureza == a.natureza
-    faltas += _faltas_do_pedido(sessao, pedido, escolhida, vale.natureza, sem_produto)
+    faltas = fica.faltas + _faltas_do_pedido(sessao, pedido, escolhida, vale.natureza, sem_produto)
+    parcial = partial(
+        ClassificacaoDaEdicao,
+        depois,
+        triagem=pedido.triagem,
+        escolha=fica.escolha,
+        se_valer_o_campo=fica.se_valer_o_campo,
+        pergunta_antes=fica.pergunta_antes,
+    )
     if faltas:
-        return ClassificacaoDaEdicao(
-            depois, None, pedido.triagem, escolha, faltas, se_valer_o_campo=se_valer_o_campo
-        )
+        return parcial(calc=None, faltas=faltas)
     calc = calcular_classificacao(
         sessao,
         pedido.regua,
@@ -462,7 +522,7 @@ def _classificacao_da_edicao(
         pedido.triagem,
         aceita_gestao_nao_sei=True,
         escolhida=escolhida,
-        camada=a.camada_arquitetura if qual == "ficha" else None,
+        camada=a.camada_arquitetura if fica.qual == "ficha" else None,
         aceita_sem_produto=sem_produto,
     )
     exigir_principal_em_uso(calc.pai, _principal_em_vigor(a))
@@ -471,14 +531,7 @@ def _classificacao_da_edicao(
         # agora nela também precisa estar em uso (o já respondido antes passa).
         respondido = principal_da_regua(a)
         exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
-    return ClassificacaoDaEdicao(
-        depois,
-        calc,
-        pedido.triagem,
-        escolha,
-        [],
-        se_valer_o_campo=se_valer_o_campo,
-    )
+    return parcial(calc=calc, faltas=[])
 
 
 def _de_quem_herda_depois(
@@ -976,14 +1029,15 @@ def editar_registro(
     a = buscar_ativo(sessao, id, trava=True)
     # A planilha não pergunta: a natureza do campo só é gravada no campo.
     plano = planejar_a_edicao(sessao, a, dados, autor, campo_vale=not como_pendencia)
+    c = plano.classificacao
+    if c is not None and c.pergunta_antes:
+        c.escolha.exigir()
     if not como_pendencia:
         criadas = _faltas_que_a_edicao_cria(sessao, a, plano.faltas)
         if criadas:
             raise RegraViolada.das_faltas(criadas)
-    if plano.classificacao is not None:
-        if plano.classificacao.calc is None:
-            raise RegraViolada.das_faltas(plano.classificacao.faltas)
-        plano.classificacao.escolha.exigir()
+    if c is not None:
+        c.exigir()
     pontas = conferir_blocos_da_ficha(a.id, dados)
     marcar_autor_na_sessao(sessao, autor.id)
     inicial = a.versao
