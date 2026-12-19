@@ -474,12 +474,23 @@ def _editar_e_montar[D: (FuncoesEdicao, HospedagemEdicao)](
     return reaplicar_e_montar(sessao, a, autor)
 
 
-def trocar_funcoes(sessao: Session, a: Ativo, dados: FuncoesEdicao, autor: UsuarioAtual) -> None:
-    """Troca as funções de negócio do ativo já travado (capability, Para que serve, "Não sei")."""
+def trocar_funcoes(
+    sessao: Session,
+    a: Ativo,
+    dados: FuncoesEdicao,
+    autor: UsuarioAtual,
+    *,
+    natureza: str | None = None,
+) -> None:
+    """Troca as funções de negócio do ativo já travado (capability, Para que serve, "Não sei").
+
+    Args:
+        natureza: a que decide se uma função é exigida; nula, a do ativo. A edição do registro
+            passa a de depois dela, que ainda não foi gravada.
+    """
     desejadas = set(dados.funcoes)
-    edicao_de_ativo.conferir_funcoes(
-        sessao, desejadas, exige_uma=exige_funcao(a.natureza, a.campos_nao_sei or ())
-    )
+    exige = exige_funcao(natureza or a.natureza, a.campos_nao_sei or ())
+    edicao_de_ativo.conferir_funcoes(sessao, desejadas, exige_uma=exige)
     antes = set(sessao.scalars(select(AtivoFuncao.funcao_id).where(AtivoFuncao.ativo_id == a.id)))
     if antes and antes != desejadas:
         quebrar_selo(sessao, a.id, ["Funções de negócio alteradas"], autor.id)

@@ -42,14 +42,22 @@ class RegraViolada(ErroDeDominio):
         campo: o campo da API que tem o problema, para a tela destacar; nulo quando a regra
             é do pedido inteiro.
         faltas: todas as faltas, na ordem da tela, quando a recusa é por dado que falta.
+        dados: campos que vão junto do `detalhe` na resposta, para a tela perguntar (ex.:
+            `natureza_a_escolher`).
     """
 
     def __init__(
-        self, mensagem: str, *, campo: str | None = None, faltas: Iterable[Falta] = ()
+        self,
+        mensagem: str,
+        *,
+        campo: str | None = None,
+        faltas: Iterable[Falta] = (),
+        dados: dict[str, object] | None = None,
     ) -> None:
         super().__init__(mensagem)
         self.campo = campo
         self.faltas = tuple(faltas)
+        self.dados = dados or {}
 
     @classmethod
     def das_faltas(cls, faltas: Iterable[Falta]) -> RegraViolada:

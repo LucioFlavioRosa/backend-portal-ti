@@ -154,7 +154,9 @@ def test_ca439_edicao_com_obrigatorias_em_branco_grava_e_as_faltas_ficam_como_pe
     assert _PENDENCIAS_DA_CARGA <= {p["chave"] for p in relida["pendencias"]}
     # A pré-checagem segue listando as faltas, no mesmo formato.
     assert previa.status_code == 200, previa.text
-    assert set(previa.json()) == {"faltas", "avisos"}
+    # CA-443: `natureza_a_escolher` é nula quando o pedido não mexe na classificação.
+    assert set(previa.json()) == {"faltas", "avisos", "natureza_a_escolher"}
+    assert previa.json()["natureza_a_escolher"] is None
     # O tipo declarado é falta do registro, mas não pendência da completude da ficha.
     faltas = {f["campo"] for f in previa.json()["faltas"]}
     assert _PENDENCIAS_DA_CARGA | {"natureza_declarada"} <= faltas
@@ -311,10 +313,9 @@ def test_ca342_marcar_nao_sei_nas_faltas_deixa_a_edicao_passar(cliente, sessao):
     ("extra", "frase"),
     [
         ({"nome": "Outro nome"}, "nome"),
-        ({"modelo_gestao": "ti"}, "A classificação muda pela reclassificação."),
-        ({"triagem": ["sim", "nao", "nao", "nao"]}, "A classificação muda pela reclassificação."),
-        ({"produto": {"produto": "nao"}}, "A classificação muda pela reclassificação."),
-        ({"respostas_do_registro": {"campo": "nao"}}, "A classificação muda pela reclassificação."),
+        # CA-442: os derivados da classificação são recusados; a régua, a gestão, o produto e a
+        # triagem são editáveis (`test_escolher_a_natureza.py`).
+        ({"natureza": "modulo"}, "saem das respostas"),
         ({"situacao": "desativado"}, "Use a desativação para descontinuar um ativo."),
     ],
 )

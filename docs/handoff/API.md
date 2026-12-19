@@ -301,6 +301,43 @@ perfil Owner a um superusuário.".
   texto em `pendencias` (`tipo: "aviso"`, `chave: "owner_sem_email"`, `campo: "owner"`), fora
   da contagem do selo. O técnico e o negócio só são gravados se vierem no corpo.
 
+### Escolher o tipo ao gravar (CA-442 a CA-445)
+
+- `POST /api/ativos`, `PUT /api/ativos/{id}/registro` e as duas pré-checagens aceitam
+  `natureza_que_vale`: `"respostas"` ou `"informado"` (outro valor: 422 de validação). Sem
+  divergência, é ignorado.
+- As pré-checagens devolvem `natureza_a_escolher`: `{pelas_respostas: {codigo, rotulo},
+  informado: {codigo, rotulo}}` quando o tipo da régua existe e difere do informado (no registro
+  novo, `natureza_declarada`; na edição, a `natureza_declarada` enviada quando ela é do dicionário
+  e difere da natureza atual, ou a `natureza` da ficha quando o pedido manda a régua,
+  `respostas_do_registro`; sem nenhuma das duas, a natureza da ficha fica e não há pergunta);
+  `null` sem divergência.
+- Na edição, a `natureza_declarada` que difere da natureza atual muda a classificação (REGRAS,
+  "A natureza do campo vale na edição"). Sem régua que dê uma natureza (a do pedido ou a gravada),
+  ela vale direto; com a régua dando a mesma, vale a régua, sem pergunta. Módulo ou extensão sem
+  principal (o `pai` da régua enviada com `dentro = sim`, ou o que o ativo já tem): falta
+  `{campo: "respostas_do_registro", detalhe: "Escolha o sistema principal."}`, 422 no envio; a
+  pré-checagem a mostra já antes da escolha, junto com `natureza_a_escolher`. A triagem não é
+  exigida. A planilha só grava o campo.
+- Na edição, cada campo da classificação (régua, gestão, produto, triagem) enviado igual ao
+  gravado conta como não enviado: salvar o modal de novo não muda a classificação, e a régua
+  devolvida igual não põe a natureza em jogo. A régua compara as respostas dadas; o produto, na
+  forma de hoje; a gestão `null` ou `ns` sem gestão gravada é igual; a triagem omitida ou `null`
+  sem triagem vigente também. Chave ou valor fora da lista continua 422. A triagem igual à
+  vigente não é regravada. As funções são conferidas pela natureza de depois da edição. A escolha vai ao
+  histórico a cada envio aceito que responde à pergunta; o reenvio com a versão antiga é 409. Com
+  o campo em jogo, `triagem: null` é a vigente.
+- Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é
+  X; você deu Y. Qual vale?", campo: "natureza_que_vale", natureza_a_escolher, referencia}`, e nada é
+  gravado. As faltas recusam antes, salvo quando a pergunta veio do campo `natureza_declarada`: aí
+  ela vem primeiro, porque as faltas dependem da escolha.
+- `informado` sem o que o tipo pede (módulo ou extensão sem `dentro = sim` e `pai`; extensão sem
+  `quemDentro` `outro` ou `aegea`): 422 no campo `natureza_que_vale`, e falta com o mesmo campo na
+  pré-checagem do registro novo.
+- `GET /api/ativos/{id}/historico` traz o item `tipo: "natureza_escolhida"`, com os dois tipos e a
+  escolha no texto, `por` e `ocorrido_em`. O ativo que segue na fila depois da edição ganha
+  `classificacao_atualizada_na_fila`; o que sai dela, `classificacao_concluida`.
+
 ## Ativos e ficha
 
 | Método | Rota | Quem | O que faz |
@@ -311,8 +348,8 @@ perfil Owner a um superusuário.".
 | PUT | `/api/ativos/{id}/respostas/{pergunta_id}` | edição | **Refinamento de campos (PR 2):** pergunta retirada é 422 ("saiu da ficha"); restrita para quem não é superusuário é 403; `numero` (o5) aceita só inteiro, com ou sem separador de milhar, e grava o número limpo (422 com texto); `sim_nao` aceita só as opções da pergunta; `complemento` só nas que têm `rotulo_do_complemento` (senão 422) e só fica gravado com "Sim". `{valor, nao_sei, versao, complemento?}`, em que `versao` é a da resposta (0 se ainda não existe) e não mexe na do ativo. Valor vazio apaga. Devolve a ficha. Recusa pergunta dispensada (422 com o motivo). `pergunta_id` pode ser `a3`, a ferramenta da automação, que é campo da Camada 1. Torna a origem `declarada`. **Da etapa 5:** recalcula as ligações que nascem da resposta (§7.2). Quebra o selo quando o valor muda |
 | PUT | `/api/ativos/{id}/funcoes` | edição | funções de negócio e `funcoes_confirmadas`; fora do componente, lista vazia é 422 |
 | PUT | `/api/ativos/{id}/hospedagem` | edição | lista de hospedagens e `hospedagem_confirmada` |
-| PUT | `/api/ativos/{id}/registro` | edição | FN-2 (D5): a edição pelo registro numa transação e numa `versao` (a ficha volta com a versão seguinte). Corpo: `versao` e só os campos enviados, os de `PATCH /paisagem` mais `fornecedor` (fecha a P102), `funcoes`, `hospedagens`, `respostas_da_ficha`, `ligacoes`, `sem_dados` e `campos_nao_sei`. Em `ligacoes`, `fluxo`, `meio`, `frequencia` e `mantido_por` omitidos mantêm os da mesma ligação já gravada; `null` explícito esvazia (o `fluxo` volta a `negocio`). O "Não sei" substitui o valor (o antigo fica na trilha) e responder tira a marca; valor e marca juntos é 422 com o `campo`. O nome é 422 ("não muda por aqui"); `respostas_do_registro`, `modelo_gestao`, `produto` e `triagem` são 422 "A classificação muda pela reclassificação."; `situacao = desativado` é 422 (D11). **CA-439:** o que já faltava no registro antes do pedido **não recusa** a edição: grava o que mudou, e o que falta segue como pendência da ficha (a ficha lista pela regra da completude, §5.3, em que descrição e status "a confirmar" são opcionais e o tipo declarado só conta com "Não sei"). Só a falta que a edição **cria** é 422, com o `campo` e, com mais de uma, `faltas: [{campo, detalhe}]`: um obrigatório que estava respondido e o pedido deixa sem resposta (mandar `null`, `hospedagens: []`, `situacao: "confirmar"`), ou um que passa a se aplicar pelo que o pedido muda e veio sem resposta (a empresa terceira quando o suporte passa a ser de terceiro). A conta é por `campo`: o que já estava na lista de faltas antes do pedido não recusa. As outras recusas ficam (permissão, 409, valor fora da lista, descrição curta enviada, marca recusada, campo só leitura). O registro novo (`POST /api/ativos`) segue recusando com todas as faltas (CA-441). 409 com a frase de versão desatualizada; só o superusuário troca o Owner |
-| POST | `/api/ativos/{id}/registro/faltas` | edição | a pré-checagem em modo edição: o mesmo corpo do `PUT`, as mesmas faltas, sem gravar. O formato é `{faltas, avisos}`, com todas as faltas depois da edição; o `PUT` só recusa as que a edição cria (CA-439) |
+| PUT | `/api/ativos/{id}/registro` | edição | FN-2 (D5): a edição pelo registro numa transação e numa `versao` (a ficha volta com a versão seguinte). Corpo: `versao` e só os campos enviados, os de `PATCH /paisagem` mais `fornecedor` (fecha a P102), `funcoes`, `hospedagens`, `respostas_da_ficha`, `ligacoes`, `sem_dados` e `campos_nao_sei`. Em `ligacoes`, `fluxo`, `meio`, `frequencia` e `mantido_por` omitidos mantêm os da mesma ligação já gravada; `null` explícito esvazia (o `fluxo` volta a `negocio`). O "Não sei" substitui o valor (o antigo fica na trilha) e responder tira a marca; valor e marca juntos é 422 com o `campo`. O nome é 422 ("não muda por aqui"). **CA-442:** `respostas_do_registro` (a régua inteira, sem `fornecedor`, que é 422 no campo `fornecedor`), `modelo_gestao` (`ns` deixa ou põe na fila), `produto` e `triagem` são editáveis e recalculam a classificação (o omitido vem do gravado; sem triagem gravada, 422 no campo `triagem`); a régua incompleta, a gestão ou o produto sem resposta são faltas que a edição cria; com o tipo das respostas diferente do da ficha vale `natureza_que_vale` (acima, CA-443); mudou a classificação, o ativo na fila a conclui (CA-445) e o de fora dela é reclassificado, com o selo quebrado; os derivados `natureza`, `pai_id`, `profundidade` e `camada_arquitetura` são 422 "O tipo, o sistema principal, a profundidade e a camada saem das respostas…"; `situacao = desativado` é 422 (D11). **CA-439:** o que já faltava no registro antes do pedido **não recusa** a edição: grava o que mudou, e o que falta segue como pendência da ficha (a ficha lista pela regra da completude, §5.3, em que descrição e status "a confirmar" são opcionais e o tipo declarado só conta com "Não sei"). Só a falta que a edição **cria** é 422, com o `campo` e, com mais de uma, `faltas: [{campo, detalhe}]`: um obrigatório que estava respondido e o pedido deixa sem resposta (mandar `null`, `hospedagens: []`, `situacao: "confirmar"`), ou um que passa a se aplicar pelo que o pedido muda e veio sem resposta (a empresa terceira quando o suporte passa a ser de terceiro). A conta é por `campo`: o que já estava na lista de faltas antes do pedido não recusa. As outras recusas ficam (permissão, 409, valor fora da lista, descrição curta enviada, marca recusada, campo só leitura). O registro novo (`POST /api/ativos`) segue recusando com todas as faltas (CA-441). 409 com a frase de versão desatualizada; só o superusuário troca o Owner |
+| POST | `/api/ativos/{id}/registro/faltas` | edição | a pré-checagem em modo edição: o mesmo corpo do `PUT`, as mesmas faltas, sem gravar. O formato é `{faltas, avisos, natureza_a_escolher}`, com todas as faltas depois da edição; o `PUT` só recusa as que a edição cria (CA-439); `natureza_a_escolher` (CA-443) |
 | POST | `/api/ativos/{id}/desativacao` | edição | situação `desativado` (o histórico fica). A ficha passa a trazer `paisagem.descontinuado_em`, lido do evento `desativado` do histórico (README de refinamento de campos, B12). **Descontinuar é definitivo** (P23): `PATCH .../paisagem` com outra situação num ativo descontinuado é 422 |
 | GET | `/api/ativos/{id}/historico` | `le` | `ativo_evento` ∪ `ativo_auditoria`, do mais novo para o mais antigo (a reclassificação com justificativa tem `texto` = `<frase> Justificativa: <justificativa>`, REGRAS §10, F60): `[{tipo, texto, campo, valor_anterior, valor_novo, valor_anterior_nome, valor_novo_nome, por, ocorrido_em}]`. As respostas de pergunta restrita só aparecem para os papéis de `restrita_a` (refinamento de campos, PR 2). **CA-288:** nos campos do ativo que guardam id (`torre_id`, `n2_id`, `bp_n2_id`, `lider_da_torre_id`, `owner_id`, `responsavel_tecnico_id`, `responsavel_negocio_id`), `valor_anterior_nome` e `valor_novo_nome` trazem o nome da torre, do N2, do líder ou da pessoa; nulos nos demais campos e quando o id não existe mais |
 | POST | `/api/ativos/{id}/evidencias` | edição | upload (`multipart`: `arquivo` e `pergunta_id`) para o Blob. Limites: `BLOB_TAMANHO_MAXIMO` (padrão 500 MB) e, para planilha, `BLOB_TAMANHO_MAXIMO_DA_PLANILHA` (padrão 25 MB). A ficha os informa em `tamanho_maximo_da_evidencia` e `tamanho_maximo_da_planilha`. A ficha lista as evidências em cada pergunta. O limite de 1 MiB das outras rotas não vale aqui. **DOC-1:** `pergunta_id = i10` é 422 'A documentação se envia por "Atualizar documentação", que guarda as versões.' (o arquivo da i10 entra por `POST .../documentacao/arquivo`) |
@@ -343,8 +380,8 @@ só o superusuário). Pessoa que não existe: 422 no campo `owner`; esvaziar o O
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
 | GET | `/api/fila-de-classificacao` | `le` | ativos na fila, com o motivo, que lista todas as respostas "Não sei" (`Falta saber: quem construiu, se roda dentro de outro sistema.`). Sem "Não sei", o motivo é `sem natureza` ou `modelo de gestão a definir` (README de refinamento de campos, B4) |
-| POST | `/api/ativos/{id}/classificacao` | edição | conclui: mesmo corpo do registro, sem nome e descrição e sem os blocos do registro em fluxo único (paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`). Só para ativo na fila (409 se não estiver) |
-| POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): respostas do registro, gestão, triagem e `justificativa` opcional. 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
+| POST | `/api/ativos/{id}/classificacao` | edição | conclui: `{natureza, principal_id?, modelo_gestao?, sistemas_que_usam?}` (§10.1 das regras; a régua, a triagem e o produto ficam), ou o corpo de antes (o do registro, sem nome e descrição e sem os blocos do registro em fluxo único: paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`). As duas formas juntas, ou nenhuma: 422 no campo `natureza`. Só para ativo na fila (409 se não estiver) |
+| POST | `/api/ativos/{id}/reclassificacoes` | edição | reclassifica **na hora** (§10 das regras): `{natureza, principal_id?, modelo_gestao?, justificativa?}` (§10.1), ou o corpo de antes (respostas do registro, gestão, produto, triagem e `justificativa` opcional). 201 com a ficha já reclassificada; `reclassificacao_pendente` vem nulo. 409 se o ativo está na fila |
 | GET | `/api/reclassificacoes?situacao=…` | `le` | os pedidos gravados antes da reclassificação direta, só para leitura. `situacao`: `pendente`, `aprovado`, `recusado` ou `arquivado`. Sem `decide_reclassificacao`, vêm só os pedidos da própria pessoa |
 
 A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovação (405).
@@ -353,9 +390,9 @@ A rota `POST /api/reclassificacoes/{pid}/decisao` saiu: não há mais aprovaçã
 
 | Método | Rota | Quem | O que faz |
 |---|---|---|---|
-| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `campo`, `resposta`, `reclassificacao`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso: a correção que reclassifica vale na hora |
+| GET | `/api/ativos/{id}/divergencias` | `le` | as abertas, com opções de correção. Cada opção tem `tipo` (`triagem`, `gestao`, `campo`, `resposta`) e o `patch` que a aplica. `aguardando_reclassificacao` vem sempre falso |
 | POST | `/api/ativos/{id}/divergencias/{did}/resolucao` | edição | `{assinatura, justificativa}` (10+). 409 se a assinatura mudou |
-| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. As opções `triagem` e `reclassificacao` reclassificam na hora (mesmas permissões de `POST /reclassificacoes`) e resolvem a divergência |
+| POST | `/api/ativos/{id}/divergencias/{did}/correcao` | edição | `{opcao}`. Aplica a correção escolhida. Toda opção aplica direto, sem perguntas (§8.5 das regras): `triagem` muda só aquela resposta da triagem; `gestao` muda o modelo de gestão; natureza, principal e régua ficam. Mesmas permissões da edição. As correções `triagem` e `gestao` gravam a divergência como resolvida (`via = correcao`); `campo` e `resposta` a resolvem mudando o dado que a causava |
 | GET | `/api/ativos/{id}/selo` | `le` | `estado` (`nunca`, `aprovado`, `verificar`), `motivos`, `vence_em`, `dias_para_vencer`, `aprovado_por`, `aprovado_em`, `aprovador` (nome, papel, `sem_acesso`), `meses_de_validade`, `bloqueio`, `pode_aprovar`. A ficha traz o mesmo em `selo` |
 | POST | `/api/ativos/{id}/selo` | o Owner do ativo ou superusuário | aprova. Quem não pode: 403 "Só o Owner deste ativo, ou um superusuário, aprova o selo. Peça a um deles a conferência da ficha."; bloqueado: 409 com a mensagem do bloqueio. O responsável técnico e o de negócio não aprovam. `aprovador` da leitura é o Owner do ativo (`papel: "Owner"`; `sem_acesso` quando a pessoa não tem conta que possa ser Owner: sem conta, sem o perfil, desativada ou com o acesso vencido), e o papel gravado é "Owner", ou "plataforma" quando aprova um superusuário que não é o Owner |
 

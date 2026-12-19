@@ -18,10 +18,12 @@ from app.casos_de_uso.editar_paisagem import (
     conferir_bp,
     conferir_pessoa_escolhida,
 )
+from app.casos_de_uso.natureza_que_vale import escolha_da_natureza, natureza_declarada_que_vale
 from app.casos_de_uso.registrar_ativo import (
     classificacao_prevista,
     conferir_onde_roda_do_registro,
     conferir_owner_de_quem_registra,
+    escolha_no_registro_novo,
     exigir_pode_registrar,
     faltas_da_classificacao,
     herda_onde_roda,
@@ -156,8 +158,17 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
             régua fora da lista.
     """
     conferir_blocos_da_ficha(uuid4(), dados)
-    c, _r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
-    nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
+    c, r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
+    escolha = escolha_da_natureza(
+        sessao, c.natureza, dados.natureza_declarada, dados.natureza_que_vale
+    )
+    da_escolha: list[Falta] = []
+    try:
+        escolhida = natureza_declarada_que_vale(escolha, r)
+    except RegraViolada as erro:
+        escolhida, da_escolha = None, [Falta(campo=erro.campo, detalhe=str(erro))]
+    c = escolhida or c
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza, escolhida=escolhida)
     suporte = suporte_do_corpo(dados)
     torre = dados.torre_id
     do_modal = faltas_do_registro(
@@ -182,7 +193,7 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
             pede_funcoes=c.natureza != "componente",
             gestao=gestao_fixa(c.natureza) or dados.modelo_gestao,
             acesso_canal=dados.acesso_canal,
-            onde_roda=bool(dados.hospedagens) or herda_onde_roda(dados),
+            onde_roda=bool(dados.hospedagens) or herda_onde_roda(dados, escolhida),
             suporte=None if suporte is None or suporte.nao_sei else suporte.valor,
             empresa_terceira=suporte.complemento if suporte else None,
             nao_sei=nao_sei,
@@ -195,9 +206,10 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
         dados.produto,
         dados.modelo_gestao,
         aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
     )
     return na_ordem_do_modal(
-        [*da_classificacao, *do_modal, *faltas_dos_valores(sessao, dados, autor)]
+        [*da_classificacao, *da_escolha, *do_modal, *faltas_dos_valores(sessao, dados, autor)]
     )
 
 
@@ -218,4 +230,5 @@ def conferir_faltas(
             for f in faltas_do_corpo(sessao, dados, autor)
         ],
         avisos=avisos_do_owner(sessao, dados.owner_id, dados.owner_informado),
+        natureza_a_escolher=escolha_no_registro_novo(sessao, dados).a_escolher,
     )

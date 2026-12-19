@@ -42,7 +42,7 @@ def test_a_previa_mostra_o_que_a_ficha_abre_depois_do_envio(cliente, sessao):  #
         "mas a criticidade registrada é Alta."
     )
     assert [o["rotulo"] for o in previa[0]["opcoes_de_correcao"]] == [
-        "Reclassificar (pergunta 1 = Sim)",
+        "Mudar a resposta da pergunta 1 da triagem para Sim",
         "Corrigir criticidade para Média",
     ]
     assert [(d["id"], d["descricao"]) for d in previa] == [
