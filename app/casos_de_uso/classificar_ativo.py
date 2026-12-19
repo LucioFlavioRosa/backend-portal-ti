@@ -46,6 +46,7 @@ from app.dominio.classificacao import (
     CAMPO_DO_PRINCIPAL,
     NATUREZAS_COM_PRINCIPAL,
     Classificacao,
+    RespostasDoRegistro,
     classificacao_da_natureza,
     falta_saber,
     gestao_fixa,
@@ -95,7 +96,7 @@ def principal_atual(a: Ativo) -> str | None:
 
 
 def id_ou_nulo(texto: str | None) -> UUID | None:
-    """Lê um id em texto, como a régua o guarda (uuid, identificador, texto inválido).
+    """Lê o id em texto que a régua guarda (uuid, identificador, chave, converter).
 
     Returns:
         O id; nulo com texto vazio ou que não é um id.
@@ -107,7 +108,7 @@ def id_ou_nulo(texto: str | None) -> UUID | None:
 
 
 def classificacao_da_ficha(a: Ativo) -> Classificacao:
-    """Dá a classificação que o ativo tem hoje (natureza, principal, subtipo, parte de)."""
+    """Dá a classificação gravada no ativo (vigente, atual, da ficha, a que ele tem)."""
     return Classificacao(
         natureza=a.natureza,
         pai=str(a.pai_id) if a.pai_id else None,
@@ -119,9 +120,22 @@ def classificacao_da_ficha(a: Ativo) -> Classificacao:
 FORA_DA_LISTA_DE_NATUREZAS = "Escolha o tipo entre as opções da lista."
 PRINCIPAL_SO_DENTRO_DE_OUTRO = "O sistema principal vale só para módulo e extensão."
 PRINCIPAL_QUE_NAO_EXISTE = "Escolha um sistema principal que exista no inventário."
-SO_O_TIPO = "Mande só o tipo, sem as respostas da régua e a triagem."
-#: Os campos da forma pela régua, que não vão junto com a natureza escolhida.
+SO_A_NATUREZA = "Mande só o tipo, sem as respostas da régua e a triagem."
+PRINCIPAL_SO_COM_A_NATUREZA = "O sistema principal vai junto com o tipo escolhido."
+#: Os campos do pedido pela régua, que não vão junto com a natureza escolhida.
 CAMPOS_DA_REGUA_NO_PEDIDO = frozenset({"respostas_do_registro", "triagem", "produto"})
+
+
+def _principal_que_o_ativo_tem(a: Ativo, respostas: RespostasDoRegistro) -> str | None:
+    """Acha o principal ligado ou respondido na régua (sistema principal, pai, parte de).
+
+    O da régua só conta com a resposta de que ele roda dentro de outro sistema.
+    """
+    ligado = a.pai_id or a.parte_de_id
+    if ligado:
+        return str(ligado)
+    respondido = id_ou_nulo(respostas.pai) if respostas.dentro == "sim" else None
+    return str(respondido) if respondido else None
 
 
 def _natureza_do_dicionario(sessao: Session, codigo: str) -> str:
@@ -131,16 +145,21 @@ def _natureza_do_dicionario(sessao: Session, codigo: str) -> str:
     return natureza.codigo
 
 
-def _gestao_pela_natureza(sessao: Session, a: Ativo, natureza: str, enviada: str | None) -> str:
+def _gestao_pela_natureza(
+    sessao: Session, a: Ativo, natureza: str, enviada: str | None
+) -> str | None:
     """Confere a gestão que fica com a natureza escolhida (enviada, gravada, fixa do componente).
 
+    Returns:
+        A enviada ou a gravada; nula só no componente sem gestão, que fica com a da TI.
     Raises:
         RegraViolada: gestão enviada fora da lista, ou nenhuma gestão, com o campo
             `modelo_gestao`.
     """
+    gestao = enviada if enviada is not None else a.modelo_gestao
     if enviada is not None or not gestao_fixa(natureza):
-        gestao_escolhida(sessao, enviada or a.modelo_gestao, aceita_nao_sei=False)
-    return enviada or a.modelo_gestao
+        gestao_escolhida(sessao, gestao, aceita_nao_sei=False)
+    return gestao
 
 
 def classificacao_pela_natureza(
@@ -148,9 +167,9 @@ def classificacao_pela_natureza(
 ) -> ClassificacaoCalculada:
     """Calcula a classificação só pela natureza escolhida (reclassificar, concluir, tipo, campo).
 
-    A régua, a triagem, a profundidade e a resposta de produto do ativo ficam como estão; o
-    principal sem `principal_id` é o que o ativo já tem. A camada fica quando a natureza e o
-    principal não mudam.
+    A régua, a triagem e a resposta de produto do ativo ficam como estão, e a profundidade só
+    muda pela criticidade (§6.2); o principal sem `principal_id` é o que o ativo já tem. A
+    camada fica quando a natureza e o principal não mudam.
 
     Args:
         dados: `natureza`, e opcionais `principal_id` e `modelo_gestao`.
@@ -163,11 +182,11 @@ def classificacao_pela_natureza(
         raise RegraViolada(PRINCIPAL_SO_DENTRO_DE_OUTRO, campo=CAMPO_DO_PRINCIPAL)
     gravadas = a.respostas_do_registro or {}
     respostas = respostas_do_json(gravadas)
-    principal = dados.principal_id or id_ou_nulo(principal_atual(a))
+    enviado = str(dados.principal_id) if dados.principal_id else None
     atual = classificacao_da_ficha(a)
     c = classificacao_da_natureza(
         natureza,
-        principal=str(principal) if principal else None,
+        principal=enviado or _principal_que_o_ativo_tem(a, respostas),
         atual=atual,
         quem_dentro=respostas.quem_dentro,
     )
@@ -191,24 +210,26 @@ def classificacao_pela_natureza(
 def _classificacao_do_pedido(
     sessao: Session, a: Ativo, dados: ClassificacaoEntrada
 ) -> tuple[ClassificacaoCalculada, list[str] | None]:
-    """Calcula a classificação pela natureza escolhida ou pela régua (forma nova, forma antiga).
+    """Calcula a classificação pela natureza escolhida ou pela régua (pedido, corpo, escolha).
 
     Returns:
         A classificação e a triagem que passa a valer; nula pela natureza (a gravada fica).
     Raises:
-        RegraViolada: as duas formas juntas, ou nenhuma, com o campo `natureza`; e as recusas de
-            cada forma.
+        RegraViolada: a natureza com a régua, o principal sem a natureza, ou nenhuma das duas,
+            com o campo; e as recusas de cada uma.
     """
     if dados.natureza is not None:
         if dados.model_fields_set & CAMPOS_DA_REGUA_NO_PEDIDO:
-            raise RegraViolada(SO_O_TIPO, campo="natureza")
+            raise RegraViolada(SO_A_NATUREZA, campo="natureza")
         return classificacao_pela_natureza(sessao, a, dados), None
+    if dados.principal_id is not None:
+        raise RegraViolada(PRINCIPAL_SO_COM_A_NATUREZA, campo=CAMPO_DO_PRINCIPAL)
     if dados.respostas_do_registro is None or dados.triagem is None:
         raise RegraViolada("Escolha o tipo.", campo="natureza")
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
-        dados.produto or {},
+        dados.produto,
         dados.modelo_gestao,
         dados.triagem,
     )
@@ -462,6 +483,9 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
             "A reclassificação não leva os sistemas que usam o componente: "
             "ligue-os em Dependências, na ficha."
         )
+    # A fila responde antes do corpo: o ativo nela é concluído, seja qual for o pedido.
+    if esta_na_fila(a):
+        raise Conflito(PRIMEIRO_CONCLUA)
     calc, triagem = _classificacao_do_pedido(sessao, a, dados)
     exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(

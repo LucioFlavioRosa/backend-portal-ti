@@ -1,9 +1,9 @@
-"""O Reclassificar vira um campo (CA-446 a CA-448).
+"""Reclassificar e concluir só com a natureza (CA-446 a CA-448).
 
 Reclassificar (`POST /api/ativos/{id}/reclassificacoes`) e Concluir a classificação
 (`POST /api/ativos/{id}/classificacao`) aceitam só a natureza, mais o sistema principal quando ela
-pede um. A régua, a triagem e a resposta de produto ficam como estavam; o selo, o histórico e a
-regra da fila seguem os de sempre. A forma antiga (régua e triagem) continua aceita.
+pede um. A régua, a triagem e a resposta de produto ficam como estão; o selo, o histórico e a
+regra da fila são os de sempre. O pedido pela régua e pela triagem também é aceito.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, Triagem
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, Dependencia, Triagem
 from app.dominio.classificacao import Classificacao, classificacao_da_natureza
 from app.dominio.erros import RegraViolada
 from tests import apoio_de_ativos as apoio
@@ -203,6 +203,8 @@ def test_ca446_a_gestao_enviada_vale(cliente, sessao, csrf):  # noqa: F811
         ({"natureza": "desenvolvida", "produto": {}}, "natureza", "Mande só o tipo, sem as respostas da régua e a triagem."),  # noqa: E501
         ({}, "natureza", "Escolha o tipo."),
         ({"respostas_do_registro": SEM_SABER}, "natureza", "Escolha o tipo."),
+        ({"respostas_do_registro": SEM_SABER, "triagem": ["nao"] * 4, "principal_id": "P"}, "principal_id", "O sistema principal vai junto com o tipo escolhido."),  # noqa: E501
+        ({"natureza": "desenvolvida", "modelo_gestao": ""}, "modelo_gestao", "Escolha o modelo de gestão."),  # noqa: E501
     ],
 )
 def test_ca446_recusas_dizem_o_campo_e_nao_gravam(cliente, sessao, csrf, corpo, campo, frase):  # noqa: F811
@@ -249,6 +251,88 @@ def test_ca446_reclassificar_quem_esta_na_fila_segue_409(cliente, sessao, csrf):
 
     assert r.status_code == 409, r.text
     assert "conclua a classificação" in r.json()["detalhe"]
+
+
+def test_ca446_na_fila_pela_gestao_o_409_vem_antes_do_corpo(cliente, sessao, csrf):  # noqa: F811
+    ficha = apoio.registrar(cliente, csrf, modelo_gestao="ns")
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="nao_existe")
+
+    assert r.status_code == 409, r.text
+
+
+def test_ca446_a_resposta_de_produto_gravada_decide_o_produto_digital(cliente, sessao, csrf):  # noqa: F811
+    regua = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
+    ficha = apoio.registrar(cliente, csrf, respostas_do_registro=regua, produto={"produto": "sim"})
+    assert _ativo(sessao, ficha["id"]).produto_digital is True
+
+    assert _reclassificar(cliente, csrf, ficha, natureza="produto_mercado").status_code == 201
+    assert _ativo(sessao, ficha["id"]).produto_digital is False
+
+    assert _reclassificar(cliente, csrf, ficha, natureza="desenvolvida").status_code == 201
+    a = _ativo(sessao, ficha["id"])
+    assert a.produto_digital is True
+    assert a.respostas_do_registro["produto"] == {"produto": "sim"}
+
+
+def test_ca446_a_camada_fica_sem_mudar_natureza_nem_principal_e_segue_o_novo_principal(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    csrf,
+):
+    um, outro = apoio.registrar(cliente, csrf), apoio.registrar(cliente, csrf)
+    for ficha_do_principal, camada in ((um, "front"), (outro, "integ")):
+        _ativo(sessao, ficha_do_principal["id"]).camada_arquitetura = camada
+        sessao.flush()
+    ficha = apoio.registrar(cliente, csrf)
+    _reclassificar(cliente, csrf, ficha, natureza="modulo", principal_id=um["id"])
+    assert _ativo(sessao, ficha["id"]).camada_arquitetura == "front"
+    _ativo(sessao, ficha["id"]).camada_arquitetura = "seg"
+    sessao.flush()
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo", modelo_gestao="compartilhada")
+
+    assert r.status_code == 201, r.text
+    assert _ativo(sessao, ficha["id"]).camada_arquitetura == "seg"
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo", principal_id=outro["id"])
+
+    assert r.status_code == 201, r.text
+    assert _ativo(sessao, ficha["id"]).camada_arquitetura == "integ"
+
+
+def test_ca446_o_parte_de_vira_o_principal_do_modulo(cliente, sessao, csrf):  # noqa: F811
+    solucao = apoio.registrar(
+        cliente,
+        csrf,
+        respostas_do_registro={"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
+    )
+    regua = {"campo": "nao", "dentro": "sim", "pai": solucao["id"], "quemDentro": "aegea"}
+    ficha = apoio.registrar(cliente, csrf, respostas_do_registro=regua)
+    assert str(_ativo(sessao, ficha["id"]).parte_de_id) == solucao["id"]
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo")
+
+    assert r.status_code == 201, r.text
+    a = _ativo(sessao, ficha["id"])
+    assert str(a.pai_id) == solucao["id"] and a.parte_de_id is None
+
+
+def test_ca446_o_pai_da_regua_sem_rodar_dentro_de_outro_nao_vira_principal(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    csrf,
+):
+    principal = apoio.registrar(cliente, csrf)
+    ficha = apoio.registrar(cliente, csrf)
+    a = _ativo(sessao, ficha["id"])
+    a.respostas_do_registro = {**a.respostas_do_registro, "pai": principal["id"]}
+    sessao.flush()
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo")
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "principal_id"
 
 
 def test_ca447_o_ativo_da_carga_sem_triagem_reclassifica(cliente, sessao, csrf):  # noqa: F811
@@ -327,12 +411,16 @@ def test_ca446_concluir_componente_liga_quem_usa(cliente, sessao, csrf):  # noqa
 
     assert r.status_code == 200, r.text
     assert _ativo(sessao, ficha["id"]).modelo_gestao == "ti"
+    ligacao = select(func.count()).where(
+        Dependencia.origem_id == ficha["id"], Dependencia.destino_id == sistema["id"]
+    )
+    assert sessao.scalar(ligacao) == 1
 
 
-# A forma antiga ----------------------------------------------------------------------------
+# O pedido pela régua -----------------------------------------------------------------------
 
 
-def test_ca446_a_forma_antiga_pela_regua_continua_valendo(cliente, sessao, csrf):  # noqa: F811
+def test_ca446_o_pedido_pela_regua_continua_valendo(cliente, sessao, csrf):  # noqa: F811
     ficha = apoio.registrar(cliente, csrf)
     corpo = {
         "respostas_do_registro": {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"},
@@ -380,6 +468,9 @@ def test_ca448_owner_de_outro_ativo_e_comum_levam_403(cliente, sessao, csrf, pap
 
     assert _reclassificar(cliente, h, fora, natureza="desenvolvida").status_code == 403
     assert _concluir(cliente, h, na_fila, natureza="produto_mercado").status_code == 403
+    # O 403 vem antes da conferência do corpo.
+    assert _reclassificar(cliente, h, fora, natureza="nao_existe").status_code == 403
+    assert _concluir(cliente, h, na_fila, natureza="nao_existe").status_code == 403
     assert _ativo(sessao, fora["id"]).natureza == "produto_mercado"
     assert _ativo(sessao, na_fila["id"]).natureza is None
 

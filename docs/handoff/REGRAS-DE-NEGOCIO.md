@@ -892,16 +892,18 @@ sem a régua e sem as quatro perguntas da triagem. Nada que a pessoa não
 respondeu é inventado:
 
 - módulo e extensão pedem o sistema principal: o enviado, ou o que o ativo já
-  tem (o ligado, ou o respondido na régua do ativo da fila); as outras
-  naturezas ficam sem principal;
+  tem (o ligado, como principal ou "parte de", ou o respondido na régua com
+  "roda dentro de outro sistema"); as outras naturezas ficam sem principal;
 - o subtipo da extensão é o que o ativo já tinha, ou o de quem fez a parte
   respondido na régua; sem nenhum dos dois, fica sem subtipo;
 - o "parte de" fica só enquanto o ativo continua Solução desenvolvida;
 - a gestão é a enviada ou a gravada (o componente técnico segue com a TI);
 - a camada fica se a natureza e o principal não mudam; senão sai da natureza
   (§2.4);
-- a régua, a triagem, a profundidade e a resposta de produto ficam como
-  estavam; o produto digital sai da natureza e da resposta gravada;
+- a régua, a triagem e a resposta de produto ficam como estavam; a
+  profundidade também, salvo a elevação pela criticidade Alta ou Crítica
+  (§6.2), que vale em toda gravação da classificação; o produto digital sai
+  da natureza e da resposta gravada;
 - o selo, o histórico, a fila e as permissões são os de sempre (§9 e §10).
 
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a

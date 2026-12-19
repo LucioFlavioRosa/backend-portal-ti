@@ -354,8 +354,8 @@ class ClassificacaoEntrada(BaseModel):
     """O que concluir e reclassificar recebem (natureza escolhida, tipo, régua, triagem).
 
     Pela natureza: `natureza`, e `principal_id` quando ela roda dentro de outro sistema; a régua,
-    a triagem e o produto gravados ficam. Pela régua (a forma de antes): `respostas_do_registro`,
-    `produto` e `triagem`, e quem classifica é o servidor. As duas juntas são recusadas.
+    a triagem e o produto gravados ficam. Pela régua: `respostas_do_registro`, `produto` e
+    `triagem`, e quem classifica é o servidor. As duas juntas são recusadas.
     """
 
     natureza: str | None = Field(
@@ -375,7 +375,7 @@ class ClassificacaoEntrada(BaseModel):
     modelo_gestao: str | None = Field(
         default=None, description="O modelo de gestão. Omitido com `natureza`, fica o gravado."
     )
-    produto: dict[str, str] | None = None
+    produto: dict[str, str] = Field(default_factory=dict)
     triagem: list[str] | None = None
     #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.
     sistemas_que_usam: list[UUID] = Field(default_factory=list, max_length=50)
