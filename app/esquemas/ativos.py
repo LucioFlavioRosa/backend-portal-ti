@@ -452,7 +452,8 @@ class RegistroEdicao(PaisagemEdicao):
     triagem: list[str] | None = _opcional("As 4 respostas da triagem.")
     natureza_que_vale: NaturezaQueVale | None = _opcional(
         "Com o tipo das respostas diferente do da ficha: `respostas` grava a classificação das "
-        "respostas; `informado` mantém o tipo da ficha. Sem divergência, é ignorado."
+        "respostas; `informado` grava o tipo do campo `natureza_declarada`, se ele difere do "
+        "atual, ou mantém o da ficha. Sem divergência, é ignorado."
     )
     fornecedor: str | None = Field(default=None, max_length=200)
     funcoes: list[str] = Field(default_factory=list, max_length=200)
