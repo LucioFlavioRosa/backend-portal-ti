@@ -308,9 +308,16 @@ perfil Owner a um superusuário.".
   divergência, é ignorado.
 - As pré-checagens devolvem `natureza_a_escolher`: `{pelas_respostas: {codigo, rotulo},
   informado: {codigo, rotulo}}` quando o tipo da régua existe e difere do informado (no registro
-  novo, `natureza_declarada`; na edição, a `natureza` da ficha, e só quando o pedido manda a régua,
-  `respostas_do_registro`: sem ela, a natureza da ficha fica e não há pergunta); `null` sem
-  divergência.
+  novo, `natureza_declarada`; na edição, a `natureza_declarada` enviada quando ela é do dicionário
+  e difere da natureza atual, ou a `natureza` da ficha quando o pedido manda a régua,
+  `respostas_do_registro`; sem nenhuma das duas, a natureza da ficha fica e não há pergunta);
+  `null` sem divergência.
+- Na edição, a `natureza_declarada` que difere da natureza atual muda a classificação (REGRAS,
+  "A natureza do campo vale na edição"). Sem régua que dê uma natureza (a do pedido ou a gravada),
+  ela vale direto; com a régua dando a mesma, vale a régua, sem pergunta. Módulo ou extensão sem
+  principal (o `pai` da régua enviada com `dentro = sim`, ou o que o ativo já tem): falta
+  `{campo: "respostas_do_registro", detalhe: "Escolha o sistema principal."}`, 422 no envio. A
+  triagem não é exigida. A planilha só grava o campo.
 - Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é
   X; você deu Y. Qual vale?", campo: "natureza_que_vale", natureza_a_escolher, referencia}`, e nada é
   gravado. As faltas recusam antes.

@@ -81,7 +81,9 @@ processo, Automação operacional (TO), Dados e analytics, Componente técnico.
 Ela decide quais perguntas a ficha faz. No registro, sai das respostas. Quando a das
 respostas difere da informada (o Tipo declarado, no registro novo; a da ficha, na edição),
 quem grava escolhe qual vale: a **Natureza que vale**. Na **Reclassificação** e ao concluir a
-classificação da fila, quem edita o ativo a escolhe direto numa lista.
+classificação da fila, quem edita o ativo a escolhe direto numa lista. Na edição do registro, o
+Tipo declarado diferente da natureza atual é a informada; sem régua que dê uma natureza, ele vale
+direto.
 _Evite_: tipo, categoria, classe
 
 **Natureza que vale**:

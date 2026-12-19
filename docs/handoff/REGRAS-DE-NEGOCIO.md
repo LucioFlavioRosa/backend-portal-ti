@@ -95,11 +95,28 @@ Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o 
 vierem no corpo (a P94 perdeu o objeto). Toda recusa de pessoa diz o campo
 (`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. As
 tecnologias de base em texto livre são gravadas e não mudam o Catálogo. O tipo declarado
-(`natureza_declarada`) é gravado como veio e só muda a classificação pela escolha abaixo.
+(`natureza_declarada`) é gravado como veio e só muda a classificação pela escolha abaixo; na
+edição, ele vale como em "A natureza do campo vale na edição", logo abaixo.
+
+**A natureza do campo vale na edição (CA-446, decisão do dono de 19/12/2026).** Na edição do
+registro (`PUT /api/ativos/{id}/registro` e a pré-checagem), o tipo declarado enviado que é do
+dicionário e difere da natureza atual do ativo muda a classificação. Igual à atual, vazio ou em
+"Não sei", ele só é gravado no campo. A natureza das respostas vem da régua do pedido, ou da
+gravada. Sem régua que dê uma natureza (incompleta, como no ativo da fila vindo da carga), vale a
+do campo, direto. Com a régua dando a mesma, vale a classificação da régua, sem pergunta. Com a
+régua dando outra, o tipo informado da escolha abaixo é o do campo. A natureza do campo é
+gravada pela regra da reclassificação só pela natureza (§10): o principal é o `pai` da régua
+enviada com `dentro = sim`, ou o que o ativo já tem; módulo ou extensão sem principal é falta no
+campo `respostas_do_registro` ("Escolha o sistema principal."), sem adivinhar. A camada sai da
+natureza nova; a gestão e o produto digital seguem a edição; a triagem não é exigida (CA-447).
+O selo quebra fora da fila, e o ativo da fila sai dela com natureza e gestão (CA-445). A escolha
+que o campo abriu vai ao histórico mesmo quando valem as respostas de antes. A planilha de ativos
+não pergunta: nela, o tipo declarado só é gravado no campo.
 
 **Escolher o tipo ao gravar (CA-442 a CA-445, decisão do dono do produto).** Quando o tipo que
 a régua dá (a natureza calculada) existe e difere do **tipo informado** (no registro novo, o
-declarado; na edição, o que a ficha tem, e só quando o pedido manda a régua), o envio pede a escolha `natureza_que_vale`: sem ela, 422
+declarado; na edição, o do campo, quando ele muda a natureza, ou o que a ficha tem, e então só
+quando o pedido manda a régua), o envio pede a escolha `natureza_que_vale`: sem ela, 422
 com o campo `natureza_que_vale` e `natureza_a_escolher` (os dois tipos, código e nome), para a tela
 perguntar "Pelas respostas o tipo é X; você deu Y. Qual vale?". As pré-checagens devolvem a
 mesma `natureza_a_escolher` antes do envio. Sem um dos dois tipos (régua em "Não sei", tipo
