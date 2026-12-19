@@ -98,6 +98,24 @@ def test_correcao_da_pergunta_1_com_base_na_tolerancia_so_muda_a_triagem():
     assert [o.tipo for o in d.opcoes] == ["triagem"]
 
 
+@pytest.mark.parametrize(
+    "i,resposta,fatos,valor,rotulo",
+    [
+        (1, "nao", {"s1": "Sim, dado pessoal"}, "sim", "Sim"),
+        (1, "sim", {"s1": "Não"}, "nao", "Não"),
+        (2, "nao", {"s3": "Pela internet"}, "sim", "Sim"),
+        (3, "nao", {"sistemas_que_trocam_dados": 5}, "sim", "Sim"),
+    ],
+)
+def test_ca447_a_correcao_de_cada_pergunta_muda_so_aquela_resposta(
+    i, resposta, fatos, valor, rotulo
+):
+    [d] = divergencias(FatosDaFicha(triagem=_sim_nao(i, resposta), **fatos))
+    triagem = d.opcoes[0]
+    assert (triagem.tipo, dict(triagem.patch)) == ("triagem", {"pergunta": i, "valor": valor})
+    assert triagem.rotulo == f"Mudar a resposta da pergunta {i + 1} da triagem para {rotulo}"
+
+
 def test_sem_triagem_nao_ha_divergencia_de_triagem():
     assert _ids(criticidade="Alta") == []
 

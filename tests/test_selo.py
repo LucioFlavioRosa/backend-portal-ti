@@ -686,7 +686,7 @@ def test_corrigir_resposta_de_quem_sustenta(cliente, csrf, area, sessao):
     assert o2["resposta"] == "Fornecedor do produto"
 
 
-def test_correcao_que_muda_a_classificacao_reclassifica_na_hora(cliente, csrf, area, sessao):
+def test_ca447_correcao_da_triagem_muda_a_resposta_na_hora(cliente, csrf, area, sessao):
     a = apoio.registrar(cliente, csrf, area.id, triagem=["nao", "nao_sei", "nao_sei", "nao_sei"])
     f = _paisagem(cliente, csrf, a, criticidade="Alta")
     assert "tri0" in [d["id"] for d in f["divergencias"]]

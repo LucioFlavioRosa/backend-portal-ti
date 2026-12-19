@@ -61,7 +61,7 @@ _GESTAO_QUE_O2_INDICA = {
 class OpcaoDeCorrecao:
     id: str
     #: `triagem` (uma resposta da triagem) e `gestao` (o modelo de gestão) mudam a classificação
-    #: direto, num clique, sem perguntar mais nada.
+    #: direto, num clique.
     tipo: str
     rotulo: str
     patch: Mapping[str, object]

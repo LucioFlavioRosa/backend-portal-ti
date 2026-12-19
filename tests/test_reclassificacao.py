@@ -565,7 +565,7 @@ def test_ca447_corrigir_a_gestao_muda_direto_para_a_indicada(cliente, csrf, area
 # -- revisão ---------------------------------------------------------------------------
 
 
-def test_correcao_que_reclassifica_e_do_owner_deste_ativo(cliente, csrf, area, sessao):
+def test_ca447_correcao_da_triagem_e_do_owner_deste_ativo(cliente, csrf, area, sessao):
     a = _com_divergencia_de_triagem(cliente, csrf, area)
     outro = _ativo(cliente, csrf, area)
     limpar_todos()

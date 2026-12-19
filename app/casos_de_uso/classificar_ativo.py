@@ -496,7 +496,7 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
 def corrigir_a_classificacao(
     sessao: Session, a: Ativo, *, patch: dict, autor: UsuarioAtual
 ) -> None:
-    """Aplica direto a correção de divergência na classificação (triagem, gestão, um clique).
+    """Aplica a correção de divergência na classificação (ajustar, consertar, mudar a gestão).
 
     O resto da classificação é o que o ativo já tem, inclusive a natureza, o principal e a
     camada: muda só a resposta da triagem ou o modelo de gestão que a correção indica. A
@@ -506,7 +506,7 @@ def corrigir_a_classificacao(
         a: o ativo, já travado por quem chama.
         patch: `pergunta` e `valor` da triagem, ou `modelo_gestao`.
     Raises:
-        NaoAutorizado: quem chama não pode reclassificar este ativo.
+        NaoAutorizado: quem chama não pode editar a ficha deste ativo.
         RegraViolada: a correção de uma pergunta da triagem num ativo sem triagem.
     """
     exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))

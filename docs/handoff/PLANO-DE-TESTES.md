@@ -35,7 +35,7 @@ Os nomes de arquivo seguem o back-reputacional: a frase do que se garante.
 | A0 | sem erro na carga | `test_carga_do_inventario.py`: o comando termina com a conferência batendo |
 | B1 | 81 combinações → profundidade | `test_a_profundidade_pela_triagem.py` |
 | B2 | ~~Básica = só Camada 1; Intermediária 13 gerais; Profunda 32~~ substituído pela §3.18 (P89): toda profundidade pede o mesmo, o do registro | `test_perguntas_aplicaveis.py` (contra o seed de `pergunta`) |
-| B3 | `test_reclassificacao.py` (`test_corrigir_a_triagem_reclassifica_na_hora_e_resolve`, `test_divergencia_nao_aguarda_reclassificacao`, `test_a_opcao_de_triagem_diz_que_reclassifica`) | a correção que muda a classificação reclassifica na hora e resolve a divergência (`via = reclassificacao`) |
+| B3 | `test_reclassificacao.py` (`test_ca447_corrigir_a_triagem_muda_so_aquela_resposta_e_resolve`, `test_divergencia_nao_aguarda_reclassificacao`, `test_ca447_a_opcao_de_triagem_diz_o_que_muda`) | a correção da triagem muda só a resposta apontada, num clique, e resolve a divergência (`via = correcao`) |
 | B4, C5b | "não sei" conta como "não"; 4 "não sei" → Básica | `test_a_profundidade_pela_triagem.py`, isolado num teste com o nome da decisão para mudar junto com ela |
 | C1 | sem nome, descrição e autor não registra | `test_registrar_ativo.py` (422; o autor vem da sessão e sem sessão é 401) |
 | C2 | "SQL Server 2019" avisa e bloqueia; instância própria libera | `test_nome_que_parece_tecnologia.py` |
