@@ -30,6 +30,7 @@ from app.casos_de_uso.ler_ficha import (
     esta_na_fila,
     montar_ficha,
     motivo_da_fila,
+    triagem_vigente,
 )
 from app.casos_de_uso.registrar_ativo import (
     ClassificacaoCalculada,
@@ -46,7 +47,6 @@ from app.dominio.classificacao import (
     CAMPO_DO_PRINCIPAL,
     NATUREZAS_COM_PRINCIPAL,
     Classificacao,
-    RespostasDoRegistro,
     classificacao_da_natureza,
     falta_saber,
     gestao_fixa,
@@ -86,12 +86,15 @@ def _conferir_sem_ciclo(sessao: Session, a: Ativo, calc: ClassificacaoCalculada)
 def principal_atual(a: Ativo) -> str | None:
     """Acha o principal que o ativo já tem (pai, parte de, sistema principal, plataforma-pai).
 
-    Na fila, ele ainda está só nas respostas do registro.
+    Sem um ligado, vale o respondido na régua, e só com a resposta de que ele roda dentro de
+    outro sistema (na fila, ele ainda está só ali).
 
     Returns:
         O id em texto, ou nulo sem principal.
     """
-    atual = a.pai_id or a.parte_de_id or (a.respostas_do_registro or {}).get("pai")
+    regua = respostas_do_json(a.respostas_do_registro or {})
+    respondido = id_ou_nulo(regua.pai) if regua.dentro == "sim" else None
+    atual = a.pai_id or a.parte_de_id or respondido
     return str(atual) if atual else None
 
 
@@ -124,18 +127,6 @@ SO_A_NATUREZA = "Mande só o tipo, sem as respostas da régua e a triagem."
 PRINCIPAL_SO_COM_A_NATUREZA = "O sistema principal vai junto com o tipo escolhido."
 #: Os campos do pedido pela régua, que não vão junto com a natureza escolhida.
 CAMPOS_DA_REGUA_NO_PEDIDO = frozenset({"respostas_do_registro", "triagem", "produto"})
-
-
-def _principal_que_o_ativo_tem(a: Ativo, respostas: RespostasDoRegistro) -> str | None:
-    """Acha o principal ligado ou respondido na régua (sistema principal, pai, parte de).
-
-    O da régua só conta com a resposta de que ele roda dentro de outro sistema.
-    """
-    ligado = a.pai_id or a.parte_de_id
-    if ligado:
-        return str(ligado)
-    respondido = id_ou_nulo(respostas.pai) if respostas.dentro == "sim" else None
-    return str(respondido) if respondido else None
 
 
 def _natureza_do_dicionario(sessao: Session, codigo: str) -> str:
@@ -186,7 +177,7 @@ def classificacao_pela_natureza(
     atual = classificacao_da_ficha(a)
     c = classificacao_da_natureza(
         natureza,
-        principal=enviado or _principal_que_o_ativo_tem(a, respostas),
+        principal=enviado or principal_atual(a),
         atual=atual,
         quem_dentro=respostas.quem_dentro,
     )
@@ -478,14 +469,14 @@ def reclassificar(sessao: Session, id: UUID, dados: PedidoEntrada, autor: Usuari
     """
     a = buscar_ativo(sessao, id, trava=True)
     exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
+    # A fila responde antes do corpo: o ativo nela é concluído, seja qual for o pedido.
+    if esta_na_fila(a):
+        raise Conflito(PRIMEIRO_CONCLUA)
     if dados.sistemas_que_usam:
         raise RegraViolada(
             "A reclassificação não leva os sistemas que usam o componente: "
             "ligue-os em Dependências, na ficha."
         )
-    # A fila responde antes do corpo: o ativo nela é concluído, seja qual for o pedido.
-    if esta_na_fila(a):
-        raise Conflito(PRIMEIRO_CONCLUA)
     calc, triagem = _classificacao_do_pedido(sessao, a, dados)
     exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(
@@ -499,30 +490,43 @@ def reclassificar_pela_divergencia(
 ) -> None:
     """Aplica na hora a correção de divergência que muda a classificação (triagem, gestão).
 
-    O resto da classificação é o que o ativo já tem: muda só a resposta da triagem ou o
-    modelo de gestão que a correção indica.
+    O resto da classificação é o que o ativo já tem, inclusive a natureza, o principal e a
+    camada: muda só a resposta da triagem ou o modelo de gestão que a correção indica. A
+    correção da gestão não toca a triagem.
 
     Args:
         a: o ativo, já travado por quem chama.
         patch: `pergunta` e `valor` da triagem, ou `modelo_gestao`.
     Raises:
         NaoAutorizado: quem chama não pode reclassificar este ativo.
-        RegraViolada: o ativo não tem triagem para completar.
+        RegraViolada: a correção de uma pergunta da triagem num ativo sem triagem.
     """
     exigir_edicao_da_ficha(autor, alvo_do_autor(sessao, a, autor))
     guardadas = dict(a.respostas_do_registro or {})
     produto = produto_vigente(guardadas.pop("produto", None) or {})
-    vigente = sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
-    # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
-    if vigente is None:
-        raise RegraViolada(
-            "Este ativo não tem triagem: reclassifique respondendo as quatro perguntas."
-        )
-    triagem = list(vigente.respostas)
+    triagem = None
     if "pergunta" in patch:
+        vigente = triagem_vigente(sessao, a)
+        # Sem triagem, completar aqui gravaria como declarado o que ninguém respondeu.
+        if vigente is None:
+            raise RegraViolada(
+                "Este ativo não tem triagem: responda as quatro perguntas na edição do registro."
+            )
+        triagem = list(vigente.respostas)
         triagem[int(patch["pergunta"])] = str(patch["valor"])
     gestao = str(patch.get("modelo_gestao") or a.modelo_gestao)
-    calc = calcular_classificacao(sessao, guardadas, produto, gestao, triagem)
+    # A natureza que vale é a da ficha: a régua gravada pode dar outra (CA-443, CA-446).
+    mantida = classificacao_da_ficha(a) if a.natureza else None
+    calc = calcular_classificacao(
+        sessao,
+        guardadas,
+        produto,
+        gestao,
+        triagem,
+        escolhida=mantida,
+        camada=a.camada_arquitetura if mantida else None,
+        aceita_sem_produto=True,
+    )
     exigir_principal_em_uso(calc.pai, principal_atual(a))
     _reclassificar(sessao, a, calc, triagem, autor, justificativa=None)
 

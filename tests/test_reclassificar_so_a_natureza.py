@@ -349,6 +349,100 @@ def test_ca447_o_ativo_da_carga_sem_triagem_reclassifica(cliente, sessao, csrf):
     assert _triagens(sessao, ficha["id"]) == 0
 
 
+def test_ca446_o_principal_desativado_que_so_esta_na_regua_sem_dentro_e_recusado(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    csrf,
+):
+    principal = apoio.registrar(cliente, csrf)
+    url = f"/api/ativos/{principal['id']}/desativacao"
+    cliente.post(url, json={"versao": principal["versao"]}, headers=csrf)
+    ficha = apoio.registrar(cliente, csrf)
+    a = _ativo(sessao, ficha["id"])
+    a.respostas_do_registro = {**a.respostas_do_registro, "pai": principal["id"]}
+    sessao.flush()
+
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo", principal_id=principal["id"])
+
+    assert r.status_code == 422, r.text
+    assert "desativado" in r.json()["detalhe"]
+
+
+def test_ca446_na_fila_com_quem_usa_o_409_vem_antes(cliente, sessao, csrf):  # noqa: F811
+    sistema, ficha = apoio.registrar(cliente, csrf), _na_fila(cliente, csrf)
+
+    r = _reclassificar(
+        cliente, csrf, ficha, natureza="componente", sistemas_que_usam=[sistema["id"]]
+    )
+
+    assert r.status_code == 409, r.text
+
+
+def _autor(sessao):  # noqa: F811
+    from app.casos_de_uso import provisionar_usuario
+
+    return provisionar_usuario.carregar(sessao, apoio.usuario_com_papel(sessao, "superusuario").id)
+
+
+def test_ca446_corrigir_a_gestao_pela_divergencia_mantem_a_natureza_escolhida(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    csrf,
+):
+    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+
+    principal = apoio.registrar(cliente, csrf)
+    ficha = apoio.registrar(cliente, csrf)
+    _reclassificar(cliente, csrf, ficha, natureza="modulo", principal_id=principal["id"])
+    triagens = _triagens(sessao, ficha["id"])
+
+    a = _ativo(sessao, ficha["id"])
+    patch = {"modelo_gestao": "compartilhada"}
+    reclassificar_pela_divergencia(sessao, a, patch=patch, autor=_autor(sessao))
+    sessao.flush()
+
+    a = _ativo(sessao, ficha["id"])
+    assert a.natureza == "modulo" and str(a.pai_id) == principal["id"]
+    assert a.modelo_gestao == "compartilhada"
+    # A correção da gestão não grava uma triagem que ninguém respondeu.
+    assert _triagens(sessao, ficha["id"]) == triagens
+
+
+def test_ca447_corrigir_a_gestao_pela_divergencia_sem_triagem(cliente, sessao, csrf):  # noqa: F811
+    from app.casos_de_uso.classificar_ativo import reclassificar_pela_divergencia
+
+    ficha = apoio.registrar(cliente, csrf)
+    sessao.execute(Triagem.__table__.delete().where(Triagem.ativo_id == ficha["id"]))
+    a = _ativo(sessao, ficha["id"])
+    profundidade = a.profundidade
+
+    reclassificar_pela_divergencia(
+        sessao, a, patch={"modelo_gestao": "compartilhada"}, autor=_autor(sessao)
+    )
+    sessao.flush()
+
+    a = _ativo(sessao, ficha["id"])
+    assert a.modelo_gestao == "compartilhada" and a.profundidade == profundidade
+    assert _triagens(sessao, ficha["id"]) == 0
+
+
+def test_ca446_editar_o_registro_depois_mantem_o_principal_escolhido(cliente, sessao, csrf):  # noqa: F811
+    um, outro = apoio.registrar(cliente, csrf), apoio.registrar(cliente, csrf)
+    regua = {"campo": "nao", "dentro": "sim", "pai": um["id"], "quemDentro": "mesmo"}
+    ficha = apoio.registrar(cliente, csrf, respostas_do_registro=regua)
+    r = _reclassificar(cliente, csrf, ficha, natureza="modulo", principal_id=outro["id"])
+    assert r.status_code == 201, r.text
+
+    corpo = {"versao": r.json()["versao"], "modelo_gestao": "compartilhada"}
+    r = cliente.put(f"/api/ativos/{ficha['id']}/registro", json=corpo, headers=csrf)
+
+    assert r.status_code == 200, r.text
+    a = _ativo(sessao, ficha["id"])
+    assert a.natureza == "modulo" and str(a.pai_id) == outro["id"]
+    assert a.modelo_gestao == "compartilhada"
+    assert a.respostas_do_registro["pai"] == um["id"]
+
+
 # Concluir a classificação -------------------------------------------------------------------
 
 

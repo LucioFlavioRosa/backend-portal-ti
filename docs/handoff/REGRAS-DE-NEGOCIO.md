@@ -906,6 +906,10 @@ respondeu é inventado:
   da natureza e da resposta gravada;
 - o selo, o histórico, a fila e as permissões são os de sempre (§9 e §10).
 
+A correção de divergência que muda a classificação (§8.5) também não refaz a
+natureza pela régua: mantém a natureza, o principal e a camada da ficha e muda
+só a gestão ou a pergunta da triagem indicada. A da gestão não grava triagem.
+
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
 reclassificação passou a valer na hora foram **arquivados sem aplicar**
 (situação `arquivado`, com data e motivo), e cada ativo ganhou um evento no

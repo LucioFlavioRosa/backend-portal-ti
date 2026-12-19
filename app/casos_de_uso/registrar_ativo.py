@@ -649,7 +649,7 @@ def calcular_classificacao(
     respostas_brutas: dict,
     produto: dict,
     modelo_gestao: str | None,
-    triagem: list[str],
+    triagem: list[str] | None,
     *,
     aceita_gestao_nao_sei: bool = False,
     escolhida: Classificacao | None = None,
@@ -660,6 +660,7 @@ def calcular_classificacao(
 
     Args:
         modelo_gestao: o código escolhido, ou `ns` ("Não sei").
+        triagem: as quatro respostas que dão a profundidade; nula, a do ativo fica.
         aceita_gestao_nao_sei: o registro aceita a gestão em "Não sei", que deixa o ativo na
             fila; a conclusão da fila e a reclassificação, não.
         escolhida: a natureza escolhida no lugar da das respostas, com o principal, o subtipo e o
@@ -697,7 +698,7 @@ def calcular_classificacao(
         pai=pai,
         produto=produto,
         modelo_gestao=modelo_gestao,
-        profundidade=profundidade_da_triagem(triagem),
+        profundidade=profundidade_da_triagem(triagem) if triagem is not None else None,
         camada=camada,
     )
 
