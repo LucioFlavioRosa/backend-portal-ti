@@ -141,6 +141,7 @@ class ClassificacaoDaEdicao:
         faltas: o que falta para recalcular, cada uma com o campo.
         se_valer_o_campo: o que falta se a pessoa escolher a natureza do campo, ainda sem
             escolha; só a pré-checagem mostra.
+        muda_o_campo: o campo em jogo difere do gravado nele; a escolha que ele abriu é nova.
     """
 
     depois: tuple[str | None, UUID | None, str | None]
@@ -149,6 +150,7 @@ class ClassificacaoDaEdicao:
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
     se_valer_o_campo: list[Falta] = field(default_factory=list)
+    muda_o_campo: bool = False
 
     @property
     def natureza(self) -> str | None:
@@ -368,7 +370,7 @@ def _o_pedido_repete_o_gravado(
         "modelo_gestao": lambda: dados.modelo_gestao == (a.modelo_gestao or GESTAO_NAO_SEI),
         # Cru, para o valor fora da lista não passar por igual.
         "produto": lambda: (dados.produto or {}) == (gravado.get("produto") or {}),
-        "triagem": lambda: vigente is not None and list(vigente.respostas) == dados.triagem,
+        "triagem": lambda: (list(vigente.respostas) if vigente else None) == dados.triagem,
     }
     return all(iguais[campo]() for campo in enviados)
 
@@ -470,6 +472,7 @@ def _classificacao_da_edicao(
         escolha,
         [],
         se_valer_o_campo=se_valer_o_campo,
+        muda_o_campo=declarada is not None and declarada != a.natureza_declarada,
     )
 
 
@@ -928,11 +931,12 @@ def _gravar_a_classificacao(
     quebrado (`aplicar_a_classificacao`).
     """
     # Mandar de novo o que já está gravado não muda nada, nem o histórico da escolha. A
-    # escolha feita vai ao histórico mesmo quando valem as respostas de antes, uma vez só.
+    # escolha feita vai ao histórico mesmo quando valem as respostas de antes: quando o campo
+    # muda, ou quando ela ainda não é a última anotada (o campo já gravado pela planilha).
     muda = _muda_a_classificacao(sessao, a, c)
     if muda:
         aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
-    if muda or not escolha_ja_anotada(sessao, a, c.escolha):
+    if muda or c.muda_o_campo or not escolha_ja_anotada(sessao, a, c.escolha):
         anotar_a_escolha(sessao, a, autor, c.escolha)
 
 

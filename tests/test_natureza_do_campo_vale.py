@@ -568,3 +568,54 @@ def test_ca446_salvar_o_modal_de_novo_depois_de_escolher_o_campo_nao_pergunta(
     outra = _previa(cliente, csrf, r.json(), **{**modal, "respostas_do_registro": dentro})
 
     assert outra.json()["natureza_a_escolher"]["pelas_respostas"]["codigo"] == "modulo"
+
+
+def test_ca444_escolher_de_novo_depois_de_voltar_o_campo_anota_de_novo(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    escolha = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "respostas"}
+
+    ficha = _put(cliente, csrf, ficha, **escolha).json()
+    ficha = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado").json()
+    ficha = _put(cliente, csrf, ficha, **escolha).json()
+    r = _put(cliente, csrf, ficha, **escolha)
+
+    assert r.status_code == 200, r.text
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2
+
+
+def test_ca447_reenviar_com_a_triagem_nula_nao_pede_a_triagem(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao)
+    sessao.scalars(select(Triagem).where(Triagem.ativo_id == ficha["id"])).one().vigente = False
+    sessao.commit()
+    corpo = {"natureza_declarada": "produto_mercado", "modelo_gestao": "ti", "triagem": None}
+
+    r = _put(cliente, csrf, ficha, **corpo)
+    previa = _previa(cliente, csrf, r.json(), **corpo)
+    de_novo = _put(cliente, csrf, r.json(), **corpo)
+
+    assert r.status_code == 200, r.text
+    assert "triagem" not in [f["campo"] for f in previa.json()["faltas"]]
+    assert de_novo.status_code == 200, de_novo.text
+
+
+def test_ca446_o_principal_que_nao_existe_na_regua_enviada_e_recusado(cliente, sessao):  # noqa: F811
+    from uuid import uuid4
+
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ligado = apoio.registrar(cliente, csrf)
+    ficha = _modulo_de(cliente, csrf, ligado)
+    regua = {"campo": "nao", "dentro": "sim", "pai": str(uuid4()), "quemDentro": "mesmo"}
+    corpo = {
+        "natureza_declarada": "extensao",
+        "respostas_do_registro": regua,
+        "natureza_que_vale": "informado",
+    }
+
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "respostas_do_registro"
+    a = _ativo(sessao, ficha["id"])
+    assert (a.versao, a.natureza, str(a.pai_id)) == (ficha["versao"], "modulo", ligado["id"])
