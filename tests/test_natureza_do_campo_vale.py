@@ -203,24 +203,156 @@ def test_ca446_modulo_ou_extensao_sem_principal_pede_o_principal(cliente, sessao
     assert (a.versao, a.natureza) == (ficha["versao"], None)
 
 
-def test_ca446_o_principal_da_regua_enviada_vale_para_o_modulo(cliente, sessao):  # noqa: F811
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    principal = apoio.registrar(cliente, csrf)
-    ficha = _da_fila_sem_regua(cliente, csrf, sessao, modelo_gestao="ns")
+def _modulo_de(cliente, csrf, principal) -> dict:  # noqa: F811
     regua = {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": "mesmo"}
+    ficha = apoio.registrar(cliente, csrf, respostas_do_registro=regua, natureza_declarada="modulo")
+    assert ficha["classificacao"]["natureza"] == "modulo"
+    return ficha
+
+
+def test_ca446_o_principal_da_regua_enviada_vale_no_lugar_do_ligado(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    antigo, novo = apoio.registrar(cliente, csrf), apoio.registrar(cliente, csrf)
+    ficha = _modulo_de(cliente, csrf, antigo)
+    regua = {"campo": "nao", "dentro": "sim", "pai": novo["id"], "quemDentro": "mesmo"}
 
     r = _put(
         cliente,
         csrf,
         ficha,
-        natureza_declarada="modulo",
+        natureza_declarada="extensao",
         respostas_do_registro=regua,
         natureza_que_vale="informado",
     )
 
     assert r.status_code == 200, r.text
     c = r.json()["classificacao"]
+    assert (c["natureza"], c["pai_id"]) == ("extensao", novo["id"])
+    (evento,) = _eventos(sessao, ficha["id"], "natureza_escolhida")
+    assert (evento.dados["pelas_respostas"], evento.dados["informado"]) == ("modulo", "extensao")
+
+
+@pytest.mark.parametrize(
+    ("regua", "herda"),
+    [
+        # Disse que roda dentro de outro e não disse qual: o ligado não entra no lugar.
+        ({"campo": "nao", "dentro": "sim"}, False),
+        ({"campo": "nao", "dentro": "sim", "pai": "nao-e-um-id"}, False),
+        # Disse que não roda dentro de outro: fica o principal que ele já tem.
+        ({"campo": "nao", "dentro": "nao"}, True),
+    ],
+)
+def test_ca446_a_regua_enviada_que_diz_dentro_pede_o_principal_dela(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+    regua,
+    herda,
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ligado = apoio.registrar(cliente, csrf)
+    ficha = _modulo_de(cliente, csrf, ligado)
+    corpo = {"natureza_declarada": "extensao", "respostas_do_registro": regua}
+
+    faltas = _previa(cliente, csrf, ficha, **corpo).json()["faltas"]
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    falta = {"campo": "respostas_do_registro", "detalhe": "Escolha o sistema principal."}
+    assert (falta not in faltas) is herda
+    if herda:
+        assert r.status_code == 200, r.text
+        assert r.json()["classificacao"]["pai_id"] == ligado["id"]
+    else:
+        assert r.status_code == 422, r.text
+
+
+def test_ca443_sem_principal_a_pergunta_continua_e_as_respostas_gravam(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {"natureza_declarada": "modulo", "natureza_que_vale": "informado"}
+
+    previa = _previa(cliente, csrf, ficha, **corpo).json()
+    r = _put(cliente, csrf, ficha, **{**corpo, "natureza_que_vale": "respostas"})
+
+    assert previa["natureza_a_escolher"]["informado"]["codigo"] == "modulo"
+    falta = {"campo": "respostas_do_registro", "detalhe": "Escolha o sistema principal."}
+    assert falta in previa["faltas"]
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "produto_mercado"
+
+
+def test_ca444_repetir_a_mesma_escolha_nao_repete_o_historico(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "respostas"}
+
+    ficha = _put(cliente, csrf, ficha, **corpo).json()
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 200, r.text
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 1
+
+
+def test_ca446_da_extensao_para_outra_natureza_sai_o_principal_e_o_subtipo(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    principal = apoio.registrar(cliente, csrf)
+    regua = {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": "outro"}
+    ficha = apoio.registrar(
+        cliente, csrf, respostas_do_registro=regua, natureza_declarada="extensao"
+    )
+    assert ficha["classificacao"]["subtipo_extensao"]
+
+    # Sem o principal, ele deixa de herdar onde roda: a edição o pede (como na etapa 2).
+    r = _put(
+        cliente,
+        csrf,
+        ficha,
+        natureza_declarada="produto_mercado",
+        natureza_que_vale="informado",
+        hospedagens=apoio.ONDE_RODA_DOS_TESTES,
+    )
+
+    assert r.status_code == 200, r.text
+    a = _ativo(sessao, ficha["id"])
+    assert (a.natureza, a.pai_id, a.subtipo_extensao, a.parte_de_id) == (
+        "produto_mercado",
+        None,
+        None,
+        None,
+    )
+
+
+def test_ca446_a_natureza_nova_que_pede_produto_digital_sem_resposta_e_falta(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf, produto={})
+    corpo = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "informado"}
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert "produto" in [f["campo"] for f in previa.json()["faltas"]]
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "produto"
+
+
+def test_ca446_o_principal_so_da_regua_gravada_vale_para_o_modulo(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    principal = apoio.registrar(cliente, csrf)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao, modelo_gestao="ns")
+    # A régua incompleta da carga diz só que ele roda dentro do principal.
+    regua = {"campo": "nao", "dentro": "sim", "pai": principal["id"]}
+    _ativo(sessao, ficha["id"]).respostas_do_registro = regua
+    sessao.commit()
+    antes = dict(_ativo(sessao, ficha["id"]).respostas_do_registro)
+
+    r = _put(cliente, csrf, ficha, natureza_declarada="modulo")
+
+    assert r.status_code == 200, r.text
+    c = r.json()["classificacao"]
     assert (c["natureza"], c["pai_id"]) == ("modulo", principal["id"])
+    # A régua fica como estava; a resposta de produto segue vazia, sem resposta inventada.
+    depois = dict(_ativo(sessao, ficha["id"]).respostas_do_registro)
+    assert depois.pop("produto", {}) == {}
+    assert depois == antes
 
 
 def test_ca446_a_extensao_do_campo_fica_com_o_principal_do_modulo(cliente, sessao):  # noqa: F811

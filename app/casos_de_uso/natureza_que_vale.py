@@ -79,7 +79,8 @@ def escolha_da_natureza(
 
     Args:
         pelas_respostas: a natureza que a régua dá.
-        informada: o tipo declarado (registro novo) ou a natureza da ficha (edição).
+        informada: o tipo declarado (registro novo); na edição, o do campo quando ele muda a
+            natureza, ou a natureza da ficha.
         escolha: o `natureza_que_vale` do pedido.
     """
     de_um, do_outro = _rotulada(sessao, pelas_respostas), _rotulada(sessao, informada)

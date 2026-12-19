@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import exists, select
@@ -57,9 +58,9 @@ from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.classificacao import (
     VALORES_DAS_RESPOSTAS,
     Classificacao,
+    RespostasDoRegistro,
     gestao_fixa,
     produto_vigente,
-    respostas_do_json,
 )
 from app.dominio.dados_do_registro import (
     RegistroParaConferir,
@@ -137,7 +138,8 @@ class ClassificacaoDaEdicao:
         triagem: as quatro respostas da triagem que passam a valer; nula sem triagem.
         escolha: as duas naturezas, quando diferem, e a escolha.
         faltas: o que falta para recalcular, cada uma com o campo.
-        natureza_do_campo_em_jogo: o `natureza_declarada` enviado difere da natureza atual.
+        muda_o_campo: a natureza do campo está em jogo e difere da gravada no campo; a
+            escolha vai ao histórico mesmo sem mudar a classificação.
     """
 
     depois: tuple[str | None, UUID | None, str | None]
@@ -145,7 +147,7 @@ class ClassificacaoDaEdicao:
     triagem: list[str] | None
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
-    natureza_do_campo_em_jogo: bool = False
+    muda_o_campo: bool = False
 
     @property
     def natureza(self) -> str | None:
@@ -278,19 +280,31 @@ def _declarada_em_jogo(sessao: Session, a: Ativo, dados: RegistroEdicao) -> str 
     return codigo if codigo != a.natureza else None
 
 
-def _classificacao_da_declarada(a: Ativo, pedido: _PedidoDaClassificacao) -> Classificacao:
+#: Qual natureza fica no lugar da das respostas: a do campo, a da ficha, ou nenhuma.
+QualFica = Literal["campo", "ficha", "respostas"]
+
+
+def _classificacao_da_declarada(
+    a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro
+) -> Classificacao:
     """Monta a classificação da natureza do campo (principal, subtipo, parte de, declarada).
 
-    O principal é o `pai` da régua enviada que diz que ele roda dentro de outro; sem ele, o
-    que o ativo já tem.
+    O principal é o `pai` da régua enviada que diz que ele roda dentro de outro. Sem régua
+    enviada, ou com ela dizendo que não roda dentro de outro, é o que o ativo já tem.
 
+    Args:
+        r: a régua que vale, já lida.
     Raises:
         RegraViolada: módulo ou extensão sem principal.
     """
-    r = respostas_do_json(pedido.regua)
-    da_regua = principal_respondido(r) if pedido.com_regua else None
+    disse_dentro = pedido.com_regua and r.dentro == "sim"
+    da_regua = principal_respondido(r) if disse_dentro else None
     return natureza_no_ativo(
-        a, pedido.declarada, respostas=r, principal=str(da_regua) if da_regua else None
+        a,
+        pedido.declarada,
+        respostas=r,
+        principal=str(da_regua) if da_regua else None,
+        herda_o_principal=not disse_dentro,
     )
 
 
@@ -300,33 +314,40 @@ def _escolha_na_edicao(
     dados: RegistroEdicao,
     c: Classificacao,
     pedido: _PedidoDaClassificacao,
-) -> tuple[EscolhaDaNatureza, Classificacao | None]:
+) -> tuple[EscolhaDaNatureza, QualFica]:
     """Diz se a natureza está em jogo e qual fica (escolha, informada, mantida).
 
     A régua enviada, ou a natureza do campo diferente da atual, põem a natureza em jogo. A
     informada é a do campo, quando ela está em jogo, ou a da ficha. Sem régua que dê uma
     natureza, vale a do campo, direto. Sem nada em jogo, fica a da ficha com o principal dela.
-
-    Returns:
-        A escolha e a natureza que fica no lugar da das respostas; nula quando vale a das
-        respostas.
-    Raises:
-        RegraViolada: a natureza do campo é módulo ou extensão sem principal.
     """
     declarada = pedido.declarada
     if declarada is not None and c.natureza is None:
-        return SEM_ESCOLHA, _classificacao_da_declarada(a, pedido)
+        return SEM_ESCOLHA, "campo"
     if declarada is None and not pedido.com_regua:
-        return SEM_ESCOLHA, classificacao_da_ficha(a) if a.natureza is not None else None
+        return SEM_ESCOLHA, "ficha" if a.natureza is not None else "respostas"
     informada = declarada or a.natureza
     escolha = escolha_da_natureza(sessao, c.natureza, informada, dados.natureza_que_vale)
     if not escolha.vale_o_informado:
         # Vale a das respostas; sem régua enviada e com a mesma natureza, fica a da ficha.
         mesma = not pedido.com_regua and c.natureza == a.natureza
-        return escolha, classificacao_da_ficha(a) if mesma else None
-    if declarada is None:
-        return escolha, classificacao_da_ficha(a)
-    return escolha, _classificacao_da_declarada(a, pedido)
+        return escolha, "ficha" if mesma else "respostas"
+    return escolha, "ficha" if declarada is None else "campo"
+
+
+def _a_que_fica(
+    a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro, qual: QualFica
+) -> Classificacao | None:
+    """Monta a natureza que fica no lugar da das respostas (campo, ficha, mantida).
+
+    Returns:
+        Nula quando vale a das respostas.
+    Raises:
+        RegraViolada: a natureza do campo é módulo ou extensão sem principal.
+    """
+    if qual == "campo":
+        return _classificacao_da_declarada(a, pedido, r)
+    return classificacao_da_ficha(a) if qual == "ficha" else None
 
 
 def _faltas_do_pedido(
@@ -384,14 +405,15 @@ def _classificacao_da_edicao(
     if not enviados and declarada is None:
         return None
     pedido = _pedido_com_o_gravado(sessao, a, dados, enviados, declarada)
-    c, _r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
+    c, r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
+    escolha, qual = _escolha_na_edicao(sessao, a, dados, c, pedido)
     try:
-        escolha, escolhida = _escolha_na_edicao(sessao, a, dados, c, pedido)
+        escolhida = _a_que_fica(a, pedido, r, qual)
     except RegraViolada as erro:
         # Módulo ou extensão do campo sem principal: falta na régua, onde ele é respondido.
         falta = Falta(CAMPO_DA_REGUA, str(erro))
         depois = (declarada, None, pedido.regua.get("quem"))
-        return ClassificacaoDaEdicao(depois, None, pedido.triagem, SEM_ESCOLHA, [falta])
+        return ClassificacaoDaEdicao(depois, None, pedido.triagem, escolha, [falta])
     vale = escolhida or c
     principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
@@ -418,8 +440,9 @@ def _classificacao_da_edicao(
         # agora nela também precisa estar em uso (o já respondido antes passa).
         respondido = principal_da_regua(a)
         exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
+    muda_o_campo = declarada is not None and declarada != a.natureza_declarada
     return ClassificacaoDaEdicao(
-        depois, calc, pedido.triagem, escolha, [], natureza_do_campo_em_jogo=declarada is not None
+        depois, calc, pedido.triagem, escolha, [], muda_o_campo=muda_o_campo
     )
 
 
@@ -876,11 +899,11 @@ def _gravar_a_classificacao(
     quebrado (`aplicar_a_classificacao`).
     """
     # Mandar de novo o que já está gravado não muda nada, nem o histórico da escolha. A
-    # pergunta que o campo abriu vai ao histórico mesmo quando valem as respostas de antes.
-    if _muda_a_classificacao(sessao, a, c):
+    # pergunta que o campo novo abriu vai ao histórico mesmo quando valem as respostas de antes.
+    muda = _muda_a_classificacao(sessao, a, c)
+    if muda:
         aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
-        anotar_a_escolha(sessao, a, autor, c.escolha)
-    elif c.natureza_do_campo_em_jogo:
+    if muda or c.muda_o_campo:
         anotar_a_escolha(sessao, a, autor, c.escolha)
 
 

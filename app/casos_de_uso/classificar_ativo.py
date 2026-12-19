@@ -115,7 +115,12 @@ def principal_respondido(r: RespostasDoRegistro) -> UUID | None:
 
 
 def natureza_no_ativo(
-    a: Ativo, natureza: str, *, respostas: RespostasDoRegistro, principal: str | None
+    a: Ativo,
+    natureza: str,
+    *,
+    respostas: RespostasDoRegistro,
+    principal: str | None,
+    herda_o_principal: bool = True,
 ) -> Classificacao:
     """Monta a natureza escolhida para o ativo (principal, subtipo, parte de, escolhida).
 
@@ -123,12 +128,15 @@ def natureza_no_ativo(
         natureza: o código, já conferido no dicionário.
         respostas: a régua que vale; o `quemDentro` dela dá o subtipo da extensão nova.
         principal: o escolhido; nulo, o que o ativo já tem (`principal_atual`).
+        herda_o_principal: falso quando a pessoa disse onde ele roda e não disse o principal:
+            o que o ativo já tem não entra no lugar.
     Raises:
         RegraViolada: módulo ou extensão sem principal, com o campo `principal_id`.
     """
+    herdado = principal_atual(a) if herda_o_principal else None
     return classificacao_da_natureza(
         natureza,
-        principal=principal or principal_atual(a),
+        principal=principal or herdado,
         atual=classificacao_da_ficha(a),
         quem_dentro=respostas.quem_dentro,
     )

@@ -345,7 +345,7 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
 
 
 def editar_o_registro(cliente, csrf, ficha: dict, **corpo):
-    """Manda a edição do registro (`PUT /api/ativos/{id}/registro`) na versão da ficha."""
+    """Manda a edição do registro na versão da ficha (PUT, salvar, modal em edição)."""
     return cliente.put(
         f"/api/ativos/{ficha['id']}/registro",
         json={"versao": ficha["versao"], **corpo},
@@ -354,7 +354,7 @@ def editar_o_registro(cliente, csrf, ficha: dict, **corpo):
 
 
 def previa_da_edicao(cliente, csrf, ficha: dict, **corpo):
-    """Pede a pré-checagem da edição do registro na versão da ficha."""
+    """Pede a pré-checagem da edição do registro (faltas, prévia, revisão, conferir)."""
     return cliente.post(
         f"/api/ativos/{ficha['id']}/registro/faltas",
         json={"versao": ficha["versao"], **corpo},
@@ -363,7 +363,7 @@ def previa_da_edicao(cliente, csrf, ficha: dict, **corpo):
 
 
 def ativo_relido(sessao, id_):
-    """Relê o ativo do banco, sem o que a sessão guardou."""
+    """Relê o ativo do banco, sem o que a sessão guardou (recarregar, buscar, atualizar)."""
     from app.banco.tabelas_ativos import Ativo
 
     sessao.expire_all()
@@ -371,7 +371,7 @@ def ativo_relido(sessao, id_):
 
 
 def eventos_do_ativo(sessao, id_, tipo: str) -> list:
-    """Os eventos do histórico do ativo de um tipo, na ordem em que foram gravados."""
+    """Lista os eventos do ativo de um tipo, na ordem gravada (histórico, trilha, eventos)."""
     from app.banco.tabelas_ativos import AtivoEvento
 
     return list(
