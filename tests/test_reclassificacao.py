@@ -559,7 +559,15 @@ def test_ca447_corrigir_a_gestao_muda_direto_para_a_indicada(cliente, csrf, area
     assert triagens == sessao.scalar(
         select(func.count()).select_from(Triagem).where(Triagem.ativo_id == a["id"])
     )
-    assert any(t.startswith("Divergência corrigida") for t in _historico(cliente, a))
+    historico = _historico(cliente, a)
+    assert any(t.startswith("Divergência corrigida") for t in historico)
+    assert any(t.startswith("Reclassificação feita por") for t in historico)
+    from app.banco.tabelas_ativos import DivergenciaResolvida
+
+    via = sessao.scalars(
+        select(DivergenciaResolvida.via).where(DivergenciaResolvida.ativo_id == a["id"])
+    ).all()
+    assert via == ["correcao"]
 
 
 # -- revisão ---------------------------------------------------------------------------
@@ -614,6 +622,14 @@ def test_sem_triagem_nao_inventa_respostas(cliente, csrf, area, sessao):
     assert r.status_code == 200, r.text
     assert sessao.get(Ativo, a["id"]).modelo_gestao != "fornecedor"
     vigentes = select(Triagem).where(Triagem.ativo_id == a["id"], Triagem.vigente)
+    assert sessao.scalars(vigentes).all() == []
+    # Sem triagem não há divergência de triagem a corrigir: a opção some, nada é gravado.
+    assert cliente.patch(
+        f"/api/ativos/{a['id']}/paisagem",
+        json={"versao": _ficha(cliente, a)["versao"], "criticidade": "Alta"},
+        headers=csrf,
+    ).status_code == 200
+    assert _corrigir(cliente, csrf, a, "tri0", "triagem").status_code == 409
     assert sessao.scalars(vigentes).all() == []
 
 
