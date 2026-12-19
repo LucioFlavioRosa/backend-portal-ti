@@ -488,10 +488,20 @@ def _divergencia(f, did):
     return next((d for d in f["divergencias"] if d["id"] == did), None)
 
 
-def test_ca447_corrigir_a_triagem_muda_so_aquela_resposta_e_resolve(cliente, csrf, area, sessao):
-    """§8.5: um clique muda a resposta apontada, sem perguntar mais nada, e resolve."""
+def _confere_resolvida_pela_correcao(cliente, sessao, a):
     from app.banco.tabelas_ativos import DivergenciaResolvida
 
+    via = sessao.scalars(
+        select(DivergenciaResolvida.via).where(DivergenciaResolvida.ativo_id == a["id"])
+    ).all()
+    assert via == ["correcao"]
+    historico = _historico(cliente, a)
+    assert any(t.startswith("Reclassificação feita por") for t in historico)
+    assert any(t.startswith("Divergência corrigida") for t in historico), historico
+
+
+def test_ca447_corrigir_a_triagem_muda_so_aquela_resposta_e_resolve(cliente, csrf, area, sessao):
+    """§8.5: um clique muda a resposta apontada e resolve."""
     a = _com_divergencia_de_triagem(cliente, csrf, area)
     antes = _ficha(cliente, a)
     r = _corrigir(cliente, csrf, a, "tri0", "triagem")
@@ -501,13 +511,7 @@ def test_ca447_corrigir_a_triagem_muda_so_aquela_resposta_e_resolve(cliente, csr
     assert f["classificacao"]["natureza"] == antes["classificacao"]["natureza"]
     assert f["reclassificacao_pendente"] is None
     assert _divergencia(f, "tri0") is None
-    via = sessao.scalars(
-        select(DivergenciaResolvida.via).where(DivergenciaResolvida.ativo_id == a["id"])
-    ).all()
-    assert via == ["correcao"]
-    historico = _historico(cliente, a)
-    assert any(t.startswith("Reclassificação feita por") for t in historico)
-    assert any(t.startswith("Divergência corrigida") for t in historico), historico
+    _confere_resolvida_pela_correcao(cliente, sessao, a)
 
 
 def test_divergencia_nao_aguarda_reclassificacao(cliente, csrf, area):
@@ -559,15 +563,7 @@ def test_ca447_corrigir_a_gestao_muda_direto_para_a_indicada(cliente, csrf, area
     assert triagens == sessao.scalar(
         select(func.count()).select_from(Triagem).where(Triagem.ativo_id == a["id"])
     )
-    historico = _historico(cliente, a)
-    assert any(t.startswith("Divergência corrigida") for t in historico)
-    assert any(t.startswith("Reclassificação feita por") for t in historico)
-    from app.banco.tabelas_ativos import DivergenciaResolvida
-
-    via = sessao.scalars(
-        select(DivergenciaResolvida.via).where(DivergenciaResolvida.ativo_id == a["id"])
-    ).all()
-    assert via == ["correcao"]
+    _confere_resolvida_pela_correcao(cliente, sessao, a)
 
 
 # -- revisão ---------------------------------------------------------------------------
@@ -629,7 +625,10 @@ def test_sem_triagem_nao_inventa_respostas(cliente, csrf, area, sessao):
         json={"versao": _ficha(cliente, a)["versao"], "criticidade": "Alta"},
         headers=csrf,
     ).status_code == 200
+    todas = select(func.count()).select_from(Triagem).where(Triagem.ativo_id == a["id"])
+    antes = sessao.scalar(todas)
     assert _corrigir(cliente, csrf, a, "tri0", "triagem").status_code == 409
+    assert sessao.scalar(todas) == antes
     assert sessao.scalars(vigentes).all() == []
 
 
