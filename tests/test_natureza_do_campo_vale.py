@@ -180,11 +180,16 @@ def test_ca446_ca447_o_campo_nao_pede_a_triagem(cliente, sessao):  # noqa: F811
     todas = select(func.count()).select_from(Triagem).where(Triagem.ativo_id == ficha["id"])
     antes = sessao.scalar(todas)
 
-    r = _put(cliente, csrf, ficha, natureza_declarada="produto_mercado", modelo_gestao="ti")
+    corpo = {"natureza_declarada": "produto_mercado", "modelo_gestao": "ti"}
+    r = _put(cliente, csrf, ficha, **corpo)
+    # Repetir o mesmo envio, já sem a natureza em jogo, também não pede a triagem.
+    de_novo = _put(cliente, csrf, r.json(), **corpo)
 
     assert r.status_code == 200, r.text
     assert r.json()["classificacao"]["natureza"] == "produto_mercado"
+    assert de_novo.status_code == 200, de_novo.text
     assert sessao.scalar(todas) == antes
+    assert len(_eventos(sessao, ficha["id"], "classificacao_concluida")) == 1
 
 
 @pytest.mark.parametrize("natureza", ["extensao", "modulo"])
@@ -358,11 +363,7 @@ def test_ca446_o_principal_so_da_regua_gravada_vale_para_o_modulo(cliente, sessa
 def test_ca446_a_extensao_do_campo_fica_com_o_principal_do_modulo(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     principal = apoio.registrar(cliente, csrf)
-    regua = {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": "mesmo"}
-    ficha = apoio.registrar(
-        cliente, csrf, respostas_do_registro=regua, natureza_declarada="modulo"
-    )
-    assert ficha["classificacao"]["natureza"] == "modulo"
+    ficha = _modulo_de(cliente, csrf, principal)
 
     r = _put(cliente, csrf, ficha, natureza_declarada="extensao", natureza_que_vale="informado")
 
@@ -478,3 +479,34 @@ def test_ca446_sem_triagem_escolher_as_respostas_nao_muda_a_classificacao(client
     assert r.json()["classificacao"]["natureza"] == "produto_mercado"
     assert _eventos(sessao, ficha["id"], "reclassificacao_feita") == []
     assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 1
+
+
+def test_ca443_a_primeira_pre_checagem_ja_mostra_o_principal_que_o_campo_pede(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+
+    previa = _previa(cliente, csrf, ficha, natureza_declarada="modulo").json()
+    r = _put(cliente, csrf, ficha, natureza_declarada="modulo")
+
+    assert previa["natureza_a_escolher"]["informado"]["codigo"] == "modulo"
+    falta = {"campo": "respostas_do_registro", "detalhe": "Escolha o sistema principal."}
+    assert falta in previa["faltas"]
+    # O envio sem escolha pergunta antes; a falta só vale se a pessoa escolher o campo.
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == "natureza_que_vale"
+
+
+def test_ca446_sem_principal_as_outras_faltas_da_classificacao_aparecem_juntas(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao)
+
+    previa = _previa(cliente, csrf, ficha, natureza_declarada="modulo", modelo_gestao="nao-existe")
+
+    campos = [f["campo"] for f in previa.json()["faltas"]]
+    assert "respostas_do_registro" in campos and "modelo_gestao" in campos

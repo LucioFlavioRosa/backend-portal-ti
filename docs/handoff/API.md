@@ -316,8 +316,11 @@ perfil Owner a um superusuário.".
   "A natureza do campo vale na edição"). Sem régua que dê uma natureza (a do pedido ou a gravada),
   ela vale direto; com a régua dando a mesma, vale a régua, sem pergunta. Módulo ou extensão sem
   principal (o `pai` da régua enviada com `dentro = sim`, ou o que o ativo já tem): falta
-  `{campo: "respostas_do_registro", detalhe: "Escolha o sistema principal."}`, 422 no envio. A
-  triagem não é exigida. A planilha só grava o campo.
+  `{campo: "respostas_do_registro", detalhe: "Escolha o sistema principal."}`, 422 no envio; a
+  pré-checagem a mostra já antes da escolha, junto com `natureza_a_escolher`. A triagem não é
+  exigida. A planilha só grava o campo.
+- Na edição, a régua, a gestão, o produto e a triagem iguais aos gravados (e o campo sem mudar a
+  natureza) não recalculam nada nem exigem nada: salvar o modal de novo não muda a classificação.
 - Com divergência e sem `natureza_que_vale`, o envio é 422: `{detalhe: "Pelas respostas o tipo é
   X; você deu Y. Qual vale?", campo: "natureza_que_vale", natureza_a_escolher, referencia}`, e nada é
   gravado. As faltas recusam antes.

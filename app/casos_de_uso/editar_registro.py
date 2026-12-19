@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -140,6 +140,8 @@ class ClassificacaoDaEdicao:
         faltas: o que falta para recalcular, cada uma com o campo.
         muda_o_campo: a natureza do campo está em jogo e difere da gravada no campo; a
             escolha vai ao histórico mesmo sem mudar a classificação.
+        se_valer_o_campo: o que falta se a pessoa escolher a natureza do campo, ainda sem
+            escolha; só a pré-checagem mostra.
     """
 
     depois: tuple[str | None, UUID | None, str | None]
@@ -148,6 +150,7 @@ class ClassificacaoDaEdicao:
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
     muda_o_campo: bool = False
+    se_valer_o_campo: list[Falta] = field(default_factory=list)
 
     @property
     def natureza(self) -> str | None:
@@ -335,6 +338,42 @@ def _escolha_na_edicao(
     return escolha, "ficha" if declarada is None else "campo"
 
 
+def _principal_que_falta(
+    a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro
+) -> list[Falta]:
+    """Confere o principal da natureza do campo (falta, módulo, extensão, principal).
+
+    Returns:
+        A falta do principal, no campo da régua, onde ele é respondido; vazia sem falta.
+    """
+    try:
+        _classificacao_da_declarada(a, pedido, r)
+    except RegraViolada as erro:
+        return [Falta(CAMPO_DA_REGUA, str(erro))]
+    return []
+
+
+def _o_pedido_repete_o_gravado(
+    sessao: Session, a: Ativo, dados: RegistroEdicao, enviados: frozenset[str]
+) -> bool:
+    """Diz se a classificação do pedido é a gravada (reenvio, repetir, igual, nada muda).
+
+    A régua compara só as respostas dadas; a gestão sem resposta gravada conta como "Não sei".
+    """
+    gravado = a.respostas_do_registro or {}
+    vigente = triagem_vigente(sessao, a)
+    iguais = {
+        "respostas_do_registro": lambda: (
+            _respostas_dadas(dados.respostas_do_registro or {}) == _respostas_dadas(gravado)
+        ),
+        "modelo_gestao": lambda: dados.modelo_gestao == (a.modelo_gestao or GESTAO_NAO_SEI),
+        # Cru, para o valor fora da lista não passar por igual.
+        "produto": lambda: (dados.produto or {}) == (gravado.get("produto") or {}),
+        "triagem": lambda: vigente is not None and list(vigente.respostas) == dados.triagem,
+    }
+    return all(iguais[campo]() for campo in enviados)
+
+
 def _a_que_fica(
     a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro, qual: QualFica
 ) -> Classificacao | None:
@@ -402,26 +441,28 @@ def _classificacao_da_edicao(
     """
     declarada = _declarada_em_jogo(sessao, a, dados) if campo_vale else None
     enviados = frozenset(dados.model_fields_set & CAMPOS_DA_CLASSIFICACAO_NA_EDICAO)
-    if not enviados and declarada is None:
+    if declarada is None and _o_pedido_repete_o_gravado(sessao, a, dados, enviados):
         return None
     pedido = _pedido_com_o_gravado(sessao, a, dados, enviados, declarada)
     c, r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
     escolha, qual = _escolha_na_edicao(sessao, a, dados, c, pedido)
-    try:
-        escolhida = _a_que_fica(a, pedido, r, qual)
-    except RegraViolada as erro:
-        # Módulo ou extensão do campo sem principal: falta na régua, onde ele é respondido.
-        falta = Falta(CAMPO_DA_REGUA, str(erro))
-        depois = (declarada, None, pedido.regua.get("quem"))
-        return ClassificacaoDaEdicao(depois, None, pedido.triagem, escolha, [falta])
+    sem_escolha_ainda = escolha.a_escolher is not None and escolha.escolha is None
+    se_valer_o_campo = (
+        _principal_que_falta(a, pedido, r) if declarada and sem_escolha_ainda else []
+    )
+    faltas = _principal_que_falta(a, pedido, r) if qual == "campo" else []
+    # Sem o principal, a natureza do campo ainda decide a gestão e o produto que faltam.
+    escolhida = Classificacao(natureza=declarada) if faltas else _a_que_fica(a, pedido, r, qual)
     vale = escolhida or c
     principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
     # O produto que já faltava não recusa: é pendência antiga, se a natureza não muda (CA-439).
     sem_produto = "produto" not in enviados and vale.natureza == a.natureza
-    faltas = _faltas_do_pedido(sessao, pedido, escolhida, vale.natureza, sem_produto)
+    faltas += _faltas_do_pedido(sessao, pedido, escolhida, vale.natureza, sem_produto)
     if faltas:
-        return ClassificacaoDaEdicao(depois, None, pedido.triagem, escolha, faltas)
+        return ClassificacaoDaEdicao(
+            depois, None, pedido.triagem, escolha, faltas, se_valer_o_campo=se_valer_o_campo
+        )
     da_ficha = escolhida is not None and escolhida == classificacao_da_ficha(a)
     calc = calcular_classificacao(
         sessao,
@@ -440,9 +481,14 @@ def _classificacao_da_edicao(
         # agora nela também precisa estar em uso (o já respondido antes passa).
         respondido = principal_da_regua(a)
         exigir_principal_em_uso(pai_da_regua, str(respondido) if respondido else None)
-    muda_o_campo = declarada is not None and declarada != a.natureza_declarada
     return ClassificacaoDaEdicao(
-        depois, calc, pedido.triagem, escolha, [], muda_o_campo=muda_o_campo
+        depois,
+        calc,
+        pedido.triagem,
+        escolha,
+        [],
+        muda_o_campo=declarada is not None and declarada != a.natureza_declarada,
+        se_valer_o_campo=se_valer_o_campo,
     )
 
 
@@ -746,8 +792,10 @@ def conferir_faltas_da_edicao(
     a = buscar_ativo(sessao, id)
     plano = planejar_a_edicao(sessao, a, dados, autor)
     owner_id = plano.paisagem["owner_id"] if "owner_id" in plano.paisagem else a.owner_id
+    # Antes da escolha, a pré-checagem já diz o que a natureza do campo vai pedir.
+    faltas = plano.faltas + (plano.classificacao.se_valer_o_campo if plano.classificacao else [])
     return FaltasDoRegistro(
-        faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in plano.faltas],
+        faltas=[FaltaSaida(campo=f.campo, detalhe=f.detalhe) for f in faltas],
         avisos=avisos_do_owner(sessao, owner_id, dados.owner_informado),
         natureza_a_escolher=(
             plano.classificacao.escolha.a_escolher if plano.classificacao else None
