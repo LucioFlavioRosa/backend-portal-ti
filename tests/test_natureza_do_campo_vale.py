@@ -510,3 +510,61 @@ def test_ca446_sem_principal_as_outras_faltas_da_classificacao_aparecem_juntas(
 
     campos = [f["campo"] for f in previa.json()["faltas"]]
     assert "respostas_do_registro" in campos and "modelo_gestao" in campos
+
+
+def test_ca444_a_primeira_escolha_com_o_campo_ja_gravado_pela_planilha_vai_ao_historico(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    # A planilha grava o campo sem mudar a classificação nem anotar escolha.
+    _ativo(sessao, ficha["id"]).natureza_declarada = "desenvolvida"
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    corpo = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "respostas"}
+
+    ficha = _put(cliente, csrf, ficha, **corpo).json()
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 200, r.text
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 1
+
+
+def test_ca446_salvar_o_modal_de_novo_depois_de_escolher_o_campo_nao_pergunta(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    escolha = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "informado"}
+    ficha = _put(cliente, csrf, ficha, **escolha).json()
+    assert ficha["classificacao"]["natureza"] == "desenvolvida"
+    a = _ativo(sessao, ficha["id"])
+    # O modal reaberto manda o campo com a natureza atual e a classificação gravada.
+    modal = {
+        "natureza_declarada": "desenvolvida",
+        "respostas_do_registro": {
+            k: v for k, v in a.respostas_do_registro.items() if k not in ("produto", "fornecedor")
+        },
+        "produto": a.respostas_do_registro.get("produto") or {},
+        "modelo_gestao": a.modelo_gestao,
+        "triagem": ficha["triagem"]["respostas"],
+    }
+    eventos = len(_eventos(sessao, ficha["id"], "natureza_escolhida"))
+
+    previa = _previa(cliente, csrf, ficha, **modal)
+    r = _put(cliente, csrf, ficha, **modal)
+
+    assert previa.json()["natureza_a_escolher"] is None
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "desenvolvida"
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == eventos
+    assert len(_eventos(sessao, ficha["id"], "reclassificacao_feita")) == 1
+
+    # Mudar a régua de verdade volta a perguntar, como na etapa 2.
+    principal = apoio.registrar(cliente, csrf)
+    dentro = {"campo": "nao", "dentro": "sim", "pai": principal["id"], "quemDentro": "mesmo"}
+    outra = _previa(cliente, csrf, r.json(), **{**modal, "respostas_do_registro": dentro})
+
+    assert outra.json()["natureza_a_escolher"]["pelas_respostas"]["codigo"] == "modulo"

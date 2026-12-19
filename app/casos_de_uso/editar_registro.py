@@ -41,6 +41,7 @@ from app.casos_de_uso.natureza_que_vale import (
     EscolhaDaNatureza,
     anotar_a_escolha,
     escolha_da_natureza,
+    escolha_ja_anotada,
 )
 from app.casos_de_uso.registrar_ativo import (
     CAMPO_DA_REGUA,
@@ -138,8 +139,6 @@ class ClassificacaoDaEdicao:
         triagem: as quatro respostas da triagem que passam a valer; nula sem triagem.
         escolha: as duas naturezas, quando diferem, e a escolha.
         faltas: o que falta para recalcular, cada uma com o campo.
-        muda_o_campo: a natureza do campo está em jogo e difere da gravada no campo; a
-            escolha vai ao histórico mesmo sem mudar a classificação.
         se_valer_o_campo: o que falta se a pessoa escolher a natureza do campo, ainda sem
             escolha; só a pré-checagem mostra.
     """
@@ -149,7 +148,6 @@ class ClassificacaoDaEdicao:
     triagem: list[str] | None
     escolha: EscolhaDaNatureza
     faltas: list[Falta]
-    muda_o_campo: bool = False
     se_valer_o_campo: list[Falta] = field(default_factory=list)
 
     @property
@@ -338,19 +336,20 @@ def _escolha_na_edicao(
     return escolha, "ficha" if declarada is None else "campo"
 
 
-def _principal_que_falta(
+def _natureza_do_campo(
     a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro
-) -> list[Falta]:
-    """Confere o principal da natureza do campo (falta, módulo, extensão, principal).
+) -> tuple[Classificacao, list[Falta]]:
+    """Monta a natureza do campo e o que falta nela (principal, módulo, extensão, falta).
 
     Returns:
-        A falta do principal, no campo da régua, onde ele é respondido; vazia sem falta.
+        A classificação do campo e nenhuma falta; sem o principal, só a natureza (que ainda
+        decide a gestão e o produto que faltam) e a falta no campo da régua, onde ele é
+        respondido.
     """
     try:
-        _classificacao_da_declarada(a, pedido, r)
+        return _classificacao_da_declarada(a, pedido, r), []
     except RegraViolada as erro:
-        return [Falta(CAMPO_DA_REGUA, str(erro))]
-    return []
+        return Classificacao(natureza=pedido.declarada), [Falta(CAMPO_DA_REGUA, str(erro))]
 
 
 def _o_pedido_repete_o_gravado(
@@ -372,21 +371,6 @@ def _o_pedido_repete_o_gravado(
         "triagem": lambda: vigente is not None and list(vigente.respostas) == dados.triagem,
     }
     return all(iguais[campo]() for campo in enviados)
-
-
-def _a_que_fica(
-    a: Ativo, pedido: _PedidoDaClassificacao, r: RespostasDoRegistro, qual: QualFica
-) -> Classificacao | None:
-    """Monta a natureza que fica no lugar da das respostas (campo, ficha, mantida).
-
-    Returns:
-        Nula quando vale a das respostas.
-    Raises:
-        RegraViolada: a natureza do campo é módulo ou extensão sem principal.
-    """
-    if qual == "campo":
-        return _classificacao_da_declarada(a, pedido, r)
-    return classificacao_da_ficha(a) if qual == "ficha" else None
 
 
 def _faltas_do_pedido(
@@ -446,13 +430,11 @@ def _classificacao_da_edicao(
     pedido = _pedido_com_o_gravado(sessao, a, dados, enviados, declarada)
     c, r, pai_da_regua = classificacao_prevista(sessao, pedido.regua)
     escolha, qual = _escolha_na_edicao(sessao, a, dados, c, pedido)
+    do_campo, falta_do_campo = _natureza_do_campo(a, pedido, r) if declarada else (None, [])
     sem_escolha_ainda = escolha.a_escolher is not None and escolha.escolha is None
-    se_valer_o_campo = (
-        _principal_que_falta(a, pedido, r) if declarada and sem_escolha_ainda else []
-    )
-    faltas = _principal_que_falta(a, pedido, r) if qual == "campo" else []
-    # Sem o principal, a natureza do campo ainda decide a gestão e o produto que faltam.
-    escolhida = Classificacao(natureza=declarada) if faltas else _a_que_fica(a, pedido, r, qual)
+    se_valer_o_campo = falta_do_campo if sem_escolha_ainda else []
+    faltas = list(falta_do_campo) if qual == "campo" else []
+    escolhida = {"campo": do_campo, "ficha": classificacao_da_ficha(a)}.get(qual)
     vale = escolhida or c
     principal = id_ou_nulo(vale.pai or vale.parte_de) if vale.natureza else None
     depois = (vale.natureza, principal, pedido.regua.get("quem"))
@@ -487,7 +469,6 @@ def _classificacao_da_edicao(
         pedido.triagem,
         escolha,
         [],
-        muda_o_campo=declarada is not None and declarada != a.natureza_declarada,
         se_valer_o_campo=se_valer_o_campo,
     )
 
@@ -947,11 +928,11 @@ def _gravar_a_classificacao(
     quebrado (`aplicar_a_classificacao`).
     """
     # Mandar de novo o que já está gravado não muda nada, nem o histórico da escolha. A
-    # pergunta que o campo novo abriu vai ao histórico mesmo quando valem as respostas de antes.
+    # escolha feita vai ao histórico mesmo quando valem as respostas de antes, uma vez só.
     muda = _muda_a_classificacao(sessao, a, c)
     if muda:
         aplicar_a_classificacao(sessao, a, c.calc, c.triagem, autor)
-    if muda or c.muda_o_campo:
+    if muda or not escolha_ja_anotada(sessao, a, c.escolha):
         anotar_a_escolha(sessao, a, autor, c.escolha)
 
 
