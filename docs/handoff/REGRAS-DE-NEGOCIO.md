@@ -849,8 +849,10 @@ refinamento de campos (16/11/2026), B4.
 Concluir a classificação de um ativo da fila:
 
 - é de quem edita o ativo (Owner do ativo ou superusuário);
-- usa o mesmo assistente do registro, em modo "confirmar";
-- grava a natureza, a gestão e a triagem com origem `declarada`;
+- pede só a natureza escolhida, mais o sistema principal quando ela roda dentro de
+  outro sistema (módulo e extensão), e a gestão se o ativo ainda não tem uma (§10.1);
+- a forma de antes (o assistente do registro, em modo "confirmar", com a régua e a
+  triagem gravadas com origem `declarada`) continua aceita;
 - reaplica os derivados;
 - registra no histórico.
 
@@ -862,15 +864,17 @@ Concluir a classificação de um ativo da fila:
 ## 10. Reclassificação [`openReg('reclass')`]
 
 **Quem reclassifica:** quem edita o ativo (Owner do ativo ou superusuário).
-A reclassificação refaz o registro com as respostas novas, calcula natureza,
-gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
+A reclassificação grava a natureza escolhida (§10.1) ou, pela forma de antes,
+refaz o registro com as respostas novas e calcula natureza, gestão e
+profundidade; ela **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
 
 Ao reclassificar:
 
-- a natureza, a gestão (confirmada) e a profundidade viram as calculadas;
-- a triagem anterior vai para o histórico, e a nova é gravada com origem
-  `declarada`;
+- a natureza, a gestão (confirmada) e a profundidade viram as calculadas (só pela
+  natureza, a profundidade fica);
+- pela régua, a triagem anterior vai para o histórico, e a nova é gravada com
+  origem `declarada`;
 - a camada de arquitetura é recalculada (§2.4);
 - os derivados são reaplicados;
 - `classificacao_origem = reclassificada`;
@@ -880,6 +884,31 @@ Ao reclassificar:
 
 Ativo na fila não é reclassificado: conclui-se a classificação (§9). As travas
 de ciclo (o ativo dentro dele mesmo) e de principal desativado continuam.
+
+### 10.1 Reclassificar só a natureza (CA-446 a CA-448)
+
+Reclassificar e concluir a classificação aceitam **só a natureza escolhida**,
+sem a régua e sem as quatro perguntas da triagem. Nada que a pessoa não
+respondeu é inventado:
+
+- módulo e extensão pedem o sistema principal: o enviado, ou o que o ativo já
+  tem (o ligado, como principal ou "parte de", ou o respondido na régua com
+  "roda dentro de outro sistema"); as outras naturezas ficam sem principal;
+- o subtipo da extensão é o que o ativo já tinha, ou o de quem fez a parte
+  respondido na régua; sem nenhum dos dois, fica sem subtipo;
+- o "parte de" fica só enquanto o ativo continua Solução desenvolvida;
+- a gestão é a enviada ou a gravada (o componente técnico segue com a TI);
+- a camada fica se a natureza e o principal não mudam; senão sai da natureza
+  (§2.4);
+- a régua, a triagem e a resposta de produto ficam como estavam; a
+  profundidade também, salvo a elevação pela criticidade Alta ou Crítica
+  (§6.2), que vale em toda gravação da classificação; o produto digital sai
+  da natureza e da resposta gravada;
+- o selo, o histórico, a fila e as permissões são os de sempre (§9 e §10).
+
+A correção de divergência que muda a classificação (§8.5) também não refaz a
+natureza pela régua: mantém a natureza, o principal e a camada da ficha e muda
+só a gestão ou a pergunta da triagem indicada. A da gestão não grava triagem.
 
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
 reclassificação passou a valer na hora foram **arquivados sem aplicar**

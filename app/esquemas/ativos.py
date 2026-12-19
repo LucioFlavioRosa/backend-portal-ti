@@ -351,12 +351,32 @@ class DivergenciasDoRegistroEntrada(BaseModel):
 
 
 class ClassificacaoEntrada(BaseModel):
-    """O registro sem nome e descrição: quem classifica é o servidor."""
+    """O que concluir e reclassificar recebem (natureza escolhida, tipo, régua, triagem).
 
-    respostas_do_registro: dict[str, str | None]
-    modelo_gestao: str | None = None
-    produto: dict[str, str] = {}
-    triagem: list[str]
+    Pela natureza: `natureza`, e `principal_id` quando ela roda dentro de outro sistema; a régua,
+    a triagem e o produto gravados ficam. Pela régua: `respostas_do_registro`, `produto` e
+    `triagem`, e quem classifica é o servidor. As duas juntas são recusadas.
+    """
+
+    natureza: str | None = Field(
+        default=None,
+        description=(
+            "A natureza escolhida, do dicionário `naturezas`. Com ela, a régua, a triagem e o "
+            "produto não vão no corpo."
+        ),
+    )
+    principal_id: UUID | None = Field(
+        default=None,
+        description=(
+            "O sistema principal do módulo ou da extensão. Omitido, fica o que o ativo já tem."
+        ),
+    )
+    respostas_do_registro: dict[str, str | None] | None = None
+    modelo_gestao: str | None = Field(
+        default=None, description="O modelo de gestão. Omitido com `natureza`, fica o gravado."
+    )
+    produto: dict[str, str] = Field(default_factory=dict)
+    triagem: list[str] | None = None
     #: Só ao concluir um componente: cada sistema escolhido passa a depender dele.
     sistemas_que_usam: list[UUID] = Field(default_factory=list, max_length=50)
 

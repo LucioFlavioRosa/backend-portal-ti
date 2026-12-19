@@ -590,8 +590,11 @@ def test_sem_triagem_nao_inventa_respostas(cliente, csrf, area, sessao):
         headers=csrf,
     )
     r = _corrigir(cliente, csrf, a, "gest-o2", "gestao")
-    assert r.status_code == 422
-    assert "triagem" in r.json()["detalhe"]
+    # CA-447: corrigir a gestão não pede a triagem, e nenhuma triagem é inventada.
+    assert r.status_code == 200, r.text
+    assert sessao.get(Ativo, a["id"]).modelo_gestao != "fornecedor"
+    vigentes = select(Triagem).where(Triagem.ativo_id == a["id"], Triagem.vigente)
+    assert sessao.scalars(vigentes).all() == []
 
 
 # -- dentro de outro sistema -----------------------------------------------------------

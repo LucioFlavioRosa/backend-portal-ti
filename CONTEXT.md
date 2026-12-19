@@ -78,9 +78,10 @@ _Evite_: licenças (é a `o5`), usuários ativos (sem a data)
 O que o ativo é, em oito classificações fechadas: Produto de mercado, Módulo de
 plataforma, Extensão de plataforma, Solução desenvolvida, Automação de
 processo, Automação operacional (TO), Dados e analytics, Componente técnico.
-Ela decide quais perguntas a ficha faz. Sai das respostas do registro e não é
-escolhida numa lista. Quando a das respostas difere da informada (o Tipo declarado, no
-registro novo; a da ficha, na edição), quem grava escolhe qual vale: a **Natureza que vale**.
+Ela decide quais perguntas a ficha faz. No registro, sai das respostas. Quando a das
+respostas difere da informada (o Tipo declarado, no registro novo; a da ficha, na edição),
+quem grava escolhe qual vale: a **Natureza que vale**. Na **Reclassificação** e ao concluir a
+classificação da fila, quem edita o ativo a escolhe direto numa lista.
 _Evite_: tipo, categoria, classe
 
 **Natureza que vale**:
@@ -107,7 +108,7 @@ _Evite_: governança, dono
 **Registro**:
 O modal que cria o ativo e, depois, edita a ficha dele, em oito passos: Identificação →
 Responsáveis → Criticidade → Funções de negócio → Suporte e continuidade → Tecnologia e
-acesso → Integrações → Revisão e envio. É o **único** lugar onde a natureza é decidida. Na
+acesso → Integrações → Revisão e envio. É onde a natureza sai das respostas da régua. Na
 edição, o nome fica só para leitura; a classificação (régua, gestão, triagem e produto digital)
 é editável e muda como na Reclassificação (ou conclui a da fila).
 _Evite_: cadastro (cadastro é do catálogo), onboarding
@@ -144,6 +145,8 @@ _Evite_: backlog, pendentes, natureza a confirmar
 A mudança de natureza, gestão ou profundidade de um ativo já classificado, feita
 por quem edita o ativo. Vale na hora, sem pedido nem aprovação, e fica no
 histórico com quem, quando, antes e depois. A justificativa é opcional.
+Basta escolher a natureza (e o sistema principal do módulo e da extensão): a
+régua e a triagem ficam como estavam.
 Os pedidos que esperavam aprovação quando a regra mudou ficaram arquivados sem
 aplicar.
 _Evite_: pedido de reclassificação, aprovação da Arquitetura

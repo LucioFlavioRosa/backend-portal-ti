@@ -453,7 +453,8 @@ class ClassificacaoCalculada:
 
     c: object
     respostas_lidas: RespostasDoRegistro
-    respostas: dict
+    #: Nulas quando só a natureza foi escolhida: a régua gravada fica como está.
+    respostas: dict | None
     pai: Ativo | None
     pai_id: UUID | None
     natureza: str | None
@@ -465,7 +466,8 @@ class ClassificacaoCalculada:
     #: O nome da gestão para o histórico; "gestão a definir" com a gestão em "Não sei".
     rotulo_da_gestao: str
     produto_digital: bool
-    profundidade: str
+    #: Nula sem triagem no pedido: a profundidade do ativo fica.
+    profundidade: str | None
     camada: str
 
 
@@ -647,7 +649,7 @@ def calcular_classificacao(
     respostas_brutas: dict,
     produto: dict,
     modelo_gestao: str | None,
-    triagem: list[str],
+    triagem: list[str] | None,
     *,
     aceita_gestao_nao_sei: bool = False,
     escolhida: Classificacao | None = None,
@@ -658,6 +660,7 @@ def calcular_classificacao(
 
     Args:
         modelo_gestao: o código escolhido, ou `ns` ("Não sei").
+        triagem: as quatro respostas que dão a profundidade; nula, a do ativo fica.
         aceita_gestao_nao_sei: o registro aceita a gestão em "Não sei", que deixa o ativo na
             fila; a conclusão da fila e a reclassificação, não.
         escolhida: a natureza escolhida no lugar da das respostas, com o principal, o subtipo e o
@@ -687,10 +690,46 @@ def calcular_classificacao(
     )
     if escolhida is not None:
         pai = principal_da_escolhida(sessao, escolhida)
+    return montar_a_classificacao(
+        sessao,
+        c,
+        respostas,
+        {**respostas_brutas, "produto": produto},
+        pai=pai,
+        produto=produto,
+        modelo_gestao=modelo_gestao,
+        profundidade=profundidade_da_triagem(triagem) if triagem is not None else None,
+        camada=camada,
+    )
+
+
+def montar_a_classificacao(  # noqa: PLR0913
+    sessao: Session,
+    c: Classificacao,
+    respostas: RespostasDoRegistro,
+    a_gravar: dict | None,
+    *,
+    pai: Ativo | None,
+    produto: dict,
+    modelo_gestao: str | None,
+    profundidade: str | None,
+    camada: str | None,
+) -> ClassificacaoCalculada:
+    """Monta a classificação a gravar a partir da natureza (gestão fixa, camada, produto digital).
+
+    Args:
+        c: a natureza, com o principal, o subtipo e o "parte de" dela.
+        respostas: a régua lida; o uso dela decide a camada de quem não roda dentro de outro.
+        a_gravar: a régua que passa a ficar gravada; nula, fica a do ativo.
+        pai: o sistema principal (ou o "parte de"); a camada de quem roda dentro dele é a dele.
+        produto: a resposta de produto que vale, para o produto digital.
+        modelo_gestao: o código escolhido; o componente técnico fica sempre com a TI.
+        profundidade: a da triagem; nula, fica a do ativo.
+        camada: a que fica; nula, sai da natureza ("app" quando a regra não decide).
+    """
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
     codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
     gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
-    profundidade = profundidade_da_triagem(triagem)
     camada = (
         camada
         or camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None)
@@ -699,7 +738,7 @@ def calcular_classificacao(
     return ClassificacaoCalculada(
         c=c,
         respostas_lidas=respostas,
-        respostas={**respostas_brutas, "produto": produto},
+        respostas=a_gravar,
         pai=pai,
         pai_id=UUID(c.pai) if c.pai and c.natureza else None,
         natureza=c.natureza,
