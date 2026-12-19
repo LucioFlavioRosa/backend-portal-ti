@@ -342,3 +342,42 @@ def deixar_aprovavel(cliente, ativo_id, sessao=None) -> None:
     if o2 is not None and not o2.complemento:
         o2.complemento = "Empresa terceira de teste"
         sessao.flush()
+
+
+def editar_o_registro(cliente, csrf, ficha: dict, **corpo):
+    """Manda a edição do registro (`PUT /api/ativos/{id}/registro`) na versão da ficha."""
+    return cliente.put(
+        f"/api/ativos/{ficha['id']}/registro",
+        json={"versao": ficha["versao"], **corpo},
+        headers=csrf,
+    )
+
+
+def previa_da_edicao(cliente, csrf, ficha: dict, **corpo):
+    """Pede a pré-checagem da edição do registro na versão da ficha."""
+    return cliente.post(
+        f"/api/ativos/{ficha['id']}/registro/faltas",
+        json={"versao": ficha["versao"], **corpo},
+        headers=csrf,
+    )
+
+
+def ativo_relido(sessao, id_):
+    """Relê o ativo do banco, sem o que a sessão guardou."""
+    from app.banco.tabelas_ativos import Ativo
+
+    sessao.expire_all()
+    return sessao.get(Ativo, id_)
+
+
+def eventos_do_ativo(sessao, id_, tipo: str) -> list:
+    """Os eventos do histórico do ativo de um tipo, na ordem em que foram gravados."""
+    from app.banco.tabelas_ativos import AtivoEvento
+
+    return list(
+        sessao.scalars(
+            select(AtivoEvento)
+            .where(AtivoEvento.ativo_id == id_, AtivoEvento.tipo == tipo)
+            .order_by(AtivoEvento.id)
+        )
+    )

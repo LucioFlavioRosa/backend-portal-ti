@@ -1,8 +1,8 @@
-"""A natureza do campo vale na edição do registro (CA-446, CA-443; decisão de 19/12/2026).
+"""A natureza do campo vale na edição do registro (CA-446, CA-443).
 
 No modal em modo edição, `natureza_declarada` diferente da natureza atual muda a
 classificação: sem régua que dê uma natureza, vale direto; com a régua (a do pedido, ou a
-gravada) dando outra, a edição pergunta qual vale, como na etapa 2.
+gravada) dando outra, a edição pergunta qual vale, como no registro.
 """
 
 from __future__ import annotations
@@ -10,43 +10,21 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, Triagem
+from app.banco.tabelas_ativos import Triagem
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
+from tests.test_escolher_a_natureza import (
+    DESENVOLVIDA,
+    FRASE,
+    MERCADO,
+    REGUA_DESENVOLVIDA,
+    REGUA_MERCADO,
+)
 
-MERCADO = {"codigo": "produto_mercado", "rotulo": "Produto de mercado"}
-DESENVOLVIDA = {"codigo": "desenvolvida", "rotulo": "Solução desenvolvida"}
-REGUA_DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
-FRASE = "Pelas respostas o tipo é {}; você deu {}. Qual vale?"
-
-
-def _put(cliente, csrf, ficha: dict, **corpo):  # noqa: F811
-    return cliente.put(
-        f"/api/ativos/{ficha['id']}/registro",
-        json={"versao": ficha["versao"], **corpo},
-        headers=csrf,
-    )
-
-
-def _previa(cliente, csrf, ficha: dict, **corpo):  # noqa: F811
-    return cliente.post(
-        f"/api/ativos/{ficha['id']}/registro/faltas",
-        json={"versao": ficha["versao"], **corpo},
-        headers=csrf,
-    )
-
-
-def _ativo(sessao, id_) -> Ativo:  # noqa: F811
-    sessao.expire_all()
-    return sessao.get(Ativo, id_)
-
-
-def _eventos(sessao, id_, tipo: str) -> list[AtivoEvento]:  # noqa: F811
-    return list(
-        sessao.scalars(
-            select(AtivoEvento).where(AtivoEvento.ativo_id == id_, AtivoEvento.tipo == tipo)
-        )
-    )
+_put = apoio.editar_o_registro
+_previa = apoio.previa_da_edicao
+_ativo = apoio.ativo_relido
+_eventos = apoio.eventos_do_ativo
 
 
 def _da_fila_sem_regua(cliente, csrf, sessao, **ajustes) -> dict:  # noqa: F811
@@ -302,3 +280,69 @@ def test_ca448_owner_de_outro_ativo_e_comum_levam_403(cliente, sessao, papel):  
     assert _put(cliente, csrf, ficha, **corpo).status_code == 403
     assert _previa(cliente, csrf, ficha, **corpo).status_code == 403
     assert _ativo(sessao, ficha["id"]).natureza == "produto_mercado"
+
+def test_ca443_com_a_regua_enviada_o_campo_e_o_informado(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {"natureza_declarada": "desenvolvida", "respostas_do_registro": REGUA_MERCADO}
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    r = _put(cliente, csrf, ficha, **corpo, natureza_que_vale="informado")
+
+    divergencia = {"pelas_respostas": MERCADO, "informado": DESENVOLVIDA}
+    assert previa.json()["natureza_a_escolher"] == divergencia
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "desenvolvida"
+    assert _ativo(sessao, ficha["id"]).respostas_do_registro["quem"] == "fornecedor"
+
+
+def test_ca443_com_a_regua_enviada_escolher_as_respostas_grava_a_da_regua(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    corpo = {
+        "natureza_declarada": "automacao",
+        "respostas_do_registro": REGUA_DESENVOLVIDA,
+        "natureza_que_vale": "respostas",
+    }
+
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "desenvolvida"
+    (evento,) = _eventos(sessao, ficha["id"], "natureza_escolhida")
+    assert (evento.dados["informado"], evento.dados["natureza_que_vale"]) == (
+        "automacao",
+        "desenvolvida",
+    )
+
+
+def _sem_triagem(cliente, csrf, sessao) -> dict:  # noqa: F811
+    ficha = apoio.registrar(cliente, csrf)
+    sessao.scalars(select(Triagem).where(Triagem.ativo_id == ficha["id"])).one().vigente = False
+    sessao.commit()
+    return cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+
+
+def test_ca446_ca447_escolher_o_campo_sem_triagem_nao_pede_a_triagem(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _sem_triagem(cliente, csrf, sessao)
+    todas = select(func.count()).select_from(Triagem).where(Triagem.ativo_id == ficha["id"])
+    antes = sessao.scalar(todas)
+
+    r = _put(cliente, csrf, ficha, natureza_declarada="desenvolvida", natureza_que_vale="informado")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "desenvolvida"
+    assert sessao.scalar(todas) == antes
+
+
+def test_ca446_sem_triagem_escolher_as_respostas_nao_muda_a_classificacao(cliente, sessao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _sem_triagem(cliente, csrf, sessao)
+
+    r = _put(cliente, csrf, ficha, natureza_declarada="desenvolvida", natureza_que_vale="respostas")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["classificacao"]["natureza"] == "produto_mercado"
+    assert _eventos(sessao, ficha["id"], "reclassificacao_feita") == []
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 1

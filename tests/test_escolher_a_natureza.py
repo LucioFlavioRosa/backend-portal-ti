@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import delete, func, select
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, AtivoHospedagem, Triagem
+from app.banco.tabelas_ativos import Ativo, AtivoHospedagem, Triagem
 from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 
@@ -24,35 +24,10 @@ REGUA_MERCADO = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "fornecedo
 FRASE = "Pelas respostas o tipo é {}; você deu {}. Qual vale?"
 
 
-def _put(cliente, csrf, ficha: dict, **corpo):  # noqa: F811
-    return cliente.put(
-        f"/api/ativos/{ficha['id']}/registro",
-        json={"versao": ficha["versao"], **corpo},
-        headers=csrf,
-    )
-
-
-def _previa(cliente, csrf, ficha: dict, **corpo):  # noqa: F811
-    return cliente.post(
-        f"/api/ativos/{ficha['id']}/registro/faltas",
-        json={"versao": ficha["versao"], **corpo},
-        headers=csrf,
-    )
-
-
-def _ativo(sessao, id_) -> Ativo:  # noqa: F811
-    sessao.expire_all()
-    return sessao.get(Ativo, id_)
-
-
-def _eventos(sessao, id_, tipo: str) -> list[AtivoEvento]:  # noqa: F811
-    return list(
-        sessao.scalars(
-            select(AtivoEvento)
-            .where(AtivoEvento.ativo_id == id_, AtivoEvento.tipo == tipo)
-            .order_by(AtivoEvento.id)
-        )
-    )
+_put = apoio.editar_o_registro
+_previa = apoio.previa_da_edicao
+_ativo = apoio.ativo_relido
+_eventos = apoio.eventos_do_ativo
 
 
 def _corpo_divergente(**ajustes) -> dict:

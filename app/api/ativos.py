@@ -271,8 +271,10 @@ _publicar_edicao_do_registro(
     "segue como pendência da ficha. Só a falta que a edição cria volta em 422, com o campo: o "
     "obrigatório respondido que fica sem resposta, ou o que passa a se aplicar pelo que o pedido "
     "muda e veio sem resposta. A régua, a gestão, o produto digital e a triagem enviados "
-    "recalculam a classificação; com o tipo das respostas diferente do da ficha e sem "
-    "`natureza_que_vale`, volta 422 com `natureza_a_escolher`.",
+    "recalculam a classificação, e a `natureza_declarada` diferente da natureza atual também: "
+    "sem régua que dê uma natureza, ela vale direto. Com o tipo das respostas diferente do "
+    "informado (o do campo, ou o da ficha) e sem `natureza_que_vale`, volta 422 com "
+    "`natureza_a_escolher`.",
 )
 _publicar_edicao_do_registro(
     "POST",
@@ -281,7 +283,7 @@ _publicar_edicao_do_registro(
     FaltasDoRegistro,
     "Lista o que falta no registro do ativo depois da edição, sem gravar (Revisão em edição). "
     "O `PUT` só recusa as faltas que a edição cria. `natureza_a_escolher` mostra antes do envio "
-    "quando o tipo das respostas difere do da ficha.",
+    "quando o tipo das respostas difere do informado (o do campo, ou o da ficha).",
 )
 
 

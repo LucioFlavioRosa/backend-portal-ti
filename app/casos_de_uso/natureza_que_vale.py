@@ -63,6 +63,10 @@ class EscolhaDaNatureza:
         )
 
 
+#: Sem as duas naturezas a escolher e sem escolha: não há pergunta.
+SEM_ESCOLHA = EscolhaDaNatureza(a_escolher=None, escolha=None)
+
+
 def escolha_da_natureza(
     sessao: Session,
     pelas_respostas: str | None,

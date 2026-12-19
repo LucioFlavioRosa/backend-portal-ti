@@ -48,6 +48,7 @@ from app.dominio.classificacao import (
     CAMPO_DO_PRINCIPAL,
     NATUREZAS_COM_PRINCIPAL,
     Classificacao,
+    RespostasDoRegistro,
     classificacao_da_natureza,
     falta_saber,
     gestao_fixa,
@@ -102,8 +103,35 @@ def principal_da_regua(a: Ativo) -> UUID | None:
 
     Só conta com a resposta de que ele roda dentro de outro sistema.
     """
-    regua = respostas_do_json(a.respostas_do_registro or {})
-    return id_ou_nulo(regua.pai) if regua.dentro == "sim" else None
+    return principal_respondido(respostas_do_json(a.respostas_do_registro or {}))
+
+
+def principal_respondido(r: RespostasDoRegistro) -> UUID | None:
+    """Acha o sistema principal de uma régua (pai, dentro de outro, respondido, régua).
+
+    Só conta com a resposta de que ele roda dentro de outro sistema.
+    """
+    return id_ou_nulo(r.pai) if r.dentro == "sim" else None
+
+
+def natureza_no_ativo(
+    a: Ativo, natureza: str, *, respostas: RespostasDoRegistro, principal: str | None
+) -> Classificacao:
+    """Monta a natureza escolhida para o ativo (principal, subtipo, parte de, escolhida).
+
+    Args:
+        natureza: o código, já conferido no dicionário.
+        respostas: a régua que vale; o `quemDentro` dela dá o subtipo da extensão nova.
+        principal: o escolhido; nulo, o que o ativo já tem (`principal_atual`).
+    Raises:
+        RegraViolada: módulo ou extensão sem principal, com o campo `principal_id`.
+    """
+    return classificacao_da_natureza(
+        natureza,
+        principal=principal or principal_atual(a),
+        atual=classificacao_da_ficha(a),
+        quem_dentro=respostas.quem_dentro,
+    )
 
 
 def id_ou_nulo(texto: str | None) -> UUID | None:
@@ -137,11 +165,21 @@ PRINCIPAL_SO_COM_A_NATUREZA = "O sistema principal vai junto com o tipo escolhid
 CAMPOS_DA_REGUA_NO_PEDIDO = frozenset({"respostas_do_registro", "triagem", "produto"})
 
 
+def natureza_em_uso(sessao: Session, codigo: str | None) -> str | None:
+    """Acha a natureza em uso no dicionário (código, lista, conferir, natureza).
+
+    Returns:
+        O código; nulo sem código, fora do dicionário ou desativada.
+    """
+    natureza = sessao.get(Natureza, codigo) if codigo else None
+    return natureza.codigo if natureza is not None and natureza.ativo else None
+
+
 def _natureza_do_dicionario(sessao: Session, codigo: str) -> str:
-    natureza = sessao.get(Natureza, codigo)
-    if natureza is None or not natureza.ativo:
+    natureza = natureza_em_uso(sessao, codigo)
+    if natureza is None:
         raise RegraViolada(FORA_DA_LISTA_DE_NATUREZAS, campo="natureza")
-    return natureza.codigo
+    return natureza
 
 
 def _gestao_pela_natureza(
@@ -183,12 +221,7 @@ def classificacao_pela_natureza(
     respostas = respostas_do_json(gravadas)
     enviado = str(dados.principal_id) if dados.principal_id else None
     atual = classificacao_da_ficha(a)
-    c = classificacao_da_natureza(
-        natureza,
-        principal=enviado or principal_atual(a),
-        atual=atual,
-        quem_dentro=respostas.quem_dentro,
-    )
+    c = natureza_no_ativo(a, natureza, respostas=respostas, principal=enviado)
     pai = principal_da_escolhida(sessao, c)
     if (c.pai or c.parte_de) and pai is None:
         raise RegraViolada(PRINCIPAL_QUE_NAO_EXISTE, campo=CAMPO_DO_PRINCIPAL)

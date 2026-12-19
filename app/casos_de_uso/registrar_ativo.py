@@ -40,6 +40,7 @@ from app.casos_de_uso.ler_ficha import (
 )
 from app.casos_de_uso.listar_fora_do_inventario import citados_com_o_nome
 from app.casos_de_uso.natureza_que_vale import (
+    SEM_ESCOLHA,
     EscolhaDaNatureza,
     anotar_a_escolha,
     escolha_da_natureza,
@@ -991,11 +992,7 @@ def registrar[T](
     hospedagens = set(dados.hospedagens)
     conferir_onde_roda_do_registro(sessao, hospedagens)
     # A planilha não pergunta: vale a natureza das respostas, sem escolha no histórico.
-    escolha = (
-        EscolhaDaNatureza(a_escolher=None, escolha=None)
-        if como_pendencia
-        else escolha_no_registro_novo(sessao, dados)
-    )
+    escolha = SEM_ESCOLHA if como_pendencia else escolha_no_registro_novo(sessao, dados)
     escolhida = natureza_declarada_que_vale(escolha, respostas_do_json(dados.respostas_do_registro))
     calc = calcular_classificacao(
         sessao,
