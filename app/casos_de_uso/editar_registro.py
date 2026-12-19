@@ -259,9 +259,10 @@ def _pedido_com_o_gravado(
         enviados=enviados,
         regua=_regua_depois(a, dados),
         produto=(dados.produto or {}) if "produto" in enviados else gravado,
-        # Sem gestão gravada (ativo na fila), o pedido que não a manda a deixa em "Não sei".
+        # Sem gestão gravada (ativo na fila), o pedido que não a manda, ou a manda nula como a
+        # gravada, a deixa em "Não sei".
         gestao=dados.modelo_gestao
-        if "modelo_gestao" in enviados
+        if dados.modelo_gestao != a.modelo_gestao and "modelo_gestao" in enviados
         else a.modelo_gestao or GESTAO_NAO_SEI,
         triagem=triagem,
         declarada=declarada,

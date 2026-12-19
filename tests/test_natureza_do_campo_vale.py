@@ -669,3 +669,55 @@ def test_ca446_reenviar_a_gestao_nula_gravada_nao_pede_nada(cliente, sessao):  #
     assert previa.json()["natureza_a_escolher"] is None
     assert r.status_code == 200, r.text
     assert len(_eventos(sessao, ficha["id"], na_fila)) == eventos == 1
+
+
+@pytest.mark.parametrize("gestao", [{}, {"modelo_gestao": None}], ids=["omitida", "nula"])
+def test_ca445_ca446_o_campo_sem_gestao_deixa_o_ativo_na_fila(cliente, sessao, gestao):  # noqa: F811
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _da_fila_sem_regua(cliente, csrf, sessao)
+    _ativo(sessao, ficha["id"]).modelo_gestao = None
+    sessao.commit()
+    ficha = cliente.get(f"/api/ativos/{ficha['id']}", headers=csrf).json()
+    regua_antes = dict(_ativo(sessao, ficha["id"]).respostas_do_registro)
+    corpo = {"natureza_declarada": "produto_mercado", **gestao}
+
+    previa = _previa(cliente, csrf, ficha, **corpo)
+    r = _put(cliente, csrf, ficha, **corpo)
+
+    campos = {f["campo"] for f in previa.json()["faltas"]}
+    assert not campos & {"triagem", "modelo_gestao", "respostas_do_registro", "produto"}
+    assert r.status_code == 200, r.text
+    assert (r.json()["classificacao"]["natureza"], r.json()["na_fila"]) == ("produto_mercado", True)
+    a = _ativo(sessao, ficha["id"])
+    assert (a.modelo_gestao, a.respostas_do_registro) == (None, regua_antes)
+
+
+def test_ca443_ca446_a_regua_gravada_vence_uma_escolha_anterior_pelas_respostas(
+    cliente,  # noqa: F811
+    sessao,  # noqa: F811
+):
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = apoio.registrar(cliente, csrf)
+    original = _ativo(sessao, ficha["id"])
+    regua, camada = dict(original.respostas_do_registro), original.camada_arquitetura
+    escolha = {"natureza_declarada": "desenvolvida", "natureza_que_vale": "informado"}
+    ficha = _put(cliente, csrf, ficha, **escolha).json()
+    assert ficha["classificacao"]["natureza"] == "desenvolvida"
+
+    previa = _previa(cliente, csrf, ficha, natureza_declarada="automacao")
+    r = _put(cliente, csrf, ficha, natureza_declarada="automacao", natureza_que_vale="respostas")
+
+    pergunta = previa.json()["natureza_a_escolher"]
+    assert (pergunta["pelas_respostas"]["codigo"], pergunta["informado"]["codigo"]) == (
+        "produto_mercado",
+        "automacao",
+    )
+    assert r.status_code == 200, r.text
+    a = _ativo(sessao, ficha["id"])
+    assert (a.natureza, a.camada_arquitetura, a.natureza_declarada) == (
+        "produto_mercado",
+        camada,
+        "automacao",
+    )
+    assert a.respostas_do_registro == regua
+    assert len(_eventos(sessao, ficha["id"], "natureza_escolhida")) == 2
