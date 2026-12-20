@@ -594,6 +594,7 @@ def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
 def test_ca458_fonte_mais_velha_com_atividade_corrige_o_nao_que_a_combinacao_gravou(
     cliente, sessao
 ):
+    """A combinação corrige o "não" que ela gravou, mesmo com coleta mais velha de outra fonte."""
     a = _ativo(cliente, sessao)
     _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
     _identificador(sessao, a["id"], "entra_app_id", _guid(6))
@@ -614,3 +615,19 @@ def test_ca458_fonte_mais_velha_com_atividade_corrige_o_nao_que_a_combinacao_gra
     ficha = _ficha(cliente, b["id"])
     assert (ficha["uso_90d"]["situacao"], ficha["uso"]["sem_uso_90d"]) == ("sim", False)
     assert ficha["uso"]["medido_em"] == "2026-11-04"
+
+
+def test_ca458_a_medicao_do_csv_com_contagens_nao_e_corrigida_por_coleta_mais_velha(
+    cliente, sessao
+):
+    """O uso do CSV do conciliador (com acessos) só cede à coleta da mesma data ou mais nova."""
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(11))
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    do_csv = medir_uso.Medicao(30, 0, True, NOVE_DEZ, "varredura", "entra")
+    linha = sessao.get(UsoDoAtivo, a["id"])
+    linha.pessoas_que_usam, linha.acessos_30d = do_csv.pessoas_que_usam, do_csv.acessos_30d
+    sessao.flush()
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 2))
+    uso = _ficha(cliente, a["id"])["uso"]
+    assert (uso["pessoas_que_usam"], uso["medido_em"]) == (30, "2026-12-09")
