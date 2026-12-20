@@ -163,6 +163,7 @@ que o encontrou.
 | P147 | **Prazo do resultado guardado (A5).** Apagado ao aplicar ou 24 h depois do fim da leitura; o histórico fica. O envio parado por 24 h falha e apaga o pedaço de linha guardado. A limpeza roda ao criar e ao consultar uma importação bruta, não por agenda | **provisório:** como descrito (1A) | back |
 | P148 | **Limiar do nome parecido (A6)** = o padrão do `pg_trgm` (0,3) | **provisório:** etapa 1B | Dono do produto |
 | P149 | **Arquivo de importação já aplicada (CA-454).** A 1A avisa ("aplicado antes") e lê de novo, para que a sugestão de identificador confirmada leve os dados ao ativo (Q3); o repetido na mesma importação não é enviado | **provisório:** como descrito | Dono do produto |
+| P151 | **Ordem dos arquivos da Azure e do Entra.** As ligações casam pelos recursos, e os logins pelos aplicativos, casados na mesma importação: a tela precisa enviar os arquivos de recurso e o `entra_service_principals` antes (senão 409). Alvo do App Insights que é IP ou nome curto sem recurso não casa | **provisório:** 409 e a tela ordena (par do front) | front |
 | P150 | **"Pessoas distintas" do login** não vem nos arquivos do Entra (Q4): fica "sem informação" até a varredura trazer a coluna | **decidido (Q4);** pendência da próxima varredura | Dono do produto |
 ## Decisões técnicas
 

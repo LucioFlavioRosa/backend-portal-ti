@@ -1604,6 +1604,46 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
   depois do fim da leitura. **Aplicar é um clique**, uma vez, dentro desse prazo e uma aplicação por
   vez (a trava de §15.6); depois o resultado guardado se apaga. O histórico (resumo e relatório)
   fica.
+
+### 15.10 Azure e Entra ID nas varreduras brutas (etapa 3)
+
+Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azure_tag_aplicacao`,
+`azure_grupo_de_recursos`, `entra_app_id`) ou pelo nome parecido (sugestão, §15.2). Nunca lidos:
+`tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
+assinatura. Nenhum ativo é criado.
+
+- **Onde roda (CA-463).** Cada recurso casado dos arquivos `az_recursos_todos`, `az_web_apps`,
+  `az_vms`, `az_bancos_de_dados`, `az_aks` e `az_storage` (a tag de aplicação decide antes do
+  grupo de recursos) entra nos **detalhes da Azure** do ativo (nome, tipo, grupo, região,
+  ambiente pela tag) e gera a sugestão **"Nuvem Aegea (Azure)"**, com a evidência "7 recursos na
+  Azure (2 web apps, 1 banco, 4 outros recursos)". O mesmo recurso em dois arquivos é um só.
+  A coleta mais nova troca os detalhes inteiros (§15.5); onde roda declarado não é trocado, abre
+  divergência.
+- **Envia e recebe (CA-464).** `az_appinsights_dependencias_30d` (origem → alvo),
+  `az_dados_movimentos` e `az_logicapps_conectores` (pelo `sentido`: leitura, o alvo envia;
+  escrita, recebe) e `az_mensageria` (o namespace envia a cada consumidor nomeado). A ponta casa
+  pelo **nome do recurso que a mesma importação já casou**, depois pela tag e pelo grupo; nunca
+  por nome parecido. Só as duas pontas casadas, em ativos diferentes, viram uma **ligação de
+  dados a confirmar** (`varredura:azure`), uma por par, com a evidência "App Insights: 1.234
+  chamadas, 5 falhas em 30 dias; Data Factory: 3 atividades". Ponta sem ativo é só contagem; a
+  ligação descartada não volta.
+- **Ordem dos arquivos.** As ligações só são lidas depois dos arquivos de recurso da mesma
+  importação, e os logins por nome depois do `entra_service_principals`: antes deles a parte é
+  recusada (409, "Envie antes o arquivo …"). Sem esses arquivos na importação, as pontas por
+  nome não casam.
+- **Login do ativo (CA-465).** `entra_signins_por_aplicacao_30d` traz logins com sucesso e com
+  falha por **nome do aplicativo**, que casa pelo aplicativo de mesmo nome do
+  `entra_service_principals` da mesma importação (nome de dois ativos não casa);
+  `entra_sp_ultima_atividade` traz o último login pelo `appId`. A ficha mostra sucesso, falha,
+  período, último login e a data da coleta; vários aplicativos do ativo somam, e vale o último
+  login mais recente. A coleta mais nova substitui a anterior inteira (a mais velha não muda
+  nada) e a troca fica na trilha. **Pessoas distintas: sem informação** (decisão do dono, Q4).
+  Nada de pessoa é lido.
+- **Uso em 90 dias (CA-466),** pela regra de §15.3: o Entra diz **sim** com login com sucesso
+  no período ou último login até 90 dias antes da coleta, e **não** só pelo último login de mais
+  de 90 dias; sucesso zero em 30 dias não diz nada. A Azure só diz **sim**, pelas chamadas do
+  App Insights, nas duas pontas.
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem

@@ -90,6 +90,10 @@ acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa 
 Informação de apoio: a medição mais recente vale e não entra na completude.
 _Evite_: licenças (é a `o5`), usuários ativos (sem a data)
 
+**Login do ativo**:
+Quantos logins com sucesso e com falha o Entra ID viu no aplicativo do ativo no período da coleta, e quando foi o último. Só contagem e data: nenhuma pessoa. "Pessoas distintas" fica sem informação.
+_Evite_: acessos, usuários do sistema
+
 **Uso por fonte**:
 O que cada fonte da varredura mediu no ativo: se houve atividade nos 90 dias antes da coleta, a
 contagem dela e a data. Combinadas, dizem se o ativo foi **usado nos últimos 90 dias**: sim se
