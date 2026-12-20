@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 
 from app.dominio.busca_por_palavras import sem_acento
 from app.dominio.detalhes_da_varredura import (
@@ -23,7 +24,6 @@ from app.dominio.detalhes_da_varredura import (
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import TAMANHO_DA_EVIDENCIA, motivo_de_contato
 from app.dominio.leitor_de_varredura import (
-    REJEITADA,
     Achado,
     Contagem,
     Identificador,
@@ -31,6 +31,7 @@ from app.dominio.leitor_de_varredura import (
     Valor,
 )
 from app.dominio.leitores.campos_da_linha import contagem, texto
+from app.dominio.leitores.por_linha import LeitorPorLinha
 
 FONTE = "azure"
 
@@ -470,51 +471,45 @@ def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
     ]
 
 
-@dataclass(frozen=True)
-class LeitorDeRecursos:
-    """Lê um arquivo de recursos da Azure (todos, web apps, VMs, bancos, AKS, storage)."""
-
-    tipo: str
-    grupos: frozenset[str] = frozenset({GRUPO_RECURSO})
-
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        try:
-            r = ler_recurso(self.tipo, linha)
-        except RegraViolada:
-            return [REJEITADA]
-        return [Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None,
-                       dados_do_recurso(r))]
+def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    """O recurso casado vai à área pela tag e pelo grupo (detalhes e onde roda)."""
+    r = ler_recurso(tipo, linha)
+    return [
+        Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None, dados_do_recurso(r))
+    ]
 
 
-@dataclass(frozen=True)
-class LeitorDeLigacoes:
-    """Lê um arquivo de ligações da Azure (movimentos, Logic Apps, mensageria, App Insights)."""
-
-    tipo: str
-    grupos: frozenset[str] = frozenset({GRUPO_LIGACAO, GRUPO_USO})
-    #: Lido depois dos arquivos de recurso da mesma importação (as pontas casam por eles).
-    depois_de: frozenset[str] = frozenset(ARQUIVOS_DE_RECURSO)
-
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        try:
-            ligacoes = ler_ligacoes(self.tipo, linha)
-        except RegraViolada:
-            return [REJEITADA]
-        achados: list[Achado | Contagem] = []
-        for lig in ligacoes:
-            origem, destino = ponta_da_ligacao(lig.origem), ponta_da_ligacao(lig.destino)
-            achados.append(Achado(GRUPO_LIGACAO, CHAVE_LIGACAO, origem, destino,
-                                  dados_da_ligacao(lig)))
-            if lig.chamadas:
-                # As duas pontas de uma chamada estão em uso; cada uma casa por si.
-                for ponta in (origem, destino):
-                    achados.append(Achado(GRUPO_USO, CHAVE_USO, ponta, None,
-                                          {"chamadas": lig.chamadas}))
-        return achados
+def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    """Cada ligação da linha, e o uso das duas pontas de uma chamada do App Insights."""
+    achados: list[Achado | Contagem] = []
+    for lig in ler_ligacoes(tipo, linha):
+        origem, destino = ponta_da_ligacao(lig.origem), ponta_da_ligacao(lig.destino)
+        achados.append(
+            Achado(GRUPO_LIGACAO, CHAVE_LIGACAO, origem, destino, dados_da_ligacao(lig))
+        )
+        if lig.chamadas:
+            # As duas pontas de uma chamada estão em uso; cada uma casa por si.
+            for ponta in (origem, destino):
+                achados.append(
+                    Achado(GRUPO_USO, CHAVE_USO, ponta, None, {"chamadas": lig.chamadas})
+                )
+    return achados
 
 
-#: tipo → leitor, para a lista da importação bruta (`LEITORES`).
+#: tipo → leitor, para a lista da importação bruta (`LEITORES`). As ligações são lidas depois
+#: dos arquivos de recurso da mesma importação: as pontas casam por eles.
 LEITORES_DA_AZURE = {
-    **{t: LeitorDeRecursos(t) for t in ARQUIVOS_DE_RECURSO},
-    **{t: LeitorDeLigacoes(t) for t in ARQUIVOS_DE_LIGACAO},
+    **{
+        t: LeitorPorLinha(t, frozenset({GRUPO_RECURSO}), partial(achados_do_recurso, t))
+        for t in ARQUIVOS_DE_RECURSO
+    },
+    **{
+        t: LeitorPorLinha(
+            t,
+            frozenset({GRUPO_LIGACAO, GRUPO_USO}),
+            partial(achados_das_ligacoes, t),
+            depois_de=frozenset(ARQUIVOS_DE_RECURSO),
+        )
+        for t in ARQUIVOS_DE_LIGACAO
+    },
 }

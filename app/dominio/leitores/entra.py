@@ -8,14 +8,13 @@ e-mail ou IP existe nestes arquivos, e nenhum outro campo é lido.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import (
-    REJEITADA,
     Achado,
     Contagem,
     Identificador,
@@ -23,6 +22,7 @@ from app.dominio.leitor_de_varredura import (
     Valor,
 )
 from app.dominio.leitores.campos_da_linha import contagem, data, texto, verdadeiro
+from app.dominio.leitores.por_linha import LeitorPorLinha
 from app.dominio.login import LoginDaColeta
 
 FONTE = "entra"
@@ -176,65 +176,48 @@ def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
     )
 
 
-@dataclass(frozen=True)
-class LeitorDeAplicativos:
-    """Lê o `entra_service_principals`: casa cada aplicativo pelo `appId` (ou nome parecido)."""
-
-    tipo: str = "entra_service_principals"
-    grupos: frozenset[str] = frozenset({GRUPO_APP})
-
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        try:
-            p = ler_principal(linha)
-        except RegraViolada:
-            return [REJEITADA]
-        sistema = p.nome_de_sistema()
-        ponta = Ponta(
-            tuple(Identificador(tipo, valor) for tipo, valor in p.chaves()),
-            nome=sistema[0] if sistema else None,
-        )
-        return [Achado(GRUPO_APP, nome_do_app(p.nome), ponta)]
+def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    """O aplicativo casa pelo `appId` (ou nome parecido) e guarda o nome para os logins."""
+    p = ler_principal(linha)
+    sistema = p.nome_de_sistema()
+    ponta = Ponta(
+        tuple(Identificador(tipo, valor) for tipo, valor in p.chaves()),
+        nome=sistema[0] if sistema else None,
+    )
+    return [Achado(GRUPO_APP, nome_do_app(p.nome), ponta)]
 
 
-@dataclass(frozen=True)
-class LeitorDeLogins:
-    """Lê o `entra_signins_por_aplicacao_30d`: o aplicativo pelo nome, no índice da coleta."""
-
-    tipo: str = "entra_signins_por_aplicacao_30d"
-    grupos: frozenset[str] = frozenset({GRUPO_LOGIN})
-    #: Lido depois dos aplicativos da mesma importação (o nome casa por eles).
-    depois_de: frozenset[str] = frozenset({"entra_service_principals"})
-
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        try:
-            lidos = ler_logins(linha)
-        except RegraViolada:
-            return [REJEITADA]
-        ponta = Ponta((Identificador(APP_DA_COLETA, lidos.nome_do_app),))
-        return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados_dos_logins(lidos))]
+def achados_dos_logins(linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    """Os logins do aplicativo, pelo nome dele no índice da coleta."""
+    lidos = ler_logins(linha)
+    ponta = Ponta((Identificador(APP_DA_COLETA, lidos.nome_do_app),))
+    return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados_dos_logins(lidos))]
 
 
-@dataclass(frozen=True)
-class LeitorDaUltimaAtividade:
-    """Lê o `entra_sp_ultima_atividade`: o último login de cada aplicativo pelo `appId`."""
-
-    tipo: str = "entra_sp_ultima_atividade"
-    grupos: frozenset[str] = frozenset({GRUPO_LOGIN})
-
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        try:
-            lida = ler_ultima_atividade(linha)
-        except RegraViolada:
-            return [REJEITADA]
-        if lida.ultimo_login is None:
-            return [Contagem(SEM_DATA_DE_LOGIN)]
-        ponta = Ponta(tuple(Identificador(tipo, valor) for tipo, valor in lida.chaves()))
-        dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
-        return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados)]
+def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    """O último login do aplicativo pelo `appId`; sem data, só contagem."""
+    lida = ler_ultima_atividade(linha)
+    if lida.ultimo_login is None:
+        return [Contagem(SEM_DATA_DE_LOGIN)]
+    ponta = Ponta(tuple(Identificador(tipo, valor) for tipo, valor in lida.chaves()))
+    dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
+    return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados)]
 
 
-#: tipo → leitor, para a lista da importação bruta (`LEITORES`).
+#: tipo → leitor, para a lista da importação bruta (`LEITORES`). Os logins por nome são lidos
+#: depois dos aplicativos da mesma importação: o nome casa por eles.
 LEITORES_DO_ENTRA = {
     leitor.tipo: leitor
-    for leitor in (LeitorDeAplicativos(), LeitorDeLogins(), LeitorDaUltimaAtividade())
+    for leitor in (
+        LeitorPorLinha("entra_service_principals", frozenset({GRUPO_APP}), achados_do_aplicativo),
+        LeitorPorLinha(
+            "entra_signins_por_aplicacao_30d",
+            frozenset({GRUPO_LOGIN}),
+            achados_dos_logins,
+            depois_de=frozenset({"entra_service_principals"}),
+        ),
+        LeitorPorLinha(
+            "entra_sp_ultima_atividade", frozenset({GRUPO_LOGIN}), achados_da_ultima_atividade
+        ),
+    )
 }
