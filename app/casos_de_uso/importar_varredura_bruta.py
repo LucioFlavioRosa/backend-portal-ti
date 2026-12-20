@@ -26,6 +26,7 @@ from app.banco.tabelas_ativos import (
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
 )
+from app.casos_de_uso import aplicar_trafego_do_illumio as illumio_na_ficha
 from app.casos_de_uso import importar_pela_tela as tela
 from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes, aplicar_ligacoes
 from app.casos_de_uso.casar_com_ativos import (
@@ -48,7 +49,7 @@ from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
 from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
-from app.dominio.leitores import databricks
+from app.dominio.leitores import databricks, illumio
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
     ArquivoEntrada,
@@ -110,10 +111,13 @@ APLICADORES: dict[str, Aplicador] = {
     GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
     databricks.GRUPO_DETALHES: aplicar_detalhes,
     databricks.GRUPO_LIGACOES: aplicar_ligacoes,
+    illumio.GRUPO_LIGACAO: illumio_na_ficha.aplicar_ligacoes,
+    illumio.GRUPO_USO: illumio_na_ficha.aplicar_uso,
 }
 
 #: tipo → leitor: cada etapa registra os seus aqui, ao lado do aplicador dos grupos deles.
 leitura.LEITORES.update({x.tipo: x for x in databricks.LEITORES_DO_DATABRICKS})
+leitura.LEITORES[illumio.TIPO] = illumio.LeitorDoIllumio()
 
 
 class AreaDoResultado:
