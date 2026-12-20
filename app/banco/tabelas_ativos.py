@@ -629,6 +629,11 @@ class ArquivoDaImportacao(Tabela):
     __tablename__ = "arquivo_da_importacao"
     __table_args__ = (
         UniqueConstraint("importacao_id", "posicao", name="arquivo_da_importacao_posicao_unica"),
+        CheckConstraint(
+            "cardinality(hashes_das_partes) <= partes",
+            name="arquivo_da_importacao_partes_recebidas",
+        ),
+        Index("arquivo_da_importacao_por_sha256", "sha256"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()

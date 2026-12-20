@@ -210,23 +210,29 @@ def _fluxo(tipo: str) -> str:
 
 
 def abrir_para_aplicar(
-    sessao: Session, id: UUID, sha256: str | None, *, planilha: bool = False
+    sessao: Session,
+    id: UUID,
+    sha256: str | None,
+    *,
+    planilha: bool = False,
+    bruta: bool = False,
 ) -> ImportacaoDaVarredura:
     """Trava e confere uma importação simulada antes de aplicar (aplicar, confirmar, gravar).
 
     Uma importação por vez, o mesmo arquivo da simulação, em até 24 horas e uma só vez.
 
     Args:
-        sha256: do arquivo que voltou da tela; nulo abre a importação bruta, que aplica o
+        sha256: do arquivo que voltou da tela; nulo na importação bruta, que aplica o
             resultado guardado sem reenviar.
         planilha: a importação é da planilha de ativos (e não da varredura).
+        bruta: a importação é a bruta da varredura (§15.8).
     Raises:
         NaoEncontrado: não existe, ou é de outro tipo.
         RegraViolada, Conflito: arquivo diferente, simulação vencida ou já aplicada.
     """
     sessao.execute(text(_TRAVA))
     registro = sessao.get(ImportacaoDaVarredura, id, with_for_update=True)
-    esperado = "planilha" if planilha else "bruta" if sha256 is None else "tela"
+    esperado = "planilha" if planilha else "bruta" if bruta else "tela"
     if registro is None or _fluxo(registro.tipo) != esperado:
         raise NaoEncontrado("Importação não encontrada.")
     regra.conferir_aplicacao(

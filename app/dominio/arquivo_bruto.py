@@ -23,8 +23,9 @@ PARTE = 8 * 1024 * 1024
 TAMANHO_MAXIMO = 2 * 1024 * 1024 * 1024
 #: Arquivos numa importação: a pasta da Azure tem uns 40.
 ARQUIVOS_POR_IMPORTACAO = 100
-#: A primeira linha que a tela manda; a do Illumio tem pouco mais de 1 KB.
-CABECALHO_MAXIMO = 64 * 1024
+#: A primeira linha que a tela manda; a do Illumio tem pouco mais de 1 KB. Cem delas cabem
+#: no corpo de 1 MB que o pedido de criar tem, como as demais rotas em JSON.
+CABECALHO_MAXIMO = 8 * 1024
 #: Uma linha do CSV (registro) maior que isso não é de varredura: o arquivo falha.
 LINHA_MAXIMA = 1024 * 1024
 
@@ -37,7 +38,7 @@ _HEXA = re.compile(r"^[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class TipoDeArquivo:
-    """Um arquivo da coleta que o portal conhece pelo cabeçalho.
+    """Um arquivo da coleta que o portal conhece pelo cabeçalho (tipo, catálogo, formato).
 
     Args:
         tipo: o nome do arquivo na coleta, sem extensão (`dbx_jobs`); também o começo do nome
@@ -226,7 +227,10 @@ class Reconhecimento:
 
 
 class ArquivoComDefeito(Exception):
-    """O conteúdo do arquivo não se lê (não é UTF-8, aspas sem fechar, linha longa demais)."""
+    """O conteúdo do arquivo não se lê (defeito, ilegível, corrompido).
+
+    Ex.: não é UTF-8, aspas sem fechar, linha longa.
+    """
 
 
 def _colunas(cabecalho: str, separador: str) -> tuple[str, ...]:
@@ -286,17 +290,20 @@ def numero_de_partes(tamanho: int) -> int:
 
 
 def tamanho_da_parte(tamanho: int, numero: int) -> int:
-    """Diz quantos bytes a parte `numero` (de 1 em diante) tem: 8 MiB, menos a última."""
+    """Diz quantos bytes a parte `numero` (de 1 em diante) tem (tamanho, fatia, pedaço).
+
+    Todas têm 8 MiB, menos a última.
+    """
     return min(PARTE, tamanho - (numero - 1) * PARTE)
 
 
 def hash_valido(texto: str | None) -> bool:
-    """Diz se o texto é um SHA-256 em hexadecimal minúsculo (64 caracteres)."""
+    """Diz se o texto é um SHA-256 em hexadecimal minúsculo (hash, resumo, assinatura)."""
     return bool(texto) and _HEXA.match(texto) is not None
 
 
 def hash_da_parte(conteudo: bytes) -> str:
-    """Dá o SHA-256 dos bytes de uma parte, em hexadecimal minúsculo."""
+    """Dá o SHA-256 dos bytes de uma parte, em hexadecimal (hash, resumo, conferência)."""
     return hashlib.sha256(conteudo).hexdigest()
 
 
@@ -314,9 +321,25 @@ def hash_do_arquivo(hashes_das_partes: Sequence[str]) -> str:
 # -- receber uma parte ------------------------------------------------------------------------
 
 NOVA, REPETIDA = "nova", "repetida"
+#: As situações de um arquivo da importação bruta.
+AGUARDANDO, RECEBENDO, LIDO = "aguardando", "recebendo", "lido"
+NAO_USADO, REPETIDO, RECUSADO, FALHOU = "nao_usado", "repetido", "recusado", "falhou"
 #: As situações do arquivo que ainda recebem parte.
-RECEBE_PARTE = ("aguardando", "recebendo")
+RECEBE_PARTE = (AGUARDANDO, RECEBENDO)
+#: As situações do arquivo que a tela não envia.
+NAO_ENVIADO = (NAO_USADO, REPETIDO, RECUSADO)
 PARTE_CORROMPIDA = "A parte chegou diferente da enviada. Envie de novo."
+
+
+def proxima_parte(aceita: bool, tamanho: int, recebidas: int) -> int | None:
+    """Diz a próxima parte a enviar (retomada, continuar, andamento), ou nula se não há.
+
+    Args:
+        aceita: o arquivo e a importação ainda recebem parte.
+        tamanho: o tamanho declarado do arquivo, em bytes.
+        recebidas: quantas partes já chegaram.
+    """
+    return recebidas + 1 if aceita and recebidas < numero_de_partes(tamanho) else None
 
 
 def conferir_parte(
@@ -354,7 +377,7 @@ def conferir_parte(
         )
     if hash_do_corpo != hash_informado:
         raise RegraViolada(PARTE_CORROMPIDA)
-    proxima = len(recebidas) + 1 if aceita and len(recebidas) < numero_de_partes(tamanho) else None
+    proxima = proxima_parte(aceita, tamanho, len(recebidas))
     if 1 <= numero <= len(recebidas):
         if recebidas[numero - 1] == hash_informado:
             return REPETIDA
@@ -364,7 +387,11 @@ def conferir_parte(
             dados={"proxima_parte": proxima},
         )
     if proxima is None:
-        raise Conflito("Este arquivo não recebe mais partes.", dados={"proxima_parte": None})
+        raise Conflito(
+            "Este arquivo não recebe mais partes. Consulte a importação para ver a situação "
+            "dele.",
+            dados={"proxima_parte": None},
+        )
     if numero != proxima:
         raise Conflito(f"Envie a parte {proxima} antes desta.", dados={"proxima_parte": proxima})
     if tamanho_do_corpo != tamanho_da_parte(tamanho, numero):
@@ -373,6 +400,7 @@ def conferir_parte(
             f"com {tamanho_do_corpo}. Envie de novo."
         )
     return NOVA
+
 
 # -- leitura em fluxo -------------------------------------------------------------------------
 
@@ -389,6 +417,12 @@ class Pedaco:
     registros: list[list[str]]
     resto: bytes
 
+
+def _longa(texto: str, comeco: int, fim: int) -> bool:
+    # Um caractere tem de 1 a 4 bytes: só conta os bytes quando os caracteres não decidem.
+    if fim - comeco <= LINHA_MAXIMA // 4:
+        return False
+    return len(texto[comeco:fim].encode("utf-8")) > LINHA_MAXIMA
 
 def ler_pedaco(
     resto: bytes, parte: bytes, *, separador: str, inicio: bool, ultima: bool
@@ -424,14 +458,14 @@ def ler_pedaco(
     except UnicodeDecodeError as erro:
         raise ArquivoComDefeito(NAO_UTF8) from erro
 
-    linhas = io.StringIO(texto, newline="").readlines()
-    lidas = 0
+    # O csv recebe as linhas uma a uma; `pos` diz até onde do texto ele já leu, sem cópia.
+    pos = 0
     acabou = False
 
-    def entrada():  # noqa: ANN202 - gerador que conta as linhas entregues ao csv
-        nonlocal lidas, acabou
-        for linha in linhas:
-            lidas += 1
+    def entrada():  # noqa: ANN202 - gerador que conta o texto entregue ao csv
+        nonlocal pos, acabou
+        for linha in io.StringIO(texto, newline=""):
+            pos += len(linha)
             yield linha
         acabou = True
 
@@ -439,7 +473,7 @@ def ler_pedaco(
     registros: list[list[str]] = []
     novo_resto = cauda
     while True:
-        inicio = lidas
+        comeco = pos
         try:
             registro = next(leitor)
         except StopIteration:
@@ -450,8 +484,10 @@ def ler_pedaco(
             # O csv pediu mais texto do que a parte tinha: a linha está aberta (aspas).
             if ultima:
                 raise ArquivoComDefeito(CSV_ILEGIVEL)
-            novo_resto = "".join(linhas[inicio:]).encode("utf-8") + cauda
+            novo_resto = texto[comeco:].encode("utf-8") + cauda
             break
+        if _longa(texto, comeco, pos):
+            raise ArquivoComDefeito(LINHA_LONGA)
         if registro:
             registros.append(registro)
     if len(novo_resto) > LINHA_MAXIMA:
@@ -460,7 +496,7 @@ def ler_pedaco(
 
 
 def conferir_cabecalho(lido: Sequence[str], esperado: Sequence[str]) -> None:
-    """Confere que a primeira linha da parte 1 é o cabeçalho declarado ao criar.
+    """Confere a primeira linha lida contra o cabeçalho declarado (conferir, validar, colunas).
 
     Raises:
         ArquivoComDefeito: as colunas não são as mesmas, na mesma ordem.

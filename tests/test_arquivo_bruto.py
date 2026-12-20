@@ -185,6 +185,18 @@ def test_ca451_linha_maior_que_o_teto_falha(monkeypatch):
         regra.ler_pedaco(b"", b"a;b\n" + b"c" * 11, separador=";", inicio=True, ultima=False)
 
 
+@pytest.mark.parametrize("ultima", [False, True])
+def test_ca451_linha_inteira_maior_que_o_teto_dentro_da_parte_falha(monkeypatch, ultima):
+    # A linha completa também conta, e em bytes: "ç" tem 2 bytes em UTF-8.
+    monkeypatch.setattr(regra, "LINHA_MAXIMA", 40)
+    cabe = "a;" + "ç" * 18 + "\n"
+    assert regra.ler_pedaco(b"", cabe.encode(), separador=";", inicio=True,
+                            ultima=ultima).registros
+    with pytest.raises(regra.ArquivoComDefeito, match="linha"):
+        regra.ler_pedaco(b"", ("a;" + "ç" * 20 + "\nb;c\n").encode(), separador=";",
+                         inicio=True, ultima=ultima)
+
+
 def test_ca451_cabecalho_lido_tem_de_ser_o_declarado():
     regra.conferir_cabecalho(["a", " b "], ("a", "b"))
     with pytest.raises(regra.ArquivoComDefeito, match="primeira linha"):

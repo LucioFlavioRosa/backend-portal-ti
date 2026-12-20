@@ -22,10 +22,8 @@ rotas = APIRouter(
     prefix="/api/importacoes-da-varredura/brutas", tags=["importação da varredura"]
 )
 
-PARTE_GRANDE = (
-    f"A parte passa de {regra.PARTE // (1024 * 1024)} MiB. Corte o arquivo em partes de "
-    f"{regra.PARTE // (1024 * 1024)} MiB."
-)
+_MIB = regra.PARTE // (1024 * 1024)
+PARTE_GRANDE = f"A parte passa de {_MIB} MiB. Corte o arquivo em partes de {_MIB} MiB."
 
 
 async def corpo_da_parte(requisicao: Request) -> bytes:
@@ -63,17 +61,20 @@ def enviar_parte(
     corpo: Corpo,
     x_parte_sha256: Annotated[str | None, Header()] = None,
 ) -> ParteSaida:
-    """Recebe uma parte e a lê na hora; a repetida com o mesmo hash não muda nada."""
+    """Recebe uma parte e a lê na hora (enviar, subir pedaço, upload em partes).
+
+    A repetida com o mesmo hash não muda nada.
+    """
     return casos.receber_parte(sessao, iid, aid, numero, corpo, x_parte_sha256, usuario)
 
 
 @rotas.get("/{iid}")
 def consultar(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> ImportacaoBrutaSaida:
-    """O andamento de cada arquivo, para mostrar e retomar o envio."""
+    """Consulta o andamento de cada arquivo (progresso, retomada, situação do envio)."""
     return casos.consultar(sessao, iid)
 
 
 @rotas.post("/{iid}/aplicacao")
 def aplicar(sessao: SessaoDoPedido, usuario: QuemImporta, iid: UUID) -> ImportacaoBrutaSaida:
-    """Aplica o resultado guardado da simulação, sem reenviar o arquivo."""
+    """Aplica o resultado guardado da simulação (confirmar, gravar, um clique sem reenvio)."""
     return casos.aplicar(sessao, iid, usuario)

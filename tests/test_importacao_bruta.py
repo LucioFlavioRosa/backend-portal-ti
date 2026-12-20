@@ -173,6 +173,24 @@ def test_ate_cem_arquivos(cliente, csrf):
     assert r.status_code == 422
 
 
+def test_cem_cabecalhos_no_maximo_cabem_no_corpo_do_pedido(cliente, csrf):
+    # Cem arquivos com o maior cabeçalho aceito passam pelo teto de 1 MB das rotas em JSON e
+    # chegam à regra (todos irreconhecíveis), em vez de cair num 413 sem frase.
+    grande = {**_entrada("x.csv", _jobs()), "cabecalho": "y" * regra.CABECALHO_MAXIMO}
+    r = cliente.post(URL, json={"arquivos": [grande] * regra.ARQUIVOS_POR_IMPORTACAO,
+                                "coletado_em": "2026-11-04"}, headers=csrf)
+    assert r.status_code == 422, r.status_code
+    assert r.json()["detalhe"] == casos.NENHUM_PARA_ENVIAR
+
+
+def test_nome_e_tamanho_da_importacao_contam_so_os_arquivos_enviados(cliente, csrf):
+    jobs = _jobs(_linha("1"))
+    colunas = (COLUNAS + "\r\nc;s;t;x;1;int;true;\r\n").encode()
+    imp = _criar(cliente, csrf, _entrada("dbx_colunas.csv", colunas),
+                 _entrada("dbx_jobs.csv", jobs)).json()
+    assert (imp["nome_do_arquivo"], imp["tamanho"]) == ("dbx_jobs.csv", len(jobs))
+
+
 # -- partes: CA-449, CA-450 -----------------------------------------------------------------
 
 
@@ -287,6 +305,24 @@ def test_ca450_envio_parado_ha_mais_de_24h_falha_e_apaga_o_resto(cliente, csrf, 
     lido = cliente.get(f"{URL}/{iid}").json()
     assert lido["situacao"] == "falhou"
     assert lido["arquivos"][0]["motivo"] == casos.PAROU
+    sessao.expire_all()
+    assert sessao.get(ArquivoDaImportacao, aid).resto == b""
+
+
+def test_ca450_o_historico_fecha_o_envio_parado_e_apaga_o_resto(cliente, csrf, sessao,
+                                                               partes_pequenas):
+    # Ninguém voltou à importação parada: abrir o histórico basta para nada ficar guardado.
+    conteudo = _jobs(*[_linha(str(i)) for i in range(4)])
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    iid, aid = imp["id"], imp["arquivos"][0]["id"]
+    _enviar(cliente, csrf, iid, aid, 1, _partes(conteudo)[0])
+    antes = datetime.now(UTC) - timedelta(hours=25)
+    sessao.get(ImportacaoDaVarredura, iid).simulada_em = antes
+    sessao.get(ArquivoDaImportacao, aid).atualizado_em = antes
+    sessao.flush()
+    historico = cliente.get("/api/importacoes-da-varredura")
+    assert historico.status_code == 200
+    assert next(x for x in historico.json() if x["id"] == iid)["situacao"] == "falhou"
     sessao.expire_all()
     assert sessao.get(ArquivoDaImportacao, aid).resto == b""
 
@@ -467,7 +503,7 @@ def test_ca453_relatorio_por_arquivo_so_com_numeros(cliente, csrf):
     assert linhas[2][3] == "nao_usado"
     historico = cliente.get("/api/importacoes-da-varredura").json()
     item = next(x for x in historico if x["id"] == imp["id"])
-    assert item["tipo"] == "bruta" and item["nome_do_arquivo"] == "dbx_jobs.csv e mais 1"
+    assert item["tipo"] == "bruta" and item["nome_do_arquivo"] == "dbx_jobs.csv"
 
 
 # -- aplicar --------------------------------------------------------------------------------
