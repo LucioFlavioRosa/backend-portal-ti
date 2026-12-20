@@ -1,0 +1,658 @@
+"""Importar a varredura bruta (1A): criar, receber as partes, ler em fluxo, consultar e aplicar.
+
+Os arquivos da coleta sobem como vieram, em partes de 8 MiB. Cada parte é lida na hora (o
+arquivo nunca é juntado nem guardado): as linhas vão para o leitor do tipo
+(`leitor_de_varredura.LEITORES`), cada ponta é casada com um ativo (`fabricar_casador`) e só o
+que casou fica na área do resultado até aplicar ou por 24 h. Aplicar é um clique: cada grupo
+do resultado vai para o seu aplicador (`APLICADORES`).
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+from collections import Counter, defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from uuid import UUID
+
+from sqlalchemy import delete, func, select, text, true
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import (
+    ArquivoDaImportacao,
+    ImportacaoDaVarredura,
+    ResultadoDaImportacao,
+)
+from app.casos_de_uso import importar_pela_tela as tela
+from app.dominio import arquivo_bruto as regra
+from app.dominio import leitor_de_varredura as leitura
+from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
+from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
+from app.dominio.identidade import UsuarioAtual
+from app.dominio.leitor_de_varredura import Achado, Casador, Casamento, Contagem, Ponta, Valor
+from app.esquemas.importacao_bruta import (
+    AplicadoAntes,
+    ArquivoSaida,
+    ImportacaoBrutaEntrada,
+    ImportacaoBrutaSaida,
+    ParteSaida,
+)
+from app.esquemas.importacao_da_varredura import ResumoDaRodada, ResumoDoArquivo
+
+AGUARDANDO, RECEBENDO, LIDO = "aguardando", "recebendo", "lido"
+NAO_USADO, REPETIDO, RECUSADO, FALHOU = "nao_usado", "repetido", "recusado", "falhou"
+
+NENHUM_PARA_ENVIAR = (
+    "Nenhum arquivo desta seleção é lido pelo portal. Escolha a pasta da coleta do Databricks, "
+    "da Azure ou do Entra, ou o TrafficData do Illumio."
+)
+ARQUIVO_MUDOU = (
+    "O arquivo mudou durante o envio: as partes não formam o arquivo que a tela leu. Escolha o "
+    "arquivo de novo e comece outra importação."
+)
+PAROU = "O envio parou por mais de 24 horas. Comece outra importação."
+OUTRO_FALHOU = "A importação parou porque outro arquivo falhou."
+SO_QUEM_CRIOU = "Só quem começou a importação envia as partes dela."
+
+
+# -- o encaixe das etapas 1B a 4 --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Resultado:
+    """Uma linha da área do resultado, como o aplicador recebe (ativo, chave, contagens).
+
+    Args:
+        chave: o que o ativo recebe, sem o grupo.
+        outro_ativo_id: a outra ponta de uma ligação, ou nulo.
+        contagens: números somados e marcas (texto, fica o maior).
+    """
+
+    ativo_id: UUID
+    chave: str
+    outro_ativo_id: UUID | None
+    fonte: str
+    coletado_em: date
+    contagens: Mapping[str, Valor]
+
+
+#: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
+Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
+
+#: grupo → aplicador. Cada etapa acrescenta o seu; a 1A não tem nenhum.
+APLICADORES: dict[str, Aplicador] = {}
+
+
+class _SemCasamento:
+    """Casador da 1A: ainda não há casamento (a 1B troca `fabricar_casador`)."""
+
+    def casar(self, ponta: Ponta) -> Casamento:  # noqa: ARG002
+        return Casamento(None, "sem_correspondencia")
+
+
+class AreaDoResultado:
+    """A área do resultado já casado de uma importação (somar por chave, gravar por lote).
+
+    Junta na memória o que uma parte rendeu e grava de uma vez: a mesma chave soma os números
+    e fica com o maior texto, no lote e no banco.
+    """
+
+    def __init__(self, sessao: Session, importacao_id: UUID) -> None:
+        self._sessao = sessao
+        self._importacao_id = importacao_id
+        self._lote: dict[tuple, dict] = {}
+
+    def somar(
+        self,
+        ativo_id: UUID,
+        grupo: str,
+        chave: str,
+        dados: Mapping[str, Valor],
+        *,
+        fonte: str,
+        coletado_em: date,
+        outro_ativo_id: UUID | None = None,
+    ) -> None:
+        """Soma um achado casado na área (resultado, contagem, ligação).
+
+        Args:
+            grupo: quem aplica (chave de `APLICADORES`).
+            chave: o que o ativo recebe dentro do grupo.
+            dados: números somam; texto fica o maior.
+            outro_ativo_id: a outra ponta, numa ligação.
+        """
+        k = (ativo_id, grupo, chave, outro_ativo_id)
+        atual = self._lote.get(k)
+        if atual is None:
+            self._lote[k] = {"fonte": fonte, "coletado_em": coletado_em, "dados": dict(dados)}
+            return
+        atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
+        atual["dados"] = leitura.somar_dados(atual["dados"], dados)
+
+    def gravar(self) -> None:
+        """Grava o lote na tabela, somando com o que outra parte já gravou."""
+        if not self._lote:
+            return
+        lote = [
+            {
+                "ativo_id": str(a),
+                "grupo": g,
+                "chave": c,
+                "outro_ativo_id": str(o) if o else None,
+                "fonte": v["fonte"],
+                "coletado_em": v["coletado_em"].isoformat(),
+                "contagens": v["dados"],
+            }
+            for (a, g, c, o), v in self._lote.items()
+        ]
+        self._sessao.execute(_SOMAR, {"iid": self._importacao_id, "lote": json.dumps(lote)})
+        self._lote.clear()
+
+
+#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios.
+_SOMAR = text(
+    """
+    insert into resultado_da_importacao
+      (importacao_id, ativo_id, grupo, chave, outro_ativo_id, fonte, coletado_em, contagens)
+    select :iid, x.ativo_id, x.grupo, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em,
+           x.contagens
+    from jsonb_to_recordset(cast(:lote as jsonb)) as x(
+      ativo_id uuid, grupo text, chave text, outro_ativo_id uuid, fonte text,
+      coletado_em date, contagens jsonb)
+    on conflict on constraint resultado_da_importacao_unico do update set
+      coletado_em = greatest(resultado_da_importacao.coletado_em, excluded.coletado_em),
+      contagens = coalesce((
+        select jsonb_object_agg(k, v) from (
+          select k, case
+            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum((v #>> '{}')::numeric))
+            else to_jsonb(max(v #>> '{}')) end as v
+          from (select * from jsonb_each(resultado_da_importacao.contagens)
+                union all select * from jsonb_each(excluded.contagens)) as y(k, v)
+          group by k
+        ) as z
+      ), '{}'::jsonb)
+    """
+)
+
+
+def fabricar_casador(sessao: Session, area: AreaDoResultado) -> Casador:  # noqa: ARG001
+    """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
+
+    A etapa 1B troca este corpo pelo casador dela, que pode escrever na `area` o que precisar
+    guardar até a aplicação (com um grupo e um aplicador próprios).
+    """
+    return _SemCasamento()
+
+
+# -- criar ------------------------------------------------------------------------------------
+
+
+def _nome(nome: str) -> str:
+    # O traço no começo é o único início de fórmula que o `nome_limpo` deixa passar.
+    return nome_limpo(nome).lstrip("-") or "arquivo.csv"
+
+
+def _aplicados_antes(
+    sessao: Session, shas: set[str], exceto: UUID | None = None
+) -> dict[str, AplicadoAntes]:
+    if not shas:
+        return {}
+    consulta = (
+        select(
+            ArquivoDaImportacao.sha256, ArquivoDaImportacao.nome, ImportacaoDaVarredura.aplicada_em
+        )
+        .join(ImportacaoDaVarredura, ImportacaoDaVarredura.id == ArquivoDaImportacao.importacao_id)
+        .where(
+            ArquivoDaImportacao.sha256.in_(shas),
+            ArquivoDaImportacao.situacao == LIDO,
+            ImportacaoDaVarredura.situacao == "aplicada",
+            ImportacaoDaVarredura.id != exceto if exceto else true(),
+        )
+        .order_by(ImportacaoDaVarredura.aplicada_em)
+    )
+    return {s: AplicadoAntes(nome=n, aplicada_em=em) for s, n, em in sessao.execute(consulta)}
+
+
+def criar(
+    sessao: Session, entrada: ImportacaoBrutaEntrada, usuario: UsuarioAtual
+) -> ImportacaoBrutaSaida:
+    """Cria a importação bruta e diz, de cada arquivo, se é enviado (reconhecer, classificar).
+
+    O arquivo usado precisa de data de coleta (a dele ou a da importação): o portal não a
+    inventa. Arquivo igual a outro do mesmo pedido é `repetido` e não se envia.
+
+    Raises:
+        RegraViolada: data da coleta faltando ou no futuro; nenhum arquivo a enviar.
+    """
+    agora = datetime.now(UTC)
+    vencer(sessao, agora)
+    linhas: list[dict] = []
+    vistos: dict[str, str] = {}
+    faltas: list[Falta] = []
+    for i, a in enumerate(entrada.arquivos):
+        nome = _nome(a.nome)
+        r = regra.reconhecer(a.nome, a.cabecalho)
+        linha = dict(
+            posicao=i + 1, nome=nome, tamanho=a.tamanho, sha256=a.sha256,
+            partes=regra.numero_de_partes(a.tamanho), motivo=r.motivo,
+            tipo=r.tipo.tipo if r.tipo else None, fonte=r.tipo.fonte if r.tipo else None,
+        )
+        if r.tipo is None:
+            linha["situacao"] = RECUSADO
+        elif not r.tipo.usado:
+            linha["situacao"] = NAO_USADO
+        elif a.sha256 in vistos:
+            linha.update(situacao=REPETIDO, repetido_de=vistos[a.sha256])
+        else:
+            vistos[a.sha256] = nome
+            coletado_em = a.coletado_em or entrada.coletado_em
+            campo = f"arquivos.{i}.coletado_em"
+            if coletado_em is None:
+                faltas.append(Falta(campo, f"Diga a data da coleta de {nome}."))
+            elif coletado_em > agora.date():
+                faltas.append(Falta(campo, f"A data da coleta de {nome} está no futuro."))
+            linha.update(
+                situacao=AGUARDANDO, coletado_em=coletado_em, separador=r.separador,
+                colunas=list(r.colunas),
+            )
+        linhas.append(linha)
+    if faltas:
+        raise RegraViolada.das_faltas(faltas)
+    if not vistos:
+        raise RegraViolada(
+            NENHUM_PARA_ENVIAR,
+            dados={"arquivos": [
+                {k: x.get(k) for k in ("nome", "tipo", "fonte", "situacao", "motivo",
+                                       "repetido_de")}
+                for x in linhas
+            ]},
+        )
+
+    usados = [x for x in linhas if x["situacao"] == AGUARDANDO]
+    nome = usados[0]["nome"]
+    if len(linhas) > 1:
+        nome = f"{nome} e mais {len(linhas) - 1}"
+    registro = ImportacaoDaVarredura(
+        tipo="bruta",
+        nome_do_arquivo=nome[:255],
+        sha256=hashlib.sha256("".join(x["sha256"] for x in linhas).encode("ascii")).hexdigest(),
+        tamanho=sum(x["tamanho"] for x in linhas),
+        linhas=0,
+        situacao=RECEBENDO,
+        resumo_da_simulacao=_resumo([]).model_dump(mode="json"),
+        relatorio_da_simulacao=b"",
+        simulada_por=usuario.id,
+        simulada_em=agora,
+    )
+    sessao.add(registro)
+    sessao.flush()
+    for x in linhas:
+        sessao.add(ArquivoDaImportacao(importacao_id=registro.id, **x))
+    sessao.flush()
+    return ler(sessao, registro.id)
+
+
+# -- receber uma parte ------------------------------------------------------------------------
+
+
+def receber_parte(
+    sessao: Session,
+    iid: UUID,
+    aid: UUID,
+    numero: int,
+    conteudo: bytes,
+    hash_informado: str | None,
+    usuario: UsuarioAtual,
+) -> ParteSaida:
+    """Recebe uma parte de um arquivo e a lê na hora (envio em partes, retomada, fluxo).
+
+    Defeito do conteúdo não é erro HTTP: o arquivo e a importação ficam `falhou`, gravados,
+    e a resposta diz o motivo.
+
+    Args:
+        numero: o número da parte, de 1 em diante.
+        hash_informado: o `X-Parte-Sha256` da tela.
+    Raises:
+        NaoEncontrado: importação ou arquivo inexistente, ou de outra importação.
+        NaoAutorizado: a importação é de outra pessoa.
+        RegraViolada, Conflito: os de `arquivo_bruto.conferir_parte`.
+    """
+    registro = sessao.get(ImportacaoDaVarredura, iid, with_for_update=True)
+    if registro is None or registro.tipo != "bruta":
+        raise NaoEncontrado("Importação não encontrada.")
+    if registro.simulada_por != usuario.id:
+        raise NaoAutorizado(SO_QUEM_CRIOU, sobre_o_pedido=True)
+    arquivo = sessao.get(ArquivoDaImportacao, aid, with_for_update=True)
+    if arquivo is None or arquivo.importacao_id != registro.id:
+        raise NaoEncontrado("Arquivo não encontrado.")
+    agora = datetime.now(UTC)
+    arquivos = _arquivos(sessao, registro.id)
+    if registro.situacao == RECEBENDO and _parada(registro, arquivos, agora):
+        _fechar(sessao, registro, arquivos, falha=PAROU)
+        return _parte_saida(sessao, registro, arquivo)
+
+    decisao = regra.conferir_parte(
+        aceita=registro.situacao == RECEBENDO and arquivo.situacao in regra.RECEBE_PARTE,
+        tamanho=arquivo.tamanho,
+        recebidas=arquivo.hashes_das_partes,
+        numero=numero,
+        tamanho_do_corpo=len(conteudo),
+        hash_do_corpo=regra.hash_da_parte(conteudo),
+        hash_informado=hash_informado,
+    )
+    if decisao == regra.REPETIDA:
+        return _parte_saida(sessao, registro, arquivo)
+
+    arquivo.hashes_das_partes = [*arquivo.hashes_das_partes, hash_informado]
+    arquivo.atualizado_em = agora
+    try:
+        _ler_parte(sessao, registro, arquivo, numero, conteudo)
+    except regra.ArquivoComDefeito as defeito:
+        arquivo.situacao, arquivo.motivo = FALHOU, str(defeito)
+        _fechar(sessao, registro, arquivos, falha=OUTRO_FALHOU)
+        return _parte_saida(sessao, registro, arquivo)
+    if all(a.situacao != AGUARDANDO and a.situacao != RECEBENDO for a in arquivos):
+        _fechar(sessao, registro, arquivos)
+    return _parte_saida(sessao, registro, arquivo)
+
+
+def _ler_parte(
+    sessao: Session,
+    registro: ImportacaoDaVarredura,
+    arquivo: ArquivoDaImportacao,
+    numero: int,
+    conteudo: bytes,
+) -> None:
+    ultima = numero == arquivo.partes
+    pedaco = regra.ler_pedaco(
+        arquivo.resto, conteudo, separador=arquivo.separador,
+        inicio=not arquivo.cabecalho_lido, ultima=ultima,
+    )
+    registros = pedaco.registros
+    if not arquivo.cabecalho_lido and registros:
+        regra.conferir_cabecalho(registros[0], arquivo.colunas)
+        arquivo.cabecalho_lido = True
+        registros = registros[1:]
+    if ultima and not arquivo.cabecalho_lido:
+        raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
+    if ultima and regra.hash_do_arquivo(arquivo.hashes_das_partes) != arquivo.sha256:
+        raise regra.ArquivoComDefeito(ARQUIVO_MUDOU)
+
+    area = AreaDoResultado(sessao, registro.id)
+    contas = Counter(arquivo.contagens or leitura.contagens_vazias())
+    arquivo.linhas += _ler_registros(registros, arquivo, fabricar_casador(sessao, area), area,
+                                     contas)
+    area.gravar()
+    arquivo.contagens = dict(contas)
+    arquivo.resto = pedaco.resto
+    arquivo.situacao = LIDO if ultima else RECEBENDO
+
+
+def _ler_registros(
+    registros: list[list[str]],
+    arquivo: ArquivoDaImportacao,
+    casador: Casador,
+    area: AreaDoResultado,
+    contas: Counter[str],
+) -> int:
+    colunas = arquivo.colunas
+    leitor = leitura.LEITORES.get(arquivo.tipo or "")
+    for registro in registros:
+        if len(registro) != len(colunas):
+            contas[leitura.REJEITADAS] += 1
+            continue
+        if leitor is None:
+            continue
+        for item in leitor.ler(dict(zip(colunas, registro, strict=True))):
+            if isinstance(item, Contagem):
+                contas[item.nome] += item.quantas
+            else:
+                _somar_achado(item, arquivo, casador, area, contas)
+    return len(registros)
+
+
+def _somar_achado(
+    achado: Achado,
+    arquivo: ArquivoDaImportacao,
+    casador: Casador,
+    area: AreaDoResultado,
+    contas: Counter[str],
+) -> None:
+    if not leitura.achado_aceito(achado):
+        contas[leitura.REJEITADAS] += 1
+        return
+    pontas = [achado.ponta] + ([achado.outra_ponta] if achado.outra_ponta else [])
+    casamentos = [casador.casar(p) for p in pontas]
+    conta = leitura.contagem_do_achado(casamentos)
+    contas[conta] += 1
+    if conta != leitura.CASADAS:
+        return
+    area.somar(
+        casamentos[0].ativo_id,
+        achado.grupo,
+        achado.chave,
+        achado.dados,
+        fonte=arquivo.fonte,
+        coletado_em=arquivo.coletado_em,
+        outro_ativo_id=casamentos[1].ativo_id if len(casamentos) > 1 else None,
+    )
+
+
+# -- fechar, vencer ---------------------------------------------------------------------------
+
+
+def _arquivos(sessao: Session, iid: UUID) -> list[ArquivoDaImportacao]:
+    consulta = (
+        select(ArquivoDaImportacao)
+        .where(ArquivoDaImportacao.importacao_id == iid)
+        .order_by(ArquivoDaImportacao.posicao)
+    )
+    return list(sessao.scalars(consulta))
+
+
+def _parada(
+    registro: ImportacaoDaVarredura, arquivos: list[ArquivoDaImportacao], agora: datetime
+) -> bool:
+    ultima = max([registro.simulada_em, *(a.atualizado_em for a in arquivos)])
+    return agora - ultima > VALIDADE_DA_SIMULACAO
+
+
+def _fechar(
+    sessao: Session,
+    registro: ImportacaoDaVarredura,
+    arquivos: list[ArquivoDaImportacao],
+    *,
+    falha: str | None = None,
+) -> None:
+    """Fecha a importação: simulada (todos lidos) ou falhou (um falhou, ou o envio parou)."""
+    falhou = falha is not None or any(a.situacao == FALHOU for a in arquivos)
+    for a in arquivos:
+        a.resto = b""
+        if falhou and a.situacao in (AGUARDANDO, RECEBENDO):
+            a.situacao, a.motivo = FALHOU, falha or OUTRO_FALHOU
+    if falhou:
+        sessao.execute(
+            delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == registro.id)
+        )
+    sessao.flush()
+    resumo = _resumo(arquivos, ativos=_ativos_com_resultado(sessao, registro.id))
+    registro.situacao = FALHOU if falhou else "simulada"
+    registro.linhas = sum(a.linhas for a in arquivos)
+    registro.resumo_da_simulacao = resumo.model_dump(mode="json")
+    registro.relatorio_da_simulacao = _relatorio(resumo)
+    if not falhou:
+        # A validade de 24 h conta do fim da leitura, não do começo do envio.
+        registro.simulada_em = datetime.now(UTC)
+    sessao.flush()
+
+
+def vencer(sessao: Session, agora: datetime) -> None:
+    """Apaga o resultado guardado vencido e fecha o envio parado (24 h, prazo, limpeza).
+
+    A simulação de mais de 24 h perde o resultado guardado (não se aplica mais); a importação
+    sem parte nova há mais de 24 h vira `falhou` e o pedaço de linha guardado se apaga.
+    """
+    limite = agora - VALIDADE_DA_SIMULACAO
+    vencidas = select(ImportacaoDaVarredura.id).where(
+        ImportacaoDaVarredura.tipo == "bruta",
+        ImportacaoDaVarredura.situacao == "simulada",
+        ImportacaoDaVarredura.simulada_em < limite,
+    )
+    sessao.execute(
+        delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
+    )
+    recebendo = sessao.scalars(
+        select(ImportacaoDaVarredura).where(
+            ImportacaoDaVarredura.tipo == "bruta",
+            ImportacaoDaVarredura.situacao == RECEBENDO,
+            ImportacaoDaVarredura.simulada_em < limite,
+        ).with_for_update(skip_locked=True)
+    ).all()
+    for registro in recebendo:
+        arquivos = _arquivos(sessao, registro.id)
+        if _parada(registro, arquivos, agora):
+            _fechar(sessao, registro, arquivos, falha=PAROU)
+
+
+def _ativos_com_resultado(sessao: Session, iid: UUID) -> int:
+    return sessao.scalar(
+        select(func.count(func.distinct(ResultadoDaImportacao.ativo_id))).where(
+            ResultadoDaImportacao.importacao_id == iid
+        )
+    ) or 0
+
+
+# -- resumo e relatório -----------------------------------------------------------------------
+
+
+def _resumo_do_arquivo(a: ArquivoDaImportacao) -> ResumoDoArquivo:
+    contas = dict(a.contagens or {})
+    fixas = {k: int(contas.pop(k, 0)) for k in leitura.CONTAGENS}
+    return ResumoDoArquivo(
+        nome=a.nome, fonte=a.fonte, tipo=a.tipo, situacao=a.situacao, linhas=a.linhas,
+        outras={k: int(v) for k, v in contas.items()},
+        com_leitor=(a.tipo or "") in leitura.LEITORES,
+        repetido_de=a.repetido_de, motivo=a.motivo, **fixas,
+    )
+
+
+def _resumo(arquivos: list[ArquivoDaImportacao], ativos: int = 0) -> ResumoDaRodada:
+    por_arquivo = [_resumo_do_arquivo(a) for a in arquivos]
+    totais = {k: sum(getattr(p, k) for p in por_arquivo) for k in leitura.CONTAGENS}
+    return ResumoDaRodada(
+        por_resultado=totais,
+        ativos=ativos,
+        linhas_rejeitadas=totais[leitura.REJEITADAS],
+        itens=[],
+        total_de_itens=0,
+        por_arquivo=por_arquivo,
+    )
+
+
+_COLUNAS_DO_RELATORIO = ("nome", "fonte", "tipo", "situacao", "linhas", *leitura.CONTAGENS,
+                         "repetido_de", "motivo")
+
+
+def _relatorio(resumo: ResumoDaRodada) -> bytes:
+    """Uma linha por arquivo, só números e frases do portal: nenhum valor de linha do arquivo.
+
+    O nome passou por `_nome` (sem caminho e sem início de fórmula).
+    """
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
+    escritor.writerow(["arquivo", *_COLUNAS_DO_RELATORIO[1:]])
+    for p in resumo.por_arquivo:
+        escritor.writerow(["" if v is None else v for v in
+                           (getattr(p, c) for c in _COLUNAS_DO_RELATORIO)])
+    return saida.getvalue().encode("utf-8-sig")
+
+
+# -- consultar e aplicar ----------------------------------------------------------------------
+
+
+def _arquivo_saida(a: ArquivoDaImportacao, antes: dict[str, AplicadoAntes]) -> ArquivoSaida:
+    recebidas = len(a.hashes_das_partes)
+    envia = a.situacao in regra.RECEBE_PARTE
+    return ArquivoSaida(
+        id=a.id, nome=a.nome, tamanho=a.tamanho, tipo=a.tipo, fonte=a.fonte,
+        usado=a.situacao not in (NAO_USADO, REPETIDO, RECUSADO), situacao=a.situacao,
+        motivo=a.motivo, repetido_de=a.repetido_de,
+        aplicado_antes=antes.get(a.sha256) if a.situacao not in (NAO_USADO, RECUSADO) else None,
+        coletado_em=a.coletado_em, partes=a.partes, recebidas=recebidas,
+        proxima_parte=recebidas + 1 if envia and recebidas < a.partes else None,
+        linhas=a.linhas,
+    )
+
+
+def _parte_saida(
+    sessao: Session, registro: ImportacaoDaVarredura, arquivo: ArquivoDaImportacao
+) -> ParteSaida:
+    sessao.flush()
+    antes = _aplicados_antes(sessao, {arquivo.sha256}, exceto=registro.id)
+    return ParteSaida(
+        **_arquivo_saida(arquivo, antes).model_dump(), situacao_da_importacao=registro.situacao
+    )
+
+
+def ler(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
+    """Lê a importação bruta com o andamento de cada arquivo (consultar, retomar, progresso).
+
+    Raises:
+        NaoEncontrado: não existe ou não é bruta.
+    """
+    registro = sessao.get(ImportacaoDaVarredura, iid)
+    if registro is None or registro.tipo != "bruta":
+        raise NaoEncontrado("Importação não encontrada.")
+    arquivos = _arquivos(sessao, iid)
+    antes = _aplicados_antes(sessao, {a.sha256 for a in arquivos}, exceto=iid)
+    return ImportacaoBrutaSaida(
+        **tela.ler(sessao, iid).model_dump(),
+        arquivos=[_arquivo_saida(a, antes) for a in arquivos],
+    )
+
+
+def consultar(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
+    """Consulta a importação bruta depois de fechar o que venceu (andamento, retomada)."""
+    vencer(sessao, datetime.now(UTC))
+    return ler(sessao, iid)
+
+
+def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrutaSaida:
+    """Aplica o resultado guardado da simulação, sem reenviar o arquivo (um clique).
+
+    Cada grupo vai inteiro para o seu aplicador; depois a área do resultado se apaga.
+
+    Raises:
+        NaoEncontrado: não existe ou não é bruta.
+        Conflito: já aplicada, ainda recebendo, ou falhou.
+        RegraViolada: simulação com mais de 24 horas.
+    """
+    registro = tela.abrir_para_aplicar(sessao, iid, None)
+    linhas = sessao.scalars(
+        select(ResultadoDaImportacao)
+        .where(ResultadoDaImportacao.importacao_id == iid)
+        .order_by(ResultadoDaImportacao.grupo, ResultadoDaImportacao.ativo_id)
+    ).all()
+    por_grupo: dict[str, list[Resultado]] = defaultdict(list)
+    for x in linhas:
+        por_grupo[x.grupo].append(
+            Resultado(x.ativo_id, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em, x.contagens)
+        )
+    gravado = {
+        grupo: dict(APLICADORES[grupo](sessao, resultados, usuario))
+        for grupo, resultados in por_grupo.items()
+    }
+    resumo = ResumoDaRodada.model_validate(registro.resumo_da_simulacao)
+    resumo.por_grupo = gravado
+    tela.guardar_aplicacao(
+        registro, resumo.model_dump(mode="json"), registro.relatorio_da_simulacao, usuario
+    )
+    sessao.execute(
+        delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == iid)
+    )
+    sessao.flush()
+    return ler(sessao, iid)
