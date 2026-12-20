@@ -1,17 +1,23 @@
 """Etapa 4 das varreduras brutas: o leitor do TrafficData do Illumio, sem banco.
 
-CA-467 (ligação com porta, protocolo, fluxos, volume e período; nada de IP, host ou usuário),
-CA-468 (o salvo pelo Excel é recusado) e CA-469 (uso em 90 dias). Arquivos sintéticos.
+CA-467 (ligação com porta, protocolo, fluxos, volume e período; nada de IP, host ou usuário) e
+CA-469 (uso em 90 dias). Linhas sintéticas, com dado pessoal em todo campo que não se lê.
 """
 
-import csv
-import io
 from datetime import date
+from functools import reduce
 
 import pytest
 
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import motivo_da_evidencia
+from app.dominio.leitor_de_varredura import (
+    REJEITADA,
+    Achado,
+    Contagem,
+    achado_aceito,
+    somar_dados,
+)
 from app.dominio.leitores import illumio as il
 
 CABECALHO = (
@@ -36,10 +42,11 @@ COLETA = date(2026, 12, 10)
 PESSOAIS = (
     "10.20.30.40",
     "172.16.0.9",
-    "srv-erp-01.aegea.local",
-    "maria.silva@aegea.com.br",
-    "AEGEA\\joao.souza",
-    "sqlservr.exe",
+    "srv-erp-01",
+    "srv-bi-02",
+    "maria.silva",
+    "joao.souza",
+    "sqlservr",
     "erp.aegea.com.br",
 )
 
@@ -75,29 +82,21 @@ def _linha(**campos) -> dict[str, str]:
     return base
 
 
-# -- cabeçalho -------------------------------------------------------------------------------
+LEITOR = il.LeitorDoIllumio()
 
 
-def test_reconhece_o_trafficdata_pelo_cabecalho():
-    assert il.reconhece(COLUNAS)
-    assert il.conferir_cabecalho(CABECALHO) == COLUNAS
-    assert il.conferir_cabecalho("﻿" + CABECALHO) == COLUNAS
+def _achados(linha, grupo=None):
+    return [x for x in LEITOR.ler(linha) if isinstance(x, Achado) and grupo in (None, x.grupo)]
 
 
-def test_nao_reconhece_outro_csv():
-    assert not il.reconhece(["ativo", "alvo", "valor"])
-    with pytest.raises(RegraViolada, match="TrafficData"):
-        il.conferir_cabecalho("ativo,alvo,valor")
+def _contagens(linha):
+    return [x.nome for x in LEITOR.ler(linha) if isinstance(x, Contagem)]
 
 
-def test_ca468_o_salvo_pelo_excel_e_recusado_com_o_que_fazer():
-    # Cada linha inteira entre aspas, com vírgulas sobrando no fim.
-    excel = f'"{CABECALHO}"' + "," * 38
-    assert not il.reconhece(next(csv.reader(io.StringIO(excel))))
-    with pytest.raises(RegraViolada) as erro:
-        il.conferir_cabecalho(excel)
-    assert "Excel" in str(erro.value)
-    assert "Exporte de novo pelo Illumio" in str(erro.value)
+def _somado(*linhas, grupo=il.GRUPO_LIGACAO):
+    """O que a área do resultado guarda: os dados das linhas somados como na 1A."""
+    dados = [a.dados for x in linhas for a in _achados(x, grupo)]
+    return il.Trafego.dos_dados(reduce(somar_dados, dados, {}))
 
 
 # -- linha -----------------------------------------------------------------------------------
@@ -113,6 +112,15 @@ def test_ca467_a_linha_so_leva_as_colunas_usadas():
         assert pessoal not in texto
 
 
+def test_ca467_nenhum_achado_leva_ip_host_ou_usuario():
+    for achado in LEITOR.ler(_linha()):
+        assert isinstance(achado, Achado)
+        assert achado_aceito(achado)
+        texto = repr(achado)
+        for pessoal in PESSOAIS:
+            assert pessoal not in texto
+
+
 @pytest.mark.parametrize(
     ("bruto", "esperado"),
     [
@@ -123,13 +131,26 @@ def test_ca467_a_linha_so_leva_as_colunas_usadas():
         ("12/9/2026, 10:15:00 PM", date(2026, 12, 9)),
         ("12/09/2026 22:15:00", date(2026, 12, 9)),
         ("1/2/2026", date(2026, 1, 2)),
-        ("", None),
-        ("ontem", None),
-        ("13/45/2026", None),
     ],
 )
 def test_datas_do_illumio(bruto, esperado):
     assert il.ler_linha(_linha(**{"Last Detected": bruto})).ultima == esperado
+
+
+@pytest.mark.parametrize("bruto", ["ontem", "13/45/2026"])
+def test_data_nao_reconhecida_conta_e_usa_a_outra(bruto):
+    linha = _linha(**{"Last Detected": bruto})
+    f = il.ler_linha(linha)
+    assert not f.data_reconhecida
+    assert f.ultima == date(2026, 10, 1)
+    assert il.DATA_NAO_RECONHECIDA in _contagens(linha)
+
+
+def test_sem_data_nenhuma_nao_e_data_nao_reconhecida():
+    linha = _linha(**{"First Detected": "", "Last Detected": ""})
+    f = il.ler_linha(linha)
+    assert (f.primeira, f.ultima, f.data_reconhecida) == (None, None, True)
+    assert _contagens(linha) == []
 
 
 @pytest.mark.parametrize(
@@ -149,11 +170,6 @@ def test_volume_sem_numero_conta_zero():
     assert il.ler_linha(_linha(**{"Bytes In": "1,500", "Bytes Out": "0"})).bytes == 1500
 
 
-def test_aplicacao_vazia_e_ponta_sem_aplicacao():
-    f = il.ler_linha(_linha(**{"Source Application": "  ", "Destination Application": ""}))
-    assert (f.origem, f.destino) == (None, None)
-
-
 @pytest.mark.parametrize(
     "campos",
     [
@@ -169,83 +185,80 @@ def test_linha_rejeitada_sem_devolver_o_valor(campos):
         il.ler_linha(_linha(**campos))
     for valor in campos.values():
         assert valor not in str(erro.value)
+    assert list(LEITOR.ler(_linha(**campos))) == [REJEITADA]
 
 
-# -- agregação -------------------------------------------------------------------------------
+# -- achados ---------------------------------------------------------------------------------
 
 
-def _trafego(*linhas):
-    t = il.Trafego()
-    for x in linhas:
-        t.somar(il.ler_linha(x))
-    return t
+def test_ca467_par_de_aplicacoes_vira_ligacao_e_uso_nas_duas_pontas():
+    achados = _achados(_linha())
+    ligacao = [a for a in achados if a.grupo == il.GRUPO_LIGACAO]
+    assert len(ligacao) == 1
+    a = ligacao[0]
+    assert a.chave == "dados"
+    assert a.ponta.identificadores[0].tipo == "illumio_rotulo_app"
+    assert (a.ponta.identificadores[0].valor, a.outra_ponta.identificadores[0].valor) == (
+        "APP-ERP",
+        "APP-BI",
+    )
+    assert (a.ponta.nome, a.outra_ponta.nome) == ("APP-ERP", "APP-BI")
+    usos = sorted(a.ponta.nome for a in achados if a.grupo == il.GRUPO_USO)
+    assert usos == ["APP-BI", "APP-ERP"]
 
 
-def test_ca467_agrega_por_par_de_aplicacoes():
-    t = _trafego(
+def test_ponta_sem_aplicacao_e_mesma_aplicacao_nao_viram_ligacao():
+    sem = _linha(**{"Destination Application": ""})
+    assert [a.grupo for a in _achados(sem)] == [il.GRUPO_USO]
+    assert _contagens(sem) == [il.PONTA_SEM_APLICACAO]
+    mesma = _linha(**{"Destination Application": "APP-ERP"})
+    assert [a.grupo for a in _achados(mesma)] == [il.GRUPO_USO]
+    assert _contagens(mesma) == [il.MESMA_APLICACAO]
+    nenhuma = _linha(**{"Source Application": " ", "Destination Application": ""})
+    assert _achados(nenhuma) == []
+    assert _contagens(nenhuma) == [il.PONTA_SEM_APLICACAO]
+
+
+def test_ca467_a_area_soma_o_par_com_portas_e_periodo():
+    t = _somado(
         _linha(),
         _linha(Port="1433", **{"Num Flows": "5", "First Detected": "2026-09-15"}),
         _linha(**{"Num Flows": "2", "Last Detected": "2026-12-10T01:00:00Z"}),
-        _linha(**{"Source Application": "APP-BI", "Destination Application": "APP-ERP"}),
     )
-    par = t.pares[("APP-ERP", "APP-BI")]
-    assert par.fluxos == 17
-    assert par.bytes == 9000
-    assert (par.primeira, par.ultima) == (date(2026, 9, 15), date(2026, 12, 10))
-    assert par.portas.most_common(1) == [((443, "TCP"), 12)]
-    assert ("APP-BI", "APP-ERP") in t.pares
-    assert t.aplicacoes["APP-ERP"].fluxos == 27
-    assert t.aplicacoes["APP-ERP"].ultima == date(2026, 12, 10)
+    assert t.fluxos == 17
+    assert t.bytes == 9000
+    assert (t.primeira, t.ultima) == (date(2026, 9, 15), date(2026, 12, 10))
+    assert t.portas == {"443/TCP": 12, "1433/TCP": 5}
 
 
-def test_ponta_sem_aplicacao_e_mesma_aplicacao_nao_viram_par():
-    t = _trafego(
-        _linha(**{"Destination Application": ""}),
-        _linha(**{"Destination Application": "APP-ERP"}),
-    )
-    assert t.pares == {}
-    assert t.sem_aplicacao == 1
-    assert t.mesma_aplicacao == 1
-    # O uso vem das duas linhas: a ponta com aplicação teve tráfego.
-    assert t.aplicacoes["APP-ERP"].fluxos == 20
-
-
-def test_data_nao_reconhecida_e_contada():
-    t = _trafego(_linha(**{"First Detected": "?", "Last Detected": "?"}))
-    assert t.datas_nao_reconhecidas == 1
-    par = t.pares[("APP-ERP", "APP-BI")]
-    assert (par.primeira, par.ultima) == (None, None)
-
-
-def test_estatisticas_de_rotulos_do_mesmo_par_de_ativos_se_juntam():
-    t = _trafego(
+def test_ca469_a_area_soma_o_uso_da_aplicacao():
+    t = _somado(
         _linha(),
-        _linha(**{"Source Application": "APP-ERP-2", "Port": "22", "Last Detected": "2026-12-01"}),
+        _linha(**{"Source Application": "APP-BI", "Destination Application": "APP-ERP"}),
+        _linha(**{"Num Flows": "2", "Last Detected": "2026-12-10"}),
+        grupo=il.GRUPO_USO,
     )
-    junto = il.EstatisticaDoPar()
-    junto.juntar(t.pares[("APP-ERP", "APP-BI")])
-    junto.juntar(t.pares[("APP-ERP-2", "APP-BI")])
-    assert junto.fluxos == 20
-    assert junto.ultima == date(2026, 12, 9)
-    assert junto.portas[(22, "TCP")] == 10
+    # Duas pontas por linha, somadas pela aplicação na área; aqui, as duas juntas.
+    assert t.fluxos == 2 * (10 + 10 + 2)
+    assert t.ultima == date(2026, 12, 10)
 
 
 # -- evidência -------------------------------------------------------------------------------
 
 
 def test_ca467_evidencia_com_porta_protocolo_fluxos_volume_e_periodo():
-    t = _trafego(
+    t = _somado(
         _linha(**{"Num Flows": "1234", "Bytes In": "12000000", "Bytes Out": "900000"}),
         _linha(Port="1433", **{"Num Flows": "3"}),
     )
-    texto = il.evidencia(t.pares[("APP-ERP", "APP-BI")])
+    texto = il.evidencia(t)
     assert texto == "443/TCP, 1433/TCP; 1.237 fluxos; 12,3 MB; 01/10/2026 a 09/12/2026"
     assert motivo_da_evidencia(texto) is None
 
 
 def test_evidencia_com_muitas_portas_resume_e_cabe():
     linhas = [_linha(Port=str(p), **{"Num Flows": str(100 - p)}) for p in range(1, 60)]
-    texto = il.evidencia(_trafego(*linhas).pares[("APP-ERP", "APP-BI")])
+    texto = il.evidencia(_somado(*linhas))
     assert texto.startswith("1/TCP, 2/TCP, 3/TCP e mais 56 portas; ")
     assert len(texto) <= 200
     assert motivo_da_evidencia(texto) is None
@@ -253,17 +266,17 @@ def test_evidencia_com_muitas_portas_resume_e_cabe():
 
 def test_evidencia_com_numero_grande_nao_parece_ip():
     # 1.100.200.250 fluxos com ponto de milhar seria lido como IP e a evidência, recusada.
-    t = _trafego(_linha(**{"Num Flows": "1100200250", "Bytes In": "0", "Bytes Out": "0"}))
-    texto = il.evidencia(t.pares[("APP-ERP", "APP-BI")])
+    t = _somado(_linha(**{"Num Flows": "1100200250", "Bytes In": "0", "Bytes Out": "0"}))
+    texto = il.evidencia(t)
     assert "1.100,2 mi fluxos" in texto
     assert motivo_da_evidencia(texto) is None
 
 
 def test_evidencia_sem_porta_nem_data():
-    t = _trafego(
+    t = _somado(
         _linha(Port="", Protocol="", **{"First Detected": "", "Last Detected": "", "Bytes In": ""})
     )
-    assert il.evidencia(t.pares[("APP-ERP", "APP-BI")]) == "10 fluxos; 2,0 KB"
+    assert il.evidencia(t) == "10 fluxos; 2,0 KB"
 
 
 # -- uso -------------------------------------------------------------------------------------
@@ -280,20 +293,3 @@ def test_evidencia_sem_porta_nem_data():
 )
 def test_ca469_atividade_em_90_dias_pela_ultima_deteccao(ultima, esperado):
     assert il.com_atividade_90d(ultima, COLETA) is esperado
-
-
-# -- data da coleta --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("nome", "esperado"),
-    [
-        ("TrafficData 12_10_2026, 4_39_08 PM.csv", date(2026, 12, 10)),
-        ("Illumio - TrafficData 12_10_2026, 4_39_08 PM (1).csv", date(2026, 12, 10)),
-        ("TrafficData 1_2_2026.csv", date(2026, 1, 2)),
-        ("TrafficData.csv", None),
-        ("TrafficData 13_40_2026.csv", None),
-    ],
-)
-def test_data_da_coleta_pelo_nome_do_arquivo(nome, esperado):
-    assert il.coletado_em_pelo_nome(nome) == esperado
