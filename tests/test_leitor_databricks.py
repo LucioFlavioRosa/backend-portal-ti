@@ -1,61 +1,40 @@
 """Leitores das varreduras brutas do Databricks (etapa 2): regra pura, sem banco.
 
 Arquivos sintéticos com a forma dos reais (o cabeçalho é o mesmo); os valores pessoais são
-inventados e servem para provar que nada deles sai da leitura (CA-459).
+inventados e servem para provar que nada deles sai dos achados (CA-459). A área do resultado da
+importação bruta é imitada aqui como a 1A a faz: casa cada ponta e soma os dados por chave.
 """
 
 from __future__ import annotations
 
-import csv
-import io
+from dataclasses import dataclass
 from datetime import date
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
-from app.dominio.erros import RegraViolada
+from app.dominio.leitor_de_varredura import REJEITADA, Achado, Contagem, somar_dados
 from app.dominio.leitores.databricks import (
-    COLUNAS,
-    Arquivo,
-    ColetaDatabricks,
-    LeituraDatabricks,
-    bits_da_acao,
-    chave_do_aplicativo,
-    chave_do_schema,
-    coletado_em_da_pasta,
-    contar_linhas_casadas,
-    ligacoes_entre_ativos,
-    por_ativo,
-    reconhecer,
-    sentido_dos_bits,
+    EXECUCAO_SEM_APLICATIVO,
+    GRUPO_DETALHES,
+    GRUPO_LIGACOES,
+    LEITORES_DO_DATABRICKS,
+    PESSOA,
+    SEM_SENTIDO,
+    LeitorDeJobs,
+    LeitorDeLinhagem,
+    LeitorDePipelines,
+    LeitorDeTabelas,
+    LeitorDeUso,
+    Sentido,
+    montar_detalhes,
+    montar_ligacoes,
+    sentido_da_acao,
 )
 
 APP = "7f257308-e006-4eaf-8fc6-f40b40cfb18c"
 PESSOAS = ("fulana.silva@empresa.com.br", "beltrano@empresa.com.br")
 CAMINHO = "abfss://raw@contaprd.dfs.core.windows.net/landing/arquivo.parquet"
-
-
-def _csv(arquivo: Arquivo, *linhas: dict[str, str]) -> str:
-    saida = io.StringIO()
-    escritor = csv.DictWriter(saida, fieldnames=COLUNAS[arquivo], delimiter=";")
-    escritor.writeheader()
-    for linha in linhas:
-        escritor.writerow(linha)
-    return "\ufeff" + saida.getvalue()
-
-
-def _ler(coleta: ColetaDatabricks, texto: str) -> list[str]:
-    """Como a leitura em fluxo faz: cabeçalho reconhece o arquivo, cada linha vai para `ler`."""
-    leitor = csv.DictReader(io.StringIO(texto.lstrip("\ufeff")), delimiter=";")
-    arquivo = reconhecer(leitor.fieldnames or [])
-    assert arquivo is not None
-    recusas = []
-    for campos in leitor:
-        try:
-            coleta.ler(arquivo, campos)
-        except RegraViolada as erro:
-            recusas.append(str(erro))
-    return recusas
 
 
 def _tabela(nome: str, tipo: str = "MANAGED", atualizado: str = "2026-10-03T10:00:00Z"):
@@ -77,7 +56,7 @@ def _tabela(nome: str, tipo: str = "MANAGED", atualizado: str = "2026-10-03T10:0
     }
 
 
-def _uso(tabela: str, usuario: str, acao: str, acessos: int, ultimo="2026-11-01T08:00:00Z"):
+def _uso(tabela: str, usuario: str, acao: str, acessos, ultimo="2026-11-01T08:00:00Z"):
     catalogo, schema, _ = tabela.split(".")
     return {
         "tabela": tabela,
@@ -135,84 +114,71 @@ def _pipeline(ident: str, nome: str, executa: str):
     }
 
 
-def _coleta_sintetica() -> tuple[ColetaDatabricks, list[str]]:
-    coleta = ColetaDatabricks()
-    recusas: list[str] = []
-    recusas += _ler(
-        coleta,
-        _csv(
-            Arquivo.TABELAS,
-            _tabela("comercial.bronze_scae.pedidos"),
-            _tabela("comercial.bronze_scae.clientes"),
-            _tabela("comercial.silver_scae.v_pedidos", tipo="VIEW"),
-            _tabela("financeiro.gold.receita", atualizado="2026-11-04T00:00:00Z"),
+def _coleta():
+    """A coleta sintética: (leitor, linha) na ordem em que chegariam."""
+    bronze, silver = "comercial.bronze_scae", "comercial.silver_scae"
+    return [
+        (LeitorDeTabelas(), _tabela(f"{bronze}.pedidos")),
+        (LeitorDeTabelas(), _tabela(f"{bronze}.clientes")),
+        (LeitorDeTabelas(), _tabela(f"{silver}.v_pedidos", tipo="VIEW")),
+        (LeitorDeTabelas(), _tabela("financeiro.gold.receita", atualizado="2026-11-04")),
+        (LeitorDeUso(), _uso(f"{bronze}.pedidos", PESSOAS[0], "SELECT", 10)),
+        (LeitorDeUso(), _uso(f"{bronze}.pedidos", PESSOAS[0], "getTable", 3)),
+        (LeitorDeUso(), _uso(f"{bronze}.pedidos", PESSOAS[1], "getTable", 4)),
+        (LeitorDeUso(), _uso(f"{bronze}.pedidos", APP.upper(), "MERGE", 7)),
+        (LeitorDeUso(), _uso(f"{bronze}.clientes", PESSOAS[0], "generateTemporaryCredential", 2)),
+        (LeitorDeLinhagem(), _linhagem(f"{bronze}.pedidos", f"{silver}.v_pedidos")),
+        (
+            LeitorDeLinhagem(),
+            _linhagem(f"{silver}.v_pedidos", "financeiro.gold.receita", eventos=12),
         ),
-    )
-    recusas += _ler(
-        coleta,
-        _csv(
-            Arquivo.USO,
-            _uso("comercial.bronze_scae.pedidos", PESSOAS[0], "SELECT", 10),
-            _uso("comercial.bronze_scae.pedidos", PESSOAS[1], "getTable", 4),
-            _uso("comercial.bronze_scae.pedidos", APP.upper(), "MERGE", 7),
-            _uso(
-                "comercial.bronze_scae.clientes", PESSOAS[0], "generateTemporaryTableCredential", 2
-            ),
+        (LeitorDeLinhagem(), _linhagem("", f"{bronze}.clientes", entidade="PIPELINE", ident="p-1")),
+        (
+            LeitorDeLinhagem(),
+            _linhagem(f"{bronze}.pedidos", "outro.sem_ativo.t", entidade="NOTEBOOK"),
         ),
+        (LeitorDeJobs(), _job("101", "carga silver", APP)),
+        (LeitorDeJobs(), _job("202", "job de pessoa", PESSOAS[0], execucoes=0)),
+        (LeitorDePipelines(), _pipeline("p-1", "ingestao clientes", "")),
+    ]
+
+
+@dataclass(frozen=True)
+class _Resultado:
+    ativo_id: UUID
+    chave: str
+    outro_ativo_id: UUID | None
+    contagens: dict
+
+
+def _casar(ponta, casados):
+    return next(
+        (casados[(i.tipo, i.valor)] for i in ponta.identificadores if (i.tipo, i.valor) in casados),
+        None,
     )
-    recusas += _ler(
-        coleta,
-        _csv(
-            Arquivo.LINHAGEM,
-            _linhagem("comercial.bronze_scae.pedidos", "comercial.silver_scae.v_pedidos"),
-            _linhagem("comercial.silver_scae.v_pedidos", "financeiro.gold.receita", eventos=12),
-            _linhagem("", "comercial.bronze_scae.clientes", entidade="PIPELINE", ident="p-1"),
-            _linhagem("comercial.bronze_scae.pedidos", "outro.sem_ativo.t", entidade="NOTEBOOK"),
-        ),
-    )
-    recusas += _ler(
-        coleta,
-        _csv(
-            Arquivo.JOBS,
-            _job("101", "carga silver", APP),
-            _job("202", "job sem linhagem", PESSOAS[0], execucoes=0),
-        ),
-    )
-    recusas += _ler(coleta, _csv(Arquivo.PIPELINES, _pipeline("p-1", "ingestao clientes", "")))
-    return coleta, recusas
 
 
-def _grupo(leitura: LeituraDatabricks, gid: str):
-    return next(g for g in leitura.grupos if g.id == gid)
-
-
-def _objetos(leitura, gid):
-    return {(o.objeto, o.nome): o for o in _grupo(leitura, gid).objetos}
-
-
-# -- reconhecer e data ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("arquivo", list(Arquivo))
-def test_reconhece_cada_arquivo_pelo_cabecalho_com_bom(arquivo):
-    cabecalho = ["\ufeff" + COLUNAS[arquivo][0], *COLUNAS[arquivo][1:]]
-    assert reconhecer(cabecalho) is arquivo
-    assert reconhecer(list(reversed(COLUNAS[arquivo]))) is arquivo, "a ordem não importa"
-
-
-def test_cabecalho_de_arquivo_nao_usado_ou_incompleto_nao_e_reconhecido():
-    assert reconhecer(["catalogo", "schema", "tabela", "coluna", "posicao", "tipo"]) is None
-    assert reconhecer(list(COLUNAS[Arquivo.USO])[:-1]) is None
-    assert reconhecer([*COLUNAS[Arquivo.USO], "usuario"]) is None
-
-
-def test_data_da_coleta_vem_do_nome_da_pasta():
-    assert coletado_em_da_pasta("varredura_databricks_20261104-1701/dbx_jobs.csv") == date(
-        2026, 11, 4
-    )
-    assert coletado_em_da_pasta("20261104-1701") == date(2026, 11, 4)
-    assert coletado_em_da_pasta("dbx_jobs.csv") is None
-    assert coletado_em_da_pasta("varredura_20261340-1701") is None
+def _area(coleta, casados: dict[tuple[str, str], UUID]):
+    """Imita a 1A: casa as pontas pelo primeiro identificador conhecido e soma por chave."""
+    area: dict[tuple, dict] = {}
+    contagens: list[str] = []
+    for leitor, linha in coleta:
+        for x in leitor.ler(linha):
+            if isinstance(x, Contagem):
+                contagens.append(x.nome)
+                continue
+            assert x.grupo in leitor.grupos
+            ativo = _casar(x.ponta, casados)
+            outro = _casar(x.outra_ponta, casados) if x.outra_ponta else None
+            if ativo is None or (x.outra_ponta and outro is None):
+                contagens.append("sem_correspondencia")
+                continue
+            chave = (x.grupo, ativo, x.chave, outro)
+            area[chave] = somar_dados(area.get(chave, {}), x.dados)
+    por_grupo: dict[str, list[_Resultado]] = {GRUPO_DETALHES: [], GRUPO_LIGACOES: []}
+    for (grupo, ativo, chave, outro), dados in area.items():
+        por_grupo[grupo].append(_Resultado(ativo, chave, outro, dados))
+    return por_grupo, contagens
 
 
 # -- sentido -------------------------------------------------------------------------------------
@@ -220,206 +186,182 @@ def test_data_da_coleta_vem_do_nome_da_pasta():
 
 def test_acao_vira_leitura_ou_escrita_pela_lista_fechada():
     """A3: SELECT/READ = leitura; INSERT/UPDATE/MERGE/DELETE/WRITE/CREATE = escrita."""
-    assert [sentido_dos_bits(bits_da_acao(a)) for a in ("select", "READ")] == ["leitura"] * 2
+    assert {sentido_da_acao(a) for a in ("select", "READ")} == {Sentido.LEITURA}
     assert {
-        sentido_dos_bits(bits_da_acao(a))
-        for a in ("INSERT", "update", "Merge", "DELETE", "write", "CREATE")
-    } == {"escrita"}
-    assert bits_da_acao("getTable") == 0
-    assert bits_da_acao("") == 0
-    assert sentido_dos_bits(3) == "leitura_e_escrita"
-    assert sentido_dos_bits(0) is None
+        sentido_da_acao(a) for a in ("INSERT", "update", "Merge", "DELETE", "write", "CREATE")
+    } == {Sentido.ESCRITA}
+    assert sentido_da_acao("getTable") is None
+    assert sentido_da_acao("generateTemporaryTableCredential") is None
+    assert sentido_da_acao("") is None
 
 
-# -- a coleta lida (CA-459) ----------------------------------------------------------------------
+def test_sentidos_do_leitor_sao_os_do_banco():
+    from app.dominio.detalhes_da_varredura import SENTIDOS
+
+    assert tuple(s.value for s in Sentido) == SENTIDOS
 
 
-def test_ca459_tabelas_com_sentido_pela_linhagem_e_pela_acao():
-    coleta, recusas = _coleta_sintetica()
-    assert recusas == []
-    leitura = coleta.fechar()
-    bronze = _objetos(leitura, chave_do_schema("comercial.bronze_scae"))
-    pedidos = bronze[("tabela", "comercial.bronze_scae.pedidos")]
-    # SELECT (leitura) + MERGE (escrita) no uso + origem na linhagem (leitura).
-    assert pedidos.sentido == "leitura_e_escrita"
-    assert (pedidos.acessos_90d, pedidos.pessoas_90d, pedidos.servicos_90d) == (21, 2, 1)
-    assert pedidos.schema_pai == "comercial.bronze_scae"
-    clientes = bronze[("tabela", "comercial.bronze_scae.clientes")]
-    assert clientes.sentido == "escrita", "destino de ingestão; a ação desconhecida não dá sentido"
-    silver = _objetos(leitura, chave_do_schema("comercial.silver_scae"))
-    assert silver[("view", "comercial.silver_scae.v_pedidos")].sentido == "leitura_e_escrita"
-    assert bronze[("schema", "comercial.bronze_scae")].sentido == "leitura_e_escrita"
+def test_um_leitor_por_arquivo_do_databricks():
+    assert {x.tipo for x in LEITORES_DO_DATABRICKS} == {
+        "dbx_tabelas",
+        "dbx_jobs",
+        "dbx_pipelines",
+        "dbx_uso_tabelas_90d",
+        "dbx_linhagem_tabelas_90d",
+    }
 
 
-def test_ca459_jobs_e_pipelines_entram_pelos_schemas_que_a_linhagem_toca():
-    leitura = _coleta_sintetica()[0].fechar()
-    bronze = _objetos(leitura, chave_do_schema("comercial.bronze_scae"))
-    silver = _objetos(leitura, chave_do_schema("comercial.silver_scae"))
-    job_bronze = bronze[("job", "carga silver")]
-    assert (job_bronze.sentido, job_bronze.execucoes_90d, job_bronze.ultimo_resultado) == (
-        "leitura",
-        30,
-        "SUCCESS",
-    )
-    assert job_bronze.atualizado_ou_executado_em == date(2026, 11, 3)
-    assert silver[("job", "carga silver")].sentido == "leitura_e_escrita"
-    assert bronze[("pipeline", "ingestao clientes")].sentido == "escrita"
-    todos = {o.nome for g in leitura.grupos for o in g.objetos}
-    assert "job sem linhagem" not in todos, "job de pessoa sem linhagem não tem a quem ir"
+# -- privacidade e recusas (CA-459) --------------------------------------------------------------
 
 
-def test_ca459_guid_e_aplicativo_e_pessoa_e_so_contagem():
-    leitura = _coleta_sintetica()[0].fechar()
-    app = _grupo(leitura, chave_do_aplicativo(APP))
-    assert app.chaves == (("entra_app_id", APP),)
-    assert app.nome is None
-    nomes = {(o.objeto, o.nome): o for o in app.objetos}
-    assert nomes[("tabela", "comercial.bronze_scae.pedidos")].sentido == "escrita"
-    assert nomes[("job", "carga silver")].execucoes_90d == 30
-    assert not any(g.id.startswith("aplicativo:") and "@" in g.id for g in leitura.grupos)
-
-
-def test_ca459_nenhum_dado_pessoal_nem_caminho_sai_da_leitura():
-    leitura = _coleta_sintetica()[0].fechar()
-    texto = repr(leitura)
-    for proibido in (*PESSOAS, "fulana", "beltrano", "abfss", "contaprd", "dono="):
+def test_ca459_nenhum_dado_pessoal_nem_caminho_sai_nos_achados():
+    texto = repr([x for leitor, linha in _coleta() for x in leitor.ler(linha)])
+    for proibido in (*PESSOAS, "fulana", "beltrano", "abfss", "contaprd", "dono=", "falar com"):
         assert proibido not in texto
 
 
-def test_chaves_do_schema_para_o_casamento():
-    leitura = _coleta_sintetica()[0].fechar()
-    g = _grupo(leitura, chave_do_schema("comercial.bronze_scae"))
-    assert g.chaves == (
+def test_ca459_pessoa_e_so_contagem_e_guid_e_aplicativo():
+    achados = LeitorDeUso().ler(_uso("c.s.t", PESSOAS[0], "SELECT", 1))
+    assert Contagem(PESSOA) in achados
+    [tabela] = [x for x in achados if isinstance(x, Achado)]
+    assert tabela.dados["pessoas_select"] == 1
+    do_app = LeitorDeUso().ler(_uso("c.s.t", APP, "SELECT", 1))
+    pontas = [x.ponta.identificadores[0].tipo for x in do_app if isinstance(x, Achado)]
+    assert pontas == ["databricks_schema", "entra_app_id"]
+    assert LeitorDeJobs().ler(_job("9", "x", PESSOAS[0])) == [Contagem(EXECUCAO_SEM_APLICATIVO)]
+
+
+def test_linha_invalida_e_recusada():
+    assert LeitorDeUso().ler({**_uso("c.s.t", APP, "SELECT", 1), "qtdAcessos": "x"}) == [REJEITADA]
+    sem_nome = {**_tabela("c.s.t"), "nomeCompleto": "", "tabela": ""}
+    assert LeitorDeTabelas().ler(sem_nome) == [REJEITADA]
+    assert LeitorDeLinhagem().ler(_linhagem("", "")) == [REJEITADA]
+    assert LeitorDeJobs().ler(_job("1", "job do fulano@empresa.com.br", APP)) == [REJEITADA]
+
+
+def test_acao_desconhecida_conta_sem_sentido():
+    achados = LeitorDeUso().ler(_uso("c.s.t", PESSOAS[0], "getTable", 1))
+    assert Contagem(SEM_SENTIDO) in achados
+
+
+def test_schema_fora_do_formato_do_identificador_nao_casa():
+    [achado] = LeitorDeTabelas().ler(_tabela("cat-x.sch.t"))
+    assert achado.ponta.identificadores == ()
+
+
+def test_ponta_do_schema_casa_pelo_schema_ou_pelo_catalogo_e_sugere_pelo_nome():
+    [achado] = LeitorDeTabelas().ler(_tabela("comercial.bronze_scae.pedidos"))
+    assert [(i.tipo, i.valor) for i in achado.ponta.identificadores] == [
         ("databricks_schema", "comercial.bronze_scae"),
         ("databricks_catalogo", "comercial"),
+    ]
+    assert achado.ponta.nome == "bronze_scae"
+
+
+# -- a montagem da coleta (CA-459) ---------------------------------------------------------------
+
+
+@pytest.fixture
+def ativos():
+    """comercial (pelo catálogo), financeiro (pelo schema) e o aplicativo (pelo appId)."""
+    comercial, financeiro, app = uuid4(), uuid4(), uuid4()
+    casados = {
+        ("databricks_catalogo", "comercial"): comercial,
+        ("databricks_schema", "financeiro.gold"): financeiro,
+        ("entra_app_id", APP): app,
+    }
+    return comercial, financeiro, app, casados
+
+
+def _objetos(coletas, ativo):
+    [c] = [x for x in coletas if x.ativo_id == ativo]
+    return {(o.objeto, o.nome): o for o in c.objetos}, c
+
+
+def test_ca459_tabelas_com_sentido_pela_linhagem_e_pela_acao(ativos):
+    comercial, _, _, casados = ativos
+    area, _ = _area(_coleta(), casados)
+    objetos, coleta = _objetos(montar_detalhes(area[GRUPO_DETALHES]), comercial)
+    pedidos = objetos[("tabela", "comercial.bronze_scae.pedidos")]
+    # SELECT (leitura) + MERGE (escrita) no uso, e origem na linhagem (leitura).
+    assert pedidos.sentido is Sentido.LEITURA_E_ESCRITA
+    assert pedidos.acessos_90d == 24
+    assert (pedidos.pessoas_90d, pedidos.servicos_90d) == (2, 1), "getTable: 2 pessoas distintas"
+    assert pedidos.schema_pai == "comercial.bronze_scae"
+    assert pedidos.atualizado_ou_executado_em == date(2026, 10, 3)
+    clientes = objetos[("tabela", "comercial.bronze_scae.clientes")]
+    assert clientes.sentido is Sentido.ESCRITA, "destino da ingestão; ação desconhecida não conta"
+    view = objetos[("view", "comercial.silver_scae.v_pedidos")]
+    assert view.sentido is Sentido.LEITURA_E_ESCRITA
+    schema = objetos[("schema", "comercial.bronze_scae")]
+    assert (schema.sentido, schema.acessos_90d) == (Sentido.LEITURA_E_ESCRITA, 26)
+    assert coleta.atividade > 0
+
+
+def test_ca459_jobs_e_pipelines_com_execucoes_pelo_cruzamento(ativos):
+    comercial, _, app, casados = ativos
+    area, _ = _area(_coleta(), casados)
+    coletas = montar_detalhes(area[GRUPO_DETALHES])
+    objetos, _ = _objetos(coletas, comercial)
+    job = objetos[("job", "carga silver")]
+    assert (job.sentido, job.execucoes_90d, job.ultimo_resultado) == (
+        Sentido.LEITURA_E_ESCRITA,
+        30,
+        "SUCCESS",
     )
-    assert g.nome == "bronze_scae"
-    assert g.atividade > 0
-    assert leitura.catalogos_varridos == {"comercial", "financeiro"}
+    assert job.atualizado_ou_executado_em == date(2026, 11, 3)
+    # Pipeline executado por pessoa: chega pela linhagem, sem o nome do outro arquivo.
+    assert objetos[("pipeline", "pipeline p-1")].sentido is Sentido.ESCRITA
+    do_app, _ = _objetos(coletas, app)
+    assert do_app[("job", "carga silver")].execucoes_90d == 30
+    assert do_app[("tabela", "comercial.bronze_scae.pedidos")].sentido is Sentido.ESCRITA
+    assert "job de pessoa" not in {o.nome for c in coletas for o in c.objetos}
+
+
+def test_ca459_nada_pessoal_chega_a_area_nem_aos_objetos(ativos):
+    area, _ = _area(_coleta(), ativos[3])
+    texto = repr(area) + repr(montar_detalhes(area[GRUPO_DETALHES]))
+    for proibido in (*PESSOAS, "fulana", "beltrano", "abfss", "contaprd"):
+        assert proibido not in texto
 
 
 def test_schema_sem_uso_tem_atividade_zero():
-    coleta = ColetaDatabricks()
-    _ler(coleta, _csv(Arquivo.TABELAS, _tabela("comercial.parado.t")))
-    [g] = coleta.fechar().grupos
-    assert g.atividade == 0
-
-
-def test_linha_com_email_no_nome_ou_numero_invalido_e_recusada_e_a_leitura_segue():
-    coleta = ColetaDatabricks()
-    recusas = _ler(
-        coleta,
-        _csv(
-            Arquivo.JOBS,
-            _job("1", "job do fulano@empresa.com.br", APP),
-            _job("2", "job bom", APP, execucoes=3),
-        ),
+    ativo = uuid4()
+    area, _ = _area(
+        [(LeitorDeTabelas(), _tabela("comercial.parado.t"))],
+        {("databricks_schema", "comercial.parado"): ativo},
     )
-    recusas += _ler(
-        coleta, _csv(Arquivo.USO, {**_uso("a.b.c", PESSOAS[0], "SELECT", 1), "qtdAcessos": "x"})
-    )
-    assert recusas == [
-        "O texto traz um e-mail.",
-        "`qtdAcessos` não é um inteiro maior ou igual a zero.",
-    ]
-    leitura = coleta.fechar()
-    assert leitura.por_arquivo[Arquivo.JOBS].rejeitadas == 1
-    assert leitura.por_arquivo[Arquivo.USO].rejeitadas == 1
-    assert "fulano" not in repr(leitura)
-
-
-def test_uso_com_acao_desconhecida_conta_sem_sentido():
-    leitura = _coleta_sintetica()[0].fechar()
-    assert leitura.por_arquivo[Arquivo.USO].sem_sentido == 2
-
-
-# -- por ativo e ligações (CA-459, CA-460) -------------------------------------------------------
-
-
-def test_por_ativo_junta_os_grupos_casados_sem_repetir_objeto():
-    leitura = _coleta_sintetica()[0].fechar()
-    a = uuid4()
-    casados = {
-        chave_do_schema("comercial.bronze_scae"): a,
-        chave_do_schema("comercial.silver_scae"): a,
-        chave_do_aplicativo(APP): a,
-    }
-    [dados] = por_ativo(leitura, casados)
-    assert dados.ativo_id == a
-    chaves = [(o.objeto, o.nome) for o in dados.objetos]
-    assert len(chaves) == len(set(chaves))
-    jobs = [o for o in dados.objetos if o.objeto == "job"]
-    assert len(jobs) == 1 and jobs[0].sentido == "leitura_e_escrita"
-    pedidos = next(o for o in dados.objetos if o.nome == "comercial.bronze_scae.pedidos")
-    assert pedidos.acessos_90d == 21 and pedidos.sentido == "leitura_e_escrita"
+    [coleta] = montar_detalhes(area[GRUPO_DETALHES])
+    assert coleta.atividade == 0
 
 
 def test_dois_jobs_com_o_mesmo_nome_no_ativo_ficam_os_dois():
-    coleta = ColetaDatabricks()
-    _ler(coleta, _csv(Arquivo.TABELAS, _tabela("c.s.t")))
-    _ler(
-        coleta,
-        _csv(
-            Arquivo.LINHAGEM, _linhagem("", "c.s.t", ident="1"), _linhagem("", "c.s.t", ident="2")
-        ),
-    )
-    _ler(coleta, _csv(Arquivo.JOBS, _job("1", "carga", APP), _job("2", "carga", APP)))
-    [dados] = por_ativo(coleta.fechar(), {chave_do_schema("c.s"): uuid4()})
-    assert sorted(o.nome for o in dados.objetos if o.objeto == "job") == ["carga", "carga (#2)"]
+    ativo = uuid4()
+    coleta = [(LeitorDeJobs(), _job("1", "carga", APP)), (LeitorDeJobs(), _job("2", "carga", APP))]
+    area, _ = _area(coleta, {("entra_app_id", APP): ativo})
+    [c] = montar_detalhes(area[GRUPO_DETALHES])
+    assert sorted(o.nome for o in c.objetos) == ["carga", "carga (#2)"]
 
 
-def test_grupo_nao_casado_nao_entrega_nada():
-    leitura = _coleta_sintetica()[0].fechar()
-    assert por_ativo(leitura, {}) == []
+# -- ligações entre ativos (CA-460) --------------------------------------------------------------
 
 
-def test_ca460_linhagem_entre_schemas_de_dois_ativos_vira_uma_ligacao_por_par():
-    leitura = _coleta_sintetica()[0].fechar()
-    comercial, financeiro = uuid4(), uuid4()
-    casados = {
-        chave_do_schema("comercial.bronze_scae"): comercial,
-        chave_do_schema("comercial.silver_scae"): comercial,
-        chave_do_schema("financeiro.gold"): financeiro,
-    }
-    r = ligacoes_entre_ativos(leitura, casados)
-    [lig] = r.ligacoes
+def test_ca460_linhagem_entre_schemas_de_dois_ativos_vira_uma_ligacao_por_par(ativos):
+    comercial, financeiro, _, casados = ativos
+    area, contagens = _area(_coleta(), casados)
+    [lig] = montar_ligacoes(area[GRUPO_LIGACOES])
     assert (lig.origem_id, lig.destino_id, lig.tabelas, lig.eventos) == (
         comercial,
         financeiro,
         2,
         12,
     )
+    assert lig.ultimo == date(2026, 11, 2)
     assert lig.evidencia() == "2 tabelas, 12 eventos em 90 dias (linhagem do Databricks)"
-    assert r.com_ponta_sem_ativo == 1, "bronze → outro.sem_ativo: só contagem (A1)"
+    assert "sem_correspondencia" in contagens, "bronze → outro.sem_ativo: só contagem (A1)"
 
 
-def test_contagem_das_linhas_casadas_pelos_grupos():
-    leitura = _coleta_sintetica()[0].fechar()
-    resultado = {
-        chave_do_schema("comercial.bronze_scae"): "casada",
-        chave_do_schema("financeiro.gold"): "por_nome_parecido",
-    }
-    uso = contar_linhas_casadas(leitura.por_arquivo[Arquivo.USO], resultado)
-    assert uso == {
-        "linhas": 4,
-        "casadas": 4,
-        "por_nome_parecido": 0,
-        "sem_correspondencia": 0,
-        "rejeitadas": 0,
-        "sem_sentido": 2,
-    }
-    tabelas = contar_linhas_casadas(leitura.por_arquivo[Arquivo.TABELAS], resultado)
-    assert (tabelas["casadas"], tabelas["por_nome_parecido"], tabelas["sem_correspondencia"]) == (
-        2,
-        1,
-        1,
-    )
-    jobs = contar_linhas_casadas(leitura.por_arquivo[Arquivo.JOBS], resultado)
-    assert (jobs["linhas"], jobs["casadas"], jobs["sem_correspondencia"]) == (2, 1, 1)
-
-
-def test_sentidos_do_leitor_sao_os_do_banco():
-    from app.dominio.detalhes_da_varredura import SENTIDOS
-    from app.dominio.leitores.databricks import Sentido
-
-    assert tuple(s.value for s in Sentido) == SENTIDOS
+def test_ca460_fluxo_dentro_do_mesmo_ativo_nao_e_ligacao(ativos):
+    comercial = ativos[0]
+    area, _ = _area(_coleta(), {("databricks_catalogo", "comercial"): comercial})
+    assert montar_ligacoes(area[GRUPO_LIGACOES]) == []
