@@ -11,14 +11,24 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_ativos import Ativo, UsoDoAtivo
+from app.banco.tabelas_ativos import Ativo, UsoDoAtivo, UsoPorFonte
+from app.casos_de_uso import consultar_uso
 from app.casos_de_uso.consultar_uso import medicao_de
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
 from app.dominio.erros import Conflito
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.relogio import Relogio, RelogioDoSistema
-from app.dominio.uso import Medicao, conferir, vale_a_nova
+from app.dominio.uso import (
+    Medicao,
+    UsoDaFonte,
+    conferir,
+    conferir_da_fonte,
+    medicao_combinada,
+    vale_a_coleta,
+    vale_a_combinada,
+    vale_a_nova,
+)
 from app.dominio.varredura import Resultado
 from app.esquemas.ativos import Ficha
 from app.esquemas.uso import UsoEdicao
@@ -79,6 +89,63 @@ def gravar(
     marcar_autor_na_sessao(sessao, autor.id)
     _gravar(sessao, a, atual, m, autor.id)
     return montar_ficha(sessao, a, autor)
+
+
+def registrar_uso_da_fonte(
+    sessao: Session,
+    ativo_id: UUID,
+    u: UsoDaFonte,
+    *,
+    importacao_id: UUID | None = None,
+    relogio: Relogio = _SISTEMA,
+) -> Resultado:
+    """Grava o uso em 90 dias que uma fonte mediu no ativo e recombina o uso (por fonte).
+
+    Só para a linha casada por identificador. A coleta mais nova da fonte substitui a gravada;
+    a mais velha não muda nada. Depois, a combinação das fontes regrava o uso do ativo com
+    origem `varredura`, sem tocar a medição declarada mais nova que ela.
+
+    Returns:
+        Sugerida (primeira coleta da fonte), substituiu ou igual.
+    Raises:
+        RegraViolada: fonte fora da lista, contagem negativa ou coleta no futuro.
+    """
+    conferir_da_fonte(u, relogio.hoje())
+    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), with_for_update=True)
+    atual = consultar_uso.uso_da_fonte(linha)
+    if not vale_a_coleta(atual, u):
+        return Resultado.IGUAL
+    if linha is None:
+        sessao.add(
+            UsoPorFonte(
+                ativo_id=ativo_id,
+                fonte=u.fonte,
+                com_atividade_90d=u.com_atividade_90d,
+                acessos=u.acessos,
+                coletado_em=u.coletado_em,
+                importacao_id=importacao_id,
+            )
+        )
+    else:
+        linha.com_atividade_90d, linha.acessos = u.com_atividade_90d, u.acessos
+        linha.coletado_em, linha.importacao_id = u.coletado_em, importacao_id
+        linha.atualizado_em = datetime.now(UTC)
+    sessao.flush()
+    _recombinar(sessao, ativo_id)
+    return Resultado.SUGERIDA if linha is None else Resultado.SUBSTITUIU
+
+
+def _recombinar(sessao: Session, ativo_id: UUID) -> None:
+    nova = medicao_combinada(
+        consultar_uso.por_fonte(sessao, ativo_id), consultar_uso.fontes_que_cobrem(sessao, ativo_id)
+    )
+    if nova is None:
+        return
+    atual = sessao.get(UsoDoAtivo, ativo_id, with_for_update=True)
+    anterior = medicao_de(atual)
+    if anterior == nova or not vale_a_combinada(anterior, nova):
+        return
+    _gravar(sessao, sessao.get(Ativo, ativo_id), atual, nova, None)
 
 
 def registrar_da_varredura(

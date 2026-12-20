@@ -8,10 +8,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import LoginDoAtivo, UsoDoAtivo
+from app.banco.tabelas_ativos import AtivoIdentificador, LoginDoAtivo, UsoDoAtivo, UsoPorFonte
 from app.banco.tabelas_vocabulario import SituacaoAtivo
-from app.dominio.uso import Medicao, antiga
-from app.esquemas.uso import LoginSaida, UsoSaida
+from app.dominio.casamento_da_varredura import fontes_que_cobrem as cobrem_pelos_tipos
+from app.dominio.uso import Medicao, UsoDaFonte, antiga, situacao_do_uso
+from app.dominio.varredura import FONTES
+from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoDaFonteSaida, UsoSaida
 
 
 def medicao_de(u: UsoDoAtivo | None) -> Medicao | None:
@@ -37,6 +39,57 @@ def todas(sessao: Session) -> dict[UUID, Medicao]:
 
 def rotulos_de_situacao(sessao: Session) -> dict[str, str]:
     return {s.codigo: s.rotulo for s in sessao.scalars(select(SituacaoAtivo))}
+
+
+def uso_da_fonte(u: UsoPorFonte | None) -> UsoDaFonte | None:
+    if u is None:
+        return None
+    return UsoDaFonte(
+        fonte=u.fonte,
+        com_atividade_90d=u.com_atividade_90d,
+        acessos=u.acessos,
+        coletado_em=u.coletado_em,
+    )
+
+
+def por_fonte(sessao: Session, ativo_id: UUID) -> list[UsoDaFonte]:
+    """O que cada fonte da varredura mediu no ativo, na ordem das fontes (Entra, Azure…)."""
+    medidas = {
+        u.fonte: uso_da_fonte(u)
+        for u in sessao.scalars(select(UsoPorFonte).where(UsoPorFonte.ativo_id == ativo_id))
+    }
+    return [medidas[f] for f in FONTES if f in medidas]
+
+
+def fontes_que_cobrem(sessao: Session, ativo_id: UUID) -> frozenset[str]:
+    """As plataformas de que o ativo tem identificador técnico (cobertura do uso, fontes)."""
+    return cobrem_pelos_tipos(
+        sessao.scalars(
+            select(AtivoIdentificador.tipo).where(AtivoIdentificador.ativo_id == ativo_id)
+        )
+    )
+
+
+def em_90_dias(sessao: Session, ativo_id: UUID) -> Uso90DiasSaida:
+    """O uso nos últimos 90 dias pelas fontes da varredura: sim, não ou sem informação."""
+    medidas = por_fonte(sessao, ativo_id)
+    cobrem = fontes_que_cobrem(sessao, ativo_id)
+    medidas_por_fonte = {u.fonte for u in medidas}
+    return Uso90DiasSaida(
+        situacao=situacao_do_uso(medidas, cobrem),
+        fontes=[
+            UsoDaFonteSaida(
+                fonte=u.fonte,
+                com_atividade_90d=u.com_atividade_90d,
+                acessos=u.acessos,
+                coletado_em=u.coletado_em,
+                cobre=u.fonte in cobrem,
+            )
+            for u in medidas
+        ],
+        fontes_que_cobrem=[f for f in FONTES if f in cobrem],
+        fontes_sem_coleta=[f for f in FONTES if f in cobrem and f not in medidas_por_fonte],
+    )
 
 
 def do_ativo(sessao: Session, ativo_id: UUID, hoje: date) -> UsoSaida | None:

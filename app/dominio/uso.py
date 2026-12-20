@@ -6,10 +6,14 @@ completude nem em pendência. A mais recente vale.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 
 from app.dominio.erros import RegraViolada
+from app.dominio.varredura import FONTES
+from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
 
 #: A partir daqui a ficha mostra "medição antiga"; não há outra consequência.
 DIAS_DA_MEDICAO_ANTIGA = 180
@@ -44,6 +48,117 @@ def vale_a_nova(atual: Medicao | None, nova: Medicao) -> bool:
     if atual is None or nova.origem == "declarada":
         return True
     return nova.medido_em > atual.medido_em
+
+
+FONTE_DO_USO = "A fonte do uso é entra, azure, databricks ou illumio."
+ACESSOS_NEGATIVOS = "A contagem de acessos da fonte não pode ser negativa."
+
+
+class SituacaoDoUso(StrEnum):
+    """Se o ativo foi usado nos últimos 90 dias, pelas fontes da varredura (sim, não, sem info)."""
+
+    SIM = "sim"
+    NAO = "nao"
+    SEM_INFORMACAO = "sem_informacao"
+
+
+@dataclass(frozen=True)
+class UsoDaFonte:
+    """O que uma fonte da varredura mediu no ativo (Entra, Azure, Databricks, Illumio).
+
+    Args:
+        com_atividade_90d: a coleta mostrou atividade nos 90 dias antes dela. A fonte de janela
+            de 30 dias só grava `True`: 30 dias sem atividade não provam 90.
+        acessos: a contagem da própria fonte (acessos, execuções, logins, fluxos), ou None.
+        coletado_em: a data da coleta, não a da importação.
+    """
+
+    fonte: str
+    com_atividade_90d: bool
+    acessos: int | None
+    coletado_em: date
+
+
+def conferir_da_fonte(u: UsoDaFonte, hoje: date) -> None:
+    """Recusa a fonte fora da lista, a contagem negativa e a coleta no futuro.
+
+    Raises:
+        RegraViolada: com a frase do que corrigir.
+    """
+    if u.fonte not in FONTES:
+        raise RegraViolada(FONTE_DO_USO)
+    if u.acessos is not None and u.acessos < 0:
+        raise RegraViolada(ACESSOS_NEGATIVOS)
+    if u.coletado_em > hoje:
+        raise RegraViolada(NO_FUTURO)
+
+
+def vale_a_coleta(atual: UsoDaFonte | None, nova: UsoDaFonte) -> bool:
+    """A coleta da fonte substitui a gravada quando é mais nova, ou do mesmo dia e diferente."""
+    if atual is None:
+        return True
+    return nova != atual and nova.coletado_em >= atual.coletado_em
+
+
+def situacao_do_uso(
+    por_fonte: Iterable[UsoDaFonte], fontes_que_cobrem: Collection[str]
+) -> SituacaoDoUso:
+    """Combina as fontes: sim se alguma mostra atividade; não só se todas as que cobrem negam.
+
+    Args:
+        fontes_que_cobrem: as plataformas de que o ativo tem identificador técnico.
+    Returns:
+        Sem informação quando nenhuma fonte cobre ou alguma que cobre ainda não tem coleta.
+    """
+    medidas = {u.fonte: u for u in por_fonte}
+    if any(u.com_atividade_90d for u in medidas.values()):
+        return SituacaoDoUso.SIM
+    if fontes_que_cobrem and all(f in medidas for f in fontes_que_cobrem):
+        return SituacaoDoUso.NAO
+    return SituacaoDoUso.SEM_INFORMACAO
+
+
+def _mais_recente(medidas: Iterable[UsoDaFonte]) -> UsoDaFonte:
+    return max(medidas, key=lambda u: (u.coletado_em, u.fonte))
+
+
+def medicao_combinada(
+    por_fonte: Iterable[UsoDaFonte], fontes_que_cobrem: Collection[str]
+) -> Medicao | None:
+    """A medição do uso que a combinação das fontes sustenta (derivado com origem varredura).
+
+    Returns:
+        Com uso: a fonte mais recente que mostrou atividade. Sem uso: a mais recente das que
+        cobrem. Sem informação: None, e a medição gravada não muda.
+    """
+    medidas = list(por_fonte)
+    situacao = situacao_do_uso(medidas, fontes_que_cobrem)
+    if situacao is SituacaoDoUso.SEM_INFORMACAO:
+        return None
+    if situacao is SituacaoDoUso.SIM:
+        base = _mais_recente(u for u in medidas if u.com_atividade_90d)
+    else:
+        base = _mais_recente(u for u in medidas if u.fonte in fontes_que_cobrem)
+    return Medicao(
+        pessoas_que_usam=None,
+        acessos_30d=None,
+        sem_uso_90d=situacao is SituacaoDoUso.NAO,
+        medido_em=base.coletado_em,
+        origem=ORIGEM_DA_VARREDURA,
+        fonte=base.fonte,
+    )
+
+
+def vale_a_combinada(atual: Medicao | None, nova: Medicao) -> bool:
+    """A combinação das fontes regrava a medição: a declarada só se for mais velha que ela.
+
+    Sobre outra da varredura, a do mesmo dia também vale: é a mesma coleta recombinada.
+    """
+    if atual is None:
+        return True
+    if atual.origem != ORIGEM_DA_VARREDURA:
+        return vale_a_nova(atual, nova)
+    return nova.medido_em >= atual.medido_em
 
 
 def antiga(medido_em: date, hoje: date) -> bool:

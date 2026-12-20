@@ -18,10 +18,10 @@ from pydantic import (
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.detalhes_da_varredura import DetalhesNaFicha
-from app.esquemas.identificadores import IdentificadorSaida
+from app.esquemas.identificadores import IdentificadorSaida, SugestaoDeIdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
-from app.esquemas.uso import LoginSaida, UsoSaida
+from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
 
@@ -890,18 +890,27 @@ class Ficha(BaseModel):
     identificadores: list[IdentificadorSaida] | None = None
     #: O que veio das varreduras e espera confirmação (V2).
     a_confirmar: AConfirmarSaida = Field(default_factory=AConfirmarSaida)
+    #: Sugestões de identificador por nome parecido (varreduras brutas, 1B). Como
+    #: `identificadores`: só para quem edita; para os outros a chave não existe.
+    sugestoes_de_identificador: list[SugestaoDeIdentificadorSaida] | None = None
     #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
     uso: UsoSaida | None = None
     #: Login pelo Entra ID (varreduras brutas, etapa 3); nulo sem coleta que casou com o ativo.
     login: LoginSaida | None = None
+    #: Usado nos últimos 90 dias pelas fontes da varredura (1B).
+    uso_90d: Uso90DiasSaida = Field(
+        default_factory=lambda: Uso90DiasSaida(situacao="sem_informacao")
+    )
     #: Detalhes da varredura (D1): mostra ou esconde o botão. Nulo sem nenhum detalhe.
     detalhes_da_varredura: DetalhesNaFicha | None = None
 
     @model_serializer(mode="wrap")
     def _sem_identificadores_para_quem_nao_ve(self, handler: SerializerFunctionWrapHandler):
         dados = handler(self)
-        if self.identificadores is None and isinstance(dados, dict):
-            dados.pop("identificadores", None)
+        if isinstance(dados, dict):
+            for chave in ("identificadores", "sugestoes_de_identificador"):
+                if getattr(self, chave) is None:
+                    dados.pop(chave, None)
         return dados
 
 
