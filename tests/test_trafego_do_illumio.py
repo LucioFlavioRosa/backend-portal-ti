@@ -160,6 +160,7 @@ def test_ca467_par_de_aplicacoes_vira_ligacao_a_confirmar_com_a_evidencia(
     )
     assert arquivo["rejeitadas"] == 1
     assert arquivo["sem_correspondencia"] >= 1  # o controlador de domínio, sem ativo
+    assert arquivo["outras"] == {"ponta_sem_aplicacao": 1}
 
     aplicada = _aplicar(cliente, csrf, simulada["id"])
     por_grupo = aplicada["aplicacao"]["por_grupo"]

@@ -1659,6 +1659,31 @@ Databricks não a traz.
   `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
   (a linha sem ativo não fica guardada, Q1).
 
+### 15.10 Coleta bruta do Illumio (etapa 4)
+
+O `TrafficData*.csv` (vírgula, 59 colunas) é o tipo `illumio_trafego`. Do arquivo só se leem a
+aplicação de origem e a de destino, a porta, o protocolo, os fluxos, o volume (`Bytes In` +
+`Bytes Out`) e a primeira e a última detecção. **IP, lista de IPs, nome, host, usuário, processo,
+FQDN, contas e tenants nunca são lidos para gravar** nem vão para log.
+
+- **Casamento:** a aplicação casa com o ativo pelo identificador `illumio_rotulo_app` (1B); sem ele,
+  o nome parecido só gera a sugestão de identificador (Q3). Ponta sem aplicação (lista de IPs,
+  máquina sem rótulo) e nome de infraestrutura sem ativo (controlador de domínio, impressão) são
+  só contagem.
+- **Ligação:** entre dois ativos diferentes, uma dependência `dados` **a confirmar**, origem →
+  destino (quem abre a conexão → quem recebe), uma por par de ativos (rótulos que casam com os
+  mesmos dois ativos somam), fonte `varredura:illumio`, data da coleta e evidência como
+  "443/TCP, 1433/TCP e mais 2 portas; 1.237 fluxos; 12,3 MB; 15/09/2026 a 09/12/2026" (as três
+  portas de mais fluxos; contagem acima de 1 milhão abreviada, "1,2 mi"). A descartada não volta; a
+  já declarada fica `igual`. A mesma aplicação nas duas pontas não liga.
+- **Uso (CA-469):** cada ponta casada recebe o uso da fonte `illumio`: com atividade se a última
+  detecção é de até 90 dias antes da coleta, sem atividade se mais velha; acessos = soma dos
+  fluxos. Sem data de detecção, nada é gravado. A combinação é a de §15.3.
+- **Datas:** ISO 8601 ou mês/dia/ano (a tela em inglês do Illumio). Data que não se reconhece
+  conta como `data_nao_reconhecida`: a linha liga, mas não entra no período nem no uso.
+- **Linha rejeitada:** `Num Flows` sem número, aplicação com e-mail ou IP no texto, rótulo acima
+  de 255 caracteres. O salvo de novo pelo Excel e o arquivo repetido são da importação bruta (§15.8).
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem
