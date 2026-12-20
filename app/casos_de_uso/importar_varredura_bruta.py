@@ -28,12 +28,19 @@ from app.banco.tabelas_ativos import (
     ResultadoDaImportacao,
 )
 from app.casos_de_uso import importar_pela_tela as tela
+from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes, aplicar_ligacoes
+from app.casos_de_uso.casar_com_ativos import (
+    GRUPO_DA_SUGESTAO,
+    CasadorDaImportacao,
+    aplicar_sugestoes_de_identificador,
+)
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
 from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.leitor_de_varredura import Achado, Casador, Casamento, Contagem, Ponta, Valor
+from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
+from app.dominio.leitores import databricks
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
     ArquivoSaida,
@@ -83,15 +90,15 @@ class Resultado:
 #: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
 Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
 
-#: grupo → aplicador. Cada etapa acrescenta o seu; a 1A não tem nenhum.
-APLICADORES: dict[str, Aplicador] = {}
+#: grupo → aplicador. Cada etapa acrescenta o seu.
+APLICADORES: dict[str, Aplicador] = {
+    GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
+    databricks.GRUPO_DETALHES: aplicar_detalhes,
+    databricks.GRUPO_LIGACOES: aplicar_ligacoes,
+}
 
-
-class _SemCasamento:
-    """Casador da 1A: ainda não há casamento (a 1B troca `fabricar_casador`)."""
-
-    def casar(self, ponta: Ponta) -> Casamento:  # noqa: ARG002
-        return Casamento(None, "sem_correspondencia")
+#: tipo → leitor: cada etapa registra os seus aqui, ao lado do aplicador dos grupos deles.
+leitura.LEITORES.update({x.tipo: x for x in databricks.LEITORES_DO_DATABRICKS})
 
 
 class AreaDoResultado:
@@ -153,7 +160,9 @@ class AreaDoResultado:
         self._lote.clear()
 
 
-#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios.
+#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. O `sum` só vê os
+#: números: o Postgres calcula o agregado mesmo no ramo do texto (data na mesma chave em duas
+#: partes ou dois arquivos).
 _SOMAR = text(
     """
     insert into resultado_da_importacao
@@ -168,7 +177,8 @@ _SOMAR = text(
       contagens = coalesce((
         select jsonb_object_agg(k, v) from (
           select k, case
-            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum((v #>> '{}')::numeric))
+            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum(
+              case when jsonb_typeof(v) = 'number' then (v #>> '{}')::numeric end))
             else to_jsonb(max(v #>> '{}')) end as v
           from (select * from jsonb_each(resultado_da_importacao.contagens)
                 union all select * from jsonb_each(excluded.contagens)) as y(k, v)
@@ -179,13 +189,22 @@ _SOMAR = text(
 )
 
 
-def fabricar_casador(sessao: Session, area: AreaDoResultado) -> Casador:  # noqa: ARG001
+def fabricar_casador(
+    sessao: Session,
+    area: AreaDoResultado,
+    *,
+    fonte: str | None = None,
+    coletado_em: date | None = None,
+) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
-    A etapa 1B troca este corpo pelo casador dela, que pode escrever na `area` o que precisar
-    guardar até a aplicação (com um grupo e um aplicador próprios).
+    É o casador da 1B: identificador igual casa; o nome parecido vai para a `area`, no grupo da
+    sugestão de identificador, e só vira sugestão ao aplicar.
+
+    Args:
+        fonte: a do arquivo; com `coletado_em`, deixa o nome parecido ser guardado.
     """
-    return _SemCasamento()
+    return CasadorDaImportacao(sessao, area, fonte=fonte, coletado_em=coletado_em)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -384,7 +403,9 @@ def _ler_parte(
 
     area = AreaDoResultado(sessao, registro.id)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
-    arquivo.linhas += _ler_registros(registros, arquivo, fabricar_casador(sessao, area), area,
+    arquivo.linhas += _ler_registros(registros, arquivo, fabricar_casador(
+        sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
+    ), area,
                                      contas)
     area.gravar()
     arquivo.contagens = dict(contas)

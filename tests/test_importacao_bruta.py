@@ -342,7 +342,7 @@ def test_linha_com_colunas_de_menos_conta_como_rejeitada(cliente, csrf):
     _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
     resumo = cliente.get(f"{URL}/{imp['id']}").json()["simulacao"]
     arquivo = resumo["por_arquivo"][0]
-    assert (arquivo["linhas"], arquivo["rejeitadas"], arquivo["com_leitor"]) == (2, 1, False)
+    assert (arquivo["linhas"], arquivo["rejeitadas"], arquivo["com_leitor"]) == (2, 1, True)
     assert resumo["linhas_rejeitadas"] == 1
 
 
@@ -385,7 +385,7 @@ def com_leitor(monkeypatch, cliente, csrf, area):
     ativo = _ativo(cliente, csrf, area)
     monkeypatch.setitem(leitura.LEITORES, "dbx_jobs", _LeitorDeTeste())
     monkeypatch.setattr(casos, "fabricar_casador",
-                        lambda _s, _a: _CasadorDeTeste({"a": ativo["id"]}))
+                        lambda _s, _a, **_: _CasadorDeTeste({"a": ativo["id"]}))
     aplicados = []
 
     def aplicador(_sessao, resultados, _usuario):
