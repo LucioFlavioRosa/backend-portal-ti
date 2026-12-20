@@ -392,13 +392,26 @@ FONTES_DA_FERRAMENTA = frozenset({FONTE_DA_FERRAMENTA, FONTE_DA_FERRAMENTA_DO_RE
 NATUREZAS_DENTRO_DO_PAI = frozenset({"modulo", "extensao"})
 
 
-def de_quem_herda(sessao: Session, a: Ativo) -> Ativo | None:
+def de_quem_herda(
+    sessao: Session,
+    a: Ativo,
+    classificacao: tuple[str | None, UUID | None, str | None] | None = None,
+) -> Ativo | None:
     """§4.2 do refinamento: módulo e extensão herdam do sistema principal; dados e low-code,
-    da plataforma ligada pela ferramenta. Sem de quem herdar, nada é herdado."""
-    quem = (a.respostas_do_registro or {}).get("quem")
-    if a.natureza in NATUREZAS_DENTRO_DO_PAI:
-        return sessao.get(Ativo, a.pai_id) if a.pai_id else None
-    if not herdadas(a.natureza, quem):
+    da plataforma ligada pela ferramenta. Sem de quem herdar, nada é herdado.
+
+    Args:
+        classificacao: natureza, principal e `quem` que valem no lugar dos gravados (a edição
+            que reclassifica confere a herança de depois); nula, valem os do ativo.
+    """
+    natureza, pai_id, quem = classificacao or (
+        a.natureza,
+        a.pai_id,
+        (a.respostas_do_registro or {}).get("quem"),
+    )
+    if natureza in NATUREZAS_DENTRO_DO_PAI:
+        return sessao.get(Ativo, pai_id) if pai_id else None
+    if not herdadas(natureza, quem):
         return None
     return plataforma_do_ativo(sessao, a)
 
@@ -465,7 +478,8 @@ def _hospedagens_de(sessao: Session, a: Ativo) -> tuple[str, ...]:
     )
 
 
-def _triagem_de(sessao: Session, a: Ativo) -> Triagem | None:
+def triagem_vigente(sessao: Session, a: Ativo) -> Triagem | None:
+    """Acha a triagem que vale hoje para o ativo (as quatro respostas, profundidade, vigente)."""
     return sessao.scalar(select(Triagem).where(Triagem.ativo_id == a.id, Triagem.vigente))
 
 
@@ -476,7 +490,7 @@ def fonte_dos_derivados(sessao: Session, a: Ativo) -> FonteDosDerivados:
         if consultar_varredura.hospedagem_da_varredura(a)
         else _hospedagens_de(sessao, a)
     )
-    return _fonte(a, _triagem_de(sessao, a), hospedagens)
+    return _fonte(a, triagem_vigente(sessao, a), hospedagens)
 
 
 def pergunta_que_vale(
@@ -512,7 +526,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
             .order_by(AtivoFuncao.funcao_id)
         )
     )
-    triagem = _triagem_de(sessao, a)
+    triagem = triagem_vigente(sessao, a)
     respostas = {
         r.pergunta_id: r for r in sessao.scalars(select(Resposta).where(Resposta.ativo_id == a.id))
     }

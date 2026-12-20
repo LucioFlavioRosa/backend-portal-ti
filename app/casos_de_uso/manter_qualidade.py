@@ -50,8 +50,8 @@ def _marcar_resolvida(
     """Grava a divergência como resolvida (fechada, tratada, baixada) para esta assinatura.
 
     Args:
-        via: `justificativa` (mantida com o porquê) ou `reclassificacao` (corrigida mudando
-            a classificação).
+        via: `justificativa` (mantida com o porquê) ou `correcao` (corrigida mudando a triagem
+            ou a gestão direto).
     Raises:
         Conflito: a divergência mudou ou já foi resolvida por outra pessoa.
     """
@@ -146,11 +146,9 @@ def corrigir(
             autor,
         )
     else:
-        # Muda a classificação: vale na hora, e a divergência fica resolvida por ela (§8.5).
-        classificar_ativo.reclassificar_pela_divergencia(
-            sessao, a, patch=dict(opcao.patch), autor=autor
-        )
-        _marcar_resolvida(sessao, a, d, autor, via="reclassificacao")
+        # Uma resposta da triagem ou a gestão: muda direto, e a divergência fica resolvida (§8.5).
+        classificar_ativo.corrigir_a_classificacao(sessao, a, patch=dict(opcao.patch), autor=autor)
+        _marcar_resolvida(sessao, a, d, autor, via="correcao")
         ficha = None
     sessao.add(
         AtivoEvento(

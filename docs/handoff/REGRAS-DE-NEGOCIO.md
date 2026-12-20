@@ -93,9 +93,49 @@ dele é aceito, e outro → 422 "Quem tem o perfil Owner registra o ativo em seu
 Para outro Owner, peça a troca a um superusuário.". O superusuário escolhe o Owner na lista
 (pode ser ele mesmo), e sem `owner_id` → 422. O técnico e o negócio só são gravados se
 vierem no corpo (a P94 perdeu o objeto). Toda recusa de pessoa diz o campo
-(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. O tipo
-declarado (`natureza_declarada`) e as tecnologias de base em texto livre são gravados e
-não mudam a classificação nem o Catálogo.
+(`responsavel_tecnico`, `responsavel_negocio`, `owner`, `bp`), também o e-mail inválido do responsável digitado (C.2). O link de acesso continua opcional. As
+tecnologias de base em texto livre são gravadas e não mudam o Catálogo. O tipo declarado
+(`natureza_declarada`) é gravado como veio e só muda a classificação pela escolha abaixo; na
+edição, ele vale como em "A natureza do campo vale na edição", logo abaixo.
+
+**A natureza do campo vale na edição (CA-446, decisão do dono de 19/12/2026).** Na edição do
+registro (`PUT /api/ativos/{id}/registro` e a pré-checagem), o tipo declarado enviado que é do
+dicionário e difere da natureza atual do ativo muda a classificação. Igual à atual, vazio ou em
+"Não sei", ele só é gravado no campo. A natureza das respostas vem da régua do pedido, ou da
+gravada. Sem régua que dê uma natureza (incompleta, como no ativo da fila vindo da carga), vale a
+do campo, direto. Com a régua dando a mesma, vale a classificação da régua, sem pergunta. Com a
+régua dando outra, o tipo informado da escolha abaixo é o do campo, e o envio sem a escolha a
+pede antes de qualquer outra falta, que depende dela. A natureza do campo é
+gravada pela regra da reclassificação só pela natureza (§10): o principal é o `pai` da régua
+enviada com `dentro = sim`, ou o que o ativo já tem; módulo ou extensão sem principal é falta no
+campo `respostas_do_registro` ("Escolha o sistema principal."), sem adivinhar. A camada sai da
+natureza nova; a gestão e o produto digital seguem a edição; a triagem não é exigida (CA-447).
+O selo quebra fora da fila, e o ativo da fila sai dela com natureza e gestão (CA-445). A escolha
+que o campo abriu vai ao histórico mesmo quando valem as respostas de antes. A planilha de ativos
+não pergunta: nela, o tipo declarado só é gravado no campo.
+
+**Escolher o tipo ao gravar (CA-442 a CA-445, decisão do dono do produto).** Quando o tipo que
+a régua dá (a natureza calculada) existe e difere do **tipo informado** (no registro novo, o
+declarado; na edição, o do campo, quando ele muda a natureza, ou o que a ficha tem, e então só
+quando o pedido manda a régua), o envio pede a escolha `natureza_que_vale`: sem ela, 422
+com o campo `natureza_que_vale` e `natureza_a_escolher` (os dois tipos, código e nome), para a tela
+perguntar "Pelas respostas o tipo é X; você deu Y. Qual vale?". As pré-checagens devolvem a
+mesma `natureza_a_escolher` antes do envio. Sem um dos dois tipos (régua em "Não sei", tipo
+declarado vazio ou em "Não sei", ativo sem tipo) não há divergência. `respostas` aplica a
+classificação inteira das respostas. `informado` mantém o tipo: na edição, o ativo fica com o
+tipo, o principal, o subtipo, o "parte de" e a camada que tem; no registro novo, vale o
+declarado com o principal da régua (módulo e extensão; a extensão tira o subtipo de quem fez a
+parte) e a camada do tipo, e o que o tipo pede e as respostas não dão é 422 no campo
+`natureza_que_vale`, sem adivinhar. A gestão, o produto digital e a profundidade seguem as
+respostas, e as respostas ficam como vieram. O histórico ganha o evento `natureza_escolhida` com os
+dois tipos, a escolha, quem e quando. A planilha não pergunta: vale o das respostas. Na edição
+(`PUT /api/ativos/{id}/registro`), a régua (inteira, sem o fornecedor, que segue no campo
+próprio), a gestão, o produto digital e a triagem são editáveis e recalculam a classificação
+pela regra de sempre (§2); o que o pedido não manda vem do gravado. Mudou a classificação: o
+ativo na fila conclui a classificação e sai dela quando ficam o tipo e a gestão (CA-445); fora
+da fila, é uma reclassificação (§10), com o selo quebrado. Mandar o que já está gravado não
+muda nada. Os derivados (`natureza`, `pai_id`, `profundidade`, `camada_arquitetura`) seguem
+recusados no corpo.
 
 **Nome normalizado:** sem acento (NFD sem marcas), minúsculo, espaços
 colapsados e aparados. Fica numa coluna gerada com índice único, e é ela que
@@ -799,14 +839,22 @@ Uma divergência sai de "aberta" de três jeitos:
 - aplicando uma correção;
 - com justificativa de 10+ caracteres, que grava
   `divergencia_resolvida(assinatura, justificativa, por, quando)`;
-- por uma correção que reclassifica (`via = reclassificacao`).
+- por uma correção que muda a triagem ou a gestão (`via = correcao`).
 
 **A resolução vale para aquela assinatura.** Se os dados mudam e a divergência
 volta com outra assinatura, ela reabre.
 
-**As correções `triagem` e `reclassificacao` reclassificam na hora** (§10): a
-triagem ou a gestão muda, o resto da classificação fica, e a divergência fica
-resolvida. O rótulo diz isso: "Reclassificar (pergunta 3 = Sim)".
+**Toda correção é um clique, sem perguntas**, como na criticidade × tolerância
+(CA-447). A divergência aponta o conflito e cada opção diz o que muda:
+
+- `triagem`: muda só a resposta apontada da triagem para o valor da evidência
+  ("Mudar a resposta da pergunta 3 da triagem para Sim"); as outras três ficam;
+- `gestao`: muda o modelo de gestão para o indicado ("Mudar o modelo para …");
+- a natureza, o principal, a camada e a régua ficam; a profundidade segue a
+  triagem; a correção da gestão não grava triagem;
+- como toda mudança de classificação fora da fila (§10), o selo quebra e o
+  histórico conta antes → depois, além de "Divergência corrigida".
+
 `aguardando_reclassificacao` continua na resposta, sempre falso.
 
 - [ ] Ficha com divergência aberta não pode ser aprovada.
@@ -827,8 +875,10 @@ refinamento de campos (16/11/2026), B4.
 Concluir a classificação de um ativo da fila:
 
 - é de quem edita o ativo (Owner do ativo ou superusuário);
-- usa o mesmo assistente do registro, em modo "confirmar";
-- grava a natureza, a gestão e a triagem com origem `declarada`;
+- pede só a natureza escolhida, mais o sistema principal quando ela roda dentro de
+  outro sistema (módulo e extensão), e a gestão se o ativo ainda não tem uma (§10.1);
+- a forma de antes (o assistente do registro, em modo "confirmar", com a régua e a
+  triagem gravadas com origem `declarada`) continua aceita;
 - reaplica os derivados;
 - registra no histórico.
 
@@ -840,15 +890,17 @@ Concluir a classificação de um ativo da fila:
 ## 10. Reclassificação [`openReg('reclass')`]
 
 **Quem reclassifica:** quem edita o ativo (Owner do ativo ou superusuário).
-A reclassificação refaz o registro com as respostas novas, calcula natureza,
-gestão e profundidade e **vale na hora**. Não há pedido nem aprovação. A
+A reclassificação grava a natureza escolhida (§10.1) ou, pela forma de antes,
+refaz o registro com as respostas novas e calcula natureza, gestão e
+profundidade; ela **vale na hora**. Não há pedido nem aprovação. A
 justificativa é opcional; escrita, vai para o histórico.
 
 Ao reclassificar:
 
-- a natureza, a gestão (confirmada) e a profundidade viram as calculadas;
-- a triagem anterior vai para o histórico, e a nova é gravada com origem
-  `declarada`;
+- a natureza, a gestão (confirmada) e a profundidade viram as calculadas (só pela
+  natureza, a profundidade fica);
+- pela régua, a triagem anterior vai para o histórico, e a nova é gravada com
+  origem `declarada`;
 - a camada de arquitetura é recalculada (§2.4);
 - os derivados são reaplicados;
 - `classificacao_origem = reclassificada`;
@@ -858,6 +910,31 @@ Ao reclassificar:
 
 Ativo na fila não é reclassificado: conclui-se a classificação (§9). As travas
 de ciclo (o ativo dentro dele mesmo) e de principal desativado continuam.
+
+### 10.1 Reclassificar só a natureza (CA-446 a CA-448)
+
+Reclassificar e concluir a classificação aceitam **só a natureza escolhida**,
+sem a régua e sem as quatro perguntas da triagem. Nada que a pessoa não
+respondeu é inventado:
+
+- módulo e extensão pedem o sistema principal: o enviado, ou o que o ativo já
+  tem (o ligado, como principal ou "parte de", ou o respondido na régua com
+  "roda dentro de outro sistema"); as outras naturezas ficam sem principal;
+- o subtipo da extensão é o que o ativo já tinha, ou o de quem fez a parte
+  respondido na régua; sem nenhum dos dois, fica sem subtipo;
+- o "parte de" fica só enquanto o ativo continua Solução desenvolvida;
+- a gestão é a enviada ou a gravada (o componente técnico segue com a TI);
+- a camada fica se a natureza e o principal não mudam; senão sai da natureza
+  (§2.4);
+- a régua, a triagem e a resposta de produto ficam como estavam; a
+  profundidade também, salvo a elevação pela criticidade Alta ou Crítica
+  (§6.2), que vale em toda gravação da classificação; o produto digital sai
+  da natureza e da resposta gravada;
+- o selo, o histórico, a fila e as permissões são os de sempre (§9 e §10).
+
+A correção de divergência que muda a triagem ou a gestão (§8.5) também não
+refaz a natureza pela régua: é um clique que muda só a resposta ou a gestão
+indicada.
 
 **Pedidos de antes:** os pedidos que esperavam a Arquitetura quando a
 reclassificação passou a valer na hora foram **arquivados sem aplicar**

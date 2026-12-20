@@ -316,8 +316,13 @@ def test_o_servidor_recalcula_a_natureza_e_grava_triagem_e_evento(cliente, sessa
     triagem = sessao.scalars(select(Triagem).where(Triagem.ativo_id == ativo.id)).one()
     assert triagem.origens == ["declarada"] * 4
     assert triagem.respondida_por == u.id
-    evento = sessao.scalars(select(AtivoEvento).where(AtivoEvento.ativo_id == ativo.id)).one()
-    assert evento.tipo == "registrado"
+    # CA-444: a natureza declarada difere da das respostas, e a escolha tem o evento dela.
+    eventos = {
+        e.tipo: e
+        for e in sessao.scalars(select(AtivoEvento).where(AtivoEvento.ativo_id == ativo.id))
+    }
+    assert set(eventos) == {"registrado", "natureza_escolhida"}
+    evento = eventos["registrado"]
     assert "<" not in evento.texto
 
 

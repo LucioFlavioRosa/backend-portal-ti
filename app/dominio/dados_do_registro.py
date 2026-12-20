@@ -152,6 +152,7 @@ ORDEM_DO_MODAL = (
     "situacao",
     "familia",
     "natureza_declarada",
+    "natureza_que_vale",
     "fornecedor",
     "torre",
     "lider_da_torre",

@@ -39,6 +39,13 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
 )
 from app.casos_de_uso.listar_fora_do_inventario import citados_com_o_nome
+from app.casos_de_uso.natureza_que_vale import (
+    SEM_ESCOLHA,
+    EscolhaDaNatureza,
+    anotar_a_escolha,
+    escolha_da_natureza,
+    natureza_declarada_que_vale,
+)
 from app.casos_de_uso.responder_ficha import reaplicar_derivados
 from app.configuracao import obter_configuracao
 from app.dominio.classificacao import (
@@ -278,6 +285,18 @@ def classificacao_prevista(
     return c, r, pai
 
 
+def escolha_no_registro_novo(sessao: Session, dados: RegistroDeAtivo) -> EscolhaDaNatureza:
+    """Confere se a natureza das respostas difere do tipo declarado (registro novo, escolha, vale).
+
+    Raises:
+        RegraViolada: resposta da régua fora da lista.
+    """
+    c, _r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)
+    return escolha_da_natureza(
+        sessao, c.natureza, dados.natureza_declarada, dados.natureza_que_vale
+    )
+
+
 def avaliar_funil(
     sessao: Session,
     respostas_brutas: dict,
@@ -435,7 +454,8 @@ class ClassificacaoCalculada:
 
     c: object
     respostas_lidas: RespostasDoRegistro
-    respostas: dict
+    #: Nulas quando só a natureza foi escolhida: a régua gravada fica como está.
+    respostas: dict | None
     pai: Ativo | None
     pai_id: UUID | None
     natureza: str | None
@@ -447,7 +467,8 @@ class ClassificacaoCalculada:
     #: O nome da gestão para o histórico; "gestão a definir" com a gestão em "Não sei".
     rotulo_da_gestao: str
     produto_digital: bool
-    profundidade: str
+    #: Nula sem triagem no pedido: a profundidade do ativo fica.
+    profundidade: str | None
     camada: str
 
 
@@ -479,12 +500,36 @@ def suporte_do_corpo(dados: RegistroDeAtivo) -> RespostaDoRegistro | None:
     return next((r for r in dados.respostas_da_ficha if r.pergunta_id == "o2"), None)
 
 
-def herda_onde_roda(dados: RegistroDeAtivo) -> bool:
-    """Diz se o ativo novo herda onde roda da plataforma ou do sistema principal (herança)."""
-    return bool(dados.ferramenta_id or dados.respostas_do_registro.get("dentro") == "sim")
+def principal_da_escolhida(sessao: Session, escolhida: Classificacao) -> Ativo | None:
+    """Acha o principal da natureza escolhida (pai, parte de); nulo quando ela não tem um."""
+    principal = escolhida.pai or escolhida.parte_de
+    return sessao.get(Ativo, UUID(principal)) if principal else None
 
 
-def marcas_do_corpo(dados: RegistroDeAtivo, *, natureza: str | None) -> frozenset[str]:
+def roda_dentro_de_outro(dados: RegistroDeAtivo, escolhida: Classificacao | None = None) -> bool:
+    """Diz se o ativo novo roda dentro de um sistema principal e herda dele (dentro, herança).
+
+    Args:
+        escolhida: a natureza escolhida no lugar da das respostas; vale o principal dela, e a
+            régua que diz "roda dentro de outro" não conta.
+    """
+    if escolhida is not None:
+        return bool(escolhida.pai or escolhida.parte_de)
+    return dados.respostas_do_registro.get("dentro") == "sim"
+
+
+def herda_onde_roda(dados: RegistroDeAtivo, escolhida: Classificacao | None = None) -> bool:
+    """Diz se o ativo novo herda onde roda da plataforma ou do sistema principal (herança).
+
+    Args:
+        escolhida: a natureza escolhida no lugar da das respostas (ver `roda_dentro_de_outro`).
+    """
+    return bool(dados.ferramenta_id) or roda_dentro_de_outro(dados, escolhida)
+
+
+def marcas_do_corpo(
+    dados: RegistroDeAtivo, *, natureza: str | None, escolhida: Classificacao | None = None
+) -> frozenset[str]:
     """Confere e devolve as marcas "Não sei" do corpo do registro (campos_nao_sei, marca).
 
     O valor e a marca do mesmo campo nunca vão juntos; a marca que outra regra torna sem
@@ -492,6 +537,7 @@ def marcas_do_corpo(dados: RegistroDeAtivo, *, natureza: str | None) -> frozense
 
     Args:
         natureza: a natureza calculada pela régua.
+        escolhida: a natureza escolhida no lugar da das respostas (decide a herança).
     Returns:
         As marcas que ficam gravadas.
     Raises:
@@ -525,7 +571,7 @@ def marcas_do_corpo(dados: RegistroDeAtivo, *, natureza: str | None) -> frozense
     conferir_marcas(dados.campos_nao_sei, respondidos)
     return marcas_que_valem(
         dados.campos_nao_sei,
-        herda_onde_roda=herda_onde_roda(dados),
+        herda_onde_roda=herda_onde_roda(dados, escolhida),
         pede_funcoes=natureza != "componente",
         pede_empresa=suporte_por_terceiro(
             None if suporte is None or suporte.nao_sei else suporte.valor
@@ -533,7 +579,7 @@ def marcas_do_corpo(dados: RegistroDeAtivo, *, natureza: str | None) -> frozense
     )
 
 
-def _gestao_escolhida(
+def gestao_escolhida(
     sessao: Session, codigo: str | None, *, aceita_nao_sei: bool
 ) -> ModeloGestao | None:
     """Acha o modelo de gestão escolhido, ou aceita o "Não sei" do registro (gestão, fila).
@@ -558,9 +604,16 @@ def faltas_da_classificacao(
     modelo_gestao: str | None,
     *,
     aceita_gestao_nao_sei: bool,
+    escolhida: Classificacao | None = None,
+    aceita_sem_produto: bool = False,
 ) -> list[Falta]:
     """Lista todas as faltas da classificação, sem gravar (régua, gestão, produto digital).
 
+    Args:
+        escolhida: a natureza escolhida no lugar da das respostas; a gestão e o produto digital
+            seguem ela, e a régua incompleta não falta. Nula, vale a das respostas.
+        aceita_sem_produto: o produto digital sem resposta não falta (a pendência antiga que a
+            edição do registro não cria).
     Returns:
         As faltas da régua, da gestão e do produto digital, cada uma com o campo.
     Raises:
@@ -576,15 +629,18 @@ def faltas_da_classificacao(
         faltas.append(
             Falta(CAMPO_DA_REGUA, "Escolha um sistema principal que exista no inventário.")
         )
-    elif c.falta:
+    elif c.falta and escolhida is None:
+        # Com a natureza escolhida, a régua incompleta não decide nada: fica como veio.
         faltas.append(Falta(CAMPO_DA_REGUA, c.falta))
+    natureza = (escolhida or c).natureza
     try:
-        _gestao_escolhida(
-            sessao, gestao_fixa(c.natureza) or modelo_gestao, aceita_nao_sei=aceita_gestao_nao_sei
+        gestao_escolhida(
+            sessao, gestao_fixa(natureza) or modelo_gestao, aceita_nao_sei=aceita_gestao_nao_sei
         )
     except RegraViolada as erro:
         faltas.append(Falta("modelo_gestao", str(erro)))
-    if pede_produto_digital(c.natureza) and any(k not in produto for k in PERGUNTAS_DE_PRODUTO):
+    sem_resposta = any(k not in produto for k in PERGUNTAS_DE_PRODUTO)
+    if pede_produto_digital(natureza) and sem_resposta and not aceita_sem_produto:
         faltas.append(Falta("produto", "Responda se ele é gerido como produto digital."))
     return faltas
 
@@ -594,16 +650,25 @@ def calcular_classificacao(
     respostas_brutas: dict,
     produto: dict,
     modelo_gestao: str | None,
-    triagem: list[str],
+    triagem: list[str] | None,
     *,
     aceita_gestao_nao_sei: bool = False,
+    escolhida: Classificacao | None = None,
+    camada: str | None = None,
+    aceita_sem_produto: bool = False,
 ) -> ClassificacaoCalculada:
     """Calcula a classificação que o servidor grava (natureza, gestão, profundidade, camada).
 
     Args:
         modelo_gestao: o código escolhido, ou `ns` ("Não sei").
+        triagem: as quatro respostas que dão a profundidade; nula, a do ativo fica.
         aceita_gestao_nao_sei: o registro aceita a gestão em "Não sei", que deixa o ativo na
             fila; a conclusão da fila e a reclassificação, não.
+        escolhida: a natureza escolhida no lugar da das respostas, com o principal, o subtipo e o
+            "parte de" dela, que passam a ser o principal de quem herda. Nula, vale a
+            classificação das respostas.
+        camada: a camada que fica com a natureza escolhida; nula, sai da natureza.
+        aceita_sem_produto: ver `faltas_da_classificacao`.
     Raises:
         RegraViolada: resposta fora da lista, régua incompleta, gestão ou produto sem resposta.
     """
@@ -613,24 +678,68 @@ def calcular_classificacao(
         produto,
         modelo_gestao,
         aceita_gestao_nao_sei=aceita_gestao_nao_sei,
+        escolhida=escolhida,
+        aceita_sem_produto=aceita_sem_produto,
     )
     if faltas:
         raise RegraViolada.das_faltas(faltas)
     # A natureza é recalculada aqui: o que o front calculou não vale.
     respostas = respostas_do_json(respostas_brutas)
     pai = _pai(sessao, respostas)
-    c = classificar(respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida"))
+    c = escolhida or classificar(
+        respostas, pai_e_desenvolvida=bool(pai and pai.natureza == "desenvolvida")
+    )
+    if escolhida is not None:
+        pai = principal_da_escolhida(sessao, escolhida)
+    return montar_a_classificacao(
+        sessao,
+        c,
+        respostas,
+        {**respostas_brutas, "produto": produto},
+        pai=pai,
+        produto=produto,
+        modelo_gestao=modelo_gestao,
+        profundidade=profundidade_da_triagem(triagem) if triagem is not None else None,
+        camada=camada,
+    )
+
+
+def montar_a_classificacao(  # noqa: PLR0913
+    sessao: Session,
+    c: Classificacao,
+    respostas: RespostasDoRegistro,
+    a_gravar: dict | None,
+    *,
+    pai: Ativo | None,
+    produto: dict,
+    modelo_gestao: str | None,
+    profundidade: str | None,
+    camada: str | None,
+) -> ClassificacaoCalculada:
+    """Monta a classificação a gravar a partir da natureza (gestão fixa, camada, produto digital).
+
+    Args:
+        c: a natureza, com o principal, o subtipo e o "parte de" dela.
+        respostas: a régua lida; o uso dela decide a camada de quem não roda dentro de outro.
+        a_gravar: a régua que passa a ficar gravada; nula, fica a do ativo.
+        pai: o sistema principal (ou o "parte de"); a camada de quem roda dentro dele é a dele.
+        produto: a resposta de produto que vale, para o produto digital.
+        modelo_gestao: o código escolhido; o componente técnico fica sempre com a TI.
+        profundidade: a da triagem; nula, fica a do ativo.
+        camada: a que fica; nula, sai da natureza ("app" quando a regra não decide).
+    """
     # O componente é sempre da TI: o passo da gestão nem aparece para ele.
     codigo_da_gestao = gestao_fixa(c.natureza) or modelo_gestao
     gestao = sessao.get(ModeloGestao, codigo_da_gestao) if codigo_da_gestao else None
-    profundidade = profundidade_da_triagem(triagem)
     camada = (
-        camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None) or "app"
+        camada
+        or camada_de(c, respostas.uso, camada_do_pai=pai.camada_arquitetura if pai else None)
+        or "app"
     )
     return ClassificacaoCalculada(
         c=c,
         respostas_lidas=respostas,
-        respostas={**respostas_brutas, "produto": produto},
+        respostas=a_gravar,
         pai=pai,
         pai_id=UUID(c.pai) if c.pai and c.natureza else None,
         natureza=c.natureza,
@@ -882,6 +991,9 @@ def registrar[T](
     funcoes = set(dados.funcoes)
     hospedagens = set(dados.hospedagens)
     conferir_onde_roda_do_registro(sessao, hospedagens)
+    # A planilha não pergunta: vale a natureza das respostas, sem escolha no histórico.
+    escolha = SEM_ESCOLHA if como_pendencia else escolha_no_registro_novo(sessao, dados)
+    escolhida = natureza_declarada_que_vale(escolha, respostas_do_json(dados.respostas_do_registro))
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -889,12 +1001,15 @@ def registrar[T](
         dados.modelo_gestao,
         dados.triagem,
         aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
     )
+    # As faltas recusam antes da pergunta.
+    escolha.exigir()
     c, respostas, pai = calc.c, calc.respostas_lidas, calc.pai
-    nao_sei = marcas_do_corpo(dados, natureza=c.natureza)
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza, escolhida=escolhida)
     conferir_funcoes(sessao, funcoes, exige_uma=_exige_funcao(c.natureza, nao_sei, como_pendencia))
     exigir_principal_em_uso(pai)
-    if hospedagens and respostas.dentro == "sim":
+    if hospedagens and roda_dentro_de_outro(dados, escolhida):
         raise RegraViolada(
             "Ele roda dentro de outro sistema e herda dele onde roda. "
             "Se o sistema principal estiver errado, corrija na ficha dele."
@@ -973,5 +1088,6 @@ def registrar[T](
         )
     )
     _anotar_registro(sessao, ativo, autor, calc, calc.rotulo_da_gestao)
+    anotar_a_escolha(sessao, ativo, autor, escolha)
     sessao.flush()
     return depois(sessao, ativo, autor)
