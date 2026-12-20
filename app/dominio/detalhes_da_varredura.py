@@ -19,6 +19,8 @@ FONTES = ("databricks",)
 #: Na ordem das contagens e das seções do modal.
 OBJETOS = ("catalogo", "schema", "tabela", "view", "job", "pipeline", "conexao", "volume")
 AMBIENTES = ("prd", "qas", "dev")
+#: Como o objeto foi usado na coleta; nulo quando não se sabe (o CSV do conciliador não traz).
+SENTIDOS = ("leitura", "escrita", "leitura_e_escrita")
 MAX_LINHAS = 50_000
 _MAIOR_INTEIRO = 2_147_483_647
 _ROTULO_DA_FONTE = {"databricks": "Databricks"}

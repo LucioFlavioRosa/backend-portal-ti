@@ -89,9 +89,6 @@ class Sentido(StrEnum):
     LEITURA_E_ESCRITA = "leitura_e_escrita"
 
 
-SENTIDOS = tuple(s.value for s in Sentido)
-
-
 def reconhecer(cabecalho: Sequence[str]) -> Arquivo | None:
     """Diz qual arquivo do Databricks é, pelo cabeçalho (reconhecer, identificar, tipo de arquivo).
 

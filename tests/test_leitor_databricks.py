@@ -416,3 +416,10 @@ def test_contagem_das_linhas_casadas_pelos_grupos():
     )
     jobs = contar_linhas_casadas(leitura.por_arquivo[Arquivo.JOBS], resultado)
     assert (jobs["linhas"], jobs["casadas"], jobs["sem_correspondencia"]) == (2, 1, 1)
+
+
+def test_sentidos_do_leitor_sao_os_do_banco():
+    from app.dominio.detalhes_da_varredura import SENTIDOS
+    from app.dominio.leitores.databricks import Sentido
+
+    assert tuple(s.value for s in Sentido) == SENTIDOS
