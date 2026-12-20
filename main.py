@@ -14,6 +14,7 @@ from app.api import (
     diretorio,
     grafo,
     identificadores,
+    importacao_bruta,
     importacao_da_varredura,
     inventario_ia,
     leituras,
@@ -121,6 +122,8 @@ def criar_app() -> FastAPI:
     app.include_router(varredura.rotas)
     app.include_router(uso.rotas)
     app.include_router(detalhes_da_varredura.rotas)
+    # Antes da importação de sempre: `/brutas` não pode cair em `/{iid}`.
+    app.include_router(importacao_bruta.rotas)
     app.include_router(importacao_da_varredura.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])

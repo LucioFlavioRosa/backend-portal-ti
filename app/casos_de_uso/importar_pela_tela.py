@@ -205,15 +205,20 @@ def guardar_simulacao(
     return registro
 
 
+def _fluxo(tipo: str) -> str:
+    return tipo if tipo in ("planilha", "bruta") else "tela"
+
+
 def abrir_para_aplicar(
-    sessao: Session, id: UUID, sha256: str, *, planilha: bool = False
+    sessao: Session, id: UUID, sha256: str | None, *, planilha: bool = False
 ) -> ImportacaoDaVarredura:
     """Trava e confere uma importação simulada antes de aplicar (aplicar, confirmar, gravar).
 
     Uma importação por vez, o mesmo arquivo da simulação, em até 24 horas e uma só vez.
 
     Args:
-        sha256: do arquivo que voltou da tela.
+        sha256: do arquivo que voltou da tela; nulo abre a importação bruta, que aplica o
+            resultado guardado sem reenviar.
         planilha: a importação é da planilha de ativos (e não da varredura).
     Raises:
         NaoEncontrado: não existe, ou é de outro tipo.
@@ -221,7 +226,8 @@ def abrir_para_aplicar(
     """
     sessao.execute(text(_TRAVA))
     registro = sessao.get(ImportacaoDaVarredura, id, with_for_update=True)
-    if registro is None or (registro.tipo == "planilha") != planilha:
+    esperado = "planilha" if planilha else "bruta" if sha256 is None else "tela"
+    if registro is None or _fluxo(registro.tipo) != esperado:
         raise NaoEncontrado("Importação não encontrada.")
     regra.conferir_aplicacao(
         situacao=registro.situacao,

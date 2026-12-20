@@ -195,6 +195,13 @@ MATRIZ: dict[tuple[str, str], str] = {
     ("GET", "/api/importacoes-da-varredura/{iid}"): "importa_varredura",
     ("POST", "/api/importacoes-da-varredura/{iid}/aplicacao"): "importa_varredura",
     ("GET", "/api/importacoes-da-varredura/{iid}/relatorio"): "importa_varredura",
+    ("POST", "/api/importacoes-da-varredura/brutas"): "importa_varredura",
+    ("GET", "/api/importacoes-da-varredura/brutas/{iid}"): "importa_varredura",
+    (
+        "PUT",
+        "/api/importacoes-da-varredura/brutas/{iid}/arquivos/{aid}/partes/{numero}",
+    ): "importa_varredura",
+    ("POST", "/api/importacoes-da-varredura/brutas/{iid}/aplicacao"): "importa_varredura",
     ("GET", "/api/inventario-ia/importacoes/tipos"): "importa_agentes_ia",
     ("POST", "/api/inventario-ia/importacoes"): "importa_agentes_ia",
     ("GET", "/api/inventario-ia/importacoes"): "importa_agentes_ia",
