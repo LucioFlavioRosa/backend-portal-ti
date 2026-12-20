@@ -90,16 +90,28 @@ def conferir_aplicacao(
     *,
     situacao: str,
     sha256_simulado: str,
-    sha256_enviado: str,
+    sha256_enviado: str | None,
     simulada_em: datetime,
     agora: datetime,
 ) -> None:
-    """Só se aplica o mesmo arquivo que foi simulado, uma vez, e com a simulação recente."""
+    """Só se aplica o que foi simulado, uma vez, e com a simulação recente (aplicar, conferir).
+
+    Args:
+        sha256_enviado: o do arquivo que voltou da tela; nulo na importação bruta, que aplica
+            o resultado guardado da simulação sem reenviar o arquivo.
+    Raises:
+        Conflito: já aplicada, ou ainda recebendo, ou falhou.
+        RegraViolada: outro arquivo, ou simulação com mais de 24 horas.
+    """
     if situacao == "aplicada":
         raise Conflito(
             "Este arquivo já foi aplicado. Para aplicar de novo, suba e simule outra vez."
         )
-    if sha256_enviado != sha256_simulado:
+    if situacao == "recebendo":
+        raise Conflito("A importação ainda está recebendo arquivos. Termine o envio e aplique.")
+    if situacao != "simulada":
+        raise Conflito("A importação falhou e não se aplica. Veja o motivo e envie de novo.")
+    if sha256_enviado is not None and sha256_enviado != sha256_simulado:
         raise RegraViolada(
             "Este não é o mesmo arquivo que foi simulado. Simule de novo antes de aplicar."
         )

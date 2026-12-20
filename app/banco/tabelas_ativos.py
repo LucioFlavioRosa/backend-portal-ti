@@ -604,7 +604,7 @@ class ImportacaoDaVarredura(Tabela):
     tipo: Mapped[str] = mapped_column(Text)
     nome_do_arquivo: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(Text)
-    tamanho: Mapped[int] = mapped_column(Integer)
+    tamanho: Mapped[int] = mapped_column(BigInteger)
     linhas: Mapped[int] = mapped_column(Integer)
     situacao: Mapped[str] = mapped_column(Text, server_default="simulada")
     resumo_da_simulacao: Mapped[dict] = mapped_column(JSONB)
@@ -619,3 +619,77 @@ class ImportacaoDaVarredura(Tabela):
     )
     aplicada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     aplicada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArquivoDaImportacao(Tabela):
+    """Um arquivo de uma importação bruta (0061): o tipo, o andamento das partes e as contagens.
+
+    `resto` guarda só o pedaço da última linha incompleta enquanto o envio anda; esvazia quando
+    o arquivo termina, falha ou para.
+    """
+
+    __tablename__ = "arquivo_da_importacao"
+    __table_args__ = (
+        UniqueConstraint("importacao_id", "posicao", name="arquivo_da_importacao_posicao_unica"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("importacao_da_varredura.id")
+    )
+    posicao: Mapped[int] = mapped_column(SmallInteger)
+    nome: Mapped[str] = mapped_column(Text)
+    tamanho: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(Text)
+    tipo: Mapped[str | None] = mapped_column(Text)
+    fonte: Mapped[str | None] = mapped_column(Text)
+    coletado_em: Mapped[date | None] = mapped_column(Date)
+    situacao: Mapped[str] = mapped_column(Text)
+    motivo: Mapped[str | None] = mapped_column(Text)
+    repetido_de: Mapped[str | None] = mapped_column(Text)
+    separador: Mapped[str | None] = mapped_column(Text)
+    colunas: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'")
+    )
+    cabecalho_lido: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    partes: Mapped[int] = mapped_column(SmallInteger)
+    hashes_das_partes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'")
+    )
+    linhas: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    resto: Mapped[bytes] = mapped_column(
+        LargeBinary, default=b"", server_default=text("''::bytea")
+    )
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ResultadoDaImportacao(Tabela):
+    """O resultado já casado de uma importação bruta, até aplicar ou por 24 h (0061).
+
+    Só ativo casado entra; linha sem correspondência é só número no relatório.
+    """
+
+    __tablename__ = "resultado_da_importacao"
+    __table_args__ = (
+        UniqueConstraint(
+            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id",
+            name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("importacao_da_varredura.id")
+    )
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    grupo: Mapped[str] = mapped_column(Text)
+    chave: Mapped[str] = mapped_column(Text)
+    outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    fonte: Mapped[str] = mapped_column(Text)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))

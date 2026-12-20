@@ -507,6 +507,23 @@ objetos (só detalhes), itens, total_de_itens}`. `itens` traz até 2.000 linhas 
 (`{tipo: linha|ativo, linha, ativo, alvo, valor, fonte, coletado_em, objetos, resultado, motivo}`),
 sem a evidência; o CSV traz todas.
 
+### Importação bruta (1A)
+
+REGRAS §15.8. Prefixo `/api/importacoes-da-varredura/brutas`, só `importa_varredura`. O histórico, a
+leitura e o relatório de sempre também servem à bruta (`tipo: "bruta"`; o relatório é uma linha por
+arquivo, só números). A rota antiga de aplicar (com arquivo) não aplica a bruta.
+
+| Método | Rota | Quem | Comportamento |
+|---|---|---|---|
+| POST | `/api/importacoes-da-varredura/brutas` | `importa_varredura` | JSON `{arquivos: [{nome, tamanho, cabecalho, sha256, coletado_em?}] (1 a 100), coletado_em?}`. `cabecalho` é a primeira linha; `sha256` é o SHA-256 dos hashes das partes de 8 MiB, em ordem. Classifica cada arquivo (`aguardando`, `nao_usado`, `repetido`, `recusado` com `motivo`) e devolve 201 `ImportacaoBrutaSaida`. 422: data da coleta faltando ou no futuro (`campo: arquivos.<i>.coletado_em`), nenhum arquivo a enviar (com `arquivos`), fora dos limites (2 GiB por arquivo) |
+| PUT | `/api/importacoes-da-varredura/brutas/{iid}/arquivos/{aid}/partes/{n}` | `importa_varredura`, só quem criou (senão 403) | corpo `application/octet-stream` de até 8 MiB (413 acima; o middleware recusa acima de 8 MiB + 64 KiB antes de ler), cabeçalho `X-Parte-Sha256`. `n` de 1 em diante, em ordem. 200 `ParteSaida` (o arquivo e `situacao_da_importacao`); a repetida com o mesmo hash é 200 sem efeito; fora de ordem ou com outro conteúdo é 409 com `proxima_parte`; hash do corpo diferente do informado ou tamanho errado é 422. Defeito do conteúdo é 200 com `situacao: "falhou"` e `motivo` |
+| GET | `/api/importacoes-da-varredura/brutas/{iid}` | `importa_varredura` | `ImportacaoBrutaSaida`: `ImportacaoSaida` mais `arquivos: [{id, nome, tamanho, tipo, fonte, usado, situacao, motivo, repetido_de, aplicado_antes, coletado_em, partes, recebidas, proxima_parte, linhas}]`, para mostrar e retomar o envio |
+| POST | `/api/importacoes-da-varredura/brutas/{iid}/aplicacao` | `importa_varredura` | sem corpo: aplica o resultado guardado (um clique). 409 já aplicada, ainda recebendo ou falhou; 422 simulação de mais de 24 horas. Devolve `ImportacaoBrutaSaida` com `aplicacao.por_grupo` |
+
+Na bruta, `simulacao` traz `por_arquivo: [{nome, fonte, tipo, situacao, linhas, casadas,
+por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, outras, com_leitor,
+repetido_de, motivo}]`; `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
+importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
 
 ## Planilha de ativos (.xlsx)
 

@@ -153,6 +153,17 @@ que o encontrou.
 | P35 | **"Quem construiu" no componente e nos dados.** Na ordem da regra, a pergunta vem depois do uso, que já decide essas naturezas | provisório: a pergunta some para eles, como a do uso some quando as anteriores decidem | dono do produto |
 | P10 | **Prazo do selo**: 12/12/6 meses contados da aprovação, sem tolerância. Avisar 30 dias antes por e-mail? | sem e-mail (não há serviço de envio na infra); só destaque na tela | Aegea |
 
+## Varreduras brutas
+
+| # | Pendência | Provisório | Quem decide |
+|---|---|---|---|
+| P144 | **Ligação com uma ponta sem ativo (A1).** Só contagem; não vira "ligação sem cadastro" | **provisório:** só número no relatório (`sem_correspondencia`) | Dono do produto |
+| P145 | **Ligação ativo×Databricks (A2).** Só se a plataforma Databricks estiver cadastrada como ativo; senão contagem e aviso | **provisório:** etapa 2 | Dono do produto |
+| P146 | **`acao` do Databricks → leitura/escrita (A3)** por lista fechada; e `usuario` GUID tratado como aplicativo (A4). Conferir com os valores reais em homologação | **provisório:** etapa 2 | Dono do produto |
+| P147 | **Prazo do resultado guardado (A5).** Apagado ao aplicar ou 24 h depois do fim da leitura; o histórico fica. O envio parado por 24 h falha e apaga o pedaço de linha guardado. A limpeza roda ao criar e ao consultar uma importação bruta, não por agenda | **provisório:** como descrito (1A) | back |
+| P148 | **Limiar do nome parecido (A6)** = o padrão do `pg_trgm` (0,3) | **provisório:** etapa 1B | Dono do produto |
+| P149 | **Arquivo de importação já aplicada (CA-454).** A 1A avisa ("aplicado antes") e lê de novo, para que a sugestão de identificador confirmada leve os dados ao ativo (Q3); o repetido na mesma importação não é enviado | **provisório:** como descrito | Dono do produto |
+| P150 | **"Pessoas distintas" do login** não vem nos arquivos do Entra (Q4): fica "sem informação" até a varredura trazer a coluna | **decidido (Q4);** pendência da próxima varredura | Dono do produto |
 ## Decisões técnicas
 
 | # | Pendência | Provisório | Quem decide |
