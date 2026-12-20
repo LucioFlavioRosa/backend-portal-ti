@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -43,6 +43,24 @@ class AvisoDeIdentificador(BaseModel):
 
 class IdentificadorCriado(IdentificadorSaida):
     avisos: list[AvisoDeIdentificador]
+
+
+class SugestaoDeIdentificadorSaida(BaseModel):
+    """Identificador parecido que a varredura achou: a ficha pergunta "É ele?" a quem edita."""
+
+    #: O `ref` para confirmar ou descartar (`alvo: "identificador"`).
+    id: UUID
+    tipo: str
+    rotulo: str
+    #: O que vira identificador técnico ao confirmar.
+    valor: str
+    #: O nome de sistema que pareceu com o do ativo (aplicativo, catálogo, rótulo).
+    nome_na_varredura: str
+    fonte: str
+    coletado_em: date
+    #: 0 a 1, duas casas (`pg_trgm`).
+    semelhanca: float
+    texto: str
 
 
 class LinhaDoMapaDeIdentificadores(BaseModel):

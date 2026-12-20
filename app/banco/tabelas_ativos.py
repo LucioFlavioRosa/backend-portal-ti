@@ -21,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -565,6 +565,43 @@ class UsoDoAtivo(Tabela):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+class UsoPorFonte(Tabela):
+    """O uso em 90 dias que uma fonte mediu (varreduras brutas, 1B): a coleta mais nova vale."""
+
+    __tablename__ = "uso_por_fonte"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    fonte: Mapped[str] = mapped_column(Text, primary_key=True)
+    com_atividade_90d: Mapped[bool] = mapped_column(Boolean)
+    acessos: Mapped[int | None] = mapped_column(BigInteger)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class SugestaoDeIdentificador(Tabela):
+    """Identificador técnico sugerido por nome parecido (1B): espera o Owner ou o superusuário."""
+
+    # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
+    __tablename__ = "sugestao_de_identificador"
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
+    valor: Mapped[str] = mapped_column(Text)
+    valor_normalizado: Mapped[str] = mapped_column(Text)
+    nome_na_varredura: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(Text)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    semelhanca: Mapped[float] = mapped_column(REAL)
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 
 class DetalheDaVarredura(Tabela):
     """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""

@@ -1,0 +1,245 @@
+"""Varreduras brutas, 1B: a regra pura do casamento e do uso por fonte, sem banco.
+
+CA-456 (casamento por identificador e por nome parecido) e CA-458 (uso em 90 dias combinado).
+Dados sintéticos: nenhum nome, valor ou data vem de varredura real.
+"""
+
+from datetime import date
+from uuid import uuid4
+
+import pytest
+
+from app.dominio.casamento_da_varredura import (
+    Casamento,
+    ChaveTecnica,
+    ContagemDoCasamento,
+    NomeDeSistema,
+    ResultadoDoCasamento,
+    casar_por_identificador,
+    conferir_nome_de_sistema,
+    descarte_do_identificador,
+    escolher_o_mais_parecido,
+    fontes_dos_tipos,
+    substitui_a_sugestao,
+    texto_da_sugestao,
+)
+from app.dominio.erros import RegraViolada
+from app.dominio.uso import (
+    Medicao,
+    SituacaoDoUso,
+    UsoDaFonte,
+    conferir_da_fonte,
+    grava_a_coleta,
+    medicao_combinada,
+    situacao_do_uso,
+    vale_a_coleta,
+    vale_a_combinada,
+)
+
+A, B = uuid4(), uuid4()
+SCHEMA = ChaveTecnica("databricks_schema", "Vendas.Bronze_X")
+CATALOGO = ChaveTecnica("databricks_catalogo", "vendas")
+APP = ChaveTecnica("entra_app_id", "00000000-0000-4000-8000-000000000001")
+
+
+# -- CA-456: identificador igual casa na hora ----------------------------------------------
+
+
+def test_ca456_identificador_igual_casa_sem_diferenca_de_grafia():
+    indice = {("databricks_schema", "vendas.bronze_x"): frozenset({A})}
+    c = casar_por_identificador(indice, [ChaveTecnica("databricks_schema", "  VENDAS.bronze_x ")])
+    assert (c.resultado, c.ativo_id, c.recebe_dados) == (ResultadoDoCasamento.CASADA, A, True)
+
+
+def test_ca456_a_primeira_chave_que_existe_decide():
+    indice = {
+        ("databricks_schema", "vendas.bronze_x"): frozenset({A}),
+        ("databricks_catalogo", "vendas"): frozenset({B}),
+    }
+    assert casar_por_identificador(indice, [SCHEMA, CATALOGO]).ativo_id == A
+    assert casar_por_identificador(indice, [CATALOGO, SCHEMA]).ativo_id == B
+
+
+def test_ca456_identificador_de_varios_ativos_nao_casa_e_conta_compartilhado():
+    indice = {("databricks_catalogo", "vendas"): frozenset({A, B})}
+    c = casar_por_identificador(indice, [CATALOGO])
+    assert c.resultado is ResultadoDoCasamento.COMPARTILHADO
+    assert c.ativo_id is None and not c.recebe_dados
+
+
+def test_ca456_sem_identificador_nao_decide():
+    assert casar_por_identificador({}, [SCHEMA, CATALOGO]) is None
+
+
+# -- CA-456: nome parecido só sugere ---------------------------------------------------------
+
+
+NOME = NomeDeSistema(texto="Portal de Vendas", sugere=APP)
+
+
+def test_ca456_o_mais_parecido_recebe_so_a_sugestao():
+    c = escolher_o_mais_parecido([(B, 0.41), (A, 0.73)], NOME)
+    assert c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO
+    assert (c.ativo_id, c.semelhanca, c.sugestao, c.nome_na_varredura) == (
+        A,
+        0.73,
+        APP,
+        "Portal de Vendas",
+    )
+    assert not c.recebe_dados
+
+
+def test_ca456_empate_no_primeiro_lugar_so_conta():
+    c = escolher_o_mais_parecido([(A, 0.5), (B, 0.5)], NOME)
+    assert c.resultado is ResultadoDoCasamento.EMPATE
+    assert c.ativo_id is None
+
+
+def test_ca456_sem_parecido_e_sem_correspondencia():
+    assert escolher_o_mais_parecido([], NOME).resultado is ResultadoDoCasamento.SEM_CORRESPONDENCIA
+
+
+def test_ca456_o_tipo_outro_nao_vira_sugestao():
+    with pytest.raises(RegraViolada, match="Outro"):
+        conferir_nome_de_sistema(NomeDeSistema("Portal", ChaveTecnica("outro", "x")))
+    with pytest.raises(RegraViolada, match="nome"):
+        conferir_nome_de_sistema(NomeDeSistema("  ", APP))
+    conferir_nome_de_sistema(NOME)
+
+
+def test_ca456_a_contagem_por_resultado():
+    contagem = ContagemDoCasamento()
+    for c in (
+        Casamento(ResultadoDoCasamento.CASADA, ativo_id=A),
+        Casamento(ResultadoDoCasamento.CASADA, ativo_id=B),
+        Casamento(ResultadoDoCasamento.COMPARTILHADO),
+        Casamento(ResultadoDoCasamento.EMPATE),
+        escolher_o_mais_parecido([(A, 0.6)], NOME),
+        Casamento(ResultadoDoCasamento.SEM_CORRESPONDENCIA),
+    ):
+        contagem.somar(c)
+    assert contagem.como_dict() == {
+        "casadas": 2,
+        "por_nome_parecido": 1,
+        "compartilhadas": 1,
+        "empates": 1,
+        "sem_correspondencia": 1,
+    }
+
+
+def test_ca456_a_frase_diz_a_fonte_e_o_que_achou():
+    assert texto_da_sugestao("entra_app_id", "Portal de Vendas", "entra") == (
+        "A varredura do Entra ID achou o aplicativo “Portal de Vendas”, parecido com este "
+        "ativo. É ele?"
+    )
+    assert texto_da_sugestao("azure_tag_aplicacao", "VND", "azure").startswith(
+        "A varredura da Azure achou a tag de aplicação “VND”, parecida"
+    )
+
+
+def test_ca457_o_descarte_guarda_tipo_e_valor_normalizado():
+    esperado = "databricks_catalogo:vendas"
+    assert descarte_do_identificador("databricks_catalogo", "  Vendas ") == esperado
+
+
+# -- CA-458: as fontes que cobrem e a regra combinada ----------------------------------------
+
+
+def test_ca458_a_plataforma_do_identificador_cobre():
+    assert fontes_dos_tipos(
+        ["databricks_schema", "databricks_catalogo", "entra_app_id", "outro"]
+    ) == frozenset({"databricks", "entra"})
+
+
+QUATRO_NOV, NOVE_DEZ = date(2026, 11, 4), date(2026, 12, 9)
+
+
+def _f(fonte, ativo, em=QUATRO_NOV, acessos=None):
+    return UsoDaFonte(fonte=fonte, com_atividade_90d=ativo, acessos=acessos, coletado_em=em)
+
+
+@pytest.mark.parametrize(
+    ("por_fonte", "cobrem", "esperado"),
+    [
+        # qualquer fonte com atividade: sim, mesmo que outra diga que não
+        ([_f("databricks", True), _f("entra", False)], {"databricks", "entra"}, "sim"),
+        # todas as que cobrem sem atividade: não
+        ([_f("databricks", False), _f("entra", False)], {"databricks", "entra"}, "nao"),
+        # uma das que cobrem ainda sem coleta: sem informação
+        ([_f("databricks", False)], {"databricks", "entra"}, "sem_informacao"),
+        # nenhuma fonte cobre: sem informação
+        ([], set(), "sem_informacao"),
+        # coleta de fonte que já não cobre não conta para o "não"
+        ([_f("illumio", False)], set(), "sem_informacao"),
+        # mas atividade é atividade
+        ([_f("illumio", True)], set(), "sim"),
+    ],
+)
+def test_ca458_a_tabela_da_regra(por_fonte, cobrem, esperado):
+    assert situacao_do_uso(por_fonte, cobrem) is SituacaoDoUso(esperado)
+
+
+def test_ca458_a_medicao_combinada_marca_a_origem_e_a_fonte():
+    sim = medicao_combinada(
+        [_f("databricks", True, QUATRO_NOV), _f("entra", True, NOVE_DEZ)], {"databricks"}
+    )
+    assert sim == Medicao(None, None, False, NOVE_DEZ, "varredura", "entra")
+    nao = medicao_combinada(
+        [_f("databricks", False, QUATRO_NOV), _f("entra", False, NOVE_DEZ)],
+        {"databricks", "entra"},
+    )
+    assert nao == Medicao(None, None, True, NOVE_DEZ, "varredura", "entra")
+    assert medicao_combinada([_f("databricks", False)], {"databricks", "entra"}) is None
+
+
+def test_ca458_coleta_mais_nova_da_mesma_fonte_substitui():
+    velha, nova = _f("entra", True, QUATRO_NOV), _f("entra", False, NOVE_DEZ)
+    assert vale_a_coleta(None, velha)
+    assert vale_a_coleta(velha, nova)
+    assert not vale_a_coleta(nova, velha)
+    assert not vale_a_coleta(nova, nova)
+
+
+def test_ca458_declarada_mais_nova_que_a_coleta_nao_muda():
+    declarada = Medicao(10, 5, False, NOVE_DEZ, "declarada")
+    da_coleta = Medicao(None, None, True, QUATRO_NOV, "varredura", "entra")
+    assert not vale_a_combinada(declarada, da_coleta)
+    assert vale_a_combinada(Medicao(10, 5, False, QUATRO_NOV, "declarada"), da_coleta) is False
+    assert vale_a_combinada(
+        Medicao(10, 5, False, date(2026, 11, 1), "declarada"), da_coleta
+    )
+    # a combinação recalculada no mesmo dia da última coleta pode mudar o que a varredura disse
+    assert vale_a_combinada(Medicao(None, None, False, QUATRO_NOV, "varredura", "x"), da_coleta)
+    assert vale_a_combinada(None, da_coleta)
+
+
+def test_ca458_a_coleta_da_fonte_e_conferida():
+    hoje = date(2026, 12, 20)
+    with pytest.raises(RegraViolada, match="fonte"):
+        conferir_da_fonte(_f("aws", True), hoje)
+    with pytest.raises(RegraViolada, match="futuro"):
+        conferir_da_fonte(_f("entra", True, date(2026, 12, 21)), hoje)
+    with pytest.raises(RegraViolada, match="negativ"):
+        conferir_da_fonte(_f("entra", True, acessos=-1), hoje)
+    conferir_da_fonte(_f("entra", True, acessos=0), hoje)
+
+
+def test_ca458_a_janela_de_30_dias_so_grava_com_atividade():
+    assert grava_a_coleta(UsoDaFonte("azure", True, 1, NOVE_DEZ, janela_de_30_dias=True))
+    assert not grava_a_coleta(UsoDaFonte("azure", False, 0, NOVE_DEZ, janela_de_30_dias=True))
+    assert grava_a_coleta(_f("entra", False))
+
+
+def test_ca458_a_combinacao_corrige_o_que_ela_mesma_gravou():
+    gravada = Medicao(None, None, True, NOVE_DEZ, "varredura", "entra")
+    mais_velha = Medicao(None, None, False, QUATRO_NOV, "varredura", "illumio")
+    assert not vale_a_combinada(gravada, mais_velha)
+    assert vale_a_combinada(gravada, mais_velha, atual_veio_das_fontes=True)
+    declarada = Medicao(1, 1, False, NOVE_DEZ, "declarada")
+    assert not vale_a_combinada(declarada, mais_velha, atual_veio_das_fontes=True)
+
+
+def test_ca456_a_sugestao_so_muda_com_coleta_mais_nova():
+    assert substitui_a_sugestao(QUATRO_NOV, NOVE_DEZ)
+    assert not substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ)
+    assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV)

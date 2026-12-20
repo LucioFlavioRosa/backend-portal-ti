@@ -8,13 +8,16 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
-from app.banco.tabelas_vocabulario import TipoDeIdentificador as TipoNoBanco
-from app.casos_de_uso.consultar_identificadores import do_ativo, outros_ativos
+from app.casos_de_uso.consultar_identificadores import (
+    do_ativo,
+    ja_tem,
+    outros_ativos,
+    tipos_do_dominio,
+)
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -37,10 +40,45 @@ TIPO_DO_EVENTO = "identificador"
 
 
 def _tipo(sessao: Session, codigo: str) -> TipoDeIdentificador:
-    t = sessao.get(TipoNoBanco, codigo)
+    t = tipos_do_dominio(sessao).get(codigo)
     if t is None:
         raise RegraViolada("Escolha um tipo de identificador da lista.")
-    return TipoDeIdentificador(t.codigo, t.rotulo, t.formato, t.exemplo)
+    return t
+
+
+def gravar_identificador(
+    sessao: Session,
+    ativo_id: UUID,
+    tipo: TipoDeIdentificador,
+    valor: str,
+    autor_id: UUID,
+    observacao: str | None = None,
+) -> AtivoIdentificador:
+    """Grava o identificador técnico no ativo e o evento com a ferramenta, nunca com o valor.
+
+    Args:
+        valor: já conferido pelo formato do tipo.
+    Raises:
+        Conflito: o ativo já tem este identificador.
+    """
+    novo = AtivoIdentificador(
+        ativo_id=ativo_id,
+        tipo=tipo.codigo,
+        valor=valor,
+        valor_normalizado=normalizar(valor),
+        observacao=observacao,
+        criado_por=autor_id,
+    )
+    inserir(sessao, novo, ao_colidir=JA_ESTA_NO_ATIVO)
+    sessao.add(
+        AtivoEvento(
+            ativo_id=ativo_id,
+            tipo=TIPO_DO_EVENTO,
+            texto=f"Identificador técnico adicionado ({rotulo_curto(tipo)})",
+            por=autor_id,
+        )
+    )
+    return novo
 
 
 def listar(sessao: Session, ativo_id: UUID, autor: UsuarioAtual) -> list[IdentificadorSaida]:
@@ -61,31 +99,10 @@ def adicionar(
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
     normalizado = normalizar(valor)
-    repetido = sessao.scalar(
-        select(AtivoIdentificador.id).where(
-            AtivoIdentificador.ativo_id == a.id,
-            AtivoIdentificador.tipo == tipo.codigo,
-            AtivoIdentificador.valor_normalizado == normalizado,
-        )
-    )
-    if repetido is not None:
+    if ja_tem(sessao, a.id, tipo.codigo, normalizado):
         raise Conflito(JA_ESTA_NO_ATIVO)
-    novo = AtivoIdentificador(
-        ativo_id=a.id,
-        tipo=tipo.codigo,
-        valor=valor,
-        valor_normalizado=normalizado,
-        observacao=(dados.observacao or "").strip() or None,
-        criado_por=autor.id,
-    )
-    inserir(sessao, novo, ao_colidir=JA_ESTA_NO_ATIVO)
-    sessao.add(
-        AtivoEvento(
-            ativo_id=a.id,
-            tipo=TIPO_DO_EVENTO,
-            texto=f"Identificador técnico adicionado ({rotulo_curto(tipo)})",
-            por=autor.id,
-        )
+    novo = gravar_identificador(
+        sessao, a.id, tipo, valor, autor.id, (dados.observacao or "").strip() or None
     )
     sessao.flush()
     sessao.refresh(novo)
