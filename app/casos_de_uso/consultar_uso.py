@@ -8,10 +8,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import UsoDoAtivo
+from app.banco.tabelas_ativos import LoginDoAtivo, UsoDoAtivo
 from app.banco.tabelas_vocabulario import SituacaoAtivo
 from app.dominio.uso import Medicao, antiga
-from app.esquemas.uso import UsoSaida
+from app.esquemas.uso import LoginSaida, UsoSaida
 
 
 def medicao_de(u: UsoDoAtivo | None) -> Medicao | None:
@@ -52,4 +52,20 @@ def do_ativo(sessao: Session, ativo_id: UUID, hoje: date) -> UsoSaida | None:
         fonte=u.fonte,
         antiga=antiga(u.medido_em, hoje),
         versao=u.versao,
+    )
+
+
+def login_do_ativo(sessao: Session, ativo_id: UUID) -> LoginSaida | None:
+    """O login do ativo pelo Entra ID na ficha (sucesso, falha, último login); nulo sem coleta."""
+    login = sessao.get(LoginDoAtivo, (ativo_id, "entra"))
+    if login is None:
+        return None
+    return LoginSaida(
+        fonte=login.fonte,
+        periodo_dias=login.periodo_dias,
+        sucesso=login.sucesso,
+        falha=login.falha,
+        ultimo_login=login.ultimo_login,
+        pessoas_distintas=login.pessoas_distintas,
+        coletado_em=login.coletado_em,
     )

@@ -16,7 +16,12 @@ from sqlalchemy.orm import Session
 from app.banco.busca_por_palavras import contem_todas
 from app.banco.tabelas_ativos import Ativo, DetalheDaVarredura
 from app.dominio.busca_por_palavras import palavras
-from app.dominio.detalhes_da_varredura import OBJETOS, contagens, dado_pessoal, storage
+from app.dominio.detalhes_da_varredura import (
+    OBJETOS_POR_FONTE,
+    contagens,
+    dado_pessoal,
+    storage,
+)
 from app.dominio.erros import NaoEncontrado, RegraViolada
 from app.esquemas.detalhes_da_varredura import (
     DetalhesNaFicha,
@@ -44,25 +49,28 @@ def _do_ativo(ativo_id: UUID):  # noqa: ANN202
 
 
 def na_ficha(sessao: Session, ativo_id: UUID) -> DetalhesNaFicha | None:
-    """Nulo quando não há detalhe nenhum: a tela esconde o botão."""
-    linha = sessao.execute(
+    """Nulo quando não há detalhe nenhum: a tela esconde o botão. Um resumo por fonte."""
+    linhas = sessao.execute(
         select(
+            _D.fonte,
             func.max(_D.coletado_em),
             func.count(func.distinct(func.concat(_D.ativo_id, "|", _D.ligacao))),
             func.count(),
-        ).where(_do_ativo(ativo_id), _D.fonte == "databricks")
-    ).one()
-    coletado_em, ligacoes, objetos = linha
-    if not objetos:
-        return None
-    return DetalhesNaFicha(
-        databricks=ResumoDaFonteNaFicha(coletado_em=coletado_em, ligacoes=ligacoes, objetos=objetos)
-    )
+        )
+        .where(_do_ativo(ativo_id))
+        .group_by(_D.fonte)
+    ).all()
+    por_fonte = {
+        fonte: ResumoDaFonteNaFicha(coletado_em=coletado_em, ligacoes=ligacoes, objetos=objetos)
+        for fonte, coletado_em, ligacoes, objetos in linhas
+        if objetos
+    }
+    return DetalhesNaFicha(**por_fonte) if por_fonte else None
 
 
 def _fonte(fonte: str) -> str:
-    if fonte != "databricks":
-        raise RegraViolada("A fonte com detalhes é databricks.")
+    if fonte not in OBJETOS_POR_FONTE:
+        raise RegraViolada("A fonte com detalhes é databricks ou azure.")
     return fonte
 
 
@@ -96,7 +104,7 @@ def resumo(sessao: Session, ativo_id: UUID, fonte: str) -> ResumoDosDetalhes:
             LigacaoDosDetalhes(
                 ligacao=ligacao,
                 outro=OutraPonta(id=outro, nome=nomes.get(outro, "")) if outro else None,
-                contagens=contagens(x.objeto for x in xs),
+                contagens=contagens((x.objeto for x in xs), fonte),
                 ultima_atualizacao=max(datas) if datas else None,
             )
         )
@@ -114,8 +122,9 @@ def _consulta(
     q: str | None,
     ordem: str,
 ):  # noqa: ANN202, PLR0913
-    if objetos and set(objetos) - set(OBJETOS):
-        raise RegraViolada(f"O `objeto` é um destes: {', '.join(OBJETOS)}.")
+    validos = OBJETOS_POR_FONTE[_fonte(fonte)]
+    if objetos and set(objetos) - set(validos):
+        raise RegraViolada(f"O `objeto` é um destes: {', '.join(validos)}.")
     if ordem not in ORDENS:
         raise RegraViolada("Ordene por nome, acessos, atualizado ou execucoes.")
     consulta = select(_D).where(_do_ativo(ativo_id), _D.fonte == _fonte(fonte))

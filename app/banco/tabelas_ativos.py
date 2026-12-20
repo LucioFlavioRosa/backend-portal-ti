@@ -566,6 +566,27 @@ class UsoDoAtivo(Tabela):
         DateTime(timezone=True), server_default=func.now()
     )
 
+class LoginDoAtivo(Tabela):
+    """O login do ativo pelo Entra ID: contagens da coleta mais nova, sem pessoa."""
+
+    __tablename__ = "login_do_ativo"
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    fonte: Mapped[str] = mapped_column(Text, primary_key=True)
+    periodo_dias: Mapped[int | None] = mapped_column(Integer)
+    sucesso: Mapped[int | None] = mapped_column(Integer)
+    falha: Mapped[int | None] = mapped_column(Integer)
+    ultimo_login: Mapped[date | None] = mapped_column(Date)
+    pessoas_distintas: Mapped[int | None] = mapped_column(Integer)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class DetalheDaVarredura(Tabela):
     """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""
 

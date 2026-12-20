@@ -21,7 +21,7 @@ from app.esquemas.detalhes_da_varredura import DetalhesNaFicha
 from app.esquemas.identificadores import IdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
-from app.esquemas.uso import UsoSaida
+from app.esquemas.uso import LoginSaida, UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
 
@@ -892,6 +892,8 @@ class Ficha(BaseModel):
     a_confirmar: AConfirmarSaida = Field(default_factory=AConfirmarSaida)
     #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
     uso: UsoSaida | None = None
+    #: Login pelo Entra ID (varreduras brutas, etapa 3); nulo sem coleta que casou com o ativo.
+    login: LoginSaida | None = None
     #: Detalhes da varredura (D1): mostra ou esconde o botão. Nulo sem nenhum detalhe.
     detalhes_da_varredura: DetalhesNaFicha | None = None
 

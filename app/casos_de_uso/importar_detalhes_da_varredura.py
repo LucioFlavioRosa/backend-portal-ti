@@ -238,11 +238,26 @@ def _aplicar_ativo(
             AtivoEvento(
                 ativo_id=ativo_id,
                 tipo=TIPO_DO_EVENTO,
-                texto=texto_do_evento(nova_em, contagens(x.lido.objeto for x in linhas), fonte),
+                texto=texto_do_evento(
+                    nova_em, contagens((x.lido.objeto for x in linhas), fonte), fonte
+                ),
             )
         )
         sessao.flush()
     return resultado, ""
+
+
+def gravar_objetos(
+    sessao: Session, ativo_id: UUID, fonte: str, objetos: list[ObjetoLido]
+) -> Resultado:
+    """Grava a coleta já montada de um ativo e fonte (recursos da Azure), sem passar pelo CSV.
+
+    A mesma regra do CSV: a coleta mais nova substitui a anterior inteira, a mais antiga é
+    ignorada e a igual não escreve nada. Os objetos são únicos por (ligação, objeto, nome).
+    """
+    linhas = [LinhaDeDetalhe(numero=0, campos={}, lido=o, ativo_id=ativo_id) for o in objetos]
+    resultado, _ = _aplicar_ativo(sessao, ativo_id, fonte, linhas, gravar=True)
+    return resultado
 
 
 def importar(
