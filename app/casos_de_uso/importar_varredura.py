@@ -27,9 +27,9 @@ from app.banco.tabelas_ativos import (
     SugestaoEmConflito,
     Tecnologia,
 )
-from app.banco.tabelas_vocabulario import TipoDeIdentificador as TipoNoBanco
 from app.casos_de_uso import medir_uso
 from app.casos_de_uso import sugestoes_da_varredura as sv
+from app.casos_de_uso.consultar_identificadores import tipos_do_dominio
 from app.dominio.dependencias import conferir_ligacao
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar, rotulo_curto
@@ -94,13 +94,6 @@ def _uuid(texto: str) -> UUID | None:
         return UUID(texto)
     except ValueError:
         return None
-
-
-def _tipos(sessao: Session) -> dict[str, TipoDeIdentificador]:
-    return {
-        t.codigo: TipoDeIdentificador(t.codigo, t.rotulo, t.formato, t.exemplo)
-        for t in sessao.scalars(select(TipoNoBanco))
-    }
 
 
 def _por_codigo(sessao: Session, codigo: str) -> UUID | None:
@@ -306,7 +299,7 @@ def _evento(sessao: Session, a: Ativo, linhas: Iterable[tuple[Linha, bool]]) -> 
 def importar(sessao: Session, linhas: list[Linha], *, aplicar: bool) -> Relatorio:
     """Simulando, tudo é desfeito no fim; o relatório diz o que aconteceria. Quem chama faz o
     commit: aqui, a rodada inteira é um savepoint, e cada ativo outro dentro dele."""
-    tipos = _tipos(sessao)
+    tipos = tipos_do_dominio(sessao)
     rodada = sessao.begin_nested()
     # O identificador que o próprio arquivo cria já aponta o ativo nesta rodada: sem isto, a
     # linha que o usa só entraria na segunda, e o arquivo não seria idempotente.

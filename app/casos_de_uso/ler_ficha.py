@@ -904,10 +904,14 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
         identificadores=(consultar_identificadores.do_ativo(sessao, a.id) if edita else None),
+        sugestoes_de_identificador=(
+            consultar_identificadores.sugestoes_do_ativo(sessao, a.id) if edita else None
+        ),
         a_confirmar=consultar_varredura.a_confirmar(
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),
         uso=consultar_uso.do_ativo(sessao, a.id, RelogioDoSistema().hoje()),
+        uso_90d=consultar_uso.em_90_dias(sessao, a.id),
         detalhes_da_varredura=consultar_detalhes_da_varredura.na_ficha(sessao, a.id),
         plataforma=_resumo(plataforma_do_ativo(sessao, a)),
         partes=[

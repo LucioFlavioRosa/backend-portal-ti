@@ -20,12 +20,15 @@ from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
     AtivoHospedagem,
+    AtivoIdentificador,
     AtivoTecnologia,
     Dependencia,
     Resposta,
+    SugestaoDeIdentificador,
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.consultar_identificadores import tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
@@ -34,6 +37,7 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
     papel_de,
 )
+from app.casos_de_uso.manter_identificadores import gravar_identificador
 from app.casos_de_uso.responder_ficha import esvaziar, limpar_varredura, reaplicar_derivados
 from app.casos_de_uso.sugestoes_da_varredura import (
     ALVO_DEPENDENCIA,
@@ -44,8 +48,13 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     alvo_da_resposta,
     registrar_descarte,
 )
+from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR
+from app.dominio.casamento_da_varredura import (
+    chave_do_descarte as chave_do_descarte_do_identificador,
+)
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.identificadores import conferir
 from app.dominio.perguntas import pode_ver
 from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.varredura import ORIGEM, texto_do_confirmado
@@ -57,6 +66,7 @@ DESATUALIZADA = (
 )
 SEM_SUGESTAO = "Este item não tem sugestão da varredura para confirmar."
 DESCARTADA = "Sugestão da varredura descartada"
+ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
 
 def perguntas_visiveis(sessao: Session, autor: UsuarioAtual) -> frozenset[str]:
@@ -121,6 +131,35 @@ def _tecnologia(sessao: Session, a: Ativo, ref: str) -> AtivoTecnologia:
     if ligada is None or ligada.origem != ORIGEM:
         raise RegraViolada(SEM_SUGESTAO)
     return ligada
+
+
+def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoDeIdentificador:
+    """Travada e relida: duas abas não decidem a mesma sugestão de identificador."""
+    try:
+        s = sessao.get(
+            SugestaoDeIdentificador, UUID(ref), with_for_update=True, populate_existing=True
+        )
+    except ValueError:
+        s = None
+    if s is None or s.ativo_id != a.id:
+        raise RegraViolada(SEM_SUGESTAO)
+    return s
+
+
+def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:
+    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão."""
+    s = _sugestao_de_identificador(sessao, a, ref)
+    ja_tem = sessao.scalar(
+        select(AtivoIdentificador.id).where(
+            AtivoIdentificador.ativo_id == a.id,
+            AtivoIdentificador.tipo == s.tipo,
+            AtivoIdentificador.valor_normalizado == s.valor_normalizado,
+        )
+    )
+    if ja_tem is None:
+        tipo = tipos_do_dominio(sessao)[s.tipo]
+        gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
+    sessao.delete(s)
 
 
 def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
@@ -189,7 +228,10 @@ def _confirmar_um(
         d.declarada_no_ativo = a.id
         d.varredura_em = d.varredura_evidencia = None
         return None
-    raise RegraViolada("Escolha resposta, hospedagem, tecnologia ou dependência.")
+    if item.alvo == ALVO_IDENTIFICADOR:
+        _confirmar_identificador(sessao, a, item.ref, autor)
+        return None
+    raise RegraViolada(ALVO_DESCONHECIDO)
 
 
 def confirmar(
@@ -269,8 +311,13 @@ def _descartar_um(
         alvo, fonte = ALVO_DEPENDENCIA, d.fonte.removeprefix("varredura:")
         dono, valor = chave_do_descarte(d)
         sessao.delete(d)
+    elif item.alvo == ALVO_IDENTIFICADOR:
+        s = _sugestao_de_identificador(sessao, a, item.ref)
+        alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
+        valor = chave_do_descarte_do_identificador(s.tipo, s.valor)
+        sessao.delete(s)
     else:
-        raise RegraViolada("Escolha resposta, hospedagem, tecnologia ou dependência.")
+        raise RegraViolada(ALVO_DESCONHECIDO)
     registrar_descarte(sessao, dono, alvo, valor, fonte, autor.id)
     _evento(sessao, a, DESCARTADA, autor, alvo=alvo, **extra)
 

@@ -54,7 +54,8 @@ def alvo_da_resposta(pergunta_id: str) -> str:
     return f"resposta:{pergunta_id}"
 
 
-def _descartada(sessao: Session, ativo_id: UUID, alvo: str, valor: str) -> bool:
+def foi_descartada(sessao: Session, ativo_id: UUID, alvo: str, valor: str) -> bool:
+    """Diz se uma pessoa já descartou esta sugestão neste ativo (descarte, recusa, não volta)."""
     return sessao.get(SugestaoDescartada, (ativo_id, alvo, normalizar(valor))) is not None
 
 
@@ -130,7 +131,7 @@ def sugerir_resposta(
         if r
         else None
     )
-    resultado = decidir(atual, s, descartada=_descartada(sessao, a.id, alvo, valor))
+    resultado = decidir(atual, s, descartada=foi_descartada(sessao, a.id, alvo, valor))
     if resultado is Resultado.DIVERGENCIA:
         return _guardar_conflito(sessao, a.id, alvo, s)
     if resultado not in (Resultado.SUGERIDA, Resultado.SUBSTITUIU):
@@ -193,7 +194,7 @@ def sugerir_hospedagem(sessao: Session, a: Ativo, codigos: list[str], s: Sugesta
     else:
         # A proposta do registro (não confirmada, sem fonte) cede lugar à varredura.
         atual = None
-    resultado = decidir(atual, s, descartada=_descartada(sessao, a.id, ALVO_HOSPEDAGEM, valor))
+    resultado = decidir(atual, s, descartada=foi_descartada(sessao, a.id, ALVO_HOSPEDAGEM, valor))
     if resultado is Resultado.DIVERGENCIA:
         return _guardar_conflito(sessao, a.id, ALVO_HOSPEDAGEM, s)
     if resultado not in (Resultado.SUGERIDA, Resultado.SUBSTITUIU):
@@ -214,7 +215,7 @@ def sugerir_hospedagem(sessao: Session, a: Ativo, codigos: list[str], s: Sugesta
 
 def sugerir_tecnologia(sessao: Session, a: Ativo, t: Tecnologia, s: Sugestao) -> Resultado:
     """Tecnologia a mais não contradiz a ficha: ligada por gente, é igual."""
-    if _descartada(sessao, a.id, ALVO_TECNOLOGIA, t.chave_normalizada):
+    if foi_descartada(sessao, a.id, ALVO_TECNOLOGIA, t.chave_normalizada):
         return Resultado.JA_DESCARTADA
     ligada = sessao.get(AtivoTecnologia, (a.id, t.id))
     if ligada is not None and ligada.origem != ORIGEM:
@@ -277,7 +278,7 @@ def sugerir_dependencia(
 ) -> Resultado:
     """A mesma ligação já declarada é igual; a da varredura entra `a_confirmar`."""
     # O descarte é pela origem da ligação: vale venha de qual ponta vier.
-    if _descartada(sessao, d.origem_id, ALVO_DEPENDENCIA, d.chave()):
+    if foi_descartada(sessao, d.origem_id, ALVO_DEPENDENCIA, d.chave()):
         return Resultado.JA_DESCARTADA
     existente = _mesma_ligacao(sessao, d)
     if existente is not None and not existente.a_confirmar:

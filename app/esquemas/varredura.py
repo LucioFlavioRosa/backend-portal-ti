@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-AlvoDaVarredura = Literal["resposta", "hospedagem", "tecnologia", "dependencia"]
+AlvoDaVarredura = Literal["resposta", "hospedagem", "tecnologia", "dependencia", "identificador"]
 
 
 class VarreduraSaida(BaseModel):
@@ -19,7 +19,8 @@ class VarreduraSaida(BaseModel):
 
 
 class ItemDaVarredura(BaseModel):
-    """`ref` é o `pergunta_id`, o `tecnologia_id` ou o `id` da dependência."""
+    """`ref` é o `pergunta_id`, o `tecnologia_id`, o `id` da dependência ou o da sugestão de
+    identificador."""
 
     alvo: AlvoDaVarredura
     ref: str = Field(min_length=1, max_length=200)
