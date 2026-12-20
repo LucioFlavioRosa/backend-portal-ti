@@ -41,12 +41,12 @@ def _csv(arquivo: Arquivo, *linhas: dict[str, str]) -> str:
     escritor.writeheader()
     for linha in linhas:
         escritor.writerow(linha)
-    return "﻿" + saida.getvalue()
+    return "\ufeff" + saida.getvalue()
 
 
 def _ler(coleta: ColetaDatabricks, texto: str) -> list[str]:
     """Como a leitura em fluxo faz: cabeçalho reconhece o arquivo, cada linha vai para `ler`."""
-    leitor = csv.DictReader(io.StringIO(texto.lstrip("﻿")), delimiter=";")
+    leitor = csv.DictReader(io.StringIO(texto.lstrip("\ufeff")), delimiter=";")
     arquivo = reconhecer(leitor.fieldnames or [])
     assert arquivo is not None
     recusas = []
@@ -195,7 +195,7 @@ def _objetos(leitura, gid):
 
 @pytest.mark.parametrize("arquivo", list(Arquivo))
 def test_reconhece_cada_arquivo_pelo_cabecalho_com_bom(arquivo):
-    cabecalho = ["﻿" + COLUNAS[arquivo][0], *COLUNAS[arquivo][1:]]
+    cabecalho = ["\ufeff" + COLUNAS[arquivo][0], *COLUNAS[arquivo][1:]]
     assert reconhecer(cabecalho) is arquivo
     assert reconhecer(list(reversed(COLUNAS[arquivo]))) is arquivo, "a ordem não importa"
 

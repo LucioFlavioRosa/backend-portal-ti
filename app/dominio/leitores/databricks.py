@@ -98,7 +98,7 @@ def reconhecer(cabecalho: Sequence[str]) -> Arquivo | None:
     Returns:
         O arquivo, ou nulo quando o cabeçalho não é de nenhum dos cinco.
     """
-    nomes = [c.strip().lstrip("﻿").strip() for c in cabecalho]
+    nomes = [c.strip().lstrip("\ufeff").strip() for c in cabecalho]
     if len(set(nomes)) != len(nomes):
         return None
     return next((a for a, colunas in COLUNAS.items() if set(colunas) == set(nomes)), None)
