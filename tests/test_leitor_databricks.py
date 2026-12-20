@@ -149,6 +149,7 @@ class _Resultado:
     chave: str
     outro_ativo_id: UUID | None
     contagens: dict
+    coletado_em: date = date(2026, 11, 4)
 
 
 def _casar(ponta, casados):

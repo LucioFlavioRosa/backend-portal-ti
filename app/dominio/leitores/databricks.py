@@ -350,6 +350,7 @@ class LinhaDoResultado(Protocol):
     ativo_id: UUID
     chave: str
     outro_ativo_id: UUID | None
+    coletado_em: date
     contagens: Mapping[str, Valor]
 
 
@@ -379,6 +380,7 @@ class ColetaDoAtivo:
     ativo_id: UUID
     objetos: tuple[ObjetoDaColeta, ...]
     atividade: int
+    coletado_em: date
 
 
 def _n(c: Mapping[str, Valor], chave: str) -> int:
@@ -518,6 +520,7 @@ def montar_detalhes(linhas: Sequence[LinhaDoResultado]) -> list[ColetaDoAtivo]:
                 ativo_id=ativo_id,
                 objetos=tuple(_nomes_unicos(objetos, chaves)),
                 atividade=min(atividade, _MAIOR_INTEIRO),
+                coletado_em=max(x.coletado_em for x in por_ativo[ativo_id]),
             )
         )
     return saida
@@ -532,6 +535,7 @@ class LigacaoEntreAtivos:
     tabelas: int
     eventos: int
     ultimo: date | None
+    coletado_em: date
 
     def evidencia(self) -> str:
         """O texto curto da sugestão: "N tabelas, M eventos em 90 dias"."""
@@ -551,6 +555,7 @@ def montar_ligacoes(linhas: Sequence[LinhaDoResultado]) -> list[LigacaoEntreAtiv
     tabelas: dict[tuple[UUID, UUID], set[str]] = defaultdict(set)
     eventos: dict[tuple[UUID, UUID], int] = defaultdict(int)
     ultimo: dict[tuple[UUID, UUID], date | None] = {}
+    coleta: dict[tuple[UUID, UUID], date] = {}
     for x in linhas:
         if x.outro_ativo_id is None or x.outro_ativo_id == x.ativo_id:
             continue
@@ -558,9 +563,15 @@ def montar_ligacoes(linhas: Sequence[LinhaDoResultado]) -> list[LigacaoEntreAtiv
         tabelas[par].update(x.chave.split(">", 1))
         eventos[par] = min(eventos[par] + _n(x.contagens, "eventos"), _MAIOR_INTEIRO)
         ultimo[par] = _ultima(ultimo.get(par), _dia(x.contagens, "ultimo"))
+        coleta[par] = max(coleta.get(par, x.coletado_em), x.coletado_em)
     return [
         LigacaoEntreAtivos(
-            de, para, len(tabelas[(de, para)]), eventos[(de, para)], ultimo[(de, para)]
+            origem_id=de,
+            destino_id=para,
+            tabelas=len(tabelas[(de, para)]),
+            eventos=eventos[(de, para)],
+            ultimo=ultimo[(de, para)],
+            coletado_em=coleta[(de, para)],
         )
         for de, para in sorted(tabelas, key=lambda p: (str(p[0]), str(p[1])))
     ]
