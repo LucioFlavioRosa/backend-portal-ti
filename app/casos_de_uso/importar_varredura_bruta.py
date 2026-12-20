@@ -28,12 +28,21 @@ from app.banco.tabelas_ativos import (
     ResultadoDaImportacao,
 )
 from app.casos_de_uso import importar_pela_tela as tela
+from app.casos_de_uso.aplicar_varredura_azure_entra import APLICADORES_DA_AZURE_E_DO_ENTRA
+from app.casos_de_uso.casar_com_ativos import (
+    GRUPO_DA_SUGESTAO,
+    CasadorDaImportacao,
+    aplicar_sugestoes_de_identificador,
+)
+from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
-from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
+from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.leitor_de_varredura import Achado, Casador, Casamento, Contagem, Ponta, Valor
+from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
+from app.dominio.leitores.azure import LEITORES_DA_AZURE
+from app.dominio.leitores.entra import LEITORES_DO_ENTRA
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
     ArquivoSaida,
@@ -84,14 +93,11 @@ class Resultado:
 Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
 
 #: grupo → aplicador. Cada etapa acrescenta o seu; a 1A não tem nenhum.
-APLICADORES: dict[str, Aplicador] = {}
-
-
-class _SemCasamento:
-    """Casador da 1A: ainda não há casamento (a 1B troca `fabricar_casador`)."""
-
-    def casar(self, ponta: Ponta) -> Casamento:  # noqa: ARG002
-        return Casamento(None, "sem_correspondencia")
+APLICADORES: dict[str, Aplicador] = {
+    GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
+    **APLICADORES_DA_AZURE_E_DO_ENTRA,
+}
+leitura.LEITORES.update(LEITORES_DA_AZURE | LEITORES_DO_ENTRA)
 
 
 class AreaDoResultado:
@@ -153,7 +159,8 @@ class AreaDoResultado:
         self._lote.clear()
 
 
-#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios.
+#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. A soma só lê
+#: número: o agregado roda em todas as linhas, mesmo quando o `case` escolhe o texto.
 _SOMAR = text(
     """
     insert into resultado_da_importacao
@@ -168,7 +175,9 @@ _SOMAR = text(
       contagens = coalesce((
         select jsonb_object_agg(k, v) from (
           select k, case
-            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum((v #>> '{}')::numeric))
+            when bool_and(jsonb_typeof(v) = 'number')
+              then to_jsonb(sum(case when jsonb_typeof(v) = 'number'
+                                     then (v #>> '{}')::numeric end))
             else to_jsonb(max(v #>> '{}')) end as v
           from (select * from jsonb_each(resultado_da_importacao.contagens)
                 union all select * from jsonb_each(excluded.contagens)) as y(k, v)
@@ -179,13 +188,18 @@ _SOMAR = text(
 )
 
 
-def fabricar_casador(sessao: Session, area: AreaDoResultado) -> Casador:  # noqa: ARG001
+def fabricar_casador(
+    sessao: Session, area: AreaDoResultado, arquivo: ArquivoDaImportacao
+) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
-    A etapa 1B troca este corpo pelo casador dela, que pode escrever na `area` o que precisar
-    guardar até a aplicação (com um grupo e um aplicador próprios).
+    Primeiro o nome que já casou na mesma importação (recurso da Azure, aplicativo do Entra
+    ID); depois o identificador técnico e o nome parecido, que guarda a sugestão na `area`.
     """
-    return _SemCasamento()
+    interno = CasadorDaImportacao(
+        sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
+    )
+    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -346,6 +360,7 @@ def receber_parte(
     )
     if decisao == regra.REPETIDA:
         return _parte_saida(sessao, registro, arquivo)
+    _conferir_a_ordem(arquivo, arquivos, numero)
 
     arquivo.hashes_das_partes = [*arquivo.hashes_das_partes, hash_informado]
     arquivo.atualizado_em = agora
@@ -358,6 +373,28 @@ def receber_parte(
     if all(a.situacao != AGUARDANDO and a.situacao != RECEBENDO for a in arquivos):
         _fechar(sessao, registro, arquivos)
     return _parte_saida(sessao, registro, arquivo)
+
+
+def _conferir_a_ordem(
+    arquivo: ArquivoDaImportacao, arquivos: list[ArquivoDaImportacao], numero: int
+) -> None:
+    """O arquivo que casa pelo que outro da importação casou só é lido depois dele.
+
+    As ligações da Azure acham as pontas pelos recursos casados, e os logins do Entra ID pelos
+    aplicativos casados (`depois_de` do leitor). Arquivo de que ele depende e que não está na
+    importação não segura nada: as pontas só não casam por ele.
+
+    Raises:
+        Conflito: um arquivo de que este depende ainda não foi lido inteiro.
+    """
+    leitor = leitura.LEITORES.get(arquivo.tipo or "")
+    antes = getattr(leitor, "depois_de", frozenset())
+    for a in arquivos:
+        if a.tipo in antes and a.situacao in (AGUARDANDO, RECEBENDO):
+            raise Conflito(
+                f"Envie antes o arquivo {_nome(a.nome)}: este depende dele.",
+                dados={"proxima_parte": numero},
+            )
 
 
 def _ler_parte(
@@ -384,8 +421,8 @@ def _ler_parte(
 
     area = AreaDoResultado(sessao, registro.id)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
-    arquivo.linhas += _ler_registros(registros, arquivo, fabricar_casador(sessao, area), area,
-                                     contas)
+    casador = fabricar_casador(sessao, area, arquivo)
+    arquivo.linhas += _ler_registros(registros, arquivo, casador, area, contas)
     area.gravar()
     arquivo.contagens = dict(contas)
     arquivo.resto = pedaco.resto

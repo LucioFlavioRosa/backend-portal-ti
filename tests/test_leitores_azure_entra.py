@@ -13,11 +13,20 @@ from datetime import date
 
 import pytest
 
+from app.dominio.arquivo_bruto import reconhecer
 from app.dominio.detalhes_da_varredura import contagens, texto_do_evento
 from app.dominio.erros import RegraViolada
+from app.dominio.leitor_de_varredura import (
+    REJEITADA,
+    Achado,
+    Contagem,
+    Identificador,
+    Ponta,
+    achado_aceito,
+    somar_dados,
+)
 from app.dominio.leitores import azure, entra
-from app.dominio.leitores.coleta_azure_entra import ColetaAzureEntra
-from app.dominio.leitores.indice_da_coleta import Achado, IndiceDaColeta
+from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice
 from app.dominio.login import LoginDaColeta
 
 COLETA = date(2026, 12, 9)
@@ -124,7 +133,31 @@ def cabecalho(conteudo: str) -> set[str]:
     return set(next(csv.reader(io.StringIO(conteudo.lstrip("﻿")), delimiter=";")))
 
 
-# -- reconhecimento --------------------------------------------------------------------------
+
+def ler(tipo: str, conteudo: str) -> list:
+    """Os achados e contagens que o leitor do tipo dá para todas as linhas do arquivo."""
+    leitor = {**azure.LEITORES_DA_AZURE, **entra.LEITORES_DO_ENTRA}[tipo]
+    return [item for x in linhas(conteudo) for item in leitor.ler(x)]
+
+
+def achados(tipo: str, conteudo: str, grupo: str | None = None) -> list[Achado]:
+    return [a for a in ler(tipo, conteudo) if isinstance(a, Achado) and grupo in (None, a.grupo)]
+
+
+def somados(lista: list[Achado]) -> dict[str, int | str]:
+    """Os dados somados como a área do resultado soma (números somam, texto: o maior)."""
+    total: dict[str, int | str] = {}
+    for a in lista:
+        total = somar_dados(total, a.dados)
+    return total
+
+
+def gravavel(lista: list[Achado]) -> str:
+    """O que a área do resultado guardaria: grupo, chave e dados (as pontas não são guardadas)."""
+    return json.dumps([[a.grupo, a.chave, dict(a.dados)] for a in lista], ensure_ascii=False)
+
+
+# -- reconhecimento (catálogo da 1A) e registro ---------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -142,17 +175,24 @@ def cabecalho(conteudo: str) -> set[str]:
         (ULTIMA, "entra_sp_ultima_atividade"),
     ],
 )
-def test_cada_arquivo_e_reconhecido_por_um_cabecalho_so(conteudo, tipo):
-    colunas = cabecalho(conteudo)
-    todos = {**azure.RECONHECE, **entra.RECONHECE}
-    assert [t for t, exigidas in todos.items() if exigidas <= colunas] == [tipo]
+def test_o_arquivo_sintetico_e_reconhecido_e_tem_leitor(conteudo, tipo):
+    r = reconhecer(f"{tipo}.csv", conteudo.split("\r\n", 1)[0])
+    assert r.tipo is not None and r.tipo.tipo == tipo
+    leitor = {**azure.LEITORES_DA_AZURE, **entra.LEITORES_DO_ENTRA}[tipo]
+    assert leitor.tipo == tipo
 
 
-def test_os_arquivos_de_ligacao_e_login_vem_depois_dos_que_montam_o_indice():
-    assert {t for t, o in {**azure.ORDEM, **entra.ORDEM}.items() if o == 0} == {
-        *azure.ARQUIVOS_DE_RECURSO,
-        "entra_service_principals",
+def test_ligacoes_e_logins_por_nome_dependem_dos_arquivos_que_casam_o_nome():
+    assert azure.LEITORES_DA_AZURE["az_mensageria"].depois_de == set(azure.ARQUIVOS_DE_RECURSO)
+    assert entra.LEITORES_DO_ENTRA["entra_signins_por_aplicacao_30d"].depois_de == {
+        "entra_service_principals"
     }
+    sem_dependencia = [
+        entra.LEITORES_DO_ENTRA["entra_sp_ultima_atividade"],
+        entra.LEITORES_DO_ENTRA["entra_service_principals"],
+        azure.LEITORES_DA_AZURE["az_vms"],
+    ]
+    assert not [x for x in sem_dependencia if getattr(x, "depois_de", None)]
 
 
 # -- recursos (CA-463) -----------------------------------------------------------------------
@@ -174,7 +214,6 @@ def test_ca463_recurso_le_tipo_grupo_regiao_tag_e_ambiente():
     assert app.nome_de_sistema() == ("SCAE", ("azure_tag_aplicacao", "SCAE"))
     grupo = ("azure_grupo_de_recursos", "rg-comercial-prd")
     assert sql.objeto == "banco" and sql.chaves() == (grupo,)
-    assert sql.nome_de_sistema() == ("rg-comercial-prd", grupo)
     assert (kv.objeto, kv.ambiente, kv.detalhe) == (
         "recurso",
         "qas",
@@ -182,21 +221,43 @@ def test_ca463_recurso_le_tipo_grupo_regiao_tag_e_ambiente():
     )
 
 
+def test_ca463_o_leitor_de_recursos_da_um_achado_por_recurso_com_a_ponta_pela_tag():
+    app, sql, _ = achados("az_recursos_todos", RECURSOS)
+    assert (app.grupo, app.chave) == ("recurso_azure", "web_app|rg-comercial-prd|app-comercial")
+    assert app.ponta == Ponta(
+        (
+            Identificador("azure_tag_aplicacao", "SCAE"),
+            Identificador("azure_grupo_de_recursos", "rg-comercial-prd"),
+        ),
+        nome="SCAE",
+    )
+    assert app.outra_ponta is None
+    assert sql.ponta.nome == "rg-comercial-prd"
+    assert all(achado_aceito(a) for a in achados("az_recursos_todos", RECURSOS))
+
+
 def test_ca463_arquivo_do_tipo_le_a_tag_do_json_sem_ler_o_dono_nem_o_computador():
-    vm = azure.ler_recurso("az_vms", linhas(VMS)[0])
-    assert (vm.objeto, vm.tag_aplicacao, vm.ambiente) == ("vm", "SAP", "prd")
-    assert "SRVSAP01" not in json.dumps(vm.__dict__) and "ana@" not in json.dumps(vm.__dict__)
+    (vm,) = achados("az_vms", VMS)
+    assert vm.dados == {
+        "objeto": "vm",
+        "nome": "vm-sap-01",
+        "grupo": "rg-sap",
+        "regiao": "brazilsouth",
+        "ambiente": "prd",
+        "tag_aplicacao": "SAP",
+    }
 
 
 @pytest.mark.parametrize(
     ("campo", "valor"),
     [("name", ""), ("name", "maria@aegea.com.br"), ("name", "srv 10.0.0.1"), ("resourceGroup", "")],
 )
-def test_ca463_recurso_sem_nome_ou_com_contato_no_nome_e_recusado_sem_repetir_o_valor(campo, valor):
+def test_ca463_recurso_sem_nome_ou_com_contato_e_rejeitado_sem_repetir_o_valor(campo, valor):
     campos = {**linhas(RECURSOS)[0], campo: valor}
     with pytest.raises(RegraViolada) as erro:
         azure.ler_recurso("az_recursos_todos", campos)
     assert not valor or valor not in str(erro.value)
+    assert list(azure.LEITORES_DA_AZURE["az_recursos_todos"].ler(campos)) == [REJEITADA]
 
 
 def test_ca463_tag_com_email_nao_vira_chave():
@@ -206,11 +267,11 @@ def test_ca463_tag_com_email_nao_vira_chave():
     assert r.chaves() == (("azure_grupo_de_recursos", "rg-comercial-prd"),)
 
 
-def test_ca463_o_mesmo_recurso_em_dois_arquivos_conta_uma_vez():
-    coleta = ColetaAzureEntra()
-    coleta.recurso("a1", azure.ler_recurso("az_web_apps", linhas(WEB_APPS)[0]))
-    coleta.recurso("a1", azure.ler_recurso("az_recursos_todos", linhas(RECURSOS)[0]))
-    (r,) = coleta.ativos["a1"].recursos.values()
+def test_ca463_o_mesmo_recurso_em_dois_arquivos_tem_a_mesma_chave_e_os_dados_se_completam():
+    (web,) = achados("az_web_apps", WEB_APPS)
+    todos = achados("az_recursos_todos", RECURSOS)[0]
+    assert web.chave == todos.chave
+    r = azure.recurso_dos_dados(somados([web, todos]))
     assert (r.tag_aplicacao, r.ambiente, r.tipo_arm) == ("SCAE", "prd", "microsoft.web/sites")
 
 
@@ -279,40 +340,48 @@ def test_ca464_logic_app_que_escreve_envia_para_o_alvo():
     assert lig.destino.recursos[-1] == "app-comercial"
 
 
-def test_ca464_linha_sem_uma_das_pontas_e_recusada():
+def test_ca464_linha_sem_uma_das_pontas_e_rejeitada():
     campos = {**linhas(APPINSIGHTS)[0], "alvo": ""}
     with pytest.raises(RegraViolada):
         azure.ler_ligacoes("az_appinsights_dependencias_30d", campos)
+    leitor = azure.LEITORES_DA_AZURE["az_appinsights_dependencias_30d"]
+    assert list(leitor.ler(campos)) == [REJEITADA]
 
 
-def test_ca464_so_as_duas_pontas_casadas_e_diferentes_viram_sugestao_uma_por_par():
-    coleta = ColetaAzureEntra()
-    lig = azure.ler_ligacoes("az_appinsights_dependencias_30d", linhas(APPINSIGHTS)[0])[0]
-    coleta.ligacao("a1", "a2", lig)
-    coleta.ligacao("a1", "a2", lig)
-    (mov,) = azure.ler_ligacoes("az_dados_movimentos", linhas(MOVIMENTOS)[1])
-    coleta.ligacao("a1", "a2", mov)
-    coleta.ligacao("a1", None, lig)
-    coleta.ligacao("a1", "a1", mov)
-    assert coleta.ligacoes_sugeridas() == 1
-    assert coleta.contagens == {"ligacoes_sem_as_duas_pontas": 1, "ligacoes_no_mesmo_ativo": 1}
-    assert coleta.ativos["a1"].envia_para["a2"].evidencia() == (
-        "App Insights: 2.468 chamadas, 10 falhas em 30 dias; Data Factory: 1 atividade"
+def test_ca464_a_ponta_da_ligacao_casa_pelo_recurso_da_coleta_e_nunca_por_nome_parecido():
+    (lig, *_) = achados("az_appinsights_dependencias_30d", APPINSIGHTS, "ligacao_azure")
+    assert (lig.chave, lig.ponta.nome, lig.outra_ponta.nome) == ("dados", None, None)
+    assert lig.ponta.identificadores == (
+        Identificador("recurso_da_coleta", "app-comercial"),
+        Identificador("recurso_da_coleta", "appi-comercial"),
+    )
+    assert lig.outra_ponta.identificadores == (Identificador("recurso_da_coleta", "vm-sap-01"),)
+
+
+def test_ca464_a_mesma_ligacao_de_varios_arquivos_soma_numa_evidencia_so():
+    lista = [
+        *achados("az_appinsights_dependencias_30d", APPINSIGHTS, "ligacao_azure"),
+        *achados("az_appinsights_dependencias_30d", APPINSIGHTS, "ligacao_azure"),
+        achados("az_dados_movimentos", MOVIMENTOS, "ligacao_azure")[1],
+    ]
+    assert {a.chave for a in lista} == {"dados"}
+    assert azure.evidencia_da_ligacao(somados(lista)) == (
+        "App Insights: 2.482 chamadas, 10 falhas em 30 dias; Data Factory: 1 atividade"
     )
 
 
 def test_ca464_evidencia_cabe_no_limite_e_nao_tem_nome_nem_endereco():
-    coleta = ColetaAzureEntra()
-    for arquivo, conteudo in (
-        ("az_appinsights_dependencias_30d", APPINSIGHTS),
-        ("az_dados_movimentos", MOVIMENTOS),
-        ("az_logicapps_conectores", LOGICAPPS),
-        ("az_mensageria", MENSAGERIA),
-    ):
-        for x in linhas(conteudo):
-            for lig in azure.ler_ligacoes(arquivo, x):
-                coleta.ligacao("a1", "a2", lig)
-    texto = coleta.ativos["a1"].envia_para["a2"].evidencia()
+    lista = [
+        a
+        for tipo, conteudo in (
+            ("az_appinsights_dependencias_30d", APPINSIGHTS),
+            ("az_dados_movimentos", MOVIMENTOS),
+            ("az_logicapps_conectores", LOGICAPPS),
+            ("az_mensageria", MENSAGERIA),
+        )
+        for a in achados(tipo, conteudo, "ligacao_azure")
+    ]
+    texto = azure.evidencia_da_ligacao(somados(lista))
     assert len(texto) <= 200
     assert texto.startswith("App Insights") and "Mensageria: 2 consumidores" in texto
     assert not any(p in texto for p in ("sap", "comercial", "http", "10."))
@@ -328,17 +397,22 @@ def test_ca465_principal_so_le_app_id_nome_e_se_e_da_microsoft():
     assert teams.da_microsoft and teams.nome_de_sistema() is None
 
 
-def test_ca465_logins_pelo_nome_e_ultimo_login_pelo_app_id():
-    portal, _ = (entra.ler_logins(x) for x in linhas(SIGNINS))
-    assert (portal.nome_do_app, portal.sucesso, portal.falha, portal.periodo_dias) == (
-        "portal comercial",
-        1234,
-        12,
-        30,
-    )
-    a, b = (entra.ler_ultima_atividade(x) for x in linhas(ULTIMA))
-    assert (a.app_id, a.ultimo_login) == (GUID_A, date(2026, 12, 8))
-    assert b.ultimo_login is None
+def test_ca465_o_aplicativo_casa_pelo_app_id_e_guarda_o_nome_normalizado():
+    portal, teams = achados("entra_service_principals", PRINCIPAIS)
+    assert (portal.grupo, portal.chave, portal.dados) == ("app_entra", "portal comercial", {})
+    assert portal.ponta == Ponta((Identificador("entra_app_id", GUID_A),), nome="Portal  Comercial")
+    assert teams.ponta.nome is None
+
+
+def test_ca465_logins_pelo_nome_do_aplicativo_e_ultimo_login_pelo_app_id():
+    portal, _ = achados("entra_signins_por_aplicacao_30d", SIGNINS)
+    assert (portal.grupo, portal.chave) == ("login_entra", "entra")
+    assert portal.ponta == Ponta((Identificador("app_da_coleta", "portal comercial"),))
+    assert portal.dados == {"sucesso": 1234, "falha": 12, "periodo_dias": "030"}
+    itens = ler("entra_sp_ultima_atividade", ULTIMA)
+    assert itens[1] == Contagem("sem_data_de_login")
+    assert itens[0].ponta == Ponta((Identificador("entra_app_id", GUID_A),))
+    assert itens[0].dados == {"ultimo_login": "2026-12-08"}
 
 
 @pytest.mark.parametrize(
@@ -348,25 +422,35 @@ def test_ca465_logins_pelo_nome_e_ultimo_login_pelo_app_id():
         ({"appId": GUID_A, "ultimoSignIn": "ontem"}, "ultimoSignIn"),
     ],
 )
-def test_ca465_linha_fora_do_formato_e_recusada_citando_a_coluna(campos, coluna):
+def test_ca465_linha_fora_do_formato_e_rejeitada_citando_a_coluna(campos, coluna):
     with pytest.raises(RegraViolada, match=coluna):
         entra.ler_ultima_atividade(campos)
+    assert list(entra.LEITORES_DO_ENTRA["entra_sp_ultima_atividade"].ler(campos)) == [REJEITADA]
 
 
 def test_ca465_login_de_dois_apps_do_mesmo_ativo_soma_e_fica_com_o_mais_recente():
-    coleta = ColetaAzureEntra()
-    coleta.logins("a1", entra.LoginsLidos("x", 10, 1, 30))
-    coleta.logins("a1", entra.LoginsLidos("y", 5, 2, 30))
-    coleta.ultima_atividade("a1", entra.UltimaAtividadeLida(GUID_A, date(2026, 12, 1)))
-    coleta.ultima_atividade("a1", entra.UltimaAtividadeLida(GUID_B, date(2026, 12, 8)))
-    coleta.ultima_atividade("a1", entra.UltimaAtividadeLida(GUID_B, None))
-    login = coleta.ativos["a1"].login
+    lidos = [
+        entra.dados_dos_logins(entra.LoginsLidos("x", 10, 1, 30)),
+        entra.dados_dos_logins(entra.LoginsLidos("y", 5, 2, 7)),
+        {"ultimo_login": "2026-12-01"},
+        {"ultimo_login": "2026-12-08"},
+    ]
+    total: dict[str, int | str] = {}
+    for dados in lidos:
+        total = somar_dados(total, dados)
+    login = entra.login_dos_dados(total)
     assert (login.sucesso, login.falha, login.ultimo_login, login.periodo_dias) == (
         15,
         3,
         date(2026, 12, 8),
         30,
     )
+
+
+def test_ca465_so_o_ultimo_login_da_um_login_sem_contagens():
+    login = entra.login_dos_dados({"ultimo_login": "2026-12-08"})
+    assert (login.sucesso, login.falha, login.periodo_dias) == (None, None, None)
+    assert not login.vazio()
 
 
 @pytest.mark.parametrize(
@@ -386,18 +470,15 @@ def test_ca466_uso_do_entra_so_diz_nao_pelo_ultimo_login(login, esperado):
 
 
 def test_ca466_azure_so_diz_sim_pelas_chamadas_nas_duas_pontas():
-    coleta = ColetaAzureEntra()
-    lig = azure.ler_ligacoes("az_appinsights_dependencias_30d", linhas(APPINSIGHTS)[0])[0]
-    coleta.ligacao("a1", None, lig)
-    coleta.ligacao("a2", "a3", lig)
-    coleta.recurso("a4", azure.ler_recurso("az_recursos_todos", linhas(RECURSOS)[0]))
-    assert coleta.ativos["a1"].uso("azure", COLETA).com_atividade_90d is True
-    assert coleta.ativos["a3"].uso("azure", COLETA).acessos == 1234
-    assert coleta.ativos["a4"].uso("azure", COLETA) is None
-    assert coleta.ativos["a4"].uso("entra", COLETA) is None
+    uso = achados("az_appinsights_dependencias_30d", APPINSIGHTS, "uso_azure")
+    assert [(a.chave, a.dados) for a in uso] == [("azure", {"chamadas": 1234})] * 2 + [
+        ("azure", {"chamadas": 7})
+    ] * 2
+    assert not achados("az_dados_movimentos", MOVIMENTOS, "uso_azure")
+    assert not achados("az_recursos_todos", RECURSOS, "uso_azure")
 
 
-# -- índice e área de resultado --------------------------------------------------------------
+# -- índice da coleta e o que a área guarda ---------------------------------------------------
 
 
 def test_indice_so_casa_nome_de_um_ativo_so():
@@ -405,31 +486,30 @@ def test_indice_so_casa_nome_de_um_ativo_so():
     indice.guardar_recurso("App-Comercial", "a1")
     indice.guardar_recurso("kv", "a1")
     indice.guardar_recurso("kv", "a2")
-    indice.guardar_app("portal comercial", "a1")
-    assert indice.ativo_do_recurso(("nada", "app-comercial")) == (Achado.UM, "a1")
-    assert indice.ativo_do_recurso(("kv",)) == (Achado.VARIOS, None)
-    assert indice.ativo_do_recurso(()) == (Achado.NENHUM, None)
-    assert indice.ativo_do_app("portal comercial") == (Achado.UM, "a1")
-    assert IndiceDaColeta.de_dict(json.loads(json.dumps(indice.como_dict()))) == indice
+    indice.guardar_app("Portal  Comercial", "a1")
+    assert indice.ativo_do_recurso("app-comercial") == (NoIndice.UM, "a1")
+    assert indice.ativo_do_recurso("KV") == (NoIndice.VARIOS, None)
+    assert indice.ativo_do_recurso("nada") == (NoIndice.NENHUM, None)
+    assert indice.ativo_do_app("portal comercial") == (NoIndice.UM, "a1")
 
 
-def test_ca463_ca465_a_coleta_vai_e_volta_em_json_sem_nenhum_dado_proibido():
-    coleta = ColetaAzureEntra()
-    for x in linhas(RECURSOS):
-        coleta.recurso("a1", azure.ler_recurso("az_recursos_todos", x))
-    coleta.recurso("a2", azure.ler_recurso("az_vms", linhas(VMS)[0]))
-    coleta.recurso("a1", azure.ler_recurso("az_web_apps", linhas(WEB_APPS)[0]))
-    for x in linhas(APPINSIGHTS):
-        for lig in azure.ler_ligacoes("az_appinsights_dependencias_30d", x):
-            coleta.ligacao("a1", "a2", lig)
-    coleta.logins("a1", entra.ler_logins(linhas(SIGNINS)[0]))
-    coleta.ultima_atividade("a1", entra.ler_ultima_atividade(linhas(ULTIMA)[0]))
-    texto = json.dumps(coleta.como_dict())
+def test_ca463_ca464_ca465_a_area_nao_recebe_nenhum_dado_proibido():
+    lista = [
+        a
+        for tipo, conteudo in (
+            ("az_recursos_todos", RECURSOS),
+            ("az_vms", VMS),
+            ("az_web_apps", WEB_APPS),
+            ("az_dados_movimentos", MOVIMENTOS),
+            ("az_appinsights_dependencias_30d", APPINSIGHTS),
+            ("az_mensageria", MENSAGERIA),
+            ("az_logicapps_conectores", LOGICAPPS),
+            ("entra_service_principals", PRINCIPAIS),
+            ("entra_signins_por_aplicacao_30d", SIGNINS),
+            ("entra_sp_ultima_atividade", ULTIMA),
+        )
+        for a in achados(tipo, conteudo)
+    ]
+    texto = gravavel(lista)
     assert not [p for p in PROIBIDOS if p.lower() in texto.lower()]
-    volta = ColetaAzureEntra.de_dict(json.loads(texto))
-    assert volta.como_dict() == coleta.como_dict()
-    parcial = ColetaAzureEntra.de_dict(json.loads(texto))
-    volta.juntar(parcial)
-    assert len(volta.ativos["a1"].recursos) == 3
-    assert volta.ativos["a1"].login.sucesso == 2468
-    assert volta.ativos["a1"].envia_para["a2"].chamadas() == 2 * (1234 + 7)
+    assert all(achado_aceito(a) for a in lista)

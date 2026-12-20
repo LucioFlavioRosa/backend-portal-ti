@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from app.dominio.busca_por_palavras import sem_acento
 from app.dominio.detalhes_da_varredura import (
@@ -22,32 +22,19 @@ from app.dominio.detalhes_da_varredura import (
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import TAMANHO_DA_EVIDENCIA, motivo_de_contato
+from app.dominio.leitor_de_varredura import (
+    REJEITADA,
+    Achado,
+    Contagem,
+    Identificador,
+    Ponta,
+    Valor,
+)
 from app.dominio.leitores.campos_da_linha import contagem, texto
 
 FONTE = "azure"
 
-#: Arquivo → colunas que o cabeçalho precisa ter (pode ter mais). Só as que distinguem o
-#: arquivo dos outros da pasta; colunas como `hostPadrao` só reconhecem, nunca são lidas.
-RECONHECE: dict[str, frozenset[str]] = {
-    "az_recursos_todos": frozenset(
-        {"name", "type", "location", "resourceGroup", "tagAmbiente", "tagAplicacao"}
-    ),
-    "az_web_apps": frozenset({"name", "location", "resourceGroup", "hostPadrao", "tags"}),
-    "az_vms": frozenset({"name", "location", "resourceGroup", "nomeComputador", "tags"}),
-    "az_bancos_de_dados": frozenset(
-        {"name", "type", "location", "resourceGroup", "endpoint", "tags"}
-    ),
-    "az_aks": frozenset({"name", "location", "resourceGroup", "versaoKubernetes", "tags"}),
-    "az_storage": frozenset(
-        {"name", "location", "resourceGroup", "permiteAcessoPublicoBlob", "tags"}
-    ),
-    "az_dados_movimentos": frozenset({"fabrica", "pipeline", "tipoAtividade", "sentido", "alvo"}),
-    "az_logicapps_conectores": frozenset({"fluxo", "conector", "alvo", "sentido", "resourceGroup"}),
-    "az_mensageria": frozenset({"namespace", "entidade", "consumidores", "resourceGroup"}),
-    "az_appinsights_dependencias_30d": frozenset(
-        {"componente", "origem", "alvo", "chamadas", "falhas"}
-    ),
-}
+#: Os tipos do catálogo da importação bruta que este módulo lê.
 ARQUIVOS_DE_RECURSO = (
     "az_recursos_todos",
     "az_web_apps",
@@ -63,7 +50,6 @@ ARQUIVOS_DE_LIGACAO = (
     "az_appinsights_dependencias_30d",
 )
 #: 0: monta o índice da coleta; 1: precisa dele (os recursos casados) já lido.
-ORDEM = {**dict.fromkeys(ARQUIVOS_DE_RECURSO, 0), **dict.fromkeys(ARQUIVOS_DE_LIGACAO, 1)}
 
 _OBJETO_DO_ARQUIVO = {
     "az_web_apps": "web_app",
@@ -184,10 +170,10 @@ class RecursoLido:
         texto_ = " · ".join(p for p in partes if p)
         return texto_[:300] or None
 
-    def chave_do_detalhe(self) -> tuple[str, str, str]:
-        """A unicidade dos detalhes (ligação, objeto, nome): o mesmo recurso em dois arquivos
-        da pasta (todos os recursos e o arquivo do tipo) conta uma vez."""
-        return (self.ligacao, self.objeto, self.nome.lower())
+    def chave_da_area(self) -> str:
+        """A chave do recurso na área do resultado (objeto, grupo, nome): o mesmo recurso em dois
+        arquivos da pasta (todos os recursos e o do tipo) é um só, e os dados se completam."""
+        return f"{self.objeto}|{self.grupo.lower()}|{self.nome.lower()}"
 
 
 def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
@@ -350,79 +336,114 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
     return ligacoes
 
 
-# -- o que a coleta junta por ativo ------------------------------------------------------------
+# -- o encaixe na importação bruta (contrato 1A, B1) --------------------------------------------
 
-_ROTULO_DO_ARQUIVO = {
-    "az_appinsights_dependencias_30d": "App Insights",
-    "az_dados_movimentos": "Data Factory",
-    "az_logicapps_conectores": "Logic Apps",
-    "az_mensageria": "Mensageria",
+#: Os recursos casados: detalhes da Azure e sugestão de onde roda. Também são o índice da coleta.
+GRUPO_RECURSO = "recurso_azure"
+#: Envia → recebe entre dois ativos casados; a chave é sempre a mesma: uma ligação por par.
+GRUPO_LIGACAO = "ligacao_azure"
+CHAVE_LIGACAO = "dados"
+#: As chamadas do App Insights de cada ponta: só dizem "sim" ao uso em 90 dias.
+GRUPO_USO = "uso_azure"
+CHAVE_USO = "azure"
+#: Identificador que só existe na importação: o nome de um recurso que já casou nela.
+RECURSO_DA_COLETA = "recurso_da_coleta"
+
+_CONTAGEM_DO_ARQUIVO = {
+    "az_appinsights_dependencias_30d": "appinsights",
+    "az_dados_movimentos": "movimentos",
+    "az_logicapps_conectores": "logicapps",
+    "az_mensageria": "mensageria",
 }
-_UNIDADE_DO_ARQUIVO = {
-    "az_dados_movimentos": ("atividade", "atividades"),
-    "az_logicapps_conectores": ("conector", "conectores"),
-    "az_mensageria": ("consumidor", "consumidores"),
-}
+#: Na ordem da evidência: rótulo e unidade de cada contagem.
+_EVIDENCIA = (
+    ("appinsights", "App Insights", None),
+    ("movimentos", "Data Factory", ("atividade", "atividades")),
+    ("logicapps", "Logic Apps", ("conector", "conectores")),
+    ("mensageria", "Mensageria", ("consumidor", "consumidores")),
+)
 
 
-@dataclass
-class ContagemDaLigacao:
-    """As linhas, chamadas e falhas que um arquivo viu entre duas pontas casadas."""
-
-    linhas: int = 0
-    chamadas: int = 0
-    falhas: int = 0
-
-    def somar(self, outra: ContagemDaLigacao) -> None:
-        self.linhas += outra.linhas
-        self.chamadas += outra.chamadas
-        self.falhas += outra.falhas
+def _identificadores(chaves: tuple[Chave, ...]) -> tuple[Identificador, ...]:
+    return tuple(Identificador(tipo, valor) for tipo, valor in chaves)
 
 
-@dataclass
-class LigacaoDaColeta:
-    """Uma ligação sugerida entre dois ativos (origem envia, destino recebe), por arquivo."""
+def ponta_do_recurso(r: RecursoLido) -> Ponta:
+    """A ponta do recurso: tag de aplicação, depois grupo; o primeiro é o que o nome sugere."""
+    nome, _ = r.nome_de_sistema()
+    return Ponta(_identificadores(r.chaves()), nome=nome)
 
-    por_arquivo: dict[str, ContagemDaLigacao] = field(default_factory=dict)
 
-    def somar(self, lig: LigacaoLida) -> None:
-        c = self.por_arquivo.setdefault(lig.arquivo, ContagemDaLigacao())
-        c.somar(ContagemDaLigacao(1, lig.chamadas or 0, lig.falhas or 0))
+def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
+    """O que a área guarda do recurso (nome, tipo, grupo, região, ambiente, tag), sem vazio."""
+    dados = {
+        "objeto": r.objeto,
+        "nome": r.nome,
+        "grupo": r.grupo,
+        "regiao": r.regiao,
+        "tipo_arm": r.tipo_arm,
+        "ambiente": r.ambiente,
+        "tag_aplicacao": r.tag_aplicacao,
+    }
+    return {k: v for k, v in dados.items() if v}
 
-    def juntar(self, outra: LigacaoDaColeta) -> None:
-        """Soma outra parcial da mesma ligação (outra parte do arquivo, outro arquivo)."""
-        for arquivo, c in outra.por_arquivo.items():
-            self.por_arquivo.setdefault(arquivo, ContagemDaLigacao()).somar(c)
 
-    def evidencia(self) -> str:
-        """O texto curto da sugestão (chamadas, falhas, atividades), sem nome nem endereço."""
-        partes = []
-        for arquivo in ARQUIVOS_DE_LIGACAO[::-1]:
-            c = self.por_arquivo.get(arquivo)
-            if c is None:
-                continue
-            rotulo = _ROTULO_DO_ARQUIVO[arquivo]
-            if arquivo == "az_appinsights_dependencias_30d":
-                partes.append(
-                    f"{rotulo}: {numero(c.chamadas)} chamadas, "
-                    f"{numero(c.falhas)} falhas em 30 dias"
-                )
-            else:
-                singular, plural = _UNIDADE_DO_ARQUIVO[arquivo]
-                n = numero(c.linhas)
-                partes.append(f"{rotulo}: {n} {singular if c.linhas == 1 else plural}")
-        return "; ".join(partes)[:TAMANHO_DA_EVIDENCIA]
+def recurso_dos_dados(dados: Mapping[str, Valor]) -> RecursoLido:
+    """O recurso de volta, dos dados guardados na área (para aplicar)."""
 
-    def chamadas(self) -> int:
-        c = self.por_arquivo.get("az_appinsights_dependencias_30d")
-        return c.chamadas if c else 0
+    def _t(campo: str) -> str | None:
+        valor = dados.get(campo)
+        return str(valor) if valor not in (None, "") else None
 
-    def como_dict(self) -> dict:
-        return {a: vars(c).copy() for a, c in self.por_arquivo.items()}
+    return RecursoLido(
+        objeto=str(dados["objeto"]),
+        nome=str(dados["nome"]),
+        grupo=str(dados["grupo"]),
+        regiao=_t("regiao"),
+        tipo_arm=_t("tipo_arm"),
+        ambiente=_t("ambiente"),
+        tag_aplicacao=_t("tag_aplicacao"),
+    )
 
-    @classmethod
-    def de_dict(cls, dados: Mapping[str, Mapping[str, int]]) -> LigacaoDaColeta:
-        return cls({a: ContagemDaLigacao(**c) for a, c in dados.items()})
+
+def ponta_da_ligacao(p: PontaLida) -> Ponta:
+    """A ponta de uma ligação: o nome do recurso na coleta, a tag e o grupo; nunca nome parecido.
+
+    Sem `nome`: o alvo de uma chamada não é nome de sistema, e não pode virar sugestão.
+    """
+    return Ponta(
+        tuple(Identificador(RECURSO_DA_COLETA, n) for n in p.recursos)
+        + _identificadores(p.chaves())
+    )
+
+
+def dados_da_ligacao(lig: LigacaoLida) -> dict[str, Valor]:
+    """As contagens da ligação por arquivo (linhas, chamadas, falhas): números somam."""
+    dados: dict[str, Valor] = {_CONTAGEM_DO_ARQUIVO[lig.arquivo]: 1}
+    if lig.arquivo == "az_appinsights_dependencias_30d":
+        dados |= {"chamadas": lig.chamadas or 0, "falhas": lig.falhas or 0}
+    return dados
+
+
+def _inteiro(valor: Valor | None) -> int:
+    return valor if isinstance(valor, int) else 0
+
+
+def evidencia_da_ligacao(dados: Mapping[str, Valor]) -> str:
+    """O texto curto da ligação sugerida (chamadas, falhas, atividades), sem nome nem endereço."""
+    partes = []
+    for chave, rotulo, unidade in _EVIDENCIA:
+        n = _inteiro(dados.get(chave))
+        if not n:
+            continue
+        if unidade is None:
+            chamadas, falhas = _inteiro(dados.get("chamadas")), _inteiro(dados.get("falhas"))
+            partes.append(
+                f"{rotulo}: {numero(chamadas)} chamadas, {numero(falhas)} falhas em 30 dias"
+            )
+        else:
+            partes.append(f"{rotulo}: {numero(n)} {unidade[0] if n == 1 else unidade[1]}")
+    return "; ".join(partes)[:TAMANHO_DA_EVIDENCIA]
 
 
 def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
@@ -434,12 +455,51 @@ def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
     ]
 
 
-def completar(antes: RecursoLido, outro: RecursoLido) -> RecursoLido:
-    """O mesmo recurso visto em dois arquivos: fica o primeiro, com o que faltava nele."""
-    return replace(
-        antes,
-        regiao=antes.regiao or outro.regiao,
-        tipo_arm=antes.tipo_arm or outro.tipo_arm,
-        ambiente=antes.ambiente or outro.ambiente,
-        tag_aplicacao=antes.tag_aplicacao or outro.tag_aplicacao,
-    )
+@dataclass(frozen=True)
+class LeitorDeRecursos:
+    """Lê um arquivo de recursos da Azure (todos, web apps, VMs, bancos, AKS, storage)."""
+
+    tipo: str
+    grupos: frozenset[str] = frozenset({GRUPO_RECURSO})
+
+    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
+        try:
+            r = ler_recurso(self.tipo, linha)
+        except RegraViolada:
+            return [REJEITADA]
+        return [Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None,
+                       dados_do_recurso(r))]
+
+
+@dataclass(frozen=True)
+class LeitorDeLigacoes:
+    """Lê um arquivo de ligações da Azure (movimentos, Logic Apps, mensageria, App Insights)."""
+
+    tipo: str
+    grupos: frozenset[str] = frozenset({GRUPO_LIGACAO, GRUPO_USO})
+    #: Lido depois dos arquivos de recurso da mesma importação (as pontas casam por eles).
+    depois_de: frozenset[str] = frozenset(ARQUIVOS_DE_RECURSO)
+
+    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
+        try:
+            ligacoes = ler_ligacoes(self.tipo, linha)
+        except RegraViolada:
+            return [REJEITADA]
+        achados: list[Achado | Contagem] = []
+        for lig in ligacoes:
+            origem, destino = ponta_da_ligacao(lig.origem), ponta_da_ligacao(lig.destino)
+            achados.append(Achado(GRUPO_LIGACAO, CHAVE_LIGACAO, origem, destino,
+                                  dados_da_ligacao(lig)))
+            if lig.chamadas:
+                # As duas pontas de uma chamada estão em uso; cada uma casa por si.
+                for ponta in (origem, destino):
+                    achados.append(Achado(GRUPO_USO, CHAVE_USO, ponta, None,
+                                          {"chamadas": lig.chamadas}))
+        return achados
+
+
+#: tipo → leitor, para a lista da importação bruta (`LEITORES`).
+LEITORES_DA_AZURE = {
+    **{t: LeitorDeRecursos(t) for t in ARQUIVOS_DE_RECURSO},
+    **{t: LeitorDeLigacoes(t) for t in ARQUIVOS_DE_LIGACAO},
+}

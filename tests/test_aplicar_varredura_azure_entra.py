@@ -1,7 +1,8 @@
 """Aplicar a coleta da Azure e do Entra ID (varreduras brutas, etapa 3), com banco.
 
-Arquivos sintéticos (os de `test_leitores_azure_entra`): host, IP, e-mail e dono nas colunas
-proibidas, procurados depois no banco inteiro do ativo e na ficha.
+Pelo envio em partes da 1A, de ponta a ponta: criar, enviar, simular e aplicar. Arquivos
+sintéticos (os de `test_leitores_azure_entra`): host, IP, e-mail e dono nas colunas proibidas,
+procurados depois no que ficou gravado do ativo e na ficha.
 """
 
 # ruff: noqa: F401, F811
@@ -19,51 +20,91 @@ from app.banco.tabelas_ativos import (
     AtivoAuditoria,
     AtivoEvento,
     AtivoHospedagem,
+    AtivoIdentificador,
     Dependencia,
     DetalheDaVarredura,
     LoginDoAtivo,
+    ResultadoDaImportacao,
+    UsoPorFonte,
 )
-from app.casos_de_uso.aplicar_varredura_azure_entra import (
-    aplicar_coleta,
-    aplicar_ligacao,
-    aplicar_login,
-)
-from app.dominio.leitores import azure, entra
-from app.dominio.leitores.coleta_azure_entra import ColetaAzureEntra
+from app.casos_de_uso.aplicar_varredura_azure_entra import aplicar_ligacao, aplicar_login
+from app.dominio.identificadores import normalizar
 from app.dominio.login import LoginDaColeta
 from tests import apoio_de_ativos as apoio
+from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar, _enviar_tudo
 from tests.test_leitores_azure_entra import (
     APPINSIGHTS,
+    GUID_A,
+    PRINCIPAIS,
     PROIBIDOS,
     RECURSOS,
     SIGNINS,
     ULTIMA,
     VMS,
-    linhas,
 )
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
 
 COLETA = date(2026, 12, 9)
+EVIDENCIA = "App Insights: 1.234 chamadas, 5 falhas em 30 dias"
+#: Na ordem em que a tela envia: recursos e aplicativos antes de ligações e logins.
+TODOS = (
+    ("az_recursos_todos.csv", RECURSOS),
+    ("az_vms.csv", VMS),
+    ("entra_service_principals.csv", PRINCIPAIS),
+    ("az_appinsights_dependencias_30d.csv", APPINSIGHTS),
+    ("entra_signins_por_aplicacao_30d.csv", SIGNINS),
+    ("entra_sp_ultima_atividade.csv", ULTIMA),
+)
 
 
-def _coleta(comercial: str, sap: str) -> ColetaAzureEntra:
-    """O que a simulação guardaria depois de casar: recursos, ligação e login de dois ativos."""
-    coleta = ColetaAzureEntra()
-    for x in linhas(RECURSOS):
-        coleta.recurso(comercial, azure.ler_recurso("az_recursos_todos", x))
-    coleta.recurso(sap, azure.ler_recurso("az_vms", linhas(VMS)[0]))
-    for x in linhas(APPINSIGHTS):
-        for lig in azure.ler_ligacoes("az_appinsights_dependencias_30d", x):
-            coleta.ligacao(comercial, sap, lig)
-    coleta.logins(comercial, entra.ler_logins(linhas(SIGNINS)[0]))
-    coleta.ultima_atividade(comercial, entra.ler_ultima_atividade(linhas(ULTIMA)[0]))
-    # Ida e volta pelo JSON da área de resultado, como a aplicação a lê.
-    return ColetaAzureEntra.de_dict(json.loads(json.dumps(coleta.como_dict())))
+def _identificar(sessao, ativo: dict, *chaves: tuple[str, str]) -> None:
+    for tipo, valor in chaves:
+        sessao.add(
+            AtivoIdentificador(
+                ativo_id=UUID(ativo["id"]),
+                tipo=tipo,
+                valor=valor,
+                valor_normalizado=normalizar(valor),
+            )
+        )
+    sessao.flush()
 
 
 def _da_carga(sessao) -> dict:
     """Um ativo como os da carga: sem onde roda declarado, para a sugestão entrar."""
     return apoio.registrar_como_carga(sessao)
+
+
+def _comercial_e_sap(sessao, comercial: dict | None = None) -> tuple[dict, dict]:
+    """O comercial (tag SCAE, grupo de recursos, aplicativo) e o SAP (tag SAP)."""
+    comercial = comercial or _da_carga(sessao)
+    sap = _da_carga(sessao)
+    _identificar(
+        sessao,
+        comercial,
+        ("azure_tag_aplicacao", "SCAE"),
+        ("azure_grupo_de_recursos", "rg-comercial-prd"),
+        ("entra_app_id", GUID_A),
+    )
+    _identificar(sessao, sap, ("azure_tag_aplicacao", "SAP"))
+    return comercial, sap
+
+
+def _simular(cliente, csrf, *arquivos: tuple[str, str]) -> dict:
+    imp = _criar(cliente, csrf, *(_entrada(n, c.encode()) for n, c in arquivos),
+                 coletado_em=COLETA.isoformat())
+    assert imp.status_code == 201, imp.text
+    imp = imp.json()
+    for (_, conteudo), arquivo in zip(arquivos, imp["arquivos"], strict=True):
+        _enviar_tudo(cliente, csrf, imp["id"], arquivo["id"], conteudo.encode())
+    return cliente.get(f"{URL}/{imp['id']}").json()
+
+
+def _importar(cliente, csrf, *arquivos: tuple[str, str]) -> dict:
+    simulada = _simular(cliente, csrf, *arquivos)
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 def _ficha(cliente, ativo):
@@ -72,13 +113,30 @@ def _ficha(cliente, ativo):
     return r.json()
 
 
-def test_ca463_ca464_ca465_aplicar_grava_detalhes_sugere_onde_roda_ligacao_e_login(
+def test_ca463_ca464_ca465_ca466_importar_grava_detalhes_onde_roda_ligacao_login_e_uso(
     cliente, csrf, area, sessao
 ):
-    comercial, sap = _da_carga(sessao), _da_carga(sessao)
-    total = aplicar_coleta(sessao, _coleta(comercial["id"], sap["id"]), COLETA)
-    assert total["recursos_gravado"] == 2 and total["hospedagem_sugerida"] == 2
-    assert total["ligacao_sugerida"] == 1 and total["login_gravado"] == 1
+    comercial, sap = _comercial_e_sap(sessao)
+    simulada = _simular(cliente, csrf, *TODOS)
+    por_arquivo = {a["nome"]: a for a in simulada["simulacao"]["por_arquivo"]}
+    assert por_arquivo["az_recursos_todos.csv"]["casadas"] == 3
+    assert por_arquivo["entra_signins_por_aplicacao_30d.csv"]["casadas"] == 1
+    assert por_arquivo["entra_signins_por_aplicacao_30d.csv"]["sem_correspondencia"] == 1
+    # Nada de linha sem par na área: só o casado, sem host, IP nem e-mail.
+    area_ = json.dumps(
+        [
+            [r.grupo, r.chave, r.contagens]
+            for r in sessao.scalars(
+                select(ResultadoDaImportacao).where(
+                    ResultadoDaImportacao.importacao_id == UUID(simulada["id"])
+                )
+            )
+        ]
+    )
+    assert not [p for p in PROIBIDOS if p.lower() in area_.lower()]
+
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
 
     # Onde roda: sugestão a confirmar, da Azure, nos dois.
     a = sessao.get(Ativo, UUID(comercial["id"]))
@@ -93,7 +151,21 @@ def test_ca463_ca464_ca465_aplicar_grava_detalhes_sugere_onde_roda_ligacao_e_log
         select(Dependencia).where(Dependencia.origem_id == a.id, Dependencia.tipo == "dados")
     ).all()
     assert (str(dep.destino_id), dep.a_confirmar, dep.fonte) == (sap["id"], True, "varredura:azure")
-    assert dep.varredura_evidencia == "App Insights: 1.241 chamadas, 5 falhas em 30 dias"
+    assert dep.varredura_evidencia == EVIDENCIA
+
+    # Uso por fonte: o Entra (login com sucesso) e a Azure (chamadas) dizem "sim".
+    usos = {
+        (str(u.ativo_id), u.fonte): (u.com_atividade_90d, u.acessos)
+        for u in sessao.scalars(
+            select(UsoPorFonte).where(UsoPorFonte.ativo_id.in_([a.id, UUID(sap["id"])]))
+        )
+    }
+    assert usos == {
+        (comercial["id"], "entra"): (True, 1234),
+        # A chamada ao alvo sem ativo também conta: quem chamou estava em uso.
+        (comercial["id"], "azure"): (True, 1241),
+        (sap["id"], "azure"): (True, 1234),
+    }
 
     # Ficha: login, detalhes da Azure e a ligação a confirmar.
     ficha = _ficha(cliente, comercial)
@@ -132,9 +204,52 @@ def test_ca463_ca464_ca465_aplicar_grava_detalhes_sugere_onde_roda_ligacao_e_log
     assert not [p for p in PROIBIDOS if p.lower() in gravado.lower()]
 
 
+def test_ca464_ligacao_e_login_por_nome_esperam_o_arquivo_que_casa_o_nome(
+    cliente, csrf, area, sessao
+):
+    _comercial_e_sap(sessao)
+    arquivos = (("az_recursos_todos.csv", RECURSOS), ("az_appinsights_dependencias_30d.csv",
+                                                      APPINSIGHTS))
+    imp = _criar(cliente, csrf, *(_entrada(n, c.encode()) for n, c in arquivos),
+                 coletado_em=COLETA.isoformat()).json()
+    recursos, ligacoes = imp["arquivos"]
+    cedo = _enviar(cliente, csrf, imp["id"], ligacoes["id"], 1, APPINSIGHTS.encode())
+    assert cedo.status_code == 409
+    assert cedo.json()["detalhe"] == (
+        "Envie antes o arquivo az_recursos_todos.csv: este depende dele."
+    )
+    assert cedo.json()["proxima_parte"] == 1
+    _enviar_tudo(cliente, csrf, imp["id"], recursos["id"], RECURSOS.encode())
+    _enviar_tudo(cliente, csrf, imp["id"], ligacoes["id"], APPINSIGHTS.encode())
+
+
+def test_ca464_sem_o_arquivo_de_recursos_a_ligacao_por_nome_nao_casa(
+    cliente, csrf, area, sessao
+):
+    _comercial_e_sap(sessao)
+    simulada = _simular(cliente, csrf, ("az_appinsights_dependencias_30d.csv", APPINSIGHTS))
+    (arquivo,) = simulada["simulacao"]["por_arquivo"]
+    assert arquivo["casadas"] == 0 and arquivo["sem_correspondencia"] > 0
+
+
+def test_ca464_nome_de_recurso_de_dois_ativos_e_compartilhado(cliente, csrf, area, sessao):
+    comercial, sap = _comercial_e_sap(sessao)
+    # O mesmo nome de VM nos dois ativos (grupos diferentes): a ligação não escolhe um.
+    vm_do_comercial = VMS.replace('"rg-sap"', '"rg-comercial-prd"').replace("SAP", "SCAE")
+    simulada = _simular(
+        cliente,
+        csrf,
+        ("az_vms.csv", VMS),
+        ("az_vms_comercial.csv", vm_do_comercial),
+        ("az_appinsights_dependencias_30d.csv", APPINSIGHTS),
+    )
+    ligacoes = simulada["simulacao"]["por_arquivo"][2]
+    assert ligacoes["compartilhadas"] >= 1
+
+
 def test_ca463_detalhes_da_azure_pela_api_com_filtro_e_csv(cliente, csrf, area, sessao):
-    comercial, sap = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
-    aplicar_coleta(sessao, _coleta(comercial["id"], sap["id"]), COLETA)
+    comercial, _ = _comercial_e_sap(sessao, _ativo(cliente, csrf, area))
+    _importar(cliente, csrf, ("az_recursos_todos.csv", RECURSOS))
     base = f"/api/ativos/{comercial['id']}/detalhes-da-varredura"
     resumo = cliente.get(base, params={"fonte": "azure"}).json()
     (lig,) = resumo["ligacoes"]
@@ -191,11 +306,34 @@ def test_ca465_coleta_mais_nova_substitui_o_login_e_a_mais_velha_nao_muda(
     ).all()
 
 
+def test_ca466_ultimo_login_antigo_diz_nao_e_so_ele(cliente, csrf, area, sessao):
+    comercial, _ = _comercial_e_sap(sessao)
+    antigo = ULTIMA.replace("2026-12-08T10:22:33Z", "2026-08-01T00:00:00Z")
+    _importar(cliente, csrf, ("entra_sp_ultima_atividade.csv", antigo))
+    uso = sessao.get(UsoPorFonte, (UUID(comercial["id"]), "entra"))
+    assert (uso.com_atividade_90d, uso.acessos) == (False, None)
+    login = sessao.get(LoginDoAtivo, (UUID(comercial["id"]), "entra"))
+    assert (login.sucesso, login.ultimo_login) == (None, date(2026, 8, 1))
+
+
+def test_ca466_trinta_dias_sem_sucesso_nao_dizem_nao(cliente, csrf, area, sessao):
+    comercial, _ = _comercial_e_sap(sessao)
+    sem_sucesso = SIGNINS.replace('"1.234";"12"', '"0";"12"')
+    _importar(
+        cliente,
+        csrf,
+        ("entra_service_principals.csv", PRINCIPAIS),
+        ("entra_signins_por_aplicacao_30d.csv", sem_sucesso),
+    )
+    assert sessao.get(UsoPorFonte, (UUID(comercial["id"]), "entra")) is None
+    login = sessao.get(LoginDoAtivo, (UUID(comercial["id"]), "entra"))
+    assert (login.sucesso, login.falha) == (0, 12)
+
+
 def test_ca464_ligacao_descartada_nao_volta(cliente, csrf, area, sessao):
     origem, destino = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
     a = sessao.get(Ativo, UUID(origem["id"]))
-    lig = _coleta(origem["id"], destino["id"]).ativos[origem["id"]].envia_para[destino["id"]]
-    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), lig, COLETA)) == "sugerida"
+    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), EVIDENCIA, COLETA)) == "sugerida"
     ficha = _ficha(cliente, origem)
     (sugerida,) = ficha["dependencias"]["envia"]
     assert sugerida["a_confirmar"]
@@ -206,16 +344,20 @@ def test_ca464_ligacao_descartada_nao_volta(cliente, csrf, area, sessao):
     )
     assert r.status_code == 200, r.text
     depois = date(2026, 12, 20)
-    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), lig, depois)) == "ja_descartada"
+    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), EVIDENCIA, depois)) == (
+        "ja_descartada"
+    )
 
 
 def test_ca463_onde_roda_declarado_nao_e_sobrescrito(cliente, csrf, area, sessao):
     """Onde roda confirmado por gente diverge, não é trocado."""
-    comercial, sap = _ativo(cliente, csrf, area, hospedagens=["onprem"]), _da_carga(sessao)
+    comercial, _ = _comercial_e_sap(sessao, _ativo(cliente, csrf, area, hospedagens=["onprem"]))
     a = sessao.get(Ativo, UUID(comercial["id"]))
     assert a.hospedagem_confirmada
-    total = aplicar_coleta(sessao, _coleta(comercial["id"], sap["id"]), COLETA)
-    assert total["hospedagem_divergencia_aberta"] == 1 and total["hospedagem_sugerida"] == 1
+    aplicada = _importar(cliente, csrf, ("az_recursos_todos.csv", RECURSOS), ("az_vms.csv", VMS))
+    por_grupo = aplicada["aplicacao"]["por_grupo"]["recurso_azure"]
+    assert por_grupo["hospedagem_divergencia_aberta"] == 1
+    assert por_grupo["hospedagem_sugerida"] == 1
     assert sessao.scalars(
         select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id)
     ).all() == ["onprem"]

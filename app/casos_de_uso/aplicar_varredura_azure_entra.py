@@ -1,54 +1,67 @@
 """Aplicar a coleta da Azure e do Entra ID nos ativos casados (varreduras brutas, etapa 3).
 
-Roda só ao aplicar a importação, dentro da trava dela. Tudo o que vira resposta é sugestão a
-confirmar (onde roda, ligações); detalhes e login são fotografias da coleta mais nova. Nenhum
-ativo é criado e nenhuma resposta de gente é sobrescrita.
+Os aplicadores dos grupos da Azure e do Entra ID na importação bruta: rodam só ao aplicar,
+dentro da trava dela, sobre o resultado já casado da simulação. Onde roda e ligações são
+sugestões a confirmar; detalhes, login e uso por fonte são fotografias da coleta mais nova.
+Nenhum ativo é criado e nenhuma resposta de gente é sobrescrita.
 """
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from datetime import date
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, LoginDoAtivo
+from app.banco.tabelas_ativos import Ativo, DetalheDaVarredura, LoginDoAtivo
 from app.casos_de_uso import sugestoes_da_varredura as sv
-from app.casos_de_uso.importar_detalhes_da_varredura import gravar_objetos
-from app.dominio.detalhes_da_varredura import ObjetoLido
+from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
+from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
 from app.dominio.detalhes_da_varredura import Resultado as ResultadoDosDetalhes
 from app.dominio.detalhes_da_varredura import decidir as decidir_a_coleta
-from app.dominio.leitores.azure import FONTE as AZURE
-from app.dominio.leitores.azure import LigacaoDaColeta, RecursoLido, evidencia_da_hospedagem
-from app.dominio.leitores.coleta_azure_entra import ColetaAzureEntra
-from app.dominio.leitores.entra import FONTE as ENTRA
+from app.dominio.leitor_de_varredura import Valor
+from app.dominio.leitores import azure, entra
+from app.dominio.leitores.azure import RecursoLido
 from app.dominio.login import LoginDaColeta
+from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado, Sugestao, rotulo_da_fonte
 
 HOSPEDAGEM_DA_AZURE = "azure"
 _MUDOU = (Resultado.SUGERIDA, Resultado.SUBSTITUIU)
 
 
-def _objeto(r: RecursoLido, coletado_em: date) -> ObjetoLido:
-    return ObjetoLido(
-        ativo="",
-        outro=None,
+class _Resultado(Protocol):
+    """Uma linha da área do resultado (contrato 1A, B4)."""
+
+    ativo_id: UUID
+    chave: str
+    outro_ativo_id: UUID | None
+    fonte: str
+    coletado_em: date
+    contagens: Mapping[str, Valor]
+
+
+def _detalhe(ativo_id: UUID, r: RecursoLido, coletado_em: date) -> DetalheDaVarredura:
+    return DetalheDaVarredura(
+        ativo_id=ativo_id,
+        fonte=azure.FONTE,
+        coletado_em=coletado_em,
         ligacao=r.ligacao,
         objeto=r.objeto,
-        schema_pai=None,
         nome=r.nome,
         ambiente=r.ambiente,
-        atualizado_ou_executado_em=None,
-        execucoes_90d=None,
-        ultimo_resultado=None,
-        acessos_90d=None,
-        pessoas_90d=None,
-        servicos_90d=None,
         detalhe=r.detalhe,
-        fonte=AZURE,
-        coletado_em=coletado_em,
     )
+
+
+def _evento(sessao: Session, a: Ativo, em: date, sugestoes: int, divergencias: int) -> None:
+    if sugestoes or divergencias:
+        sv.registrar_evento_da_rodada(
+            sessao, a, rotulo_da_fonte(azure.FONTE), em, sugestoes, divergencias
+        )
 
 
 def aplicar_recursos(
@@ -59,10 +72,13 @@ def aplicar_recursos(
     Returns:
         O resultado dos detalhes (gravado, igual, ignorado) e o da sugestão de onde roda.
     """
-    if not recursos:
-        raise ValueError("Sem recursos para aplicar.")
-    detalhes = gravar_objetos(
-        sessao, a.id, AZURE, [_objeto(r, coletado_em) for r in recursos]
+    detalhes, _ = gravar_coleta(
+        sessao,
+        a.id,
+        azure.FONTE,
+        coletado_em,
+        [_detalhe(a.id, r, coletado_em) for r in recursos],
+        gravar=True,
     )
     hospedagem = sv.sugerir_hospedagem(
         sessao,
@@ -70,16 +86,16 @@ def aplicar_recursos(
         [HOSPEDAGEM_DA_AZURE],
         Sugestao(
             valor=HOSPEDAGEM_DA_AZURE,
-            fonte=AZURE,
+            fonte=azure.FONTE,
             em=coletado_em,
-            evidencia=evidencia_da_hospedagem(recursos),
+            evidencia=azure.evidencia_da_hospedagem(recursos),
         ),
     )
     return detalhes, hospedagem
 
 
 def aplicar_ligacao(
-    sessao: Session, origem: Ativo, destino_id: UUID, lig: LigacaoDaColeta, coletado_em: date
+    sessao: Session, origem: Ativo, destino_id: UUID, evidencia: str, coletado_em: date
 ) -> Resultado:
     """Sugere a ligação de dados origem → destino, a confirmar, com a evidência da coleta.
 
@@ -89,7 +105,7 @@ def aplicar_ligacao(
         sessao,
         origem,
         sv.DependenciaSugerida(tipo="dados", origem_id=origem.id, destino_id=destino_id),
-        Sugestao(valor=str(destino_id), fonte=AZURE, em=coletado_em, evidencia=lig.evidencia()),
+        Sugestao(valor=str(destino_id), fonte=azure.FONTE, em=coletado_em, evidencia=evidencia),
     )
 
 
@@ -117,7 +133,7 @@ def aplicar_login(
     """
     if login.vazio():
         return ResultadoDosDetalhes.IGUAL
-    atual = sessao.get(LoginDoAtivo, (ativo_id, ENTRA))
+    atual = sessao.get(LoginDoAtivo, (ativo_id, entra.FONTE), with_for_update=True)
     resultado = decidir_a_coleta(
         atual.coletado_em if atual else None,
         coletado_em,
@@ -126,7 +142,7 @@ def aplicar_login(
     if resultado is not ResultadoDosDetalhes.GRAVADO:
         return resultado
     if atual is None:
-        atual = LoginDoAtivo(ativo_id=ativo_id, fonte=ENTRA)
+        atual = LoginDoAtivo(ativo_id=ativo_id, fonte=entra.FONTE)
         sessao.add(atual)
     atual.periodo_dias = login.periodo_dias
     atual.sucesso, atual.falha = login.sucesso, login.falha
@@ -136,41 +152,101 @@ def aplicar_login(
     return resultado
 
 
-def aplicar_coleta(
-    sessao: Session,
-    coleta: ColetaAzureEntra,
-    coletado_em: date,
-    importacao_id: UUID | None = None,
-) -> Counter:
-    """Aplica o resultado já casado da coleta, ativo por ativo (recursos, ligações, login).
+# -- os aplicadores dos grupos (contrato 1A, B4) ----------------------------------------------
 
-    Returns:
-        Quantos de cada resultado, para o resumo da aplicação (só números).
-    """
+
+def aplicar_grupo_de_recursos(
+    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+) -> dict[str, int]:
+    """Aplicador do grupo `recurso_azure`: detalhes e onde roda, um ativo por vez."""
+    por_ativo: dict[UUID, list[_Resultado]] = defaultdict(list)
+    for r in resultados:
+        por_ativo[r.ativo_id].append(r)
     total: Counter = Counter()
-    for ativo_id, do in coleta.ativos.items():
-        a = sessao.get(Ativo, UUID(ativo_id))
+    for ativo_id, linhas in por_ativo.items():
+        a = sessao.get(Ativo, ativo_id)
         if a is None:
             total["ativo_nao_encontrado"] += 1
             continue
-        sugestoes = divergencias = 0
-        if do.recursos:
-            detalhes, hospedagem = aplicar_recursos(
-                sessao, a, list(do.recursos.values()), coletado_em
-            )
-            total[f"recursos_{detalhes}"] += 1
-            total[f"hospedagem_{hospedagem}"] += 1
-            sugestoes += hospedagem in _MUDOU
-            divergencias += hospedagem is Resultado.DIVERGENCIA
-        for destino, lig in sorted(do.envia_para.items()):
-            r = aplicar_ligacao(sessao, a, UUID(destino), lig, coletado_em)
-            total[f"ligacao_{r}"] += 1
-            sugestoes += r in _MUDOU
-        if not do.login.vazio():
-            r_login = aplicar_login(sessao, a.id, do.login, coletado_em, importacao_id)
-            total[f"login_{r_login}"] += 1
-        if sugestoes or divergencias:
-            sv.registrar_evento_da_rodada(
-                sessao, a, rotulo_da_fonte(AZURE), coletado_em, sugestoes, divergencias
-            )
-    return total
+        coletado_em = max(r.coletado_em for r in linhas)
+        recursos = [azure.recurso_dos_dados(r.contagens) for r in linhas]
+        detalhes, hospedagem = aplicar_recursos(sessao, a, recursos, coletado_em)
+        total[f"detalhes_{detalhes}"] += 1
+        total[f"hospedagem_{hospedagem}"] += 1
+        _evento(
+            sessao, a, coletado_em, int(hospedagem in _MUDOU),
+            int(hospedagem is Resultado.DIVERGENCIA),
+        )
+    return dict(total)
+
+
+def aplicar_grupo_de_ligacoes(
+    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+) -> dict[str, int]:
+    """Aplicador do grupo `ligacao_azure`: uma ligação a confirmar por par de ativos."""
+    total: Counter = Counter()
+    sugeridas: Counter = Counter()
+    for r in resultados:
+        origem = sessao.get(Ativo, r.ativo_id)
+        if origem is None or r.outro_ativo_id is None:
+            total["ativo_nao_encontrado"] += 1
+            continue
+        if r.outro_ativo_id == origem.id:
+            # Dois recursos do mesmo ativo conversando: não é ligação entre ativos.
+            total["ligacao_no_mesmo_ativo"] += 1
+            continue
+        evidencia = azure.evidencia_da_ligacao(r.contagens)
+        resultado = aplicar_ligacao(sessao, origem, r.outro_ativo_id, evidencia, r.coletado_em)
+        total[f"ligacao_{resultado}"] += 1
+        sugeridas[(origem.id, r.coletado_em)] += resultado in _MUDOU
+    for (ativo_id, em), n in sugeridas.items():
+        _evento(sessao, sessao.get(Ativo, ativo_id), em, n, 0)
+    return dict(total)
+
+
+def _uso(sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter) -> None:
+    total[f"uso_{registrar_uso_da_fonte(sessao, ativo_id, u)}"] += 1
+
+
+def aplicar_grupo_de_uso(
+    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+) -> dict[str, int]:
+    """Aplicador do grupo `uso_azure`: chamadas em 30 dias só dizem "sim" (CA-466)."""
+    total: Counter = Counter()
+    for r in resultados:
+        chamadas = r.contagens.get("chamadas")
+        if isinstance(chamadas, int) and chamadas > 0:
+            _uso(sessao, r.ativo_id, UsoDaFonte(azure.FONTE, True, chamadas, r.coletado_em), total)
+    return dict(total)
+
+
+def aplicar_grupo_de_login(
+    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+) -> dict[str, int]:
+    """Aplicador do grupo `login_entra`: o login do ativo e o uso do Entra em 90 dias."""
+    total: Counter = Counter()
+    for r in resultados:
+        login = entra.login_dos_dados(r.contagens)
+        total[f"login_{aplicar_login(sessao, r.ativo_id, login, r.coletado_em)}"] += 1
+        sim = login.com_atividade_90d(r.coletado_em)
+        if sim is not None:
+            _uso(sessao, r.ativo_id, UsoDaFonte(entra.FONTE, sim, login.sucesso, r.coletado_em),
+                 total)
+    return dict(total)
+
+
+def aplicar_grupo_de_aplicativos(
+    _sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+) -> dict[str, int]:
+    """Aplicador do grupo `app_entra`: o índice da coleta não grava nada na ficha."""
+    return {"aplicativos_casados": len(resultados)}
+
+
+#: grupo → aplicador, para a lista da importação bruta (`APLICADORES`).
+APLICADORES_DA_AZURE_E_DO_ENTRA = {
+    azure.GRUPO_RECURSO: aplicar_grupo_de_recursos,
+    azure.GRUPO_LIGACAO: aplicar_grupo_de_ligacoes,
+    azure.GRUPO_USO: aplicar_grupo_de_uso,
+    entra.GRUPO_LOGIN: aplicar_grupo_de_login,
+    entra.GRUPO_APP: aplicar_grupo_de_aplicativos,
+}

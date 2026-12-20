@@ -385,7 +385,7 @@ def com_leitor(monkeypatch, cliente, csrf, area):
     ativo = _ativo(cliente, csrf, area)
     monkeypatch.setitem(leitura.LEITORES, "dbx_jobs", _LeitorDeTeste())
     monkeypatch.setattr(casos, "fabricar_casador",
-                        lambda _s, _a: _CasadorDeTeste({"a": ativo["id"]}))
+                        lambda _s, _a, _arquivo: _CasadorDeTeste({"a": ativo["id"]}))
     aplicados = []
 
     def aplicador(_sessao, resultados, _usuario):
