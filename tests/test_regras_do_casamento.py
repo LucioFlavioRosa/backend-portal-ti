@@ -16,10 +16,11 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
-    chave_do_descarte,
     conferir_nome_de_sistema,
+    descarte_do_identificador,
     escolher_o_mais_parecido,
-    fontes_que_cobrem,
+    fontes_dos_tipos,
+    substitui_a_sugestao,
     texto_da_sugestao,
 )
 from app.dominio.erros import RegraViolada
@@ -28,6 +29,7 @@ from app.dominio.uso import (
     SituacaoDoUso,
     UsoDaFonte,
     conferir_da_fonte,
+    grava_a_coleta,
     medicao_combinada,
     situacao_do_uso,
     vale_a_coleta,
@@ -136,14 +138,15 @@ def test_ca456_a_frase_diz_a_fonte_e_o_que_achou():
 
 
 def test_ca457_o_descarte_guarda_tipo_e_valor_normalizado():
-    assert chave_do_descarte("databricks_catalogo", "  Vendas ") == "databricks_catalogo:vendas"
+    esperado = "databricks_catalogo:vendas"
+    assert descarte_do_identificador("databricks_catalogo", "  Vendas ") == esperado
 
 
 # -- CA-458: as fontes que cobrem e a regra combinada ----------------------------------------
 
 
 def test_ca458_a_plataforma_do_identificador_cobre():
-    assert fontes_que_cobrem(
+    assert fontes_dos_tipos(
         ["databricks_schema", "databricks_catalogo", "entra_app_id", "outro"]
     ) == frozenset({"databricks", "entra"})
 
@@ -219,3 +222,24 @@ def test_ca458_a_coleta_da_fonte_e_conferida():
     with pytest.raises(RegraViolada, match="negativ"):
         conferir_da_fonte(_f("entra", True, acessos=-1), hoje)
     conferir_da_fonte(_f("entra", True, acessos=0), hoje)
+
+
+def test_ca458_a_janela_de_30_dias_so_grava_com_atividade():
+    assert grava_a_coleta(UsoDaFonte("azure", True, 1, NOVE_DEZ, janela_de_30_dias=True))
+    assert not grava_a_coleta(UsoDaFonte("azure", False, 0, NOVE_DEZ, janela_de_30_dias=True))
+    assert grava_a_coleta(_f("entra", False))
+
+
+def test_ca458_a_combinacao_corrige_o_que_ela_mesma_gravou():
+    gravada = Medicao(None, None, True, NOVE_DEZ, "varredura", "entra")
+    mais_velha = Medicao(None, None, False, QUATRO_NOV, "varredura", "illumio")
+    assert not vale_a_combinada(gravada, mais_velha)
+    assert vale_a_combinada(gravada, mais_velha, atual_veio_das_fontes=True)
+    declarada = Medicao(1, 1, False, NOVE_DEZ, "declarada")
+    assert not vale_a_combinada(declarada, mais_velha, atual_veio_das_fontes=True)
+
+
+def test_ca456_a_sugestao_so_muda_com_coleta_mais_nova():
+    assert substitui_a_sugestao(QUATRO_NOV, NOVE_DEZ)
+    assert not substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ)
+    assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV)

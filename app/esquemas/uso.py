@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.dominio.uso import MAIOR_CONTAGEM
+from app.dominio.uso import MAIOR_CONTAGEM, SituacaoDoUso
 
 
 class UsoSaida(BaseModel):
@@ -53,7 +52,7 @@ class Uso90DiasSaida(BaseModel):
     `nao` só quando todas as fontes que cobrem o ativo têm coleta sem atividade.
     """
 
-    situacao: Literal["sim", "nao", "sem_informacao"]
+    situacao: SituacaoDoUso
     fontes: list[UsoDaFonteSaida] = Field(default_factory=list)
     fontes_que_cobrem: list[str] = Field(default_factory=list)
     #: As que cobrem e ainda não têm coleta: são elas que impedem o "não".

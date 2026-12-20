@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from app.dominio.erros import RegraViolada
+
 ORIGEM = "varredura"
 FONTES = ("entra", "azure", "databricks", "illumio")
 #: "da Azure", "do Entra ID": o artigo vai junto, para as frases.
@@ -67,6 +69,19 @@ class ConflitoDaVarredura:
 
 def normalizar(valor: str) -> str:
     return " ".join(valor.split()).lower()
+
+
+FONTE_FORA_DA_LISTA = "A fonte é entra, azure, databricks ou illumio."
+
+
+def conferir_fonte(fonte: str | None) -> None:
+    """Recusa a fonte da varredura fora da lista (Entra, Azure, Databricks, Illumio).
+
+    Raises:
+        RegraViolada: com a lista das fontes aceitas.
+    """
+    if fonte not in FONTES:
+        raise RegraViolada(FONTE_FORA_DA_LISTA)
 
 
 def rotulo_da_fonte(fonte: str) -> str:

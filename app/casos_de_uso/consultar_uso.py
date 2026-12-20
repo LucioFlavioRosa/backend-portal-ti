@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import AtivoIdentificador, LoginDoAtivo, UsoDoAtivo, UsoPorFonte
 from app.banco.tabelas_vocabulario import SituacaoAtivo
-from app.dominio.casamento_da_varredura import fontes_que_cobrem as cobrem_pelos_tipos
+from app.dominio.casamento_da_varredura import fontes_dos_tipos
 from app.dominio.uso import Medicao, UsoDaFonte, antiga, situacao_do_uso
 from app.dominio.varredura import FONTES
 from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoDaFonteSaida, UsoSaida
@@ -42,6 +42,7 @@ def rotulos_de_situacao(sessao: Session) -> dict[str, str]:
 
 
 def uso_da_fonte(u: UsoPorFonte | None) -> UsoDaFonte | None:
+    """Lê a linha gravada do uso por fonte como a regra a usa (coleta, medição da fonte)."""
     if u is None:
         return None
     return UsoDaFonte(
@@ -63,7 +64,7 @@ def por_fonte(sessao: Session, ativo_id: UUID) -> list[UsoDaFonte]:
 
 def fontes_que_cobrem(sessao: Session, ativo_id: UUID) -> frozenset[str]:
     """As plataformas de que o ativo tem identificador técnico (cobertura do uso, fontes)."""
-    return cobrem_pelos_tipos(
+    return fontes_dos_tipos(
         sessao.scalars(
             select(AtivoIdentificador.tipo).where(AtivoIdentificador.ativo_id == ativo_id)
         )

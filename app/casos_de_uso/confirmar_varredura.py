@@ -20,7 +20,6 @@ from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
     AtivoHospedagem,
-    AtivoIdentificador,
     AtivoTecnologia,
     Dependencia,
     Resposta,
@@ -28,7 +27,7 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.consultar_identificadores import tipos_do_dominio
+from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
@@ -48,10 +47,7 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     alvo_da_resposta,
     registrar_descarte,
 )
-from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR
-from app.dominio.casamento_da_varredura import (
-    chave_do_descarte as chave_do_descarte_do_identificador,
-)
+from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, descarte_do_identificador
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import conferir
@@ -149,14 +145,7 @@ def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoD
 def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:
     """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão."""
     s = _sugestao_de_identificador(sessao, a, ref)
-    ja_tem = sessao.scalar(
-        select(AtivoIdentificador.id).where(
-            AtivoIdentificador.ativo_id == a.id,
-            AtivoIdentificador.tipo == s.tipo,
-            AtivoIdentificador.valor_normalizado == s.valor_normalizado,
-        )
-    )
-    if ja_tem is None:
+    if not ja_tem(sessao, a.id, s.tipo, s.valor_normalizado):
         tipo = tipos_do_dominio(sessao)[s.tipo]
         gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
     sessao.delete(s)
@@ -314,7 +303,7 @@ def _descartar_um(
     elif item.alvo == ALVO_IDENTIFICADOR:
         s = _sugestao_de_identificador(sessao, a, item.ref)
         alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
-        valor = chave_do_descarte_do_identificador(s.tipo, s.valor)
+        valor = descarte_do_identificador(s.tipo, s.valor)
         sessao.delete(s)
     else:
         raise RegraViolada(ALVO_DESCONHECIDO)
