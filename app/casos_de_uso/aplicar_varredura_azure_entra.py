@@ -46,14 +46,7 @@ class _Resultado(Protocol):
 
 def _detalhe(ativo_id: UUID, r: RecursoLido, coletado_em: date) -> DetalheDaVarredura:
     return DetalheDaVarredura(
-        ativo_id=ativo_id,
-        fonte=azure.FONTE,
-        coletado_em=coletado_em,
-        ligacao=r.ligacao,
-        objeto=r.objeto,
-        nome=r.nome,
-        ambiente=r.ambiente,
-        detalhe=r.detalhe,
+        ativo_id=ativo_id, fonte=azure.FONTE, coletado_em=coletado_em, **r.campos_do_detalhe()
     )
 
 

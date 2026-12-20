@@ -170,6 +170,16 @@ class RecursoLido:
         texto_ = " · ".join(p for p in partes if p)
         return texto_[:300] or None
 
+    def campos_do_detalhe(self) -> dict[str, str | None]:
+        """O que vai à linha dos detalhes da Azure (ligação, objeto, nome, ambiente, detalhe)."""
+        return {
+            "ligacao": self.ligacao,
+            "objeto": self.objeto,
+            "nome": self.nome,
+            "ambiente": self.ambiente,
+            "detalhe": self.detalhe,
+        }
+
     def chave_da_area(self) -> str:
         """A chave do recurso na área do resultado (objeto, grupo, nome): o mesmo recurso em dois
         arquivos da pasta (todos os recursos e o do tipo) é um só, e os dados se completam."""
@@ -279,6 +289,25 @@ def _orientar(arquivo: str, quem: PontaLida, alvo: PontaLida, sentido: str | Non
     return LigacaoLida(arquivo, origem=quem, destino=alvo)
 
 
+def _ler_mensageria(campos: Mapping[str, str]) -> list[LigacaoLida]:
+    """O namespace envia a cada consumidor nomeado (o `$Default` não é sistema)."""
+    namespace = PontaLida(
+        recursos=_recurso(texto(campos, "namespace")), grupo=texto(campos, "resourceGroup")
+    )
+    if namespace.vazia:
+        raise RegraViolada("A linha veio sem as duas pontas da ligação.")
+    consumidores = {
+        c.strip()
+        for c in _SEPARADOR_DE_CONSUMIDORES.split(texto(campos, "consumidores") or "")
+        if c.strip() and c.strip().lower() != "$default"
+    }
+    # Sem consumidor nomeado não há ligação, mas a linha não está errada.
+    return [
+        LigacaoLida("az_mensageria", namespace, PontaLida(recursos=_recurso(c), tags=(c,)))
+        for c in sorted(consumidores)
+    ]
+
+
 def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
     """Lê as ligações de uma linha (movimentos de dados, Logic Apps, mensageria, App Insights).
 
@@ -313,21 +342,7 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
         ligacoes = [_orientar(arquivo, fluxo, alvo, texto(campos, "sentido"))]
     elif arquivo == "az_mensageria":
-        namespace = PontaLida(
-            recursos=_recurso(texto(campos, "namespace")), grupo=texto(campos, "resourceGroup")
-        )
-        consumidores = {
-            c.strip()
-            for c in _SEPARADOR_DE_CONSUMIDORES.split(texto(campos, "consumidores") or "")
-            if c.strip() and c.strip().lower() != "$default"
-        }
-        if namespace.vazia:
-            raise RegraViolada("A linha veio sem as duas pontas da ligação.")
-        # Sem consumidor nomeado não há ligação, mas a linha não está errada.
-        return [
-            LigacaoLida(arquivo, namespace, PontaLida(recursos=_recurso(c), tags=(c,)))
-            for c in sorted(consumidores)
-        ]
+        return _ler_mensageria(campos)
     else:
         raise RegraViolada("Este arquivo não traz ligações da Azure.")
     for lig in ligacoes:
