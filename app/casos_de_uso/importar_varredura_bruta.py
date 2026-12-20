@@ -1,4 +1,4 @@
-"""Importar a varredura bruta (1A): criar, receber as partes, ler em fluxo, consultar e aplicar.
+"""Importar a varredura bruta: criar, receber as partes, ler em fluxo, consultar e aplicar.
 
 Os arquivos da coleta sobem como vieram, em partes de 8 MiB. Cada parte é lida na hora (o
 arquivo nunca é juntado nem guardado): as linhas vão para o leitor do tipo
@@ -67,7 +67,7 @@ OUTRO_FALHOU = "A importação parou porque outro arquivo falhou."
 SO_QUEM_CRIOU = "Só quem começou a importação envia as partes dela."
 
 
-# -- o encaixe das etapas 1B a 4 --------------------------------------------------------------
+# -- o encaixe dos leitores e do casador -----------------------------------------------------------
 
 
 @dataclass(frozen=True)

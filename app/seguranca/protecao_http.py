@@ -185,7 +185,7 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     # Envio do Inventário de Agentes de IA (IA-3): o export do Base360 tem 19 MB. O teto dele
     # é `inventario_ia_tamanho_maximo` (50 MB), conferido na rota.
     re.compile(r"^/api/inventario-ia/importacoes$"),
-    # Parte da importação bruta da varredura (1A): 8 MiB em octet-stream. O teto dela é
+    # Parte da importação bruta da varredura: 8 MiB em octet-stream. O teto dela é
     # `TETO_DA_PARTE`, e a rota recusa com a frase o que passar de 8 MiB.
     _PARTE_DA_IMPORTACAO_BRUTA,
 )

@@ -1,4 +1,4 @@
-"""O arquivo bruto da varredura (Databricks, Azure, Entra, Illumio) que sobe em partes (1A).
+"""O arquivo bruto da varredura (Databricks, Azure, Entra, Illumio) que sobe em partes.
 
 Regra pura: de que tipo é o arquivo pelo cabeçalho, quantas partes ele tem, a identidade dele
 pelos hashes das partes e a leitura de uma parte sem juntar o arquivo (o pedaço da última
@@ -71,8 +71,8 @@ _ILLUMIO = ",".join(
     + ["Port", "Protocol", "Num Flows", "First Detected", "Last Detected", "Bytes In", "Bytes Out"]
 )
 
-#: Os arquivos da coleta, na ordem em que se desempatam. Os usados são os do plano (etapas 2 a
-#: 4); os outros são conhecidos só para a tela dizer "não usado" em vez de "não reconheci".
+#: Os arquivos da coleta, na ordem em que se desempatam. Os usados são os que o portal lê ou
+#: vai ler; os outros são conhecidos só para a tela dizer "não usado" em vez de "não reconheci".
 TIPOS: tuple[TipoDeArquivo, ...] = (
     # Databricks (`;` com BOM, sem aspas).
     _tipo("dbx_tabelas", DATABRICKS, "catalogo schema tabela nomeCompleto tipo formato owner "
@@ -181,7 +181,7 @@ TIPOS: tuple[TipoDeArquivo, ...] = (
           "controlesDeConcessao operadorConcessao criadoEm modificadoEm", usado=False),
     _tipo("entra_grupos", ENTRA, "objectId displayName descricao tipo dinamico regraDinamica "
           "sincronizadoDoAD atribuivelAPapel mail qtdMembros criadoEm", usado=False),
-    # Illumio (`,` sem BOM): as colunas que a etapa 4 lê ou precisa saber que existem.
+    # Illumio (`,` sem BOM): as colunas que o leitor do tráfego lê ou precisa saber que existem.
     TipoDeArquivo("illumio_trafego", ILLUMIO, frozenset(_ILLUMIO.split(",")), usado=True),
 )
 
@@ -423,6 +423,7 @@ def _longa(texto: str, comeco: int, fim: int) -> bool:
     if fim - comeco <= LINHA_MAXIMA // 4:
         return False
     return len(texto[comeco:fim].encode("utf-8")) > LINHA_MAXIMA
+
 
 def ler_pedaco(
     resto: bytes, parte: bytes, *, separador: str, inicio: bool, ultima: bool

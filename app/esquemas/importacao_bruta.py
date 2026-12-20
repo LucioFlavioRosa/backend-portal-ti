@@ -1,4 +1,4 @@
-"""Importação bruta da varredura (1A): criar, enviar as partes, consultar e aplicar."""
+"""Importação bruta da varredura: criar, enviar as partes, consultar e aplicar."""
 
 from __future__ import annotations
 

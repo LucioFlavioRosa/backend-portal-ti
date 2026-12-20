@@ -1,9 +1,9 @@
-"""O encaixe dos leitores de plataforma na importação bruta (contrato das etapas 1B a 4).
+"""O encaixe dos leitores de plataforma na importação bruta (leitor, achado, casador).
 
 Regra pura. Um leitor transforma uma linha do arquivo em achados (o que um ativo recebe) e
 contagens (o que só vira número no relatório). O fluxo das partes casa cada ponta com um ativo
-pelo `Casador` (etapa 1B) e guarda só o que casou. Cada etapa acrescenta o seu leitor em
-`LEITORES`; nenhuma mexe no fluxo.
+pelo `Casador` e guarda só o que casou. Um tipo de arquivo novo entra com o seu leitor em
+`LEITORES`, sem mexer no fluxo.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ class Ponta:
 
     Args:
         identificadores: qualquer um deles igual a um identificador cadastrado casa.
-        nome: nome de sistema para o nome parecido (etapa 1B); nunca nome de pessoa.
+        nome: nome de sistema para o nome parecido; nunca nome de pessoa.
     """
 
     identificadores: tuple[Identificador, ...]
@@ -92,7 +92,7 @@ REJEITADA = Contagem(REJEITADAS)
 
 
 class Leitor(Protocol):
-    """Lê as linhas de um tipo de arquivo (o contrato das etapas 2 a 4).
+    """Lê as linhas de um tipo de arquivo (leitor, interpretar, extrair achados).
 
     Atributos: `tipo` (o do catálogo de `arquivo_bruto`) e `grupos` (os grupos dos achados que
     ele produz; cada um precisa de aplicador).

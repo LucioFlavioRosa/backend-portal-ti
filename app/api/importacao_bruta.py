@@ -1,4 +1,4 @@
-"""Importação bruta da varredura (1A): criar, enviar as partes, consultar e aplicar.
+"""Importação bruta da varredura: criar, enviar as partes, consultar e aplicar.
 
 Só `importa_varredura`. A parte chega como `application/octet-stream`, sem multipart; o teto
 do corpo dela é o de `protecao_http.TETO_DA_PARTE`, e a sessão é conferida antes de ler o corpo
