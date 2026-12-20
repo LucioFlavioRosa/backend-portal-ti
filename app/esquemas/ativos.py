@@ -15,6 +15,7 @@ from pydantic import (
     model_serializer,
 )
 
+from app.dominio.uso import SituacaoDoUso
 from app.esquemas.catalogo import ExcecaoSemLigacao, SuporteDoAtivo, TecnologiaDaFicha
 from app.esquemas.classificacao import PedidoDeReclassificacaoSaida
 from app.esquemas.detalhes_da_varredura import DetalhesNaFicha
@@ -897,7 +898,7 @@ class Ficha(BaseModel):
     uso: UsoSaida | None = None
     #: Usado nos últimos 90 dias pelas fontes da varredura (1B).
     uso_90d: Uso90DiasSaida = Field(
-        default_factory=lambda: Uso90DiasSaida(situacao="sem_informacao")
+        default_factory=lambda: Uso90DiasSaida(situacao=SituacaoDoUso.SEM_INFORMACAO)
     )
     #: Detalhes da varredura (D1): mostra ou esconde o botão. Nulo sem nenhum detalhe.
     detalhes_da_varredura: DetalhesNaFicha | None = None

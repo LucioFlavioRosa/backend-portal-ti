@@ -22,6 +22,20 @@ from app.esquemas.identificadores import (
 )
 
 
+def ja_tem(sessao: Session, ativo_id: UUID, tipo: str, valor_normalizado: str) -> bool:
+    """Diz se o ativo já tem este identificador técnico (repetido, duplicado, já gravado)."""
+    return (
+        sessao.scalar(
+            select(AtivoIdentificador.id).where(
+                AtivoIdentificador.ativo_id == ativo_id,
+                AtivoIdentificador.tipo == tipo,
+                AtivoIdentificador.valor_normalizado == valor_normalizado,
+            )
+        )
+        is not None
+    )
+
+
 def outros_ativos(
     sessao: Session, ativo_id: UUID, tipo: str, valor_normalizado: str
 ) -> list[OutroAtivo]:

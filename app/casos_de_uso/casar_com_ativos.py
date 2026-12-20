@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
-from app.casos_de_uso.consultar_identificadores import tipos_do_dominio
+from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.sugestoes_da_varredura import foi_descartada
 from app.dominio.casamento_da_varredura import (
     ALVO_IDENTIFICADOR,
@@ -29,20 +29,23 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
-    chave_do_descarte,
     conferir_nome_de_sistema,
+    descarte_do_identificador,
     escolher_o_mais_parecido,
+    substitui_a_sugestao,
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar
-from app.dominio.varredura import FONTES, Resultado
+from app.dominio.varredura import Resultado, conferir_fonte
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
 _SITUACAO_FORA = "desativado"
 #: Bastam dois: o primeiro e quem empata com ele.
 _CANDIDATOS = 2
-SO_NOME_PARECIDO = "Só a linha casada por nome parecido gera sugestão de identificador."
-FONTE_DA_SUGESTAO = "A fonte da sugestão é entra, azure, databricks ou illumio."
+SO_NOME_PARECIDO = (
+    "Esta linha não gera sugestão de identificador: ela casou pelo identificador ou não tem "
+    "nome parecido. Só a casada por nome parecido sugere."
+)
 
 
 class Casador:
@@ -63,7 +66,7 @@ class Casador:
 
     @classmethod
     def carregar(cls, sessao: Session) -> Casador:
-        """Lê os identificadores técnicos de todos os ativos, uma vez por importação."""
+        """Prepara o casamento da importação (carrega o índice de identificadores, uma vez)."""
         indice: dict[tuple[str, str], set[UUID]] = defaultdict(set)
         for ativo_id, tipo, valor in sessao.execute(
             select(
@@ -141,21 +144,13 @@ def sugerir_identificador(
     """
     if c.resultado is not ResultadoDoCasamento.POR_NOME_PARECIDO:
         raise RegraViolada(SO_NOME_PARECIDO)
-    if fonte not in FONTES:
-        raise RegraViolada(FONTE_DA_SUGESTAO)
+    conferir_fonte(fonte)
     tipo, valor = c.sugestao.tipo, c.sugestao.valor.strip()
     normalizado = normalizar(valor)
-    descarte = chave_do_descarte(tipo, valor)
+    descarte = descarte_do_identificador(tipo, valor)
     if foi_descartada(sessao, c.ativo_id, ALVO_IDENTIFICADOR, descarte):
         return Resultado.JA_DESCARTADA
-    ja_tem = sessao.scalar(
-        select(AtivoIdentificador.id).where(
-            AtivoIdentificador.ativo_id == c.ativo_id,
-            AtivoIdentificador.tipo == tipo,
-            AtivoIdentificador.valor_normalizado == normalizado,
-        )
-    )
-    if ja_tem is not None:
+    if ja_tem(sessao, c.ativo_id, tipo, normalizado):
         return Resultado.IGUAL
     atual = sessao.scalar(
         select(SugestaoDeIdentificador)
@@ -182,7 +177,7 @@ def sugerir_identificador(
         )
         sessao.flush()
         return Resultado.SUGERIDA
-    if coletado_em <= atual.coletado_em:
+    if not substitui_a_sugestao(atual.coletado_em, coletado_em):
         return Resultado.IGUAL
     atual.nome_na_varredura, atual.fonte, atual.coletado_em = (
         c.nome_na_varredura,
@@ -260,6 +255,11 @@ class CasadorDaImportacao:
         self._casador = casador or Casador.carregar(sessao)
 
     def casar(self, ponta: _Ponta) -> Casamento:
+        """Casa a ponta do achado (identificador, nome parecido) e guarda a sugestão na área.
+
+        Returns:
+            O casamento, com `.ativo_id` e `.como` para o envio em partes.
+        """
         chaves = [ChaveTecnica(i.tipo, i.valor) for i in ponta.identificadores]
         nome = None
         if ponta.nome and chaves:
@@ -285,9 +285,17 @@ class CasadorDaImportacao:
 
 
 def aplicar_sugestoes_de_identificador(
-    sessao: Session, resultados: Sequence[_ResultadoGuardado], _autor: object = None
+    sessao: Session,
+    resultados: Sequence[_ResultadoGuardado],
+    _autor: object = None,
+    *,
+    importacao_id: UUID | None = None,
 ) -> dict[str, int]:
     """Grava as sugestões de identificador guardadas na simulação (aplicador do grupo).
+
+    Args:
+        _autor: quem aplica; a sugestão não tem autor (ninguém a deu ainda).
+        importacao_id: a importação aplicada, guardada com a sugestão.
 
     Returns:
         Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada).
@@ -302,6 +310,8 @@ def aplicar_sugestoes_de_identificador(
             sugestao=ChaveTecnica(tipo, valor),
             nome_na_varredura=str(r.contagens["nome"]),
         )
-        resultado = sugerir_identificador(sessao, c, fonte=r.fonte, coletado_em=r.coletado_em)
+        resultado = sugerir_identificador(
+            sessao, c, fonte=r.fonte, coletado_em=r.coletado_em, importacao_id=importacao_id
+        )
         contagem[str(resultado)] += 1
     return dict(contagem)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import date
 from enum import StrEnum
 from uuid import UUID
 
@@ -67,6 +68,7 @@ class ChaveTecnica:
 
     @property
     def normalizada(self) -> tuple[str, str]:
+        """A chave de busca no índice: o tipo e o valor normalizado (trim, minúsculas)."""
         return (self.tipo, normalizar(self.valor))
 
 
@@ -191,6 +193,7 @@ class ContagemDoCasamento:
     sem_correspondencia: int = 0
 
     def somar(self, c: Casamento) -> None:
+        """Conta a linha no resultado do casamento dela."""
         campo = {
             ResultadoDoCasamento.CASADA: "casadas",
             ResultadoDoCasamento.POR_NOME_PARECIDO: "por_nome_parecido",
@@ -201,17 +204,23 @@ class ContagemDoCasamento:
         setattr(self, campo, getattr(self, campo) + 1)
 
     def como_dict(self) -> dict[str, int]:
+        """As contagens com os nomes do relatório da importação."""
         return asdict(self)
 
 
-def fontes_que_cobrem(tipos: Iterable[str]) -> frozenset[str]:
-    """As plataformas que medem o uso do ativo, pelos tipos dos identificadores dele."""
+def fontes_dos_tipos(tipos: Iterable[str]) -> frozenset[str]:
+    """As plataformas que cobrem o ativo, pelos tipos dos identificadores (cobertura, fontes)."""
     return frozenset(FONTE_DO_TIPO[t] for t in tipos if t in FONTE_DO_TIPO)
 
 
-def chave_do_descarte(tipo: str, valor: str) -> str:
-    """O valor guardado no descarte da sugestão de identificador: `tipo:valor normalizado`."""
+def descarte_do_identificador(tipo: str, valor: str) -> str:
+    """O valor do descarte da sugestão de identificador (recusa, `tipo:valor normalizado`)."""
     return f"{tipo}:{normalizar(valor)}"
+
+
+def substitui_a_sugestao(gravada_em: date, nova_em: date) -> bool:
+    """Diz se a coleta nova atualiza a sugestão gravada (mais nova vence, data da coleta)."""
+    return nova_em > gravada_em
 
 
 def texto_da_sugestao(tipo: str, nome_na_varredura: str, fonte: str) -> str:

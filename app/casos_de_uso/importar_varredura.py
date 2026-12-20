@@ -29,7 +29,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.casos_de_uso import medir_uso
 from app.casos_de_uso import sugestoes_da_varredura as sv
-from app.casos_de_uso.consultar_identificadores import tipos_do_dominio
+from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.dominio.dependencias import conferir_ligacao
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar, rotulo_curto
@@ -39,7 +39,7 @@ from app.dominio.importacao_da_varredura import (
     motivo_da_evidencia,
     uso_da_linha,
 )
-from app.dominio.varredura import FONTES, Resultado, Sugestao, rotulo_da_fonte
+from app.dominio.varredura import Resultado, Sugestao, conferir_fonte, rotulo_da_fonte
 
 COLUNAS = ("ativo", "alvo", "valor", "fonte", "coletado_em", "evidencia")
 REJEITADA = "rejeitada"
@@ -197,14 +197,7 @@ def _identificador(
         raise RegraViolada("Informe o identificador como tipo:valor, com um tipo da lista.")
     limpo = conferir(tipo, bruto, evidencia)
     normalizado = normalizar(limpo)
-    ja = sessao.scalar(
-        select(AtivoIdentificador.id).where(
-            AtivoIdentificador.ativo_id == a.id,
-            AtivoIdentificador.tipo == tipo.codigo,
-            AtivoIdentificador.valor_normalizado == normalizado,
-        )
-    )
-    if ja is not None:
+    if ja_tem(sessao, a.id, tipo.codigo, normalizado):
         return Resultado.IGUAL
     sessao.add(
         AtivoIdentificador(
@@ -264,8 +257,7 @@ def aplicar_linha(sessao: Session, a: Ativo, linha: Linha, tipos: dict) -> tuple
 
 
 def _conferir_campos(c: dict[str, str]) -> None:
-    if c.get("fonte") not in FONTES:
-        raise RegraViolada("A fonte é entra, azure, databricks ou illumio.")
+    conferir_fonte(c.get("fonte"))
     if not c.get("alvo"):
         raise RegraViolada("Informe o alvo.")
     if not c.get("valor"):

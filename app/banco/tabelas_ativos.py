@@ -585,10 +585,9 @@ class UsoPorFonte(Tabela):
 
 
 class SugestaoDeIdentificador(Tabela):
-    """Identificador técnico sugerido por nome parecido (1B): espera o Owner ou o superusuário.
+    """Identificador técnico sugerido por nome parecido (1B): espera o Owner ou o superusuário."""
 
-    Sem auditoria: o valor não vai ao histórico, como em `ativo_identificador`."""
-
+    # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
     __tablename__ = "sugestao_de_identificador"
 
     id: Mapped[uuid.UUID] = _uuid_gerado()

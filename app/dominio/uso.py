@@ -12,8 +12,8 @@ from datetime import date
 from enum import StrEnum
 
 from app.dominio.erros import RegraViolada
-from app.dominio.varredura import FONTES
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
+from app.dominio.varredura import conferir_fonte
 
 #: A partir daqui a ficha mostra "medição antiga"; não há outra consequência.
 DIAS_DA_MEDICAO_ANTIGA = 180
@@ -50,7 +50,6 @@ def vale_a_nova(atual: Medicao | None, nova: Medicao) -> bool:
     return nova.medido_em > atual.medido_em
 
 
-FONTE_DO_USO = "A fonte do uso é entra, azure, databricks ou illumio."
 ACESSOS_NEGATIVOS = "A contagem de acessos da fonte não pode ser negativa."
 
 
@@ -67,26 +66,32 @@ class UsoDaFonte:
     """O que uma fonte da varredura mediu no ativo (Entra, Azure, Databricks, Illumio).
 
     Args:
-        com_atividade_90d: a coleta mostrou atividade nos 90 dias antes dela. A fonte de janela
-            de 30 dias só grava `True`: 30 dias sem atividade não provam 90.
+        com_atividade_90d: a coleta mostrou atividade nos 90 dias antes dela.
         acessos: a contagem da própria fonte (acessos, execuções, logins, fluxos), ou None.
         coletado_em: a data da coleta, não a da importação.
+        janela_de_30_dias: o arquivo cobre só 30 dias (App Insights, logins do Entra em 30
+            dias): prova a atividade, mas a falta dela não é gravada.
     """
 
     fonte: str
     com_atividade_90d: bool
     acessos: int | None
     coletado_em: date
+    janela_de_30_dias: bool = False
+
+
+def grava_a_coleta(u: UsoDaFonte) -> bool:
+    """Diz se a coleta entra no uso por fonte (janela curta, 30 dias não provam 90, sem uso)."""
+    return u.com_atividade_90d or not u.janela_de_30_dias
 
 
 def conferir_da_fonte(u: UsoDaFonte, hoje: date) -> None:
-    """Recusa a fonte fora da lista, a contagem negativa e a coleta no futuro.
+    """Confere a coleta da fonte (fonte da lista, contagem não negativa, data não futura).
 
     Raises:
         RegraViolada: com a frase do que corrigir.
     """
-    if u.fonte not in FONTES:
-        raise RegraViolada(FONTE_DO_USO)
+    conferir_fonte(u.fonte)
     if u.acessos is not None and u.acessos < 0:
         raise RegraViolada(ACESSOS_NEGATIVOS)
     if u.coletado_em > hoje:
@@ -94,7 +99,7 @@ def conferir_da_fonte(u: UsoDaFonte, hoje: date) -> None:
 
 
 def vale_a_coleta(atual: UsoDaFonte | None, nova: UsoDaFonte) -> bool:
-    """A coleta da fonte substitui a gravada quando é mais nova, ou do mesmo dia e diferente."""
+    """Diz se a coleta substitui a gravada da fonte (mais nova, ou do mesmo dia e diferente)."""
     if atual is None:
         return True
     return nova != atual and nova.coletado_em >= atual.coletado_em
@@ -103,7 +108,9 @@ def vale_a_coleta(atual: UsoDaFonte | None, nova: UsoDaFonte) -> bool:
 def situacao_do_uso(
     por_fonte: Iterable[UsoDaFonte], fontes_que_cobrem: Collection[str]
 ) -> SituacaoDoUso:
-    """Combina as fontes: sim se alguma mostra atividade; não só se todas as que cobrem negam.
+    """Combina as fontes no uso em 90 dias (sim, não, sem informação, usado, uso combinado).
+
+    Sim se alguma mostra atividade; não só se todas as que cobrem a negam.
 
     Args:
         fontes_que_cobrem: as plataformas de que o ativo tem identificador técnico.
@@ -149,16 +156,23 @@ def medicao_combinada(
     )
 
 
-def vale_a_combinada(atual: Medicao | None, nova: Medicao) -> bool:
-    """A combinação das fontes regrava a medição: a declarada só se for mais velha que ela.
+def vale_a_combinada(
+    atual: Medicao | None, nova: Medicao, *, atual_veio_das_fontes: bool = False
+) -> bool:
+    """Diz se a combinação das fontes regrava a medição (recombinar, substituir, uso derivado).
 
-    Sobre outra da varredura, a do mesmo dia também vale: é a mesma coleta recombinada.
+    A declarada só cede à combinação mais nova que ela. A da varredura que a própria
+    combinação gravou é substituída sempre: a coleta de outra fonte pode corrigi-la mesmo sendo
+    mais velha. A da varredura que veio por outro caminho só cede à mesma data ou mais nova.
+
+    Args:
+        atual_veio_das_fontes: a medição gravada é de uma coleta que está no uso por fonte.
     """
     if atual is None:
         return True
     if atual.origem != ORIGEM_DA_VARREDURA:
         return vale_a_nova(atual, nova)
-    return nova.medido_em >= atual.medido_em
+    return atual_veio_das_fontes or nova.medido_em >= atual.medido_em
 
 
 def antiga(medido_em: date, hoje: date) -> bool:

@@ -24,6 +24,7 @@ from app.dominio.uso import (
     UsoDaFonte,
     conferir,
     conferir_da_fonte,
+    grava_a_coleta,
     medicao_combinada,
     vale_a_coleta,
     vale_a_combinada,
@@ -102,8 +103,9 @@ def registrar_uso_da_fonte(
     """Grava o uso em 90 dias que uma fonte mediu no ativo e recombina o uso (por fonte).
 
     Só para a linha casada por identificador. A coleta mais nova da fonte substitui a gravada;
-    a mais velha não muda nada. Depois, a combinação das fontes regrava o uso do ativo com
-    origem `varredura`, sem tocar a medição declarada mais nova que ela.
+    a mais velha não muda nada; a de janela de 30 dias sem atividade não grava. Depois, a
+    combinação das fontes regrava o uso do ativo com origem `varredura`, sem tocar a medição
+    declarada mais nova que ela.
 
     Returns:
         Sugerida (primeira coleta da fonte), substituiu ou igual.
@@ -111,6 +113,8 @@ def registrar_uso_da_fonte(
         RegraViolada: fonte fora da lista, contagem negativa ou coleta no futuro.
     """
     conferir_da_fonte(u, relogio.hoje())
+    if not grava_a_coleta(u):
+        return Resultado.IGUAL
     linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), with_for_update=True)
     atual = consultar_uso.uso_da_fonte(linha)
     if not vale_a_coleta(atual, u):
@@ -136,14 +140,16 @@ def registrar_uso_da_fonte(
 
 
 def _recombinar(sessao: Session, ativo_id: UUID) -> None:
-    nova = medicao_combinada(
-        consultar_uso.por_fonte(sessao, ativo_id), consultar_uso.fontes_que_cobrem(sessao, ativo_id)
-    )
+    por_fonte = consultar_uso.por_fonte(sessao, ativo_id)
+    nova = medicao_combinada(por_fonte, consultar_uso.fontes_que_cobrem(sessao, ativo_id))
     if nova is None:
         return
     atual = sessao.get(UsoDoAtivo, ativo_id, with_for_update=True)
     anterior = medicao_de(atual)
-    if anterior == nova or not vale_a_combinada(anterior, nova):
+    das_fontes = anterior is not None and any(
+        (u.fonte, u.coletado_em) == (anterior.fonte, anterior.medido_em) for u in por_fonte
+    )
+    if anterior == nova or not vale_a_combinada(anterior, nova, atual_veio_das_fontes=das_fontes):
         return
     _gravar(sessao, sessao.get(Ativo, ativo_id), atual, nova, None)
 

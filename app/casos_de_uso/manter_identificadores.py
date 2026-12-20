@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
-from app.casos_de_uso.consultar_identificadores import do_ativo, outros_ativos, tipos_do_dominio
+from app.casos_de_uso.consultar_identificadores import (
+    do_ativo,
+    ja_tem,
+    outros_ativos,
+    tipos_do_dominio,
+)
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -95,14 +99,7 @@ def adicionar(
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
     normalizado = normalizar(valor)
-    repetido = sessao.scalar(
-        select(AtivoIdentificador.id).where(
-            AtivoIdentificador.ativo_id == a.id,
-            AtivoIdentificador.tipo == tipo.codigo,
-            AtivoIdentificador.valor_normalizado == normalizado,
-        )
-    )
-    if repetido is not None:
+    if ja_tem(sessao, a.id, tipo.codigo, normalizado):
         raise Conflito(JA_ESTA_NO_ATIVO)
     novo = gravar_identificador(
         sessao, a.id, tipo, valor, autor.id, (dados.observacao or "").strip() or None
