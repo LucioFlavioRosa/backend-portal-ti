@@ -75,21 +75,11 @@ _OBJETO_DO_TIPO = (
 _TAGS_DE_APLICACAO = ("aplicacao", "application", "app", "sistema", "applicationname")
 _TAGS_DE_AMBIENTE = ("ambiente", "environment", "env", "amb")
 _AMBIENTES = {
-    "prd": "prd",
-    "prod": "prd",
-    "producao": "prd",
-    "production": "prd",
-    "qas": "qas",
-    "qa": "qas",
-    "hml": "qas",
-    "homologacao": "qas",
-    "homolog": "qas",
-    "stg": "qas",
-    "staging": "qas",
-    "uat": "qas",
-    "dev": "dev",
-    "desenvolvimento": "dev",
-    "development": "dev",
+    **dict.fromkeys(("prd", "prod", "producao", "production"), "prd"),
+    **dict.fromkeys(
+        ("qas", "qa", "hml", "homologacao", "homolog", "stg", "staging", "uat"), "qas"
+    ),
+    **dict.fromkeys(("dev", "desenvolvimento", "development"), "dev"),
 }
 _GRUPO = re.compile(r"[-\w._()]{1,90}")
 _SEPARADOR_DE_CONSUMIDORES = re.compile(r"[|,;]")
