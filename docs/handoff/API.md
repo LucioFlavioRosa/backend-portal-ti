@@ -462,7 +462,7 @@ Sugestão de identificador por nome parecido (varreduras brutas, 1B; REGRAS §15
 `sugestoes_de_identificador: [{id, tipo, rotulo, valor, nome_na_varredura, fonte, coletado_em,
 semelhanca, texto}]`, mais parecida primeiro, **só para quem edita** (para os outros a chave não
 existe). Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
-Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão do ativo → 422.
+Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão pendente do ativo → 422 "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma sugestão pendente deste ativo." (a coleta mais nova troca o `id` da sugestão).
 
 ## Uso medido (varreduras, V3)
 

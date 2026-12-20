@@ -565,11 +565,26 @@ class UsoDoAtivo(Tabela):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: Gravada pela combinação do uso por fonte (0062); a combinação regrava só a dela.
+    combinada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    __table_args__ = (
+        CheckConstraint(
+            "not combinada or origem = 'varredura'", name="combinada_so_da_varredura"
+        ),
+    )
+
 
 class UsoPorFonte(Tabela):
-    """O uso em 90 dias que uma fonte mediu (varreduras brutas, 1B): a coleta mais nova vale."""
+    """O uso em 90 dias que uma fonte mediu (varreduras brutas, por fonte): a mais nova vale."""
 
     __tablename__ = "uso_por_fonte"
+    __table_args__ = (
+        CheckConstraint(
+            "fonte in ('entra', 'azure', 'databricks', 'illumio')", name="uso_por_fonte_fonte_check"
+        ),
+        CheckConstraint("acessos >= 0", name="uso_por_fonte_acessos_check"),
+    )
 
     ativo_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
@@ -585,10 +600,31 @@ class UsoPorFonte(Tabela):
 
 
 class SugestaoDeIdentificador(Tabela):
-    """Identificador técnico sugerido por nome parecido (1B): espera o Owner ou o superusuário."""
+    """Identificador técnico sugerido por nome parecido: espera o Owner ou o superusuário."""
 
     # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
     __tablename__ = "sugestao_de_identificador"
+    __table_args__ = (
+        UniqueConstraint(
+            "ativo_id",
+            "tipo",
+            "valor_normalizado",
+            name="sugestao_de_identificador_ativo_id_tipo_valor_normalizado_key",
+        ),
+        CheckConstraint("tipo <> 'outro'", name="sugestao_de_identificador_tipo_check"),
+        CheckConstraint("length(trim(valor)) > 0", name="sugestao_de_identificador_valor_check"),
+        CheckConstraint(
+            "length(trim(nome_na_varredura)) > 0",
+            name="sugestao_de_identificador_nome_na_varredura_check",
+        ),
+        CheckConstraint(
+            "fonte in ('entra', 'azure', 'databricks', 'illumio')",
+            name="sugestao_de_identificador_fonte_check",
+        ),
+        CheckConstraint(
+            "semelhanca > 0 and semelhanca <= 1", name="sugestao_de_identificador_semelhanca_check"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))

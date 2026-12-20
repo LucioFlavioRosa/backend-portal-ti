@@ -1351,9 +1351,10 @@ por migration.
 
 **Sugestão de identificador técnico (varreduras brutas, 1B).** A linha da varredura casa com o
 ativo pelo **identificador técnico igual** (tipo e valor normalizado; §15.1), na hora. O
-identificador que aponta para mais de um ativo não casa: a linha conta como "compartilhada".
-Sem identificador, o **nome de sistema** da linha (aplicativo do Entra, catálogo ou schema do
-Databricks, tag ou grupo da Azure, aplicação do Illumio; nunca nome de pessoa) é comparado com o
+identificador que aponta para mais de um ativo não casa, nem a linha cujos identificadores
+levam a ativos diferentes: a linha conta como "compartilhada". Sem identificador, o **nome de
+sistema** da linha (aplicativo do Entra, catálogo ou schema do Databricks, tag ou grupo da
+Azure, aplicação do Illumio; nunca nome de pessoa, e nome com `@` é recusado) é comparado com o
 nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os desativados:
 
 - o ativo **mais parecido** recebe só uma **sugestão de identificador** ("A varredura do Entra
@@ -1362,9 +1363,12 @@ nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os des
 - **nenhum dado da linha entra** no ativo antes da confirmação: confirmada, ela vira
   identificador técnico, e os dados daquele nome entram na **próxima aplicação** de uma
   importação (decisão do dono, Q3, 20/12/2026);
-- a sugestão é gravada ao aplicar a importação, nunca na simulação; uma por (ativo, tipo,
-  valor), a coleta mais nova atualiza a data; o que já é identificador do ativo não vira
-  sugestão; a sugestão que já é identificador de outro ativo casa por ele;
+- a sugestão é gravada ao aplicar a importação, nunca na simulação, e a linha é casada de novo
+  na aplicação (o ativo desativado, ou o identificador que foi para outro ativo, não sugere:
+  conta como obsoleta); uma por (ativo, tipo, valor), a coleta mais nova atualiza a data e
+  troca o id, e quem decidia olhando a anterior recebe 422 "Atualize a ficha"; o que já é
+  identificador do ativo não vira sugestão; a sugestão que já é identificador de outro ativo
+  casa por ele;
 - **quem vê e decide:** quem edita o ativo (Owner do ativo ou superusuário), como os
   identificadores (§15.1). Para os outros a ficha não traz a chave `sugestoes_de_identificador`;
 - **confirmar** grava o identificador (autor = quem confirmou) e o evento "Identificador
@@ -1409,10 +1413,14 @@ mostra **"Usado nos últimos 90 dias"** para quem lê:
 - **Sem informação** nos demais casos: nenhuma fonte cobre, ou alguma que cobre ainda não tem
   coleta. A fonte de janela de 30 dias só grava "com atividade": 30 dias não provam 90.
 
-Com Sim ou Não, a combinação regrava a medição acima com origem `varredura` (a fonte que
-mostrou atividade, ou a mais recente das que cobrem, e a data dela; acessos e pessoas vazios),
-respeitando "a mais recente vale": a declarada mais nova que a coleta não muda. Com Sem
-informação, a medição não muda.
+Com Sim ou Não, a combinação regrava a medição acima com origem `varredura`, marcada como
+**combinada** (Sim: a fonte mais recente que mostrou atividade e a data dela; Não: a coleta
+mais velha das que cobrem, porque só até ali todas concordam; acessos e pessoas vazios). A
+medição combinada é regravada sempre que a combinação muda, mesmo por coleta mais velha de
+outra fonte; a declarada só cede à combinação mais nova que ela, e a do CSV do conciliador à
+da mesma data ou mais nova. Com Sem informação, a medição não muda. A combinação roda de novo
+quando entra ou sai um identificador técnico do ativo (muda quem cobre). Gravar a coleta trava
+o ativo, como a ficha: duas importações, ou a importação e a pessoa, não se cruzam.
 
 ### 15.4 Importador da varredura (V4)
 

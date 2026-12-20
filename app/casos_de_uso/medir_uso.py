@@ -51,6 +51,7 @@ def _gravar(sessao: Session, a: Ativo, atual: UsoDoAtivo | None, m: Medicao, aut
                 medido_em=m.medido_em,
                 origem=m.origem,
                 fonte=m.fonte,
+                combinada=m.combinada,
                 versao=1,
                 atualizado_por=autor,
             )
@@ -58,7 +59,7 @@ def _gravar(sessao: Session, a: Ativo, atual: UsoDoAtivo | None, m: Medicao, aut
     else:
         atual.pessoas_que_usam, atual.acessos_30d = m.pessoas_que_usam, m.acessos_30d
         atual.sem_uso_90d, atual.medido_em = m.sem_uso_90d, m.medido_em
-        atual.origem, atual.fonte = m.origem, m.fonte
+        atual.origem, atual.fonte, atual.combinada = m.origem, m.fonte, m.combinada
         atual.atualizado_por, atual.atualizado_em = autor, datetime.now(UTC)
         atual.versao += 1
     sessao.flush()
@@ -107,6 +108,9 @@ def registrar_uso_da_fonte(
     combinação das fontes regrava o uso do ativo com origem `varredura`, sem tocar a medição
     declarada mais nova que ela.
 
+    Trava o ativo antes de ler: duas importações, ou a importação e a ficha, gravando o uso do
+    mesmo ativo esperam uma pela outra e cada uma combina o que a outra gravou.
+
     Returns:
         Sugerida (primeira coleta da fonte), substituiu ou igual.
     Raises:
@@ -115,7 +119,8 @@ def registrar_uso_da_fonte(
     conferir_da_fonte(u, relogio.hoje())
     if not grava_a_coleta(u):
         return Resultado.IGUAL
-    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), with_for_update=True)
+    buscar_ativo(sessao, ativo_id, trava=True)
+    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), populate_existing=True)
     atual = consultar_uso.uso_da_fonte(linha)
     if not vale_a_coleta(atual, u):
         return Resultado.IGUAL
@@ -135,30 +140,23 @@ def registrar_uso_da_fonte(
         linha.coletado_em, linha.importacao_id = u.coletado_em, importacao_id
         linha.atualizado_em = datetime.now(UTC)
     sessao.flush()
-    _recombinar(sessao, ativo_id)
+    recombinar(sessao, ativo_id)
     return Resultado.SUGERIDA if linha is None else Resultado.SUBSTITUIU
 
 
-def _veio_das_fontes(anterior: Medicao | None, por_fonte: list[UsoDaFonte]) -> bool:
-    """Diz se a medição gravada é a que a combinação das fontes escreveu (derivada, recombinada).
+def recombinar(sessao: Session, ativo_id: UUID) -> None:
+    """Regrava o uso do ativo pela combinação das fontes (recalcular, cobertura mudou).
 
-    A combinação grava sem pessoas e sem acessos, com a fonte e a data de uma coleta do uso por
-    fonte. A do CSV do conciliador, com contagens, não passa por aqui.
+    Roda depois de gravar uma coleta e quando os identificadores do ativo mudam (as fontes que
+    o cobrem). Sem informação, a medição gravada fica como está. Quem chama já travou o ativo.
     """
-    if anterior is None or (anterior.pessoas_que_usam, anterior.acessos_30d) != (None, None):
-        return False
-    return any((u.fonte, u.coletado_em) == (anterior.fonte, anterior.medido_em) for u in por_fonte)
-
-
-def _recombinar(sessao: Session, ativo_id: UUID) -> None:
     por_fonte = consultar_uso.por_fonte(sessao, ativo_id)
     nova = medicao_combinada(por_fonte, consultar_uso.fontes_que_cobrem(sessao, ativo_id))
     if nova is None:
         return
-    atual = sessao.get(UsoDoAtivo, ativo_id, with_for_update=True)
+    atual = sessao.get(UsoDoAtivo, ativo_id, populate_existing=True)
     anterior = medicao_de(atual)
-    das_fontes = _veio_das_fontes(anterior, por_fonte)
-    if anterior == nova or not vale_a_combinada(anterior, nova, atual_veio_das_fontes=das_fontes):
+    if anterior == nova or not vale_a_combinada(anterior, nova):
         return
     _gravar(sessao, sessao.get(Ativo, ativo_id), atual, nova, None)
 

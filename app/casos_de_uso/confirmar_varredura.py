@@ -61,6 +61,10 @@ DESATUALIZADA = (
     "A ficha mudou enquanto você revisava as sugestões. Recarregue a página e confira de novo."
 )
 SEM_SUGESTAO = "Este item não tem sugestão da varredura para confirmar."
+SUGESTAO_DE_IDENTIFICADOR_MUDOU = (
+    "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma "
+    "sugestão pendente deste ativo."
+)
 DESCARTADA = "Sugestão da varredura descartada"
 ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
@@ -130,15 +134,19 @@ def _tecnologia(sessao: Session, a: Ativo, ref: str) -> AtivoTecnologia:
 
 
 def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoDeIdentificador:
-    """Travada e relida: duas abas não decidem a mesma sugestão de identificador."""
+    """Relida com o ativo já travado: a importação e outra aba travam o mesmo ativo antes."""
     try:
-        s = sessao.get(
-            SugestaoDeIdentificador, UUID(ref), with_for_update=True, populate_existing=True
+        s = sessao.scalar(
+            select(SugestaoDeIdentificador)
+            .where(
+                SugestaoDeIdentificador.id == UUID(ref), SugestaoDeIdentificador.ativo_id == a.id
+            )
+            .execution_options(populate_existing=True)
         )
     except ValueError:
         s = None
-    if s is None or s.ativo_id != a.id:
-        raise RegraViolada(SEM_SUGESTAO)
+    if s is None:
+        raise RegraViolada(SUGESTAO_DE_IDENTIFICADOR_MUDOU)
     return s
 
 

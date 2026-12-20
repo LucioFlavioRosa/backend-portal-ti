@@ -1,4 +1,4 @@
-"""Casar as linhas da varredura bruta com os ativos cadastrados (etapa 1B).
+"""Casar as linhas da varredura bruta com os ativos cadastrados.
 
 É o que os leitores das plataformas (etapas 2 a 4) chamam: um `Casador` por importação, que
 lê os identificadores técnicos uma vez e consulta o nome parecido pelo índice `ativo_nome_trgm`
@@ -13,17 +13,19 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
+from app.casos_de_uso.ler_ficha import buscar_ativo
 from app.casos_de_uso.sugestoes_da_varredura import foi_descartada
 from app.dominio.casamento_da_varredura import (
     ALVO_IDENTIFICADOR,
     SEM_CORRESPONDENCIA,
+    SO_PLATAFORMA,
     Casamento,
     ChaveTecnica,
     NomeDeSistema,
@@ -103,7 +105,10 @@ class Casador:
 
     def _conferir(self, nome: NomeDeSistema) -> None:
         conferir_nome_de_sistema(nome)
-        conferir(self._tipos[nome.sugere.tipo], nome.sugere.valor, None)
+        tipo = self._tipos.get(nome.sugere.tipo)
+        if tipo is None:
+            raise RegraViolada(SO_PLATAFORMA)
+        conferir(tipo, nome.sugere.valor, None)
 
     def _parecidos_com(self, sessao: Session, texto: str) -> list[tuple[UUID, float]]:
         if texto not in self._parecidos:
@@ -131,7 +136,9 @@ def sugerir_identificador(
     """Grava a sugestão de identificador no ativo mais parecido (nome parecido, a confirmar).
 
     Roda ao aplicar a importação, nunca na simulação. Uma por (ativo, tipo, valor): a coleta
-    mais nova atualiza a data e a semelhança; o descartado neste ativo não volta.
+    mais nova atualiza a data e a semelhança e troca o `id`, para quem decidiu olhando a
+    anterior recarregar a ficha; o descartado neste ativo não volta. Trava o ativo antes de
+    conferir: a confirmação e o descarte travam o mesmo ativo, então não se cruzam.
 
     Args:
         c: o casamento `POR_NOME_PARECIDO` da linha.
@@ -145,6 +152,7 @@ def sugerir_identificador(
     if c.resultado is not ResultadoDoCasamento.POR_NOME_PARECIDO:
         raise RegraViolada(SO_NOME_PARECIDO)
     conferir_fonte(fonte)
+    buscar_ativo(sessao, c.ativo_id, trava=True)
     tipo, valor = c.sugestao.tipo, c.sugestao.valor.strip()
     normalizado = normalizar(valor)
     descarte = descarte_do_identificador(tipo, valor)
@@ -159,7 +167,7 @@ def sugerir_identificador(
             SugestaoDeIdentificador.tipo == tipo,
             SugestaoDeIdentificador.valor_normalizado == normalizado,
         )
-        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if atual is None:
         sessao.add(
@@ -185,11 +193,12 @@ def sugerir_identificador(
         coletado_em,
     )
     atual.semelhanca, atual.importacao_id = c.semelhanca, importacao_id
+    atual.id = uuid4()
     sessao.flush()
     return Resultado.SUBSTITUIU
 
 
-# -- o encaixe no envio em partes (etapa 1A, contrato B2 e B4) ------------------------------
+# -- o encaixe no envio em partes (contrato do envio em partes, B2 e B4) --------------------
 
 #: O grupo da área do resultado que guarda a sugestão entre a simulação e a aplicação.
 GRUPO_DA_SUGESTAO = "sugestao_de_identificador"
@@ -230,9 +239,10 @@ class _ResultadoGuardado(Protocol):
 class CasadorDaImportacao:
     """Casa a ponta de um achado do leitor durante a simulação (envio em partes, casador).
 
-    A sugestão é sempre o primeiro identificador da ponta; sem identificador, a ponta não pode
-    gerar sugestão e o nome não é comparado. O nome parecido vai para a área do resultado, no
-    grupo da sugestão, e só vira `sugestao_de_identificador` ao aplicar.
+    O leitor põe primeiro, na ponta, o identificador que o ativo receberia como sugestão. Sem
+    identificador, a ponta não tem o que sugerir e o nome não é comparado: o nome parecido só
+    gera sugestão de identificador (decisão Q3), nunca dado. O nome parecido vai para a área
+    do resultado, no grupo da sugestão, e só vira `sugestao_de_identificador` ao aplicar.
 
     Args:
         area: a área do resultado da importação; sem ela (ou sem a fonte e a data da coleta),
@@ -267,14 +277,14 @@ class CasadorDaImportacao:
         try:
             c = self._casador.casar(self._sessao, chaves, nome)
         except RegraViolada:
-            # Identificador fora do formato do tipo: não há o que sugerir.
+            # Identificador fora do formato do tipo, ou nome que não é de sistema: nada a sugerir.
             return SEM_CORRESPONDENCIA
         if c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO and self._guarda():
             self._area.somar(
                 c.ativo_id,
                 GRUPO_DA_SUGESTAO,
                 f"{c.sugestao.tipo}:{c.sugestao.valor.strip()}",
-                {"nome": c.nome_na_varredura, "semelhanca": f"{c.semelhanca:.4f}"},
+                {"nome": c.nome_na_varredura},
                 fonte=self._fonte,
                 coletado_em=self._coletado_em,
             )
@@ -293,25 +303,45 @@ def aplicar_sugestoes_de_identificador(
 ) -> dict[str, int]:
     """Grava as sugestões de identificador guardadas na simulação (aplicador do grupo).
 
+    Cada linha é casada de novo antes de gravar: entre a simulação e a aplicação, o ativo pode
+    ter sido desativado, o identificador pode ter ido para outro ativo, ou outro nome pode ter
+    ficado mais parecido. A que não dá mais nome parecido com o mesmo ativo, e a que não se lê
+    (chave sem tipo, sem nome, fora do formato), conta como obsoleta e não grava.
+
     Args:
         _autor: quem aplica; a sugestão não tem autor (ninguém a deu ainda).
         importacao_id: a importação aplicada, guardada com a sugestão.
 
     Returns:
-        Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada).
+        Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada, obsoleta).
     """
+    casador = Casador.carregar(sessao)
     contagem: dict[str, int] = defaultdict(int)
     for r in resultados:
-        tipo, _, valor = r.chave.partition(":")
-        c = Casamento(
-            ResultadoDoCasamento.POR_NOME_PARECIDO,
-            ativo_id=r.ativo_id,
-            semelhanca=float(r.contagens["semelhanca"]),
-            sugestao=ChaveTecnica(tipo, valor),
-            nome_na_varredura=str(r.contagens["nome"]),
-        )
+        c = _casar_de_novo(sessao, casador, r)
+        if c is None:
+            contagem[OBSOLETA] += 1
+            continue
         resultado = sugerir_identificador(
             sessao, c, fonte=r.fonte, coletado_em=r.coletado_em, importacao_id=importacao_id
         )
         contagem[str(resultado)] += 1
     return dict(contagem)
+
+
+#: A sugestão guardada na simulação que não vale mais na aplicação.
+OBSOLETA = "obsoleta"
+
+
+def _casar_de_novo(sessao: Session, casador: Casador, r: _ResultadoGuardado) -> Casamento | None:
+    tipo, separador, valor = r.chave.partition(":")
+    nome = r.contagens.get("nome")
+    if not separador or not isinstance(nome, str):
+        return None
+    try:
+        c = casador.casar(sessao, [], NomeDeSistema(nome, ChaveTecnica(tipo, valor)))
+    except RegraViolada:
+        return None
+    if c.resultado is not ResultadoDoCasamento.POR_NOME_PARECIDO or c.ativo_id != r.ativo_id:
+        return None
+    return c

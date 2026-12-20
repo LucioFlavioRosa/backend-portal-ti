@@ -49,3 +49,9 @@ create table sugestao_de_identificador (
 
 -- Sai ao confirmar ou descartar: o que fica é o identificador ou o descarte.
 grant select, insert, update, delete on sugestao_de_identificador to painel_app;
+
+-- A medição que a combinação das fontes gravou é marcada: só ela é regravada pela combinação,
+-- mesmo por coleta mais velha de outra fonte. A declarada e a do CSV do conciliador, não.
+alter table uso_do_ativo add column combinada boolean not null default false;
+alter table uso_do_ativo add constraint combinada_so_da_varredura
+  check (not combinada or origem = 'varredura');
