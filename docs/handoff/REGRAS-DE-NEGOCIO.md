@@ -1346,7 +1346,32 @@ por migration.
 - **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55); o descarte da dependência
   vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também
   é descartar. Histórico: "Sugestão da varredura descartada".
-- **Confirmar todas:** todas as sugestões pendentes do ativo numa operação.
+- **Confirmar todas:** todas as sugestões pendentes do ativo numa operação, menos as de
+  identificador (abaixo), que se decidem uma a uma.
+
+**Sugestão de identificador técnico (varreduras brutas, 1B).** A linha da varredura casa com o
+ativo pelo **identificador técnico igual** (tipo e valor normalizado; §15.1), na hora. O
+identificador que aponta para mais de um ativo não casa: a linha conta como "compartilhada".
+Sem identificador, o **nome de sistema** da linha (aplicativo do Entra, catálogo ou schema do
+Databricks, tag ou grupo da Azure, aplicação do Illumio; nunca nome de pessoa) é comparado com o
+nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os desativados:
+
+- o ativo **mais parecido** recebe só uma **sugestão de identificador** ("A varredura do Entra
+  ID achou o aplicativo “X”, parecido com este ativo. É ele?"); empate no primeiro lugar, ou
+  nenhum parecido, é só contagem no relatório;
+- **nenhum dado da linha entra** no ativo antes da confirmação: confirmada, ela vira
+  identificador técnico, e os dados daquele nome entram na **próxima aplicação** de uma
+  importação (decisão do dono, Q3, 20/12/2026);
+- a sugestão é gravada ao aplicar a importação, nunca na simulação; uma por (ativo, tipo,
+  valor), a coleta mais nova atualiza a data; o que já é identificador do ativo não vira
+  sugestão; a sugestão que já é identificador de outro ativo casa por ele;
+- **quem vê e decide:** quem edita o ativo (Owner do ativo ou superusuário), como os
+  identificadores (§15.1). Para os outros a ficha não traz a chave `sugestoes_de_identificador`;
+- **confirmar** grava o identificador (autor = quem confirmou) e o evento "Identificador
+  técnico adicionado (Entra ID)", sem o valor; **descartar** grava `sugestao_descartada` (alvo
+  `identificador`, valor `tipo:valor normalizado`) e "Sugestão da varredura descartada": não
+  volta a este ativo. Os dois mudam a `versao` do ativo. A tabela da sugestão não tem gatilho
+  de auditoria, pela mesma razão de §15.1.
 
 ### 15.3 Uso medido (V3)
 
@@ -1370,6 +1395,24 @@ usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem c
 - **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
 - Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como
   está; o número medido aparece ao lado dela só como referência.
+
+**Uso por fonte e "usado nos últimos 90 dias" (varreduras brutas, 1B).** Cada fonte da
+varredura grava o que mediu no ativo casado por identificador (`uso_por_fonte`: atividade nos
+90 dias antes da coleta, a contagem da fonte, a data da coleta); a coleta mais nova da mesma
+fonte substitui a anterior, a mais velha não muda nada, a anterior fica na trilha. A ficha
+mostra **"Usado nos últimos 90 dias"** para quem lê:
+
+- **Sim** se qualquer fonte mostra atividade;
+- **Não** só quando o ativo é coberto (tem identificador técnico da plataforma: `entra_app_id`
+  → Entra; `azure_*` → Azure; `databricks_*` → Databricks; `illumio_rotulo_app` → Illumio) e
+  **todas** as fontes que cobrem têm coleta sem atividade;
+- **Sem informação** nos demais casos: nenhuma fonte cobre, ou alguma que cobre ainda não tem
+  coleta. A fonte de janela de 30 dias só grava "com atividade": 30 dias não provam 90.
+
+Com Sim ou Não, a combinação regrava a medição acima com origem `varredura` (a fonte que
+mostrou atividade, ou a mais recente das que cobrem, e a data dela; acessos e pessoas vazios),
+respeitando "a mais recente vale": a declarada mais nova que a coleta não muda. Com Sem
+informação, a medição não muda.
 
 ### 15.4 Importador da varredura (V4)
 

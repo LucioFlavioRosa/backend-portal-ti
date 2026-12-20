@@ -447,7 +447,7 @@ REGRAS §15.2. "Edição" é a mesma das respostas: quem pode editar a ficha do 
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
-| POST | `/api/ativos/{id}/varredura/confirmacao` | edição | `{versao, itens: [{alvo, ref}]}` ou `{versao, todos: true}`, um dos dois. `alvo` ∈ `resposta`, `hospedagem`, `tecnologia`, `dependencia`; `ref` = `pergunta_id`, `hospedagem`, `tecnologia_id` ou o `id` da dependência. Devolve a ficha. Versão antiga → 409; item que não é sugestão → 422 |
+| POST | `/api/ativos/{id}/varredura/confirmacao` | edição | `{versao, itens: [{alvo, ref}]}` ou `{versao, todos: true}`, um dos dois. `alvo` ∈ `resposta`, `hospedagem`, `tecnologia`, `dependencia`, `identificador`; `ref` = `pergunta_id`, `hospedagem`, `tecnologia_id`, o `id` da dependência ou o `id` da sugestão de identificador. `todos: true` não inclui as sugestões de identificador. Confirmar o identificador grava-o no ativo, com o evento sem o valor. Devolve a ficha. Versão antiga → 409; item que não é sugestão → 422 |
 | POST | `/api/ativos/{id}/varredura/descarte` | edição | `{versao, itens}`. Devolve a ficha |
 
 Na ficha: cada pergunta traz `origem` e, com `varredura`, `varredura: {fonte, em,
@@ -458,6 +458,12 @@ pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/r
 `GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
 `a_confirmar` (quantas). `GET /api/inicio` traz `numeros.sugestoes_da_varredura` e o sinal `sugestoes_da_varredura` em Pendências, com a lista de ativos.
 
+Sugestão de identificador por nome parecido (varreduras brutas, 1B; REGRAS §15.2): a ficha traz
+`sugestoes_de_identificador: [{id, tipo, rotulo, valor, nome_na_varredura, fonte, coletado_em,
+semelhanca, texto}]`, mais parecida primeiro, **só para quem edita** (para os outros a chave não
+existe). Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
+Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão do ativo → 422.
+
 ## Uso medido (varreduras, V3)
 
 REGRAS §15.3.
@@ -467,7 +473,10 @@ REGRAS §15.3.
 | PUT | `/api/ativos/{id}/uso` | edição | `{pessoas_que_usam?, acessos_30d?, sem_uso_90d, medido_em?, versao}`; `versao` é a do uso, 0 se ainda não há medição. Grava `declarada`, com hoje se `medido_em` não vier. Devolve a ficha. Incoerente ou no futuro → 422; versão antiga → 409. Não muda a `versao` do ativo |
 
 A ficha traz `uso: {pessoas_que_usam, acessos_30d, sem_uso_90d, medido_em, origem, fonte,
-antiga, versao}` ou `null`. `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
+antiga, versao}` ou `null`, e, para quem lê, `uso_90d: {situacao, fontes: [{fonte,
+com_atividade_90d, acessos, coletado_em, cobre}], fontes_que_cobrem, fontes_sem_coleta}`, com
+`situacao` ∈ `sim`, `nao`, `sem_informacao` (usado nos últimos 90 dias, pelas fontes da
+varredura; 1B). `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
 e cada linha traz `sem_uso_90d`; `GET /api/inicio` traz o sinal `sem_uso_90d` (P67). A divergência
 `uso-situacao` corrige pela opção `substituicao`. As contagens vão até 2.147.483.647.
 
