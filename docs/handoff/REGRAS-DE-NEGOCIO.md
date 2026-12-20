@@ -1445,8 +1445,10 @@ tabelas e views, jobs, pipelines, conexões e volumes, com a data da coleta. **S
 entra em completude, pendência, divergência, selo nem Avaliação. A fonte da verdade continua sendo
 a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
 
-- **Entrada:** só pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
-  <csv> [--aplicar]`, separado do importador do V4. Não há rota de escrita.
+- **Entrada:** pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
+  <csv> [--aplicar]`, separado do importador do V4, ou pela coleta bruta do Databricks (§15.9),
+  que também traz o `sentido` de cada objeto (`leitura`, `escrita`, `leitura_e_escrita`; vazio no
+  CSV do comando). Não há rota de escrita.
 - **Uma coleta por (ativo, fonte):** a mais nova apaga a anterior inteira e insere, na mesma
   transação; a mais antiga é ignorada (`ignorado_mais_antigo`); a mesma de novo é `igual` e não
   escreve nada. Mesma data com outro conteúdo substitui (P69). Duas datas para o mesmo ativo no
@@ -1604,6 +1606,42 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
   depois do fim da leitura. **Aplicar é um clique**, uma vez, dentro desse prazo e uma aplicação por
   vez (a trava de §15.6); depois o resultado guardado se apaga. O histórico (resumo e relatório)
   fica.
+
+### 15.9 Coleta bruta do Databricks (etapa 2)
+
+Os cinco arquivos do Databricks que a importação bruta (§15.8) usa: `dbx_tabelas`, `dbx_jobs`,
+`dbx_pipelines`, `dbx_uso_tabelas_90d` e `dbx_linhagem_tabelas_90d` (este passa de 1 GB e é lido em
+fluxo como os outros). A data da coleta é a do nome da pasta (`AAAAMMDD-HHMM`): o manifesto do
+Databricks não a traz.
+
+- **Casamento:** o schema casa pelo `databricks_schema` (`catalogo.schema`) ou pelo
+  `databricks_catalogo` do ativo, e o nome do schema pode sugerir identificador (nome parecido,
+  §15.2). O GUID em `usuario` ou `executaComo` é um aplicativo e casa pelo `entra_app_id` (A4). A
+  pessoa nunca casa: vira só contagem ("uso de pessoa", "execução sem aplicativo").
+- **Detalhes (§15.5), com o sentido:** cada ativo casado recebe o schema, as tabelas e views, os jobs
+  e os pipelines que tocam os schemas dele, com acessos, pessoas e aplicativos distintos em 90 dias,
+  execuções, última execução e resultado. O **sentido** (`leitura`, `escrita`,
+  `leitura_e_escrita`) vem da linhagem (origem é leitura, destino é escrita) e da ação do uso por
+  lista fechada, sem caixa: `SELECT`/`READ` leem; `INSERT`/`UPDATE`/`MERGE`/`DELETE`/`WRITE`/`CREATE`
+  escrevem; outra ação conta o acesso e não dá sentido (A3). Pessoas e aplicativos distintos são o
+  maior número numa mesma ação, porque não se guarda quem. A coleta nova troca a anterior inteira de
+  (ativo, databricks), como no CSV do conciliador, que segue aceito sem a coluna `sentido`.
+- **Outra ponta (A2):** com exatamente um ativo não desativado chamado "Databricks", os detalhes
+  apontam para ele; sem ele, ficam sem a outra ponta e o resumo conta "ligações sem o ativo
+  Databricks".
+- **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
+  `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
+  tabelas, M eventos em 90 dias"), uma por par. A descartada não volta; a declarada fica `igual`.
+  A ponta sem ativo só conta.
+- **Uso em 90 dias:** cada ativo coberto ganha o uso da fonte `databricks` (§15.3): com acessos,
+  eventos de linhagem ou execuções é "sim"; sem nenhum, "não".
+- **Nunca lidos:** o usuário de pessoa, `ultimoUsuario`, `criadoPor`, `owner`, `atualizadoPor`,
+  `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. Nome de job com e-mail ou
+  IP é recusado.
+- **Limite do job:** o job que chega a um schema só pela linhagem leva o nome e as execuções do
+  `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
+  (a linha sem ativo não fica guardada, Q1).
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem

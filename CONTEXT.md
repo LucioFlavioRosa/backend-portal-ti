@@ -74,6 +74,11 @@ schemas, tabelas, views, jobs, pipelines, conexões e volumes. Só leitura e só
 recente; não é resposta nem sugestão, e a fonte da verdade continua sendo a ferramenta.
 _Evite_: inventário do Databricks, metadados (sozinho)
 
+**Sentido** (do objeto da varredura):
+Se o ativo lê, escreve ou lê e escreve aquele objeto, pelo que a linhagem e a ação de acesso do
+Databricks mostram. Ação fora da lista conta o acesso e não dá sentido.
+_Evite_: direção, fluxo (é o da ligação de dados)
+
 **Importação da varredura**:
 Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, com o histórico e os
 relatórios guardados. Usa os mesmos importadores dos comandos.
