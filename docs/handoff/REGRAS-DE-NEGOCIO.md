@@ -1642,8 +1642,8 @@ Databricks não a traz.
 - **Nunca lidos:** o usuário de pessoa, `ultimoUsuario`, `criadoPor`, `owner`, `atualizadoPor`,
   `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. A ação entra só pela
   lista fechada (a de fora vira `outra`). O id do job é número e o do pipeline é GUID; o resultado
-  só entre os estados do Databricks Jobs. Nome de job ou pipeline com e-mail, IP, caminho, URL ou
-  `@` fica de fora e o objeto aparece como "job <id>". Quantidade vazia, com sinal, decimal ou
+  só entre os estados do Databricks Jobs. Nome de job ou pipeline com e-mail, IP, caminho, URL,
+  `@`, `servidor:porta` ou nome de domínio fica de fora e o objeto aparece como "job <id>". Quantidade vazia, com sinal, decimal ou
   acima de 2.147.483.647 recusa a linha; data fora do ISO 8601 fica vazia.
 - **Limite do job:** o job que chega a um schema só pela linhagem leva o nome e as execuções do
   `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
