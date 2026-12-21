@@ -140,9 +140,12 @@ def test_datas_do_illumio(bruto, esperado):
     assert il.ler_linha(_linha(**{"Last Detected": bruto})).ultima == esperado
 
 
-@pytest.mark.parametrize("bruto", ["ontem", "13/45/2026"])
-def test_data_nao_reconhecida_conta_e_usa_a_outra(bruto):
-    linha = _linha(**{"Last Detected": bruto})
+@pytest.mark.parametrize(
+    ("coluna", "bruto"),
+    [("Last Detected", "ontem"), ("First Detected", "13/45/2026")],
+)
+def test_data_nao_reconhecida_conta_e_deixa_a_linha_sem_periodo(coluna, bruto):
+    linha = _linha(**{coluna: bruto})
     f = il.ler_linha(linha)
     assert not f.data_reconhecida
     # A primeira detecção sozinha não decide o uso: a linha fica sem período.

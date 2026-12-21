@@ -36,7 +36,7 @@ _log = logging.getLogger(__name__)
 def aplicar_ligacoes(
     sessao: Session, resultados: Sequence[LinhaDaArea], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
-    """Sugere a ligação de dados entre dois ativos que o Illumio viu conversar (tráfego, fluxo).
+    """Sugere a ligação entre dois ativos que o Illumio viu conversar (tráfego, conexão, fluxo).
 
     Uma por par de ativos (a área já somou os rótulos que casam com os mesmos dois), fonte
     `varredura:illumio`, data da coleta e evidência como "443/TCP; 1.234 fluxos; 12,3 MB;

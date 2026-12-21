@@ -13,6 +13,8 @@ import io
 import json
 import logging
 from datetime import date
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
@@ -25,6 +27,7 @@ from app.banco.tabelas_ativos import (
     UsoPorFonte,
 )
 from app.casos_de_uso import sugestoes_da_varredura as sv
+from app.casos_de_uso.aplicar_trafego_do_illumio import aplicar_ligacoes, aplicar_uso
 from app.dominio.identificadores import normalizar
 from tests import apoio_de_ativos as apoio
 from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
@@ -246,3 +249,14 @@ def test_ca469_ultima_deteccao_mais_velha_que_90_dias_e_nao(cliente, csrf, sessa
     assert sessao.get(UsoPorFonte, (erp["id"], "illumio")).com_atividade_90d is False
     ficha = cliente.get(f"/api/ativos/{erp['id']}").json()
     assert ficha["uso_90d"]["situacao"] == "nao"
+
+
+def test_ativo_que_saiu_entre_simular_e_aplicar_e_contado(sessao, ativos):
+    erp, _, _, _ = ativos
+    sumido = uuid4()
+    dados = {"fluxos": 10, "ultima": "2026-12-09"}
+    linha = SimpleNamespace(
+        ativo_id=sumido, outro_ativo_id=erp["id"], coletado_em=date(2026, 12, 10), contagens=dados
+    )
+    assert aplicar_ligacoes(sessao, [linha], None) == {"ativo_ausente": 1}
+    assert aplicar_uso(sessao, [linha], None) == {"ativo_ausente": 1}

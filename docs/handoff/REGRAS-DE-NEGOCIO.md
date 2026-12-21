@@ -1680,7 +1680,7 @@ FQDN, contas e tenants nunca são lidos para gravar** nem vão para log.
   detecção é de até 90 dias antes da coleta, sem atividade se mais velha; acessos = soma dos
   fluxos. Sem data de detecção, nada é gravado. A combinação é a de §15.3.
 - **Datas:** ISO 8601 ou mês/dia/ano (a tela em inglês do Illumio). Data que não se reconhece
-  conta como `data_nao_reconhecida`: a linha liga, mas não entra no período nem no uso.
+  conta como `data_nao_reconhecida`: a linha liga e soma fluxos, mas não entra no período nem decide o sim/não do uso.
 - **Linha rejeitada:** `Num Flows` sem número, aplicação com e-mail ou IP no texto, rótulo acima
   de 255 caracteres. O salvo de novo pelo Excel e o arquivo repetido são da importação bruta (§15.8).
 
