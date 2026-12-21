@@ -26,6 +26,7 @@ def medicao_de(u: UsoDoAtivo | None) -> Medicao | None:
         medido_em=u.medido_em,
         origem=u.origem,
         fonte=u.fonte,
+        combinada=u.combinada,
     )
 
 

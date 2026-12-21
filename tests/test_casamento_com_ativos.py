@@ -1,4 +1,4 @@
-"""Varreduras brutas, 1B: casamento com os ativos, sugestão de identificador e uso por fonte.
+"""Varreduras brutas: casamento com os ativos, sugestão de identificador e uso por fonte.
 
 CA-456 (casamento), CA-457 (confirmar e descartar a sugestão, com a matriz de permissão) e
 CA-458 (uso em 90 dias por fonte, pela ficha). Dados sintéticos: nomes, valores e datas
@@ -24,7 +24,7 @@ from app.banco.tabelas_ativos import (
     UsoDoAtivo,
     UsoPorFonte,
 )
-from app.casos_de_uso import medir_uso
+from app.casos_de_uso import casar_com_ativos, medir_uso
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     Casador,
@@ -32,6 +32,7 @@ from app.casos_de_uso.casar_com_ativos import (
     aplicar_sugestoes_de_identificador,
     sugerir_identificador,
 )
+from app.casos_de_uso.confirmar_varredura import SUGESTAO_DE_IDENTIFICADOR_MUDOU
 from app.dominio.casamento_da_varredura import (
     Casamento,
     ChaveTecnica,
@@ -47,7 +48,8 @@ from tests import apoio_de_ativos as apoio
 from tests.test_camada_1 import _cache_limpo, cliente, sessao
 
 QUATRO_NOV, NOVE_DEZ = date(2026, 11, 4), date(2026, 12, 9)
-HOJE = RelogioDoSistema().hoje()
+#: Data fixa, inventada: o teste não depende do calendário da máquina.
+HOJE = date(2026, 12, 20)
 
 
 @pytest.fixture(autouse=True)
@@ -320,14 +322,19 @@ def test_ca457_confirmar_vira_identificador_sem_o_valor_no_historico(cliente, se
     assert not any(_guid(1) in str(h) for h in historico)
     eventos = sessao.scalars(select(AtivoEvento).where(AtivoEvento.ativo_id == a["id"])).all()
     assert not any(_guid(1) in (e.texto + str(e.dados)) for e in eventos)
+    assert not _valor_na_auditoria(sessao, a["id"], _guid(1))
     # Na próxima importação, a linha daquele nome casa pelo identificador e traz os dados.
     c = Casador.carregar(sessao).casar(sessao, [ChaveTecnica("entra_app_id", _guid(1))])
     assert (c.resultado, str(c.ativo_id)) == ("casada", a["id"])
 
 
-def test_ca457_descartar_nao_volta_na_importacao_seguinte(cliente, sessao):
+@pytest.mark.parametrize("quem", ["superusuario", "owner"])
+def test_ca457_descartar_nao_volta_na_importacao_seguinte(cliente, sessao, quem):
     a = _com_sugestao(cliente, sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao)
+    if quem == "owner":
+        csrf = apoio.entra(cliente, apoio.owner(sessao, a["id"]))
+    else:
+        csrf = apoio.entra_com_papel(cliente, sessao)
     ficha = _ficha(cliente, a["id"])
     ref = ficha["sugestoes_de_identificador"][0]["id"]
     r = _decidir(cliente, csrf, ficha, ref, "descarte")
@@ -342,6 +349,27 @@ def test_ca457_descartar_nao_volta_na_importacao_seguinte(cliente, sessao):
         Resultado.JA_DESCARTADA
     )
     assert _ficha(cliente, a["id"])["sugestoes_de_identificador"] == []
+    assert not _valor_na_auditoria(sessao, a["id"], _guid(1))
+
+
+def _valor_na_auditoria(sessao, ativo_id, valor):
+    """Algum registro da auditoria do ativo traz o valor do identificador (antes ou depois)?"""
+    linhas = sessao.scalars(select(AtivoAuditoria).where(AtivoAuditoria.ativo_id == ativo_id))
+    return any(valor.lower() in str(vars(x)).lower() for x in linhas)
+
+
+def test_ca457_a_sugestao_trocada_pela_coleta_nova_pede_para_recarregar(cliente, sessao):
+    a, c = _parecido(cliente, sessao)
+    sugerir_identificador(sessao, c, fonte="entra", coletado_em=QUATRO_NOV)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    ficha = _ficha(cliente, a["id"])
+    vista = ficha["sugestoes_de_identificador"][0]["id"]
+    sugerir_identificador(sessao, c, fonte="entra", coletado_em=NOVE_DEZ)
+    r = _decidir(cliente, csrf, ficha, vista)
+    assert r.status_code == 422
+    assert r.json()["detalhe"] == SUGESTAO_DE_IDENTIFICADOR_MUDOU
+    nova = _ficha(cliente, a["id"])["sugestoes_de_identificador"][0]
+    assert nova["id"] != vista and nova["coletado_em"] == "2026-12-09"
 
 
 def test_ca457_ref_de_outro_ativo_e_422_e_versao_antiga_e_409(cliente, sessao):
@@ -351,7 +379,7 @@ def test_ca457_ref_de_outro_ativo_e_422_e_versao_antiga_e_409(cliente, sessao):
     ref = _ficha(cliente, a["id"])["sugestoes_de_identificador"][0]["id"]
     r = _decidir(cliente, csrf, _ficha(cliente, b["id"]), ref)
     assert r.status_code == 422
-    assert r.json()["detalhe"] == "Este item não tem sugestão da varredura para confirmar."
+    assert r.json()["detalhe"] == SUGESTAO_DE_IDENTIFICADOR_MUDOU
     assert _decidir(cliente, csrf, _ficha(cliente, a["id"]), "nao-e-uuid").status_code == 422
     antiga = _ficha(cliente, a["id"]) | {"versao": 0}
     assert _decidir(cliente, csrf, antiga, ref).status_code == 409
@@ -434,12 +462,13 @@ def test_ca458_todas_as_que_cobrem_sem_atividade_e_nao(cliente, sessao):
         "fontes_que_cobrem": ["entra", "databricks"],
         "fontes_sem_coleta": [],
     }
+    # O "não" vale até a coleta mais velha das que cobrem.
     assert (ficha["uso"]["sem_uso_90d"], ficha["uso"]["origem"], ficha["uso"]["fonte"]) == (
         True,
         "varredura",
-        "entra",
+        "databricks",
     )
-    assert ficha["uso"]["medido_em"] == "2026-12-09"
+    assert ficha["uso"]["medido_em"] == "2026-11-04"
 
 
 def test_ca458_qualquer_fonte_com_atividade_e_sim(cliente, sessao):
@@ -490,6 +519,25 @@ def test_ca458_declarada_mais_nova_que_a_coleta_nao_muda(cliente, sessao):
     ficha = _ficha(cliente, a["id"])
     assert ficha["uso_90d"]["situacao"] == "nao"
     assert (ficha["uso"]["origem"], ficha["uso"]["sem_uso_90d"]) == ("declarada", False)
+
+
+def test_ca458_tirar_o_identificador_recombina_o_uso(cliente, sessao):
+    """Sem a plataforma que faltava coletar, as que sobram bastam para o "não"."""
+    a = _ativo(cliente, sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(16))
+    _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    assert sessao.get(UsoDoAtivo, a["id"]) is None
+    catalogo = sessao.scalar(
+        select(AtivoIdentificador).where(
+            AtivoIdentificador.ativo_id == a["id"], AtivoIdentificador.tipo == "databricks_catalogo"
+        )
+    )
+    r = cliente.delete(f"/api/ativos/{a['id']}/identificadores/{catalogo.id}", headers=csrf)
+    assert r.status_code == 204, r.text
+    uso = _ficha(cliente, a["id"])["uso"]
+    assert (uso["sem_uso_90d"], uso["origem"], uso["fonte"]) == (True, "varredura", "entra")
 
 
 def test_ca458_fonte_fora_da_lista_e_recusada(cliente, sessao):
@@ -556,7 +604,7 @@ def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, s
         "entra",
         NOVE_DEZ,
     )
-    assert dados["nome"] == f"Quokka {s} Recebiveis" and float(dados["semelhanca"]) > 0
+    assert dados == {"nome": f"Quokka {s} Recebiveis"}
     # Nada foi gravado na simulação.
     assert sessao.scalar(
         select(SugestaoDeIdentificador).where(SugestaoDeIdentificador.ativo_id == a["id"])
@@ -577,6 +625,73 @@ def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, s
         NOVE_DEZ,
     )
 
+
+def test_ca456_nome_com_arroba_nao_entra_na_area(cliente, sessao):
+    s = apoio.sufixo()
+    _ativo(cliente, sessao, f"quokka.{s}@exemplo.test")
+    area = _Area()
+    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
+    ponta = _Ponta((_Id("entra_app_id", _guid(12)),), f"quokka.{s}@exemplo.test")
+    assert casador.casar(ponta).como == "sem_correspondencia"
+    assert area.linhas == []
+
+
+def _guardada(cliente, sessao, n):
+    """Uma sugestão guardada na simulação, para a aplicação casar de novo."""
+    s = apoio.sufixo()
+    a = _ativo(cliente, sessao, f"Quokka {s} Tesouraria")
+    area = _Area()
+    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
+    assert casador.casar(_Ponta((_Id("entra_app_id", _guid(n)),), a["nome"])).como == (
+        "nome_parecido"
+    )
+    [(ativo_id, _grupo, chave, dados, fonte, em)] = area.linhas
+    return a, _Guardado(ativo_id, chave, None, fonte, em, dados)
+
+
+def test_ca456_a_aplicacao_casa_de_novo_e_conta_a_obsoleta(cliente, sessao):
+    a, guardada = _guardada(cliente, sessao, 13)
+    sessao.get(Ativo, a["id"]).situacao = "desativado"
+    sessao.flush()
+    b, foi_para_outro = _guardada(cliente, sessao, 14)
+    _identificador(sessao, _ativo(cliente, sessao)["id"], "entra_app_id", _guid(14))
+    _c, sem_tipo = _guardada(cliente, sessao, 15)
+    sem_tipo = _Guardado(sem_tipo.ativo_id, "sem-tipo", None, "entra", NOVE_DEZ, sem_tipo.contagens)
+    contagem = aplicar_sugestoes_de_identificador(
+        sessao, [guardada, foi_para_outro, sem_tipo], None
+    )
+    assert contagem == {"obsoleta": 3}
+    assert sessao.scalar(
+        select(SugestaoDeIdentificador).where(
+            SugestaoDeIdentificador.ativo_id.in_([a["id"], b["id"]])
+        )
+    ) is None
+
+
+def test_ca456_a_sugestao_e_o_uso_travam_o_ativo_antes_de_ler(cliente, sessao, monkeypatch):
+    """A confirmação, o descarte e a ficha travam o mesmo ativo: a importação espera por eles."""
+    travas = []
+
+    def espiar(modulo):
+        original = modulo.buscar_ativo
+
+        def buscar(s, id_, *, trava=False):
+            travas.append((modulo.__name__, str(id_), trava))
+            return original(s, id_, trava=trava)
+
+        monkeypatch.setattr(modulo, "buscar_ativo", buscar)
+
+    espiar(casar_com_ativos)
+    espiar(medir_uso)
+    a, c = _parecido(cliente, sessao)
+    sugerir_identificador(sessao, c, fonte="entra", coletado_em=NOVE_DEZ)
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 1))
+    assert travas == [
+        ("app.casos_de_uso.casar_com_ativos", a["id"], True),
+        ("app.casos_de_uso.medir_uso", a["id"], True),
+    ]
+
+
 def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
     """30 dias sem atividade não provam 90: a fonte segue sem coleta e o "não" não sai."""
     a = _ativo(cliente, sessao)
@@ -589,6 +704,8 @@ def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
     ativa = UsoDaFonte("azure", True, 40, NOVE_DEZ, janela_de_30_dias=True)
     assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], ativa) is Resultado.SUGERIDA
     assert _ficha(cliente, a["id"])["uso_90d"]["situacao"] == "sim"
+    # A mesma coleta curta de novo não regrava a linha.
+    assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], ativa) is Resultado.IGUAL
 
 
 def test_ca458_fonte_mais_velha_com_atividade_corrige_o_nao_que_a_combinacao_gravou(
@@ -627,6 +744,7 @@ def test_ca458_a_medicao_do_csv_com_contagens_nao_e_corrigida_por_coleta_mais_ve
     do_csv = medir_uso.Medicao(30, 0, True, NOVE_DEZ, "varredura", "entra")
     linha = sessao.get(UsoDoAtivo, a["id"])
     linha.pessoas_que_usam, linha.acessos_30d = do_csv.pessoas_que_usam, do_csv.acessos_30d
+    linha.combinada = False  # gravada pelo CSV, como `registrar_da_varredura` faz
     sessao.flush()
     medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 2))
     uso = _ficha(cliente, a["id"])["uso"]
