@@ -189,20 +189,26 @@ class AtivoAuditoria(Tabela):
     )
 
 
-class AtivoIdentificador(Tabela):
+class _IdentificadorTecnico:
+    """As colunas comuns ao identificador técnico gravado e ao sugerido (tipo, valor, ativo)."""
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    # A nulidade vem da anotação: `Mapped[uuid.UUID]` é `not null`.
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
+    valor: Mapped[str] = _texto()
+    valor_normalizado: Mapped[str] = _texto()
+    criado_em: Mapped[datetime] = _quando_fez()
+
+
+class AtivoIdentificador(_IdentificadorTecnico, Tabela):
     """Um nome do ativo numa ferramenta (V1 das varreduras). Sem auditoria: o valor não vai ao
     histórico."""
 
     __tablename__ = "ativo_identificador"
 
-    id: Mapped[uuid.UUID] = _uuid_gerado()
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
-    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
-    valor: Mapped[str] = mapped_column(Text)
-    valor_normalizado: Mapped[str] = mapped_column(Text)
     observacao: Mapped[str | None] = mapped_column(Text)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
-    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AtivoEvento(Tabela):
@@ -591,10 +597,7 @@ class _ColetaDoAtivoPorFonte:
     )
     fonte: Mapped[str] = mapped_column(Text, primary_key=True)
     coletado_em: Mapped[date] = mapped_column(Date)
-    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    atualizado_em: Mapped[datetime] = _quando_fez()
 
 
 class UsoPorFonte(_ColetaDoAtivoPorFonte, Tabela):
@@ -635,6 +638,7 @@ class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
         ),
     )
 
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
     periodo_dias: Mapped[int | None] = mapped_column(Integer)
     sucesso: Mapped[int | None] = mapped_column(Integer)
     falha: Mapped[int | None] = mapped_column(Integer)
@@ -642,7 +646,7 @@ class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
     pessoas_distintas: Mapped[int | None] = mapped_column(Integer)
 
 
-class SugestaoDeIdentificador(Tabela):
+class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
     """Identificador técnico sugerido por nome parecido: espera o Owner ou o superusuário."""
 
     # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
@@ -669,17 +673,10 @@ class SugestaoDeIdentificador(Tabela):
         ),
     )
 
-    id: Mapped[uuid.UUID] = _uuid_gerado()
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
-    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
-    valor: Mapped[str] = mapped_column(Text)
-    valor_normalizado: Mapped[str] = mapped_column(Text)
-    nome_na_varredura: Mapped[str] = mapped_column(Text)
-    fonte: Mapped[str] = mapped_column(Text)
+    nome_na_varredura: Mapped[str] = _texto()
+    fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     semelhanca: Mapped[float] = mapped_column(REAL)
-    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
-    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class DetalheDaVarredura(Tabela):

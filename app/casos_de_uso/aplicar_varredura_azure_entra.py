@@ -211,11 +211,8 @@ def aplicar_grupo_de_ligacoes(
     return dict(total)
 
 
-def _uso(
-    sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter, importacao_id: UUID | None
-) -> None:
-    resultado = registrar_uso_da_fonte(sessao, ativo_id, u, importacao_id=importacao_id)
-    total[f"uso_{resultado}"] += 1
+def _uso(sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter) -> None:
+    total[f"uso_{registrar_uso_da_fonte(sessao, ativo_id, u)}"] += 1
 
 
 def _chamadas_no_mesmo_ativo(sessao: Session, importacao_id: UUID | None) -> dict[UUID, int]:
@@ -259,7 +256,7 @@ def aplicar_grupo_de_uso(
     for ativo_id, n in chamadas.items():
         if n > 0:
             uso = UsoDaFonte(azure.FONTE, True, min(n, MAIOR_CONTAGEM), linha[ativo_id].coletado_em)
-            _uso(sessao, ativo_id, uso, total, importacao_id)
+            _uso(sessao, ativo_id, uso, total)
     return dict(total)
 
 
@@ -288,7 +285,7 @@ def aplicar_grupo_de_login(
         sim = login.com_atividade_90d(coletado_em)
         if sim is not None:
             uso = UsoDaFonte(entra.FONTE, sim, login.sucesso, coletado_em)
-            _uso(sessao, ativo_id, uso, total, importacao_id)
+            _uso(sessao, ativo_id, uso, total)
     return dict(total)
 
 

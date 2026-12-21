@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from datetime import date
 from uuid import UUID
 
@@ -20,15 +21,8 @@ from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoDaFonteSaida, UsoSai
 def medicao_de(u: UsoDoAtivo | None) -> Medicao | None:
     if u is None:
         return None
-    return Medicao(
-        pessoas_que_usam=u.pessoas_que_usam,
-        acessos_30d=u.acessos_30d,
-        sem_uso_90d=u.sem_uso_90d,
-        medido_em=u.medido_em,
-        origem=u.origem,
-        fonte=u.fonte,
-        combinada=u.combinada,
-    )
+    # As colunas de `uso_do_ativo` têm os nomes dos campos da medição.
+    return Medicao(**{c.name: getattr(u, c.name) for c in fields(Medicao)})
 
 
 def medicao(sessao: Session, ativo_id: UUID) -> Medicao | None:

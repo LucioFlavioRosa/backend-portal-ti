@@ -17,8 +17,11 @@ from sqlalchemy import event, select
 from app.api import limpeza_periodica, sessao_antes_do_corpo
 from app.banco.tabelas_ativos import (
     ArquivoDaImportacao,
+    Ativo,
+    AtivoIdentificador,
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
+    SugestaoDeIdentificador,
 )
 from app.casos_de_uso import importar_varredura_bruta as casos
 from app.dominio import arquivo_bruto as regra
@@ -762,3 +765,42 @@ def test_arquivo_de_outra_importacao_e_404(cliente, csrf):
     b = _criar(cliente, csrf, _entrada("dbx_jobs.csv", jobs)).json()
     r = _enviar(cliente, csrf, a["id"], b["arquivos"][0]["id"], 1, jobs)
     assert r.status_code == 404
+
+
+# -- o casador e o aplicador da sugestão de identificador, ligados (CA-456) ------------------
+
+
+def test_ca456_o_casador_real_casa_pelo_identificador_e_so_sugere_pelo_nome(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    """Com o casamento de verdade: o identificador igual guarda o dado; o nome parecido, só a
+    sugestão de identificador, gravada ao aplicar."""
+    s = apoio.sufixo()
+    monkeypatch.setitem(leitura.LEITORES, "dbx_jobs", _LeitorDeTeste())
+    monkeypatch.setitem(casos.APLICADORES, "teste", lambda _s, r, _u: {"gravados": len(list(r))})
+    parecido, dono = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
+    sessao.get(Ativo, parecido["id"]).nome = f"Quokka {s} Carga"
+    sessao.add(AtivoIdentificador(ativo_id=dono["id"], tipo="databricks_schema",
+                                  valor=f"cat.sch_{s}", valor_normalizado=f"cat.sch_{s}"))
+    sessao.flush()
+    conteudo = _jobs(_linha(f"cat.sch_{s}", job="outro nome"),
+                     _linha(f"novo.sch_{s}", job=f"Quokka {s} Carga"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
+    arquivo = cliente.get(f"{URL}/{imp['id']}").json()["simulacao"]["por_arquivo"][0]
+    assert (arquivo["casadas"], arquivo["por_nome_parecido"]) == (1, 1)
+    guardado = {(str(r.ativo_id), r.grupo) for r in sessao.scalars(select(
+        ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == imp["id"]))}
+    assert guardado == {(dono["id"], "teste"), (parecido["id"], "sugestao_de_identificador")}
+    assert sessao.scalar(select(SugestaoDeIdentificador).where(
+        SugestaoDeIdentificador.ativo_id == parecido["id"])) is None
+
+    r = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    assert r.json()["aplicacao"]["por_grupo"] == {
+        "teste": {"gravados": 1}, "sugestao_de_identificador": {"sugerida": 1}}
+    [sugestao] = sessao.scalars(select(SugestaoDeIdentificador).where(
+        SugestaoDeIdentificador.ativo_id == parecido["id"]))
+    assert (sugestao.tipo, sugestao.valor, sugestao.fonte, sugestao.coletado_em) == (
+        "databricks_schema", f"novo.sch_{s}", "databricks", date(2026, 11, 4))
+    assert sugestao.nome_na_varredura == f"Quokka {s} Carga"
