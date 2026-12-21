@@ -694,7 +694,8 @@ def _resumo(arquivos: list[ArquivoDaImportacao], ativos: int = 0) -> ResumoDaRod
     )
 
 
-#: `ignoradas` logo depois de `rejeitadas`, a última das contagens de sempre.
+#: `ignoradas` logo depois de `rejeitadas` (última de `CONTAGENS`): quem lê o relatório compara
+#: as duas lado a lado, e o contrato com a tela fixa essa ordem.
 _COLUNAS_DO_RELATORIO = ("nome", "fonte", "tipo", "situacao", "linhas", *leitura.CONTAGENS,
                          "ignoradas", "repetido_de", "motivo")
 

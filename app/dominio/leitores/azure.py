@@ -299,11 +299,9 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
     recurso e fica de fora. Nada disso é guardado.
     """
     nomes: dict[str, None] = {}
-    for host in _hosts(alvo):
-        if host.startswith("[") or host.count(":") > 1:
-            continue
-        host = _sem_porta(host)
-        if not host or _e_ip(host):
+    for host in map(_sem_porta, _hosts(alvo)):
+        # Dois-pontos que sobram depois da porta são de IPv6: nunca é nome de recurso.
+        if not host or ":" in host or _e_ip(host):
             continue
         primeiro = host.split(".", 1)[0]
         nomes[host] = None
@@ -435,7 +433,8 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
     elif arquivo == "az_dados_movimentos":
         fabrica = PontaLida(recursos=_recurso(texto(campos, "fabrica")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
-        if alvo.vazia and not fabrica.vazia and _executa_pipeline(campos):
+        sem_alvo = texto(campos, "alvo") is None
+        if sem_alvo and not fabrica.vazia and _executa_pipeline(campos):
             raise LinhaIgnorada(PIPELINE_SEM_DESTINO)
         ligacoes = [_orientar(arquivo, fabrica, alvo, texto(campos, "sentido"))]
     elif arquivo == "az_logicapps_conectores":

@@ -21,6 +21,7 @@ _DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
 #: Os fins de nome de domínio de rede (TLD, sufixo de host); a lista é a mesma em toda fonte.
 SUFIXOS_DE_DOMINIO = "local|corp|internal|intranet|lan|com|net|org|io|br|cloud"
 _FIM_DE_DOMINIO = re.compile(rf"\.(?:{SUFIXOS_DE_DOMINIO})$", re.IGNORECASE)
+_MILHAR = re.compile(r"[0-9]{1,3}(\.[0-9]{3})+")
 #: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
 #: textos enormes).
 _ALGARISMOS = 12
@@ -66,7 +67,12 @@ def texto(campos: Mapping[str, str], coluna: str) -> str | None:
 
 
 def sem_casa_decimal_zero(valor: str) -> str:
-    """O número sem o `.0` do fim (decimal zero, planilha, inteiro gravado como real): "12.0"."""
+    """Tira o `.0` do fim do número ("12.0" vira "12": decimal zero, planilha, real, inteiro).
+
+    Número com ponto de milhar ("1.000") fica como veio: o ponto ali não é casa decimal.
+    """
+    if _MILHAR.fullmatch(valor):
+        return valor
     return re.sub(r"\.0+$", "", valor)
 
 
@@ -82,7 +88,7 @@ def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
     valor = texto(campos, coluna)
     if valor is None:
         return None
-    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", valor):
+    if _MILHAR.fullmatch(valor):
         limpo = valor.replace(".", "")
     else:
         limpo = sem_casa_decimal_zero(valor)

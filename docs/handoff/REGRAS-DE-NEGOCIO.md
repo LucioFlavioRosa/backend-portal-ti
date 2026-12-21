@@ -1667,7 +1667,8 @@ Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azur
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
 assinatura. Nenhum ativo é criado. Nome de recurso com ponto (host) recusa a linha, menos o do
 recurso auxiliar, que é ignorado (§15.12); grupo de recursos com ponto vale, menos o que tem cara de
-domínio (fim `.com`, `.net`, `.br`, `.local`…) ou IP, que recusa a linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
+domínio (fim `.com`, `.net`, `.br`, `.local`…) ou IP, que recusa a linha; região e tipo ARM fora
+do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
 guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
 também: data diferente é recusada ao criar a importação.
@@ -1761,10 +1762,10 @@ valor da linha (CA-475):
 | `entra_signins_por_aplicacao_30d` | sem `appDisplayName` | Login sem nome do aplicativo |
 
 A linha ignorada precisa ter o resto certo: sem a fábrica, sem a origem da dependência ou com tipo
-de tabela nas pontas da linhagem, ela continua rejeitada. Também passam a ser lidas: nome de tabela
-do Databricks com acento (símbolo e espaço seguem recusados, CA-472), número do Databricks escrito
-como decimal zero ("12.0" vale 12; "12.5" não, CA-473), o período do Entra por extenso (CA-471) e
-o grupo de recursos com ponto (CA-474).
+de tabela nas pontas da linhagem, ela continua rejeitada. São lidos: nome de tabela do Databricks
+com acento (símbolo e espaço recusam a linha, CA-472; catálogo ou schema com acento não casa,
+P168), número do Databricks escrito como decimal zero ("12.0" vale 12; "12.5" e "1.000" não,
+CA-473), o período do Entra por extenso (CA-471) e o grupo de recursos com ponto (CA-474).
 
 ## 16. Inventário de Agentes de IA
 

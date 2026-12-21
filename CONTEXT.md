@@ -95,6 +95,7 @@ Linha certa da importação bruta que não diz nada sobre um sistema (arquivo no
 com IP, recurso auxiliar) e que o portal descarta de propósito, contando o motivo. Não é linha
 **rejeitada**, que está errada ou não pode ser lida.
 _Evite_: descartada, pulada
+
 **Uso medido**:
 Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas pessoas usam e quantos
 acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).

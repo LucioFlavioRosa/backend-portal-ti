@@ -95,7 +95,7 @@ _IGNORADA = "ignorada:"
 
 
 def ignorada(motivo: str) -> Contagem:
-    """A linha que o portal descarta de propósito (ignorada, pulada, fora do inventário).
+    """Marca a linha que o portal ignora de propósito (contagem, motivo, fora do inventário).
 
     Não soma em "rejeitadas": a linha está certa, só não diz nada sobre um ativo.
 
@@ -106,7 +106,11 @@ def ignorada(motivo: str) -> Contagem:
 
 
 class LinhaIgnorada(Exception):  # noqa: N818 (é um desfecho da leitura, não um erro)
-    """Sinal do leitor de que a linha é ignorada de propósito, com o motivo (ver `ignorada`)."""
+    """Avisa que a linha é ignorada de propósito (sinal, motivo, linha fora do inventário).
+
+    Quem lê por função (`LeitorPorLinha`) a levanta do fundo da leitura e a troca por
+    `ignorada(motivo)`; o leitor que monta a saída ele mesmo devolve `ignorada` direto.
+    """
 
     def __init__(self, motivo: str) -> None:
         super().__init__(motivo)
@@ -114,7 +118,7 @@ class LinhaIgnorada(Exception):  # noqa: N818 (é um desfecho da leitura, não u
 
 
 def separar_ignoradas(contagens: Mapping[str, int]) -> tuple[dict[str, int], dict[str, int]]:
-    """Separa as linhas ignoradas das outras contagens do arquivo (motivo, relatório).
+    """Separa as linhas ignoradas das outras contagens (motivo, relatório, resumo, totais).
 
     Returns:
         (as outras contagens, quantas linhas ignoradas por motivo).

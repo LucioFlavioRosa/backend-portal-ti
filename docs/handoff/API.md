@@ -540,7 +540,8 @@ Na bruta, `simulacao` traz `por_arquivo: [{nome, fonte, tipo, situacao, linhas, 
 por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, ignoradas,
 ignoradas_por_motivo, outras, com_leitor, repetido_de, motivo}]` e `linhas_ignoradas` (a soma das
 `ignoradas`; `por_resultado` não as conta). `ignoradas_por_motivo` é `{frase fixa: quantas}` (REGRAS
-§15.12); o relatório CSV traz a coluna `ignoradas` logo depois de `rejeitadas`. `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
+§15.12); o relatório CSV traz a coluna `ignoradas` logo depois de `rejeitadas`. `itens` vem
+vazio (nenhum valor de linha vai para a tela). `situacao` da
 importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
 
 Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta

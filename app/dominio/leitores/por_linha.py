@@ -43,7 +43,7 @@ class LeitorPorLinha:
         """
         try:
             return list(self.achados(linha))
-        except LinhaIgnorada as pulo:
-            return [ignorada(pulo.motivo)]
+        except LinhaIgnorada as linha_ignorada:
+            return [ignorada(linha_ignorada.motivo)]
         except RegraViolada:
             return [REJEITADA]

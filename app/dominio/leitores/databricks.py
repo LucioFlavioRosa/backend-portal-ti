@@ -34,7 +34,11 @@ from app.dominio.leitor_de_varredura import (
     Valor,
     ignorada,
 )
-from app.dominio.leitores.campos_da_linha import SUFIXOS_DE_DOMINIO, sem_casa_decimal_zero
+from app.dominio.leitores.campos_da_linha import (
+    SUFIXOS_DE_DOMINIO,
+    sem_casa_decimal_zero,
+    texto,
+)
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -316,12 +320,11 @@ def _so_storage(linha: Mapping[str, str]) -> bool:
     """
     pontas = []
     for lado in ("origem", "destino"):
-        tipo = (linha.get(f"{lado}Tipo") or "").strip().upper()
-        vazia = not (linha.get(lado) or "").strip()
-        if not (tipo == "PATH" or (vazia and not tipo)):
+        tipo = (texto(linha, f"{lado}Tipo") or "").upper()
+        if not (tipo == "PATH" or (texto(linha, lado) is None and not tipo)):
             return False
         pontas.append(tipo)
-    return "PATH" in pontas or bool((linha.get("origemCaminho") or "").strip())
+    return "PATH" in pontas or texto(linha, "origemCaminho") is not None
 
 
 class LeitorDeLinhagem:
