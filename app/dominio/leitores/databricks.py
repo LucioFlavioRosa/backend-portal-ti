@@ -82,7 +82,8 @@ RESULTADOS = frozenset(
 #: Texto que parece caminho, endereço ou conta não vai para o nome do job ou do pipeline.
 _NOME_COM_CAMINHO = re.compile(
     r"[/\\@]|://"
-    r"|\b[\w-]+(?:\.[\w-]+)*:\d{2,5}\b"  # host:porta
+    r"|\b[\w-]+(?:\.[\w-]+)*:\d{1,5}\b"  # host:porta
+    r"|\b[\w-]+\.[\w-]+\.[\w-]+"  # três partes com ponto (servidor.dominio.sufixo)
     r"|\.(?:local|corp|internal|intranet|lan|com|net|org|io|br|cloud)\b",  # nome de domínio
     re.IGNORECASE,
 )

@@ -421,6 +421,8 @@ def test_resultado_fora_da_lista_e_entidade_com_nome_ficam_de_fora():
         "x@y",
         "carga srv-fin-01.corp.local",
         "srv01:443 carga",
+        "srv01:9 carga",
+        "carga srv.financeiro.dev",
     ],
 )
 def test_nome_com_caminho_ou_conta_vira_job_com_o_id(nome):
