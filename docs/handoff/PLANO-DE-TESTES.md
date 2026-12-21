@@ -434,7 +434,7 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-462 | a coleta nova substitui os detalhes de (ativo, databricks) inteiros, a mais velha não muda nada; o CSV do conciliador segue aceito sem `sentido`. E2E da tela: no par do front | `test_coleta_databricks.py`, `test_detalhes_com_sentido.py` |
 | CA-467 | varreduras brutas, Illumio: o par de aplicações casadas pelo `illumio_rotulo_app` vira ligação `dados` a confirmar, origem → destino, uma por par de ativos, fonte `varredura:illumio` e data da coleta, com porta, protocolo, fluxos, volume e primeira/última detecção na evidência; a mesma coleta de novo é `igual` e a descartada não volta; ponta sem aplicação, sem ativo ou a mesma aplicação não liga; nenhum IP, host, usuário, processo ou FQDN no banco, na área do resultado, no resumo, no relatório ou no histórico | `test_leitor_do_illumio.py`, `test_trafego_do_illumio.py` |
 | CA-468 | dois TrafficData idênticos na mesma importação: o segundo é "repetido de" o primeiro, não é enviado e não conta de novo (nem linhas, nem fluxos) | `test_trafego_do_illumio.py` |
-| CA-469 | uso em 90 dias da fonte Illumio em cada ponta casada: sim com a última detecção até 90 dias antes da coleta, não se mais velha, nada sem data; combinado pela regra do CA-458 | `test_leitor_do_illumio.py`, `test_trafego_do_illumio.py` |
+| CA-469 | uso em 90 dias da fonte Illumio em cada ponta casada: sim com a maior detecção até 90 dias antes da coleta (ou depois dela), não se mais velha e toda linha traz a última detecção, nada sem data; data depois de amanhã não se reconhece; acessos com teto do `bigint`; combinado pela regra do CA-458 | `test_leitor_do_illumio.py`, `test_trafego_do_illumio.py` |
 
 ## 4. Critério de pronto
 
