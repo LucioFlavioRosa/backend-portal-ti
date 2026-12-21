@@ -55,15 +55,17 @@ async def corpo_da_parte(requisicao: Request) -> bytes:
 Corpo = Annotated[bytes, Depends(corpo_da_parte)]
 
 
-@rotas.post("", status_code=status.HTTP_201_CREATED)
-def criar(
-    sessao: SessaoDoPedido, usuario: QuemImporta, entrada: ImportacaoBrutaEntrada
-) -> ImportacaoBrutaSaida:
+@rotas.post("", status_code=status.HTTP_201_CREATED, response_model=ImportacaoBrutaSaida)
+def criar(sessao: SessaoDoPedido, usuario: QuemImporta, entrada: ImportacaoBrutaEntrada):  # noqa: ANN201
     """Cria a importação e diz de cada arquivo se é enviado (usado, não usado, repetido)."""
     return casos.criar(sessao, entrada, usuario)
 
 
-@rotas.put("/{iid}/arquivos/{aid}/partes/{numero}", openapi_extra=_CORPO_BINARIO)
+@rotas.put(
+    "/{iid}/arquivos/{aid}/partes/{numero}",
+    response_model=ParteSaida,
+    openapi_extra=_CORPO_BINARIO,
+)
 def enviar_parte(
     sessao: SessaoDoPedido,
     usuario: QuemImporta,
@@ -75,7 +77,7 @@ def enviar_parte(
         str | None,
         Header(description="Obrigatório: o SHA-256 da parte, em hexadecimal minúsculo."),
     ] = None,
-) -> ParteSaida:
+):  # noqa: ANN201
     """Recebe uma parte e a lê na hora (enviar, subir pedaço, upload em partes).
 
     A repetida com o mesmo hash não muda nada.
@@ -83,13 +85,13 @@ def enviar_parte(
     return casos.receber_parte(sessao, iid, aid, numero, corpo, x_parte_sha256, usuario)
 
 
-@rotas.get("/{iid}")
-def consultar(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID) -> ImportacaoBrutaSaida:
+@rotas.get("/{iid}", response_model=ImportacaoBrutaSaida)
+def consultar(sessao: SessaoDoPedido, _usuario: QuemImporta, iid: UUID):  # noqa: ANN201
     """Consulta o andamento de cada arquivo (progresso, retomada, situação do envio)."""
     return casos.consultar(sessao, iid)
 
 
-@rotas.post("/{iid}/aplicacao")
-def aplicar(sessao: SessaoDoPedido, usuario: QuemImporta, iid: UUID) -> ImportacaoBrutaSaida:
+@rotas.post("/{iid}/aplicacao", response_model=ImportacaoBrutaSaida)
+def aplicar(sessao: SessaoDoPedido, usuario: QuemImporta, iid: UUID):  # noqa: ANN201
     """Aplica o resultado guardado da simulação (confirmar, gravar, um clique sem reenvio)."""
     return casos.aplicar(sessao, iid, usuario)

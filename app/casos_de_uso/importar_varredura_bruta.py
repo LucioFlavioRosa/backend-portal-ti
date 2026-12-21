@@ -44,6 +44,7 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Casamento, Contagem, Ponta, Valor
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
+    ArquivoEntrada,
     ArquivoSaida,
     ImportacaoBrutaEntrada,
     ImportacaoBrutaSaida,
@@ -231,6 +232,60 @@ def _aplicados_antes(
     return {s: AplicadoAntes(nome=n, aplicada_em=em) for s, n, em in sessao.execute(consulta)}
 
 
+def _classificar(
+    i: int, a: ArquivoEntrada, coletado_em: date | None, vistos: dict[str, str]
+) -> dict:
+    # Diz se o arquivo é enviado: recusado, não usado, repetido no pedido, ou aguardando.
+    nome = _nome(a.nome)
+    r = regra.reconhecer(a.nome, a.cabecalho)
+    linha = dict(
+        posicao=i + 1, nome=nome, tamanho=a.tamanho, sha256=a.sha256,
+        partes=regra.numero_de_partes(a.tamanho), motivo=r.motivo,
+        tipo=r.tipo.tipo if r.tipo else None, fonte=r.tipo.fonte if r.tipo else None,
+    )
+    if r.tipo is None:
+        linha["situacao"] = RECUSADO
+    elif not r.tipo.usado:
+        linha["situacao"] = NAO_USADO
+    elif a.sha256 in vistos:
+        linha.update(situacao=REPETIDO, repetido_de=vistos[a.sha256])
+    else:
+        vistos[a.sha256] = nome
+        linha.update(
+            situacao=AGUARDANDO, coletado_em=a.coletado_em or coletado_em,
+            separador=r.separador, colunas=regra.colunas_guardadas(r.colunas, r.tipo.tipo),
+        )
+    return linha
+
+
+def _falta_de_data(campo: str, de: str, data: date | None, hoje: date) -> Falta | None:
+    # A data da coleta não se inventa nem fica no futuro.
+    if data is None:
+        return Falta(campo, f"Diga a data da coleta{de}.")
+    if data > hoje:
+        return Falta(campo, f"A data da coleta{de} está no futuro.")
+    return None
+
+
+def _faltas_de_data(linhas: list[dict], da_importacao: date | None, hoje: date) -> list[Falta]:
+    # A da importação vale para quem não traz a sua; no futuro, recusa mesmo sem uso.
+    faltas = [_falta_de_data("coletado_em", "", da_importacao, hoje)] if da_importacao else []
+    faltas += [
+        _falta_de_data(f"arquivos.{i}.coletado_em", f" de {x['nome']}", x["coletado_em"], hoje)
+        for i, x in enumerate(linhas)
+        if x["situacao"] == AGUARDANDO
+    ]
+    return [f for f in faltas if f is not None]
+
+
+def _nome_da_importacao(nomes: list[str]) -> str:
+    # "X e mais N": o sufixo cabe nos 255 caracteres mesmo com o primeiro nome longo.
+    if len(nomes) == 1:
+        return nomes[0]
+    sufixo = f" e mais {len(nomes) - 1}"
+    return nomes[0][: 255 - len(sufixo)] + sufixo
+
+
 def criar(
     sessao: Session, entrada: ImportacaoBrutaEntrada, usuario: UsuarioAtual
 ) -> ImportacaoBrutaSaida:
@@ -244,38 +299,11 @@ def criar(
     """
     agora = datetime.now(UTC)
     vencer(sessao, agora)
-    linhas: list[dict] = []
     vistos: dict[str, str] = {}
-    faltas: list[Falta] = []
-    if entrada.coletado_em and entrada.coletado_em > agora.date():
-        faltas.append(Falta("coletado_em", "A data da coleta está no futuro."))
-    for i, a in enumerate(entrada.arquivos):
-        nome = _nome(a.nome)
-        r = regra.reconhecer(a.nome, a.cabecalho)
-        linha = dict(
-            posicao=i + 1, nome=nome, tamanho=a.tamanho, sha256=a.sha256,
-            partes=regra.numero_de_partes(a.tamanho), motivo=r.motivo,
-            tipo=r.tipo.tipo if r.tipo else None, fonte=r.tipo.fonte if r.tipo else None,
-        )
-        if r.tipo is None:
-            linha["situacao"] = RECUSADO
-        elif not r.tipo.usado:
-            linha["situacao"] = NAO_USADO
-        elif a.sha256 in vistos:
-            linha.update(situacao=REPETIDO, repetido_de=vistos[a.sha256])
-        else:
-            vistos[a.sha256] = nome
-            coletado_em = a.coletado_em or entrada.coletado_em
-            campo = f"arquivos.{i}.coletado_em"
-            if coletado_em is None:
-                faltas.append(Falta(campo, f"Diga a data da coleta de {nome}."))
-            elif coletado_em > agora.date():
-                faltas.append(Falta(campo, f"A data da coleta de {nome} está no futuro."))
-            linha.update(
-                situacao=AGUARDANDO, coletado_em=coletado_em, separador=r.separador,
-                colunas=regra.colunas_guardadas(r.colunas, r.tipo.tipo),
-            )
-        linhas.append(linha)
+    linhas = [
+        _classificar(i, a, entrada.coletado_em, vistos) for i, a in enumerate(entrada.arquivos)
+    ]
+    faltas = _faltas_de_data(linhas, entrada.coletado_em, agora.date())
     if faltas:
         raise RegraViolada.das_faltas(faltas)
     if not vistos:
@@ -289,13 +317,9 @@ def criar(
         )
 
     usados = [x for x in linhas if x["situacao"] == AGUARDANDO]
-    nome = usados[0]["nome"]
-    if len(usados) > 1:
-        sufixo = f" e mais {len(usados) - 1}"
-        nome = nome[: 255 - len(sufixo)] + sufixo
     registro = ImportacaoDaVarredura(
         tipo=BRUTA,
-        nome_do_arquivo=nome[:255],
+        nome_do_arquivo=_nome_da_importacao([x["nome"] for x in usados]),
         sha256=regra.hash_do_arquivo([x["sha256"] for x in linhas]),
         tamanho=sum(x["tamanho"] for x in usados),
         linhas=0,

@@ -56,15 +56,109 @@ class TipoDeArquivo:
     usado: bool
 
 
-def _tipo(tipo: str, fonte: str, colunas: str, *, usado: bool) -> TipoDeArquivo:
-    return TipoDeArquivo(tipo, fonte, frozenset(colunas.split()), usado)
+#: Uma linha por tipo, na ordem em que se desempatam: o tipo (o nome do arquivo na coleta), a
+#: fonte, se o portal o lê (`sim`) ou só o conhece para dizer "não usado", e as colunas que o
+#: cabeçalho precisa ter. A linha que começa com espaço continua as colunas da anterior. Databricks
+#: vem em `;` com BOM e sem aspas; Azure e Entra, em `;` com BOM e aspas. O "sem tag" da Azure
+#: tem as mesmas colunas de `az_recursos_todos` e vem depois dele.
+_CATALOGO = """
+dbx_tabelas databricks sim atualizadoEm atualizadoPor catalogo comentario criadoEm criadoPor
+    formato nomeCompleto owner schema storageLocation tabela tipo
+dbx_jobs databricks sim descricao execucoes90d executaComo job jobId tags ultimaExecucao
+    ultimoResultado
+dbx_pipelines databricks sim atualizadoEm criadoPor executaComo pipeline pipelineId tags tipo
+dbx_uso_tabelas_90d databricks sim acao catalogo diasComAcesso primeiroAcesso qtdAcessos
+    schema tabela ultimoAcesso usuario
+dbx_linhagem_tabelas_90d databricks sim destino destinoCatalogo destinoTipo entityId origem
+    origemCaminho origemCatalogo origemTipo qtdEventos qtdUsuarios tipoEntidade ultimoEvento
+    ultimoUsuario
+dbx_catalogos databricks nao atualizadoEm atualizadoPor catalogo comentario criadoEm criadoPor
+    owner
+dbx_colunas databricks nao aceitaNulo catalogo coluna comentario posicao schema tabela tipo
+dbx_connections databricks nao comment created_at created_by name options owner properties
+    read_only type updated_at updated_by url
+dbx_consultas_por_usuario_90d databricks nao aplicacaoCliente primeiraConsulta qtdConsultas
+    segundosTotais tipoInstrucao ultimaConsulta usuario
+dbx_dominios_resumo databricks nao catalogo comentarioSchema dominioTecnico ownerSchema
+    ownersDistintos qtdOwnersDistintos qtdTabelas qtdViews qtdVolumes schema ultimoMetadadoEm
+dbx_external_locations databricks nao comment name url
+dbx_grants_catalogos_schemas databricks nao catalogo herdadoDe nivel podeConceder principal
+    privilegio schema
+dbx_schemas databricks nao atualizadoEm catalogo comentario criadoEm criadoPor dominioTecnico
+    owner schema
+dbx_tags databricks nao catalogo coluna nivel schema tabela tag valor
+dbx_volumes databricks nao catalogo comentario criadoEm owner schema storageLocation tipo
+    volume
+az_recursos_todos azure sim id kind location name qtdTags resourceGroup skuName skuTier
+    subscriptionId tagAmbiente tagAplicacao tagCentroCusto tagDono tagsJson
+    temIdentidadeGerenciada type
+az_recursos_sem_tag_de_aplicacao azure nao id kind location name qtdTags resourceGroup skuName
+    skuTier subscriptionId tagAmbiente tagAplicacao tagCentroCusto tagDono tagsJson
+    temIdentidadeGerenciada type
+az_web_apps azure sim estado hostPadrao hostnamesHabilitados httpsOnly id kind location name
+    planoId resourceGroup stackLinux stackWindows subscriptionId tags
+az_vms azure sim estadoEnergia id imagemOffer imagemPublisher imagemSku location name
+    nomeComputador resourceGroup sistemaOperacional subscriptionId tags tamanho
+az_bancos_de_dados azure sim acessoRedePublica endpoint estado id kind location name
+    resourceGroup skuName skuTier subscriptionId tags type versao
+az_aks azure sim clusterPrivado fqdn id location name qtdPoolsDeNos resourceGroup
+    resourceGroupDosNos subscriptionId tags versaoKubernetes
+az_storage azure sim acaoPadraoRede acessoRedePublica id kind location name
+    permiteAcessoPublicoBlob resourceGroup skuName somenteHttps subscriptionId tags tlsMinimo
+az_dados_movimentos azure sim alvo atividade dataset fabrica objeto pipeline plataforma
+    sentido servicoVinculado tipoAtividade tipoServico
+az_logicapps_conectores azure sim alvo assinatura conector estado etapa fluxo operacao papel
+    plataforma resourceGroup sentido
+az_mensageria azure sim assinatura consumidores entidade namespace plataforma regrasDeAcesso
+    resourceGroup tipoEntidade
+az_appinsights_dependencias_30d azure sim alvo chamadas componente falhas origem primeiro tipo
+    ultimo workspace
+az_apim_apis azure nao api assinatura backend backendDaPolitica caminho exigeAssinatura nome
+    protocolos resourceGroup servicoApim tipo
+az_apim_assinaturas azure nao apisDoProduto assinante escopo estado servicoApim tipoEscopo
+az_apim_backends azure nao backend protocolo recursoAzure servicoApim titulo url
+az_assinaturas azure nao estado managementGroupPai nome subscriptionId tags
+az_borda_e_gateways azure nao id kind location name resourceGroup skuName skuTier
+    subscriptionId tags type
+az_conexoes_de_api azure nao alvo assinatura conector conectorNome conexao estado
+    gatewayOnPrem nomeExibido resourceGroup
+az_custo_por_recurso_30d azure nao assinatura custoPeriodo fim inicio moeda resourceGroup
+    resourceId resourceType subscriptionId
+az_dados_servicos_vinculados azure nao alvo fabrica plataforma runtime servicoVinculado tipo
+az_ips_publicos azure nao alocacao anexadoA dnsFqdn id ip location name resourceGroup
+    subscriptionId tags
+az_logicapps_fluxos azure nao assinatura conectores estado fluxo gatilhos leGravaEm plataforma
+    resourceGroup
+az_papeis_de_identidades_de_app azure nao assinatura criadoEm escopoNivel fonte identidade
+    nivel papel planoDeDados principalId recurso resourceGroup subRecurso tipoRecurso usadaPor
+az_resource_groups azure nao id location name subscriptionId tags
+az_resumo_por_tipo azure nao quantidade subscriptionId type
+entra_service_principals entra sim appId certMaisProximoExpira criadoEm displayName
+    exigeAtribuicao habilitado homepage loginUrl notas objectId origemDoApp
+    publicadoPelaMicrosoft publisher qtdCertificados qtdSegredos replyUrls
+    segredoMaisProximoExpira servicePrincipalNames signInAudience ssoMode tags tipo
+    verifiedPublisher
+entra_signins_por_aplicacao_30d entra sim appDisplayName percentualSucesso periodo
+    signInsComFalha signInsComSucesso
+entra_sp_ultima_atividade entra sim appId ultimoSignIn ultimoSignInAppOnly_comoCliente
+    ultimoSignInAppOnly_comoRecurso ultimoSignInDelegado_comoCliente
+    ultimoSignInDelegado_comoRecurso
+entra_app_acessos_por_grupo entra nao appDisplayName appId exigeAtribuicao gruposAtribuidos
+    qtdGruposAtribuidos qtdServicePrincipals qtdUsuariosAtribuidos
+entra_app_owners entra nao appDisplayName appId origem ownerId ownerNome ownerTipo ownerUpn
+entra_app_registrations entra nao apisConsumidas appId certMaisProximoExpira criadoEm
+    displayName identifierUris notas objectId publisherDomain qtdCertificados qtdSegredos
+    redirectUrisSpa redirectUrisWeb segredoMaisProximoExpira signInAudience tags
+entra_conditional_access entra nao appsExcluidas appsIncluidas controlesDeConcessao criadoEm
+    displayName estado gruposExcluidos gruposIncluidos id incluiTodosUsuarios modificadoEm
+    operadorConcessao plataformas
+entra_grupos entra nao atribuivelAPapel criadoEm descricao dinamico displayName mail objectId
+    qtdMembros regraDinamica sincronizadoDoAD tipo
+"""
 
-
-_RECURSO = (
-    "id name type kind location resourceGroup subscriptionId skuName skuTier "
-    "temIdentidadeGerenciada tagAmbiente tagAplicacao tagDono tagCentroCusto qtdTags tagsJson"
-)
-_ILLUMIO = ",".join(
+#: O Illumio (`,` sem BOM): as colunas que o leitor do tráfego lê ou precisa saber que existem.
+#: Fica fora da tabela porque os nomes têm espaço.
+_ILLUMIO = frozenset(
     [
         f"{lado} {campo}"
         for lado in ("Source", "Destination")
@@ -73,118 +167,25 @@ _ILLUMIO = ",".join(
     + ["Port", "Protocol", "Num Flows", "First Detected", "Last Detected", "Bytes In", "Bytes Out"]
 )
 
-#: Os arquivos da coleta, na ordem em que se desempatam. Os usados são os que o portal lê ou
-#: vai ler; os outros são conhecidos só para a tela dizer "não usado" em vez de "não reconheci".
+
+def _ler_catalogo(texto: str) -> list[TipoDeArquivo]:
+    entradas: list[list[str]] = []
+    for linha in texto.splitlines():
+        if linha.startswith(" "):
+            entradas[-1] += linha.split()
+        elif linha:
+            entradas.append(linha.split())
+    tipos = [TipoDeArquivo(tipo, fonte, frozenset(colunas), usado == "sim")
+             for tipo, fonte, usado, *colunas in entradas]
+    if any(t.fonte not in FONTES for t in tipos):
+        raise ValueError("Fonte desconhecida no catálogo dos arquivos brutos.")
+    return tipos
+
+
+#: Os arquivos da coleta, na ordem em que se desempatam.
 TIPOS: tuple[TipoDeArquivo, ...] = (
-    # Databricks (`;` com BOM, sem aspas).
-    _tipo("dbx_tabelas", DATABRICKS, "catalogo schema tabela nomeCompleto tipo formato owner "
-          "comentario storageLocation criadoEm criadoPor atualizadoEm atualizadoPor", usado=True),
-    _tipo("dbx_jobs", DATABRICKS, "jobId job descricao executaComo tags execucoes90d "
-          "ultimaExecucao ultimoResultado", usado=True),
-    _tipo("dbx_pipelines", DATABRICKS, "pipelineId pipeline tipo criadoPor executaComo tags "
-          "atualizadoEm", usado=True),
-    _tipo("dbx_uso_tabelas_90d", DATABRICKS, "tabela catalogo schema usuario acao qtdAcessos "
-          "diasComAcesso primeiroAcesso ultimoAcesso", usado=True),
-    _tipo("dbx_linhagem_tabelas_90d", DATABRICKS, "origem origemCatalogo origemTipo "
-          "origemCaminho destino destinoCatalogo destinoTipo tipoEntidade entityId qtdEventos "
-          "qtdUsuarios ultimoUsuario ultimoEvento", usado=True),
-    _tipo("dbx_catalogos", DATABRICKS, "catalogo owner comentario criadoEm criadoPor "
-          "atualizadoEm atualizadoPor", usado=False),
-    _tipo("dbx_colunas", DATABRICKS, "catalogo schema tabela coluna posicao tipo aceitaNulo "
-          "comentario", usado=False),
-    _tipo("dbx_connections", DATABRICKS, "name type comment owner read_only options "
-          "properties created_by created_at updated_by updated_at url", usado=False),
-    _tipo("dbx_consultas_por_usuario_90d", DATABRICKS, "usuario aplicacaoCliente "
-          "tipoInstrucao qtdConsultas segundosTotais primeiraConsulta ultimaConsulta",
-          usado=False),
-    _tipo("dbx_dominios_resumo", DATABRICKS, "dominioTecnico catalogo schema ownerSchema "
-          "qtdTabelas qtdViews qtdVolumes ownersDistintos qtdOwnersDistintos ultimoMetadadoEm "
-          "comentarioSchema", usado=False),
-    _tipo("dbx_external_locations", DATABRICKS, "name url comment", usado=False),
-    _tipo("dbx_grants_catalogos_schemas", DATABRICKS, "nivel catalogo schema principal "
-          "privilegio podeConceder herdadoDe", usado=False),
-    _tipo("dbx_schemas", DATABRICKS, "catalogo schema dominioTecnico owner comentario "
-          "criadoEm criadoPor atualizadoEm", usado=False),
-    _tipo("dbx_tags", DATABRICKS, "nivel catalogo schema tabela coluna tag valor", usado=False),
-    _tipo("dbx_volumes", DATABRICKS, "catalogo schema volume tipo owner comentario "
-          "storageLocation criadoEm", usado=False),
-    # Azure (`;` com BOM e aspas). Recursos: o "sem tag" tem as mesmas colunas e vem depois.
-    _tipo("az_recursos_todos", AZURE, _RECURSO, usado=True),
-    _tipo("az_recursos_sem_tag_de_aplicacao", AZURE, _RECURSO, usado=False),
-    _tipo("az_web_apps", AZURE, "id name kind location resourceGroup subscriptionId estado "
-          "hostPadrao httpsOnly stackLinux stackWindows planoId hostnamesHabilitados tags",
-          usado=True),
-    _tipo("az_vms", AZURE, "id name location resourceGroup subscriptionId tamanho "
-          "sistemaOperacional imagemPublisher imagemOffer imagemSku estadoEnergia "
-          "nomeComputador tags", usado=True),
-    _tipo("az_bancos_de_dados", AZURE, "id name type kind location resourceGroup "
-          "subscriptionId skuName skuTier versao estado endpoint acessoRedePublica tags",
-          usado=True),
-    _tipo("az_aks", AZURE, "id name location resourceGroup subscriptionId versaoKubernetes "
-          "resourceGroupDosNos qtdPoolsDeNos fqdn clusterPrivado tags", usado=True),
-    _tipo("az_storage", AZURE, "id name kind location resourceGroup subscriptionId skuName "
-          "permiteAcessoPublicoBlob tlsMinimo somenteHttps acessoRedePublica acaoPadraoRede tags",
-          usado=True),
-    _tipo("az_dados_movimentos", AZURE, "plataforma fabrica pipeline atividade tipoAtividade "
-          "sentido dataset objeto servicoVinculado tipoServico alvo", usado=True),
-    _tipo("az_logicapps_conectores", AZURE, "plataforma fluxo estado papel etapa conector "
-          "alvo operacao sentido resourceGroup assinatura", usado=True),
-    _tipo("az_mensageria", AZURE, "plataforma namespace entidade tipoEntidade consumidores "
-          "regrasDeAcesso resourceGroup assinatura", usado=True),
-    _tipo("az_appinsights_dependencias_30d", AZURE, "workspace componente origem tipo alvo "
-          "chamadas falhas primeiro ultimo", usado=True),
-    _tipo("az_apim_apis", AZURE, "servicoApim api nome caminho backend backendDaPolitica "
-          "protocolos tipo exigeAssinatura resourceGroup assinatura", usado=False),
-    _tipo("az_apim_assinaturas", AZURE, "servicoApim tipoEscopo escopo apisDoProduto "
-          "assinante estado", usado=False),
-    _tipo("az_apim_backends", AZURE, "servicoApim backend titulo url recursoAzure protocolo",
-          usado=False),
-    _tipo("az_assinaturas", AZURE, "subscriptionId nome estado managementGroupPai tags",
-          usado=False),
-    _tipo("az_borda_e_gateways", AZURE, "id name type kind location resourceGroup "
-          "subscriptionId skuName skuTier tags", usado=False),
-    _tipo("az_conexoes_de_api", AZURE, "conexao conector conectorNome nomeExibido estado alvo "
-          "gatewayOnPrem resourceGroup assinatura", usado=False),
-    _tipo("az_custo_por_recurso_30d", AZURE, "subscriptionId assinatura resourceGroup "
-          "resourceId resourceType custoPeriodo moeda inicio fim", usado=False),
-    _tipo("az_dados_servicos_vinculados", AZURE, "plataforma fabrica servicoVinculado tipo "
-          "alvo runtime", usado=False),
-    _tipo("az_ips_publicos", AZURE, "id name location resourceGroup subscriptionId ip "
-          "dnsFqdn alocacao anexadoA tags", usado=False),
-    _tipo("az_logicapps_fluxos", AZURE, "plataforma fluxo estado gatilhos conectores "
-          "leGravaEm resourceGroup assinatura", usado=False),
-    _tipo("az_papeis_de_identidades_de_app", AZURE, "fonte principalId identidade usadaPor "
-          "papel nivel planoDeDados escopoNivel tipoRecurso recurso subRecurso resourceGroup "
-          "assinatura criadoEm", usado=False),
-    _tipo("az_resource_groups", AZURE, "id name location subscriptionId tags", usado=False),
-    _tipo("az_resumo_por_tipo", AZURE, "subscriptionId type quantidade", usado=False),
-    # Entra ID (`;` com BOM e aspas).
-    _tipo("entra_service_principals", ENTRA, "objectId appId displayName tipo habilitado "
-          "publicadoPelaMicrosoft origemDoApp publisher verifiedPublisher signInAudience "
-          "ssoMode exigeAtribuicao homepage loginUrl replyUrls servicePrincipalNames tags "
-          "qtdSegredos segredoMaisProximoExpira qtdCertificados certMaisProximoExpira criadoEm "
-          "notas", usado=True),
-    _tipo("entra_signins_por_aplicacao_30d", ENTRA, "appDisplayName signInsComSucesso "
-          "signInsComFalha percentualSucesso periodo", usado=True),
-    _tipo("entra_sp_ultima_atividade", ENTRA, "appId ultimoSignIn "
-          "ultimoSignInDelegado_comoCliente ultimoSignInDelegado_comoRecurso "
-          "ultimoSignInAppOnly_comoCliente ultimoSignInAppOnly_comoRecurso", usado=True),
-    _tipo("entra_app_acessos_por_grupo", ENTRA, "appId appDisplayName exigeAtribuicao "
-          "qtdGruposAtribuidos gruposAtribuidos qtdUsuariosAtribuidos qtdServicePrincipals",
-          usado=False),
-    _tipo("entra_app_owners", ENTRA, "origem appId appDisplayName ownerId ownerTipo ownerNome "
-          "ownerUpn", usado=False),
-    _tipo("entra_app_registrations", ENTRA, "objectId appId displayName signInAudience "
-          "publisherDomain identifierUris redirectUrisWeb redirectUrisSpa qtdSegredos "
-          "segredoMaisProximoExpira qtdCertificados certMaisProximoExpira apisConsumidas "
-          "criadoEm tags notas", usado=False),
-    _tipo("entra_conditional_access", ENTRA, "id displayName estado appsIncluidas "
-          "appsExcluidas gruposIncluidos gruposExcluidos incluiTodosUsuarios plataformas "
-          "controlesDeConcessao operadorConcessao criadoEm modificadoEm", usado=False),
-    _tipo("entra_grupos", ENTRA, "objectId displayName descricao tipo dinamico regraDinamica "
-          "sincronizadoDoAD atribuivelAPapel mail qtdMembros criadoEm", usado=False),
-    # Illumio (`,` sem BOM): as colunas que o leitor do tráfego lê ou precisa saber que existem.
-    TipoDeArquivo("illumio_trafego", ILLUMIO, frozenset(_ILLUMIO.split(",")), usado=True),
+    *_ler_catalogo(_CATALOGO),
+    TipoDeArquivo("illumio_trafego", ILLUMIO, _ILLUMIO, usado=True),
 )
 #: tipo → o tipo do catálogo.
 POR_TIPO = {t.tipo: t for t in TIPOS}
