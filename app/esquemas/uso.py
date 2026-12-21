@@ -26,7 +26,7 @@ class LoginSaida(BaseModel):
     """O login do ativo pelo Entra ID (logins com sucesso e falha, último login), sem pessoa."""
 
     fonte: str
-    #: A janela de `sucesso` e `falha`, em dias (30 no relatório de hoje).
+    #: A janela de `sucesso` e `falha`, em dias (30 quando o arquivo não diz).
     periodo_dias: int | None
     sucesso: int | None
     falha: int | None

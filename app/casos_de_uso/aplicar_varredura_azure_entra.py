@@ -1,4 +1,4 @@
-"""Aplicar a coleta da Azure e do Entra ID nos ativos casados (varreduras brutas, etapa 3).
+"""Aplicar a coleta da Azure e do Entra ID nos ativos casados (aplicadores, varreduras brutas).
 
 Os aplicadores dos grupos da Azure e do Entra ID na importação bruta: rodam só ao aplicar,
 dentro da trava dela, sobre o resultado já casado da simulação. Onde roda e ligações são

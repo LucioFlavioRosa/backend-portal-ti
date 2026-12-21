@@ -388,7 +388,7 @@ def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
 
 
 def recurso_dos_dados(dados: Mapping[str, Valor]) -> RecursoLido:
-    """O recurso de volta (lido, restaurado, desguardado) dos dados da área, para aplicar."""
+    """O recurso de volta (lido, restaurado, reconstruído) dos dados da área, para aplicar."""
 
     def _t(campo: str) -> str | None:
         valor = dados.get(campo)

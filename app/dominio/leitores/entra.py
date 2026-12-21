@@ -159,7 +159,7 @@ def dados_dos_logins(lidos: LoginsLidos) -> dict[str, Valor]:
 
 
 def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
-    """O login de volta (lido, restaurado, desguardado) dos dados da área, para aplicar."""
+    """O login de volta (lido, restaurado, reconstruído) dos dados da área, para aplicar."""
     periodo = dados.get("periodo_dias")
     quando = dados.get("ultimo_login")
     return LoginDaColeta(
