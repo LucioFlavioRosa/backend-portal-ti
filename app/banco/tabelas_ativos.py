@@ -603,6 +603,21 @@ class LoginDoAtivo(Tabela):
     """O login do ativo pelo Entra ID: contagens da coleta mais nova, sem pessoa."""
 
     __tablename__ = "login_do_ativo"
+    __table_args__ = (
+        CheckConstraint("fonte in ('entra')", name="login_do_ativo_fonte_check"),
+        CheckConstraint(
+            "periodo_dias between 1 and 366", name="login_do_ativo_periodo_dias_check"
+        ),
+        CheckConstraint("sucesso >= 0", name="login_do_ativo_sucesso_check"),
+        CheckConstraint("falha >= 0", name="login_do_ativo_falha_check"),
+        CheckConstraint(
+            "pessoas_distintas is null", name="login_do_ativo_pessoas_distintas_check"
+        ),
+        CheckConstraint(
+            "sucesso is not null or falha is not null or ultimo_login is not null",
+            name="login_com_alguma_contagem",
+        ),
+    )
 
     ativo_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
@@ -664,6 +679,17 @@ class DetalheDaVarredura(Tabela):
     """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""
 
     __tablename__ = "detalhe_da_varredura"
+    __table_args__ = (
+        CheckConstraint(
+            "fonte in ('databricks', 'azure')", name="detalhe_da_varredura_fonte_check"
+        ),
+        CheckConstraint(
+            "(fonte = 'databricks' and objeto in ('catalogo','schema','conexao','pipeline',"
+            "'job','volume','tabela','view')) or (fonte = 'azure' and objeto in "
+            "('web_app','vm','banco','aks','storage','recurso'))",
+            name="detalhe_da_varredura_objeto_check",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))

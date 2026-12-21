@@ -34,6 +34,8 @@ class LoginSaida(BaseModel):
     #: Nulo quando o arquivo não traz (os do Entra ID não trazem): "sem informação".
     pessoas_distintas: int | None
     coletado_em: date
+
+
 class UsoDaFonteSaida(BaseModel):
     """O que uma fonte da varredura mediu: a ficha mostra "Databricks 04/11"."""
 

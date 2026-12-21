@@ -29,15 +29,16 @@ class LoginDaColeta:
     def com_atividade_90d(self, coletado_em: date) -> bool | None:
         """O uso em 90 dias que o login mostra (sim, não ou sem informação).
 
-        Login com sucesso no período diz "sim". O "não" só sai do último login, mais de 90 dias
-        antes da coleta: as contagens de 30 dias nunca dizem "não" (30 dias não provam 90).
+        Login com sucesso num período de até 90 dias diz "sim". O "não" só sai do último login,
+        mais de 90 dias antes da coleta: as contagens de 30 dias nunca dizem "não" (30 dias não
+        provam 90). Último login depois da data da coleta não diz nada.
 
         Returns:
             True com uso, False sem uso há mais de 90 dias, None sem como saber.
         """
-        if self.sucesso:
+        if self.sucesso and (self.periodo_dias or 0) <= DIAS_DO_USO:
             return True
-        if self.ultimo_login is None:
+        if self.ultimo_login is None or self.ultimo_login > coletado_em:
             return None
         return (coletado_em - self.ultimo_login).days <= DIAS_DO_USO
 

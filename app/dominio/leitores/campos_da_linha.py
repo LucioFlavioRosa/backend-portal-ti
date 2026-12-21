@@ -15,8 +15,12 @@ from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import Identificador
 from app.dominio.uso import MAIOR_CONTAGEM
 
-_DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-_DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
+#: A data e, se vier, a hora (com `T` ou espaço) e o fuso; nada mais depois do dia.
+_DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-][0-9:]+)?)?")
+_DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
+#: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
+#: textos enormes).
+_ALGARISMOS = 12
 
 Chave = tuple[str, str]
 """(tipo de identificador técnico, valor): o que se procura em `ativo_identificador`."""
@@ -65,29 +69,33 @@ def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
     valor = texto(campos, coluna)
     if valor is None:
         return None
-    limpo = re.sub(r"\.0+$", "", valor)
-    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", limpo):
-        limpo = limpo.replace(".", "")
-    if not re.fullmatch(r"[0-9]+", limpo) or int(limpo) > MAIOR_CONTAGEM:
+    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", valor):
+        limpo = valor.replace(".", "")
+    else:
+        limpo = re.sub(r"\.0+$", "", valor)
+    if (
+        not re.fullmatch(f"[0-9]{{1,{_ALGARISMOS}}}", limpo)
+        or int(limpo) > MAIOR_CONTAGEM
+    ):
         raise RegraViolada(f"`{coluna}` é um inteiro de 0 a {MAIOR_CONTAGEM}.")
     return int(limpo)
 
 
 def data(campos: Mapping[str, str], coluna: str) -> date | None:
-    """A data do começo da coluna (dia, data e hora, carimbo), em AAAA-MM-DD ou DD/MM/AAAA.
+    """A data da coluna (dia, data e hora, carimbo), em AAAA-MM-DD ou DD/MM/AAAA.
 
     A hora e o fuso que vierem depois são ignorados: só o dia é guardado.
 
     Raises:
-        RegraViolada: o texto não começa por uma data válida.
+        RegraViolada: o texto não é uma data válida (com ou sem a hora).
     """
     valor = texto(campos, coluna)
     if valor is None:
         return None
     try:
-        if m := _DATA_ISO.match(valor):
+        if m := _DATA_ISO.fullmatch(valor):
             return date(int(m[1]), int(m[2]), int(m[3]))
-        if m := _DATA_BR.match(valor):
+        if m := _DATA_BR.fullmatch(valor):
             return date(int(m[3]), int(m[2]), int(m[1]))
     except ValueError:
         pass

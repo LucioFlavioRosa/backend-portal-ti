@@ -14,7 +14,8 @@ create table login_do_ativo (
   sucesso int check (sucesso >= 0),
   falha int check (falha >= 0),
   ultimo_login date,
-  pessoas_distintas int check (pessoas_distintas >= 0),
+  -- Sem fonte hoje (Q4): fica nula até uma migration abrir a coluna.
+  pessoas_distintas int check (pessoas_distintas is null),
   coletado_em date not null,
   importacao_id uuid references importacao_da_varredura(id),
   atualizado_em timestamptz not null default now(),

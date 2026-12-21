@@ -35,17 +35,17 @@ def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
             ResultadoDaImportacao.ativo_id,
             ResultadoDaImportacao.grupo,
             ResultadoDaImportacao.chave,
-            ResultadoDaImportacao.contagens,
+            ResultadoDaImportacao.contagens["nome"].astext,
         ).where(
             ResultadoDaImportacao.importacao_id == importacao_id,
             ResultadoDaImportacao.grupo.in_((GRUPO_RECURSO, GRUPO_APP)),
         )
     )
-    for ativo_id, grupo, chave, contagens in linhas:
+    for ativo_id, grupo, chave, nome in linhas:
         if grupo == GRUPO_APP:
             indice.guardar_app(chave, str(ativo_id))
-        elif isinstance(contagens.get("nome"), str):
-            indice.guardar_recurso(contagens["nome"], str(ativo_id))
+        elif nome:
+            indice.guardar_recurso(nome, str(ativo_id))
     return indice
 
 
@@ -70,6 +70,8 @@ class CasadorPelaColeta:
 
     def casar(self, ponta: Ponta) -> Casamento:
         """O ativo da ponta (identificador, nome na coleta, nome parecido) e como casou."""
+        # Todos os nomes da ponta contam: dois deles em ativos diferentes não escolhem um.
+        ativos: set[str] = set()
         for i in ponta.identificadores:
             if i.tipo not in TIPOS_DA_COLETA:
                 continue
@@ -78,11 +80,14 @@ class CasadorPelaColeta:
                 no_indice, ativo = indice.ativo_do_recurso(i.valor)
             else:
                 no_indice, ativo = indice.ativo_do_app(i.valor)
-            # Como no casamento por identificador: o primeiro nome que existe decide.
-            if no_indice is NoIndice.UM:
-                return Casamento(UUID(ativo), "identificador")
             if no_indice is NoIndice.VARIOS:
                 return Casamento(None, "compartilhado")
+            if ativo is not None:
+                ativos.add(ativo)
+        if len(ativos) > 1:
+            return Casamento(None, "compartilhado")
+        if ativos:
+            return Casamento(UUID(ativos.pop()), "identificador")
         reais = tuple(i for i in ponta.identificadores if i.tipo not in TIPOS_DA_COLETA)
         if not reais:
             return Casamento(None, "sem_correspondencia")

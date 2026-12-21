@@ -368,12 +368,47 @@ def test_ca463_onde_roda_declarado_nao_e_sobrescrito(cliente, csrf, area, sessao
     ).all() == ["onprem"]
 
 
-def test_ca466_chamada_dentro_do_mesmo_ativo_nao_conta_duas_vezes(cliente, csrf, area, sessao):
+def test_ca466_chamadas_feitas_e_recebidas_somam(cliente, csrf, area, sessao):
     ativo = UUID(_ativo(cliente, csrf, area)["id"])
     linhas = [
         LinhaDaArea(ativo, chave, None, "azure", COLETA, {"chamadas": n})
-        for chave, n in (("chamou", 1234), ("foi_chamado", 1234))
+        for chave, n in (("chamou", 100), ("foi_chamado", 80))
     ]
     assert aplicar_grupo_de_uso(sessao, linhas) == {"uso_sugerida": 1}
     uso = sessao.get(UsoPorFonte, (ativo, "azure"))
-    assert (uso.com_atividade_90d, uso.acessos, uso.coletado_em) == (True, 1234, COLETA)
+    assert (uso.com_atividade_90d, uso.acessos, uso.coletado_em) == (True, 180, COLETA)
+
+
+def test_ca466_chamada_dentro_do_mesmo_ativo_nao_conta_duas_vezes(cliente, csrf, area, sessao):
+    # O comercial é dono também da VM do SAP: a chamada do App Insights fica dentro dele.
+    comercial = _da_carga(sessao)
+    _identificar(
+        sessao,
+        comercial,
+        ("azure_tag_aplicacao", "SCAE"),
+        ("azure_tag_aplicacao", "SAP"),
+        ("azure_grupo_de_recursos", "rg-comercial-prd"),
+    )
+    _importar(
+        cliente,
+        csrf,
+        ("az_recursos_todos.csv", RECURSOS),
+        ("az_vms.csv", VMS),
+        ("az_appinsights_dependencias_30d.csv", APPINSIGHTS),
+    )
+    uso = sessao.get(UsoPorFonte, (UUID(comercial["id"]), "azure"), populate_existing=True)
+    # 1.234 para a VM (dentro do ativo, uma vez) e 7 para um alvo sem ativo.
+    assert (uso.com_atividade_90d, uso.acessos) == (True, 1241)
+
+
+def test_ca464_ca465_arquivos_da_mesma_fonte_com_datas_diferentes_sao_recusados(cliente, csrf):
+    r = _criar(
+        cliente,
+        csrf,
+        _entrada("az_recursos_todos.csv", RECURSOS.encode()),
+        _entrada("az_vms.csv", VMS.encode(), coletado_em="2026-12-01"),
+        _entrada("entra_service_principals.csv", PRINCIPAIS.encode()),
+        coletado_em=COLETA.isoformat(),
+    )
+    assert r.status_code == 422, r.text
+    assert "az_vms.csv" in r.text and "mesma coleta" in r.text

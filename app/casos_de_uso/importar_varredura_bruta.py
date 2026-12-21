@@ -87,6 +87,7 @@ class Resultado:
         chave: o que o ativo recebe, sem o grupo.
         outro_ativo_id: a outra ponta de uma ligação, ou nulo.
         contagens: números somados e marcas (texto, fica o maior).
+        importacao_id: de que importação veio (rastro do que se grava, área da importação).
     """
 
     ativo_id: UUID
@@ -95,6 +96,7 @@ class Resultado:
     fonte: str
     coletado_em: date
     contagens: Mapping[str, Valor]
+    importacao_id: UUID | None = None
 
 
 #: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
@@ -282,6 +284,7 @@ def criar(
                 colunas=list(r.colunas),
             )
         linhas.append(linha)
+    faltas += _coletas_misturadas(linhas)
     if faltas:
         raise RegraViolada.das_faltas(faltas)
     if not vistos:
@@ -316,6 +319,28 @@ def criar(
         sessao.add(ArquivoDaImportacao(importacao_id=registro.id, **x))
     sessao.flush()
     return ler(sessao, registro.id)
+
+
+#: As fontes cujos arquivos se cruzam na importação (ligações pelos recursos, logins pelos
+#: aplicativos) e se somam por ativo: todos da mesma coleta, ou a soma juntaria dias diferentes.
+_DE_UMA_COLETA = (regra.AZURE, regra.ENTRA)
+
+
+def _coletas_misturadas(linhas: list[dict]) -> list[Falta]:
+    """As faltas dos arquivos da Azure ou do Entra ID com data de coleta diferente da primeira."""
+    primeira: dict[str, date] = {}
+    faltas: list[Falta] = []
+    for x in linhas:
+        fonte, quando = x.get("fonte"), x.get("coletado_em")
+        if x["situacao"] != AGUARDANDO or fonte not in _DE_UMA_COLETA or quando is None:
+            continue
+        if primeira.setdefault(fonte, quando) != quando:
+            faltas.append(Falta(
+                f"arquivos.{x['posicao'] - 1}.coletado_em",
+                f"Os arquivos de {fonte} de uma importação são da mesma coleta: {x['nome']} "
+                "tem outra data.",
+            ))
+    return faltas
 
 
 # -- receber uma parte ------------------------------------------------------------------------
@@ -689,7 +714,9 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
     por_grupo: dict[str, list[Resultado]] = defaultdict(list)
     for x in linhas:
         por_grupo[x.grupo].append(
-            Resultado(x.ativo_id, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em, x.contagens)
+            Resultado(
+                x.ativo_id, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em, x.contagens, iid
+            )
         )
     gravado = {
         grupo: dict(APLICADORES[grupo](sessao, resultados, usuario))

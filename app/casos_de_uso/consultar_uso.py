@@ -122,6 +122,7 @@ def login_do_ativo(sessao: Session, ativo_id: UUID) -> LoginSaida | None:
         sucesso=login.sucesso,
         falha=login.falha,
         ultimo_login=login.ultimo_login,
-        pessoas_distintas=login.pessoas_distintas,
+        # Nenhum arquivo traz pessoas distintas (Q4): sempre sem informação.
+        pessoas_distintas=None,
         coletado_em=login.coletado_em,
     )

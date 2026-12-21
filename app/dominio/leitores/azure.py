@@ -9,6 +9,7 @@ recurso nem a assinatura: o `alvo` dos arquivos de ligação serve só para acha
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from collections.abc import Mapping
@@ -34,6 +35,7 @@ from app.dominio.leitores.campos_da_linha import (
     Chave,
     contagem,
     identificadores,
+    nome_comparavel,
     nome_valido,
     texto,
 )
@@ -64,18 +66,27 @@ _OBJETO_DO_ARQUIVO = {
     "az_aks": "aks",
     "az_storage": "storage",
 }
-#: Prefixo do tipo ARM → objeto dos detalhes; o que não está aqui é `recurso`.
-_OBJETO_DO_TIPO = (
-    ("microsoft.web/sites", "web_app"),
-    ("microsoft.compute/virtualmachines", "vm"),
-    ("microsoft.containerservice/managedclusters", "aks"),
-    ("microsoft.storage/storageaccounts", "storage"),
-    ("microsoft.sql/", "banco"),
-    ("microsoft.dbforpostgresql/", "banco"),
-    ("microsoft.dbformysql/", "banco"),
-    ("microsoft.dbformariadb/", "banco"),
-    ("microsoft.documentdb/", "banco"),
-)
+#: Tipo ARM completo → objeto dos detalhes; o que não está aqui (extensão de VM, conjunto de
+#: escala, regra de firewall, servidor lógico) é `recurso`.
+_OBJETO_DO_TIPO = {
+    "microsoft.web/sites": "web_app",
+    "microsoft.compute/virtualmachines": "vm",
+    "microsoft.containerservice/managedclusters": "aks",
+    "microsoft.storage/storageaccounts": "storage",
+    **dict.fromkeys(
+        (
+            "microsoft.sql/servers/databases",
+            "microsoft.sql/managedinstances/databases",
+            "microsoft.dbforpostgresql/servers",
+            "microsoft.dbforpostgresql/flexibleservers",
+            "microsoft.dbformysql/servers",
+            "microsoft.dbformysql/flexibleservers",
+            "microsoft.dbformariadb/servers",
+            "microsoft.documentdb/databaseaccounts",
+        ),
+        "banco",
+    ),
+}
 #: As chaves da tag no JSON `tags` (sem acento, minúsculas), como o `tagAplicacao` da varredura.
 _TAGS_DE_APLICACAO = ("aplicacao", "application", "app", "sistema", "applicationname")
 _TAGS_DE_AMBIENTE = ("ambiente", "environment", "env", "amb")
@@ -90,31 +101,46 @@ _GRUPO = re.compile(r"[-\w._()]{1,90}")
 _SEPARADOR_DE_CONSUMIDORES = re.compile(r"[|,;]")
 #: Leitura: o dado vem do alvo. As outras (escrita, execução, verbos HTTP de escrita) vão para ele.
 _SENTIDOS_DE_LEITURA = ("leitura", "get", "recebe", "read")
+_SENTIDOS_DE_ESCRITA = ("escrita", "post", "put", "patch", "delete", "envia", "write", "grava")
+_REGIAO = re.compile(r"[a-z0-9]{1,60}")
+_TIPO_ARM = re.compile(r"[a-z0-9.]{1,100}(/[a-z0-9.-]{1,100}){1,4}")
+#: Nomes que um alvo pode ser, no máximo; mais que isso não é um alvo, é uma lista.
+_NOMES_DO_ALVO = 20
+#: Consumidores nomeados de uma entidade, no máximo.
+_CONSUMIDORES = 200
+
 
 def ambiente(valor: str | None) -> str | None:
     """O ambiente da tag (produção, homologação, desenvolvimento) como `prd`, `qas` ou `dev`."""
     return _AMBIENTES.get(sem_acento(valor or "").strip())
 
 
-def _tag(tags: str | None, chaves: tuple[str, ...]) -> str | None:
-    """O valor de uma das `chaves` no JSON `tags`; JSON ilegível é tag ausente, não recusa."""
+def _tags(tags: str | None) -> dict[str, str]:
+    """As tags do JSON `tags` (chave sem acento → valor de texto, rótulos, etiquetas).
+
+    JSON ilegível ou fundo demais é tag ausente, não recusa; valor com caractere de controle
+    não entra.
+    """
     try:
         dados = json.loads(tags or "{}")
-    except ValueError:
-        return None
+    except (ValueError, RecursionError):
+        return {}
     if not isinstance(dados, dict):
-        return None
-    por_chave = {sem_acento(str(k)).strip(): v for k, v in dados.items()}
-    for c in chaves:
-        if isinstance(por_chave.get(c), str) and por_chave[c].strip():
-            return por_chave[c].strip()
-    return None
+        return {}
+    return {
+        sem_acento(str(k)).strip(): v.strip()
+        for k, v in dados.items()
+        if isinstance(v, str) and v.strip() and v.isprintable()
+    }
+
+
+def _tag(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
+    return next((tags[c] for c in chaves if c in tags), None)
 
 
 def objeto_do_tipo(tipo_arm: str | None) -> str:
-    """O objeto dos detalhes (web app, VM, banco, AKS, storage) pelo tipo ARM do recurso."""
-    tipo = (tipo_arm or "").lower()
-    return next((o for prefixo, o in _OBJETO_DO_TIPO if tipo.startswith(prefixo)), "recurso")
+    """O objeto dos detalhes (web app, VM, banco, AKS, storage) pelo tipo ARM completo."""
+    return _OBJETO_DO_TIPO.get((tipo_arm or "").lower(), "recurso")
 
 
 @dataclass(frozen=True)
@@ -165,9 +191,14 @@ class RecursoLido:
         }
 
     def chave_da_area(self) -> str:
-        """A chave do recurso na área do resultado (objeto, grupo, nome): o mesmo recurso em dois
-        arquivos da pasta (todos os recursos e o do tipo) é um só, e os dados se completam."""
-        return f"{self.objeto}|{self.grupo.lower()}|{self.nome.lower()}"
+        """A chave do recurso na área do resultado (objeto, grupo, nome, tipo do outro recurso).
+
+        O mesmo recurso em dois arquivos da pasta (todos os recursos e o do tipo) é um só, e os
+        dados se completam. O `recurso` sem objeto próprio leva o tipo ARM na chave: dois
+        recursos de tipos diferentes com o mesmo nome no grupo não se fundem.
+        """
+        chave = f"{self.objeto}|{self.grupo.lower()}|{self.nome.lower()}"
+        return f"{chave}|{self.tipo_arm or ''}" if self.objeto == "recurso" else chave
 
 
 def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
@@ -179,26 +210,32 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
     nome = nome_valido(texto(campos, "name"), "name")
+    # Nome com ponto é um host (FQDN): fica só o primeiro pedaço, que é o nome do recurso.
+    nome = nome.split(".", 1)[0]
+    if not nome:
+        raise RegraViolada("O `name` não é um nome de recurso.")
     grupo = texto(campos, "resourceGroup")
     if not grupo or not _GRUPO.fullmatch(grupo):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
-    tipo_arm = (texto(campos, "type") or "").lower() or None
+    tipo_arm = (texto(campos, "type") or "").lower()
+    regiao = (texto(campos, "location") or "").lower()
     if arquivo == "az_recursos_todos":
         objeto = objeto_do_tipo(tipo_arm)
         tag = texto(campos, "tagAplicacao")
         amb = ambiente(texto(campos, "tagAmbiente"))
     else:
         objeto = _OBJETO_DO_ARQUIVO[arquivo]
-        tag = _tag(texto(campos, "tags"), _TAGS_DE_APLICACAO)
-        amb = ambiente(_tag(texto(campos, "tags"), _TAGS_DE_AMBIENTE))
-    if tag and motivo_de_contato(tag):
+        tags = _tags(texto(campos, "tags"))
+        tag = _tag(tags, _TAGS_DE_APLICACAO)
+        amb = ambiente(_tag(tags, _TAGS_DE_AMBIENTE))
+    if tag and (motivo_de_contato(tag) or not tag.isprintable()):
         tag = None
     return RecursoLido(
         objeto=objeto,
         nome=nome,
         grupo=grupo,
-        regiao=(texto(campos, "location") or "").lower()[:60] or None,
-        tipo_arm=tipo_arm[:200] if tipo_arm else None,
+        regiao=regiao if _REGIAO.fullmatch(regiao) else None,
+        tipo_arm=tipo_arm if _TIPO_ARM.fullmatch(tipo_arm) else None,
         ambiente=amb,
         tag_aplicacao=tag,
     )
@@ -211,43 +248,45 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
     """Os nomes de recurso que um alvo pode ser (host, URL, `servidor | banco`), em minúsculas.
 
     De `https://api-x.azurewebsites.net/v1` saem `api-x.azurewebsites.net` e `api-x`: o recurso
-    da Azure costuma ter o nome do primeiro pedaço do host. Nada disso é guardado.
+    da Azure costuma ter o nome do primeiro pedaço do host. Endereço IP (v4 ou v6) não é nome de
+    recurso e fica de fora. Nada disso é guardado.
     """
-    nomes: list[str] = []
+    nomes: dict[str, None] = {}
     for pedaco in re.split(r"[\s|;,]+", (alvo or "").strip().lower()):
         host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", pedaco)
-        host = re.split(r"[/?#\\]", host, maxsplit=1)[0]
-        host = host.rsplit("@", 1)[-1].split(":", 1)[0].strip(".")
-        for nome in (host, host.split(".", 1)[0]):
-            if nome and nome not in nomes:
-                nomes.append(nome)
-    return tuple(nomes)
+        host = re.split(r"[/?#\\]", host, maxsplit=1)[0].rsplit("@", 1)[-1]
+        if host.startswith("[") or host.count(":") > 1:
+            continue
+        host = host.split(":", 1)[0].strip(".")
+        if not host or _e_ip(host):
+            continue
+        primeiro = host.split(".", 1)[0]
+        nomes[host] = None
+        if not primeiro.isdigit():
+            nomes[primeiro] = None
+        if len(nomes) >= _NOMES_DO_ALVO:
+            break
+    return tuple(nomes)[:_NOMES_DO_ALVO]
+
+
+def _e_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
 class PontaLida:
-    """Uma ponta de ligação, ainda sem ativo: como achá-la.
-
-    `recursos`: nomes a procurar no índice da coleta (recursos casados); `grupo`: o grupo de
-    recursos, procurado como identificador técnico; `tags`: valores procurados como tag de
-    aplicação.
-    """
+    """Uma ponta de ligação, ainda sem ativo: os nomes de recurso a procurar na coleta."""
 
     recursos: tuple[str, ...] = ()
-    grupo: str | None = None
-    tags: tuple[str, ...] = ()
-
-    def chaves(self) -> tuple[Chave, ...]:
-        """As chaves técnicas da ponta (tag de aplicação, grupo de recursos), em ordem."""
-        chaves: list[Chave] = [("azure_tag_aplicacao", t) for t in self.tags if len(t) <= 256]
-        if self.grupo and _GRUPO.fullmatch(self.grupo):
-            chaves.append(("azure_grupo_de_recursos", self.grupo))
-        return tuple(chaves)
 
     @property
     def vazia(self) -> bool:
-        """Sem nada para casar (sem recurso, tag nem grupo): a ligação não tem a ponta."""
-        return not (self.recursos or self.chaves())
+        """Sem nome de recurso (sem nada para casar): a ligação não tem a ponta."""
+        return not self.recursos
 
 
 @dataclass(frozen=True)
@@ -265,32 +304,33 @@ def _recurso(nome: str | None) -> tuple[str, ...]:
     return (nome.strip().lower(),) if nome and nome.strip() else ()
 
 
-def _de_leitura(sentido: str | None) -> bool:
-    return sem_acento(sentido or "").strip() in _SENTIDOS_DE_LEITURA
-
-
 def _orientar(arquivo: str, quem: PontaLida, alvo: PontaLida, sentido: str | None) -> LigacaoLida:
-    if _de_leitura(sentido):
+    """Leitura: o alvo envia; escrita ou sem sentido: o alvo recebe. Outro valor é recusado."""
+    s = sem_acento(sentido or "").strip()
+    if s in _SENTIDOS_DE_LEITURA:
         return LigacaoLida(arquivo, origem=alvo, destino=quem)
-    return LigacaoLida(arquivo, origem=quem, destino=alvo)
+    if not s or s in _SENTIDOS_DE_ESCRITA:
+        return LigacaoLida(arquivo, origem=quem, destino=alvo)
+    raise RegraViolada("O `sentido` não é leitura nem escrita.")
 
 
 def _ler_mensageria(campos: Mapping[str, str]) -> list[LigacaoLida]:
     """O namespace envia a cada consumidor nomeado (o `$Default` não é sistema)."""
-    namespace = PontaLida(
-        recursos=_recurso(texto(campos, "namespace")), grupo=texto(campos, "resourceGroup")
-    )
+    namespace = PontaLida(_recurso(texto(campos, "namespace")))
     if namespace.vazia:
         raise RegraViolada("A linha veio sem as duas pontas da ligação.")
-    consumidores = {
-        c.strip()
-        for c in _SEPARADOR_DE_CONSUMIDORES.split(texto(campos, "consumidores") or "")
-        if c.strip() and c.strip().lower() != "$default"
-    }
+    consumidores: dict[str, str] = {}
+    for c in sorted(_SEPARADOR_DE_CONSUMIDORES.split(texto(campos, "consumidores") or "")):
+        c = c.strip()
+        if c and c.lower() != "$default":
+            # A mesma grafia em caixas diferentes é o mesmo consumidor.
+            consumidores.setdefault(nome_comparavel(c), c)
+    if len(consumidores) > _CONSUMIDORES:
+        raise RegraViolada(f"Mais de {_CONSUMIDORES} consumidores numa entidade.")
     # Sem consumidor nomeado não há ligação, mas a linha não está errada.
     return [
-        LigacaoLida("az_mensageria", namespace, PontaLida(recursos=_recurso(c), tags=(c,)))
-        for c in sorted(consumidores)
+        LigacaoLida("az_mensageria", namespace, PontaLida(_recurso(c)))
+        for c in consumidores.values()
     ]
 
 
@@ -308,23 +348,18 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
             recursos=_recurso(texto(campos, "origem")) + _recurso(texto(campos, "componente"))
         )
         destino = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
+        chamadas = contagem(campos, "chamadas")
+        if chamadas is None:
+            raise RegraViolada("A linha veio sem `chamadas`.")
         ligacoes = [
-            LigacaoLida(
-                arquivo,
-                origem,
-                destino,
-                chamadas=contagem(campos, "chamadas") or 0,
-                falhas=contagem(campos, "falhas") or 0,
-            )
+            LigacaoLida(arquivo, origem, destino, chamadas, contagem(campos, "falhas") or 0)
         ]
     elif arquivo == "az_dados_movimentos":
         fabrica = PontaLida(recursos=_recurso(texto(campos, "fabrica")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
         ligacoes = [_orientar(arquivo, fabrica, alvo, texto(campos, "sentido"))]
     elif arquivo == "az_logicapps_conectores":
-        fluxo = PontaLida(
-            recursos=_recurso(texto(campos, "fluxo")), grupo=texto(campos, "resourceGroup")
-        )
+        fluxo = PontaLida(_recurso(texto(campos, "fluxo")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
         ligacoes = [_orientar(arquivo, fluxo, alvo, texto(campos, "sentido"))]
     elif arquivo == "az_mensageria":
@@ -347,7 +382,7 @@ CHAVE_LIGACAO = "dados"
 #: As chamadas do App Insights de cada ponta: só dizem "sim" ao uso em 90 dias.
 GRUPO_USO = "uso_azure"
 #: A chamada conta uma vez em cada lado: quem chama e quem é chamado. O mesmo ativo nas
-#: duas pontas não soma duas vezes (o aplicador fica com o maior dos dois lados).
+#: duas pontas não soma duas vezes (o aplicador tira a ligação dele com ele mesmo).
 CHAVES_DO_USO = ("chamou", "foi_chamado")
 #: Identificador que só existe na importação: o nome de um recurso que já casou nela.
 RECURSO_DA_COLETA = "recurso_da_coleta"
@@ -374,7 +409,10 @@ def ponta_do_recurso(r: RecursoLido) -> Ponta:
 
 
 def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
-    """O que a área guarda do recurso (nome, tipo, grupo, região, ambiente, tag), sem vazio."""
+    """O que a área guarda do recurso (nome, tipo, grupo, região, ambiente), sem vazio.
+
+    A tag só serve para casar: não é guardada.
+    """
     dados = {
         "objeto": r.objeto,
         "nome": r.nome,
@@ -382,7 +420,6 @@ def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
         "regiao": r.regiao,
         "tipo_arm": r.tipo_arm,
         "ambiente": r.ambiente,
-        "tag_aplicacao": r.tag_aplicacao,
     }
     return {k: v for k, v in dados.items() if v}
 
@@ -401,21 +438,19 @@ def recurso_dos_dados(dados: Mapping[str, Valor]) -> RecursoLido:
         regiao=_t("regiao"),
         tipo_arm=_t("tipo_arm"),
         ambiente=_t("ambiente"),
-        tag_aplicacao=_t("tag_aplicacao"),
+        tag_aplicacao=None,
     )
 
 
 def ponta_da_ligacao(p: PontaLida) -> Ponta:
-    """A ponta da ligação (envia, recebe, extremidade): nome na coleta, tag e grupo.
+    """A ponta da ligação (envia, recebe, extremidade): só um recurso casado na mesma coleta.
 
-    Nunca casa por nome parecido.
+    Nem tag nem grupo de recursos casam a ponta, e nunca por nome parecido: sem o recurso no
+    arquivo de recursos da importação, a ligação não tem a ponta.
 
     Sem `nome`: o alvo de uma chamada não é nome de sistema, e não pode virar sugestão.
     """
-    return Ponta(
-        tuple(Identificador(RECURSO_DA_COLETA, n) for n in p.recursos)
-        + identificadores(p.chaves())
-    )
+    return Ponta(tuple(Identificador(RECURSO_DA_COLETA, n) for n in p.recursos))
 
 
 def dados_da_ligacao(lig: LigacaoLida) -> dict[str, Valor]:

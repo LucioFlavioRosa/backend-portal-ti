@@ -10,13 +10,20 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, DetalheDaVarredura, LoginDoAtivo
+from app.banco.tabelas_ativos import (
+    Ativo,
+    DetalheDaVarredura,
+    LoginDoAtivo,
+    ResultadoDaImportacao,
+)
 from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
@@ -26,7 +33,7 @@ from app.dominio.leitor_de_varredura import Valor
 from app.dominio.leitores import azure, entra
 from app.dominio.leitores.azure import RecursoLido
 from app.dominio.login import LoginDaColeta
-from app.dominio.uso import UsoDaFonte
+from app.dominio.uso import MAIOR_CONTAGEM, UsoDaFonte
 from app.dominio.varredura import Resultado, Sugestao, rotulo_da_fonte
 
 HOSPEDAGEM_DA_AZURE = "azure"
@@ -42,6 +49,7 @@ class _Resultado(Protocol):
     fonte: str
     coletado_em: date
     contagens: Mapping[str, Valor]
+    importacao_id: UUID | None
 
 
 def _detalhe(ativo_id: UUID, r: RecursoLido, coletado_em: date) -> DetalheDaVarredura:
@@ -73,6 +81,9 @@ def aplicar_recursos(
         [_detalhe(a.id, r, coletado_em) for r in recursos],
         gravar=True,
     )
+    if detalhes is ResultadoDosDetalhes.IGNORADO:
+        # A coleta é mais velha que a gravada: não sugere nada a partir dela.
+        return detalhes, Resultado.IGUAL
     hospedagem = sv.sugerir_hospedagem(
         sessao,
         a,
@@ -141,6 +152,7 @@ def aplicar_login(
     atual.sucesso, atual.falha = login.sucesso, login.falha
     atual.ultimo_login, atual.pessoas_distintas = login.ultimo_login, None
     atual.coletado_em, atual.importacao_id = coletado_em, importacao_id
+    atual.atualizado_em = datetime.now(UTC)
     sessao.flush()
     return resultado
 
@@ -161,8 +173,11 @@ def aplicar_grupo_de_recursos(
         if a is None:
             total["ativo_nao_encontrado"] += 1
             continue
+        # Só a fotografia mais nova: recurso de um arquivo de coleta mais velha não entra nela.
         coletado_em = max(r.coletado_em for r in linhas)
-        recursos = [azure.recurso_dos_dados(r.contagens) for r in linhas]
+        recursos = [
+            azure.recurso_dos_dados(r.contagens) for r in linhas if r.coletado_em == coletado_em
+        ]
         detalhes, hospedagem = aplicar_recursos(sessao, a, recursos, coletado_em)
         total[f"detalhes_{detalhes}"] += 1
         total[f"hospedagem_{hospedagem}"] += 1
@@ -197,8 +212,27 @@ def aplicar_grupo_de_ligacoes(
     return dict(total)
 
 
-def _uso(sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter) -> None:
-    total[f"uso_{registrar_uso_da_fonte(sessao, ativo_id, u)}"] += 1
+def _uso(
+    sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter, importacao_id: UUID | None
+) -> None:
+    resultado = registrar_uso_da_fonte(sessao, ativo_id, u, importacao_id=importacao_id)
+    total[f"uso_{resultado}"] += 1
+
+
+def _chamadas_no_mesmo_ativo(sessao: Session, importacao_id: UUID | None) -> dict[UUID, int]:
+    """As chamadas do App Insights entre dois recursos do mesmo ativo, na área da importação."""
+    if importacao_id is None:
+        return {}
+    linhas = sessao.execute(
+        select(ResultadoDaImportacao.ativo_id, ResultadoDaImportacao.contagens).where(
+            ResultadoDaImportacao.importacao_id == importacao_id,
+            ResultadoDaImportacao.grupo == azure.GRUPO_LIGACAO,
+            ResultadoDaImportacao.ativo_id == ResultadoDaImportacao.outro_ativo_id,
+        )
+    )
+    return {
+        a: c["chamadas"] for a, c in linhas if isinstance(c.get("chamadas"), int)
+    }
 
 
 def aplicar_grupo_de_uso(
@@ -206,19 +240,26 @@ def aplicar_grupo_de_uso(
 ) -> dict[str, int]:
     """Aplicador do grupo `uso_azure`: chamadas em 30 dias só dizem "sim" (CA-466).
 
-    As chamadas do ativo são o maior entre as que ele fez e as que recebeu: a chamada de um
-    recurso do ativo a outro do mesmo ativo não conta duas vezes.
+    As chamadas do ativo são as que ele fez mais as que recebeu; a de um recurso do ativo a
+    outro do mesmo ativo aparece dos dois lados e conta uma vez só. Os arquivos da Azure de uma
+    importação são da mesma coleta: a data é uma só.
     """
     total: Counter = Counter()
     chamadas: dict[UUID, int] = defaultdict(int)
-    coletado_em: dict[UUID, date] = {}
+    linha: dict[UUID, _Resultado] = {}
     for r in resultados:
         n = r.contagens.get("chamadas")
-        if isinstance(n, int) and n > 0:
-            chamadas[r.ativo_id] = max(chamadas[r.ativo_id], n)
-            coletado_em[r.ativo_id] = max(coletado_em.get(r.ativo_id, r.coletado_em), r.coletado_em)
+        if isinstance(n, int):
+            chamadas[r.ativo_id] += n
+            linha[r.ativo_id] = r
+    importacao_id = next((r.importacao_id for r in resultados), None)
+    for ativo_id, n in _chamadas_no_mesmo_ativo(sessao, importacao_id).items():
+        if ativo_id in chamadas:
+            chamadas[ativo_id] -= n
     for ativo_id, n in chamadas.items():
-        _uso(sessao, ativo_id, UsoDaFonte(azure.FONTE, True, n, coletado_em[ativo_id]), total)
+        if n > 0:
+            uso = UsoDaFonte(azure.FONTE, True, min(n, MAIOR_CONTAGEM), linha[ativo_id].coletado_em)
+            _uso(sessao, ativo_id, uso, total, importacao_id)
     return dict(total)
 
 
@@ -229,11 +270,17 @@ def aplicar_grupo_de_login(
     total: Counter = Counter()
     for r in resultados:
         login = entra.login_dos_dados(r.contagens)
-        total[f"login_{aplicar_login(sessao, r.ativo_id, login, r.coletado_em)}"] += 1
+        if login.ultimo_login and login.ultimo_login > r.coletado_em:
+            # Login depois da coleta é dado errado: não vale como último login.
+            login = replace(login, ultimo_login=None)
+        resultado = aplicar_login(sessao, r.ativo_id, login, r.coletado_em, r.importacao_id)
+        total[f"login_{resultado}"] += 1
+        if resultado is ResultadoDosDetalhes.IGNORADO:
+            continue
         sim = login.com_atividade_90d(r.coletado_em)
         if sim is not None:
-            _uso(sessao, r.ativo_id, UsoDaFonte(entra.FONTE, sim, login.sucesso, r.coletado_em),
-                 total)
+            uso = UsoDaFonte(entra.FONTE, sim, login.sucesso, r.coletado_em)
+            _uso(sessao, r.ativo_id, uso, total, r.importacao_id)
     return dict(total)
 
 

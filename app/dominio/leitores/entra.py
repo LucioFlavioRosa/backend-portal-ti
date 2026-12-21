@@ -7,6 +7,7 @@ e-mail ou IP existe nestes arquivos, e nenhum outro campo é lido.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -32,6 +33,7 @@ from app.dominio.leitores.campos_da_linha import (
 )
 from app.dominio.leitores.por_linha import LeitorPorLinha
 from app.dominio.login import LoginDaColeta
+from app.dominio.uso import MAIOR_CONTAGEM
 
 FONTE = "entra"
 PERIODO_PADRAO = 30
@@ -90,27 +92,50 @@ class LoginsLidos:
     """Os logins de um aplicativo no período (sucesso, falha), pelo nome do aplicativo."""
 
     nome_do_app: str
-    sucesso: int
-    falha: int
+    sucesso: int | None
+    falha: int | None
     periodo_dias: int
 
 
+_PERIODO = re.compile(r"(?:d|p)?\s*(\d{1,3})\s*(?:d|dias?|days?)?")
+
+
 def periodo_em_dias(valor: str | None) -> int:
-    """Os dias do período do relatório ("D30", "30", "30 dias"); vazio é 30."""
-    m = re.search(r"\d{1,3}", valor or "")
-    return int(m.group()) if m and int(m.group()) > 0 else PERIODO_PADRAO
+    """Os dias do período do relatório (janela, intervalo, prazo: "D30", "30", "30 dias").
+
+    Vazio é 30.
+
+    Raises:
+        RegraViolada: outro formato, ou fora de 1 a 366 dias.
+    """
+    if not (valor or "").strip():
+        return PERIODO_PADRAO
+    m = _PERIODO.fullmatch(valor.strip().lower())
+    if not m or not 1 <= int(m[1]) <= 366:
+        raise RegraViolada("O `periodo` precisa ser de 1 a 366 dias (ex.: D30).")
+    return int(m[1])
+
+
+def chave_do_app(nome: str) -> str:
+    """A chave opaca do aplicativo (resumo, hash do nome comparável): o nome não é guardado."""
+    return hashlib.sha256(nome_comparavel(nome).encode("utf-8")).hexdigest()[:32]
 
 
 def ler_logins(campos: Mapping[str, str]) -> LoginsLidos:
     """Lê uma linha do `entra_signins_por_aplicacao_30d` (logins com sucesso e com falha).
 
     Raises:
-        RegraViolada: sem o nome do aplicativo, ou contagem que não é inteira.
+        RegraViolada: sem o nome do aplicativo, sem as duas contagens, contagem que não é
+            inteira ou período fora do formato.
     """
+    sucesso = contagem(campos, "signInsComSucesso")
+    falha = contagem(campos, "signInsComFalha")
+    if sucesso is None and falha is None:
+        raise RegraViolada("A linha veio sem `signInsComSucesso` nem `signInsComFalha`.")
     return LoginsLidos(
-        nome_do_app=nome_comparavel(_nome(campos, "appDisplayName")),
-        sucesso=contagem(campos, "signInsComSucesso") or 0,
-        falha=contagem(campos, "signInsComFalha") or 0,
+        nome_do_app=chave_do_app(_nome(campos, "appDisplayName")),
+        sucesso=sucesso,
+        falha=falha,
         periodo_dias=periodo_em_dias(texto(campos, "periodo")),
     )
 
@@ -138,7 +163,8 @@ def ler_ultima_atividade(campos: Mapping[str, str]) -> UltimaAtividadeLida:
 
 # -- o encaixe na importação bruta (contrato 1A, B1) --------------------------------------------
 
-#: Os aplicativos casados pelo `appId`: o índice da coleta para os logins por nome.
+#: Os aplicativos casados pelo `appId`: o índice da coleta para os logins por nome (a chave
+#: é o resumo do nome, `chave_do_app`).
 GRUPO_APP = "app_entra"
 #: O login do ativo: contagens e último login; a mesma chave junta os aplicativos dele.
 GRUPO_LOGIN = "login_entra"
@@ -154,8 +180,16 @@ def dados_dos_logins(lidos: LoginsLidos) -> dict[str, Valor]:
 
     Texto com três algarismos ("030"): na área o texto maior fica, e "030" > "007".
     """
-    periodo = f"{lidos.periodo_dias:03d}"
-    return {"sucesso": lidos.sucesso, "falha": lidos.falha, "periodo_dias": periodo}
+    dados: dict[str, Valor] = {"periodo_dias": f"{lidos.periodo_dias:03d}"}
+    for campo, n in (("sucesso", lidos.sucesso), ("falha", lidos.falha)):
+        if n is not None:
+            dados[campo] = n
+    return dados
+
+
+def _limitada(n: Valor | None) -> int | None:
+    # A soma de vários aplicativos pode passar do que a coluna guarda: fica no teto.
+    return min(n, MAIOR_CONTAGEM) if isinstance(n, int) else None
 
 
 def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
@@ -166,8 +200,8 @@ def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
         periodo_dias=(
             int(periodo) if isinstance(periodo, str) and periodo.isdigit() else PERIODO_PADRAO
         ),
-        sucesso=dados["sucesso"] if isinstance(dados.get("sucesso"), int) else None,
-        falha=dados["falha"] if isinstance(dados.get("falha"), int) else None,
+        sucesso=_limitada(dados.get("sucesso")),
+        falha=_limitada(dados.get("falha")),
         ultimo_login=date.fromisoformat(quando) if isinstance(quando, str) and quando else None,
     )
 
@@ -180,7 +214,7 @@ def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem]:
         identificadores(p.chaves()),
         nome=sistema[0] if sistema else None,
     )
-    return [Achado(GRUPO_APP, nome_comparavel(p.nome), ponta)]
+    return [Achado(GRUPO_APP, chave_do_app(p.nome), ponta)]
 
 
 def achados_dos_logins(linha: Mapping[str, str]) -> list[Achado | Contagem]:

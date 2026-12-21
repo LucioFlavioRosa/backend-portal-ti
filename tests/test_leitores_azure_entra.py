@@ -26,8 +26,10 @@ from app.dominio.leitor_de_varredura import (
     somar_dados,
 )
 from app.dominio.leitores import azure, entra
+from app.dominio.leitores.campos_da_linha import contagem, data
 from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice
 from app.dominio.login import LoginDaColeta
+from app.dominio.uso import MAIOR_CONTAGEM
 
 COLETA = date(2026, 12, 9)
 GUID_A = "7f257308-e006-4eaf-8fc6-f40b40cfb18c"
@@ -244,8 +246,8 @@ def test_ca463_arquivo_do_tipo_le_a_tag_do_json_sem_ler_o_dono_nem_o_computador(
         "grupo": "rg-sap",
         "regiao": "brazilsouth",
         "ambiente": "prd",
-        "tag_aplicacao": "SAP",
     }
+    assert vm.ponta.identificadores[0] == Identificador("azure_tag_aplicacao", "SAP")
 
 
 @pytest.mark.parametrize(
@@ -272,7 +274,8 @@ def test_ca463_o_mesmo_recurso_em_dois_arquivos_tem_a_mesma_chave_e_os_dados_se_
     todos = achados("az_recursos_todos", RECURSOS)[0]
     assert web.chave == todos.chave
     r = azure.recurso_dos_dados(somados([web, todos]))
-    assert (r.tag_aplicacao, r.ambiente, r.tipo_arm) == ("SCAE", "prd", "microsoft.web/sites")
+    assert (r.ambiente, r.tipo_arm) == ("prd", "microsoft.web/sites")
+    assert r.tag_aplicacao is None  # a tag só serve para casar: não fica na área
 
 
 def test_ca463_evidencia_e_evento_contam_os_recursos_por_tipo():
@@ -330,8 +333,13 @@ def test_ca464_app_insights_vai_da_origem_ao_alvo_com_chamadas_e_falhas():
 def test_ca464_mensageria_liga_o_namespace_a_cada_consumidor_nomeado():
     ligs = azure.ler_ligacoes("az_mensageria", linhas(MENSAGERIA)[0])
     assert [lig.destino.recursos for lig in ligs] == [("sap",), ("portal-x",)]
-    assert ligs[0].origem.chaves() == (("azure_grupo_de_recursos", "rg-comercial-prd"),)
-    assert ligs[0].destino.chaves() == (("azure_tag_aplicacao", "SAP"),)
+    # Só o recurso casado na coleta acha a ponta: nem a tag nem o grupo de recursos.
+    assert azure.ponta_da_ligacao(ligs[0].origem) == Ponta(
+        (Identificador("recurso_da_coleta", "sb-comercial"),)
+    )
+    assert azure.ponta_da_ligacao(ligs[0].destino) == Ponta(
+        (Identificador("recurso_da_coleta", "sap"),)
+    )
 
 
 def test_ca464_logic_app_que_escreve_envia_para_o_alvo():
@@ -397,9 +405,11 @@ def test_ca465_principal_so_le_app_id_nome_e_se_e_da_microsoft():
     assert teams.da_microsoft and teams.nome_de_sistema() is None
 
 
-def test_ca465_o_aplicativo_casa_pelo_app_id_e_guarda_o_nome_normalizado():
+def test_ca465_o_aplicativo_casa_pelo_app_id_e_guarda_so_o_resumo_do_nome():
     portal, teams = achados("entra_service_principals", PRINCIPAIS)
-    assert (portal.grupo, portal.chave, portal.dados) == ("app_entra", "portal comercial", {})
+    assert (portal.grupo, portal.dados) == ("app_entra", {})
+    assert portal.chave == entra.chave_do_app("portal   COMERCIAL")
+    assert "portal" not in portal.chave and len(portal.chave) == 32
     assert portal.ponta == Ponta((Identificador("entra_app_id", GUID_A),), nome="Portal  Comercial")
     assert teams.ponta.nome is None
 
@@ -407,7 +417,9 @@ def test_ca465_o_aplicativo_casa_pelo_app_id_e_guarda_o_nome_normalizado():
 def test_ca465_logins_pelo_nome_do_aplicativo_e_ultimo_login_pelo_app_id():
     portal, _ = achados("entra_signins_por_aplicacao_30d", SIGNINS)
     assert (portal.grupo, portal.chave) == ("login_entra", "entra")
-    assert portal.ponta == Ponta((Identificador("app_da_coleta", "portal comercial"),))
+    assert portal.ponta == Ponta(
+        (Identificador("app_da_coleta", entra.chave_do_app("Portal Comercial")),)
+    )
     assert portal.dados == {"sucesso": 1234, "falha": 12, "periodo_dias": "030"}
     itens = ler("entra_sp_ultima_atividade", ULTIMA)
     assert itens[1] == Contagem("sem_data_de_login")
@@ -516,3 +528,139 @@ def test_ca463_ca464_ca465_a_area_nao_recebe_nenhum_dado_proibido():
     texto = gravavel(lista)
     assert not [p for p in PROIBIDOS if p.lower() in texto.lower()]
     assert all(achado_aceito(a) for a in lista)
+
+
+# -- rodada 1 do Codex: o que a leitura recusa ou deixa de fora ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [("1.000", 1000), ("12.000", 12000), ("1.234.000", 1234000), ("7.0", 7), ("15", 15)],
+)
+def test_contagem_com_milhar_terminado_em_zero_nao_perde_os_zeros(valor, esperado):
+    assert contagem({"n": valor}, "n") == esperado
+
+
+def test_contagem_com_algarismos_demais_e_recusada_sem_estourar():
+    with pytest.raises(RegraViolada):
+        contagem({"n": "9" * 5000}, "n")
+
+
+@pytest.mark.parametrize("valor", ["2026-12-091", "09/12/2026abc", "2026-12-09 lixo"])
+def test_data_com_sobra_e_recusada(valor):
+    with pytest.raises(RegraViolada):
+        data({"d": valor}, "d")
+
+
+@pytest.mark.parametrize("valor", ["2026-12-09", "2026-12-09T10:11:12Z", "09/12/2026 10:11"])
+def test_data_com_ou_sem_hora_e_aceita(valor):
+    assert data({"d": valor}, "d") == date(2026, 12, 9)
+
+
+@pytest.mark.parametrize(
+    ("tipo", "objeto"),
+    [
+        ("Microsoft.Compute/virtualMachineScaleSets", "recurso"),
+        ("Microsoft.Compute/virtualMachines/extensions", "recurso"),
+        ("Microsoft.Sql/servers/firewallRules", "recurso"),
+        ("Microsoft.Sql/servers/databases", "banco"),
+        ("Microsoft.Compute/virtualMachines", "vm"),
+    ],
+)
+def test_ca463_o_tipo_arm_completo_decide_o_objeto(tipo, objeto):
+    assert azure.objeto_do_tipo(tipo) == objeto
+
+
+def test_ca463_nome_com_host_fica_so_com_o_primeiro_pedaco():
+    campos = {**linhas(RECURSOS)[0], "name": "srv-app.interno.local"}
+    assert azure.ler_recurso("az_recursos_todos", campos).nome == "srv-app"
+
+
+def test_ca463_regiao_e_tipo_fora_do_formato_ficam_de_fora():
+    campos = {**linhas(RECURSOS)[0], "location": "C:/pasta x", "type": "qualquer coisa"}
+    r = azure.ler_recurso("az_recursos_todos", campos)
+    assert (r.regiao, r.tipo_arm, r.objeto) == (None, None, "recurso")
+
+
+def test_ca463_tags_fundas_ou_com_controle_sao_tag_ausente():
+    fundo = "[" * 100_000 + "]" * 100_000
+    for tags in (fundo, '{"aplicacao": "SAP\\u0000"}'):
+        campos = {**linhas(VMS)[0], "tags": tags}
+        assert azure.ler_recurso("az_vms", campos).tag_aplicacao is None
+
+
+@pytest.mark.parametrize(
+    "alvo", ["10.1.2.3", "10.1.2.3:1433", "[2001:db8::1]:443", "2001:db8::1", "https://10.0.0.9/x"]
+)
+def test_ca464_endereco_ip_nao_vira_nome_de_recurso(alvo):
+    assert azure.nomes_do_alvo(alvo) == ()
+
+
+def test_ca464_alvo_com_muitos_pedacos_e_limitado():
+    alvo = " | ".join(f"srv{i}" for i in range(500))
+    assert len(azure.nomes_do_alvo(alvo)) == 20
+
+
+def test_ca464_sentido_desconhecido_e_recusado():
+    campos = {**linhas(MOVIMENTOS)[0], "sentido": "leitrua"}
+    with pytest.raises(RegraViolada):
+        azure.ler_ligacoes("az_dados_movimentos", campos)
+
+
+def test_ca464_consumidores_na_mesma_grafia_sao_um_so():
+    campos = {**linhas(MENSAGERIA)[0], "consumidores": "SAP|sap|Sap"}
+    assert len(azure.ler_ligacoes("az_mensageria", campos)) == 1
+
+
+def test_ca464_app_insights_sem_chamadas_e_recusado():
+    campos = {**linhas(APPINSIGHTS)[0], "chamadas": ""}
+    with pytest.raises(RegraViolada):
+        azure.ler_ligacoes("az_appinsights_dependencias_30d", campos)
+
+
+@pytest.mark.parametrize("valor", ["D999", "-30", "abc120", "0"])
+def test_ca465_periodo_fora_do_formato_e_recusado(valor):
+    with pytest.raises(RegraViolada):
+        entra.periodo_em_dias(valor)
+
+
+@pytest.mark.parametrize(("valor", "dias"), [("D30", 30), ("30 dias", 30), ("", 30), ("7d", 7)])
+def test_ca465_periodo_aceito(valor, dias):
+    assert entra.periodo_em_dias(valor) == dias
+
+
+def test_ca465_logins_sem_as_duas_contagens_sao_recusados():
+    campos = {**linhas(SIGNINS)[0], "signInsComSucesso": "", "signInsComFalha": ""}
+    with pytest.raises(RegraViolada):
+        entra.ler_logins(campos)
+
+
+def test_ca465_contagem_ausente_nao_vira_zero():
+    campos = {**linhas(SIGNINS)[0], "signInsComFalha": ""}
+    assert entra.dados_dos_logins(entra.ler_logins(campos)) == {
+        "sucesso": 1234,
+        "periodo_dias": "030",
+    }
+
+
+def test_ca465_soma_acima_da_coluna_fica_no_teto():
+    login = entra.login_dos_dados({"sucesso": 10**12, "periodo_dias": "030"})
+    assert login.sucesso == MAIOR_CONTAGEM
+
+
+def test_ca465_periodo_longo_com_sucesso_nao_prova_90_dias():
+    login = LoginDaColeta(periodo_dias=180, sucesso=5, falha=0, ultimo_login=None)
+    assert login.com_atividade_90d(date(2026, 12, 9)) is None
+
+
+def test_ca465_ultimo_login_depois_da_coleta_nao_diz_nada():
+    login = LoginDaColeta(periodo_dias=30, sucesso=0, falha=0, ultimo_login=date(2027, 1, 1))
+    assert login.com_atividade_90d(date(2026, 12, 9)) is None
+
+
+def test_ca463_recursos_sem_objeto_proprio_e_tipos_diferentes_nao_se_fundem():
+    base = linhas(RECURSOS)[0]
+    a = azure.ler_recurso("az_recursos_todos", {**base, "type": "Microsoft.Network/a/b"})
+    b = azure.ler_recurso("az_recursos_todos", {**base, "type": "Microsoft.Insights/c/d"})
+    assert a.objeto == b.objeto == "recurso"
+    assert a.chave_da_area() != b.chave_da_area()
