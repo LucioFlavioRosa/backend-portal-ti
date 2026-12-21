@@ -166,8 +166,8 @@ def ler_ultima_atividade(campos: Mapping[str, str]) -> UltimaAtividadeLida:
 #: Os aplicativos casados pelo `appId`: o índice da coleta para os logins por nome (a chave
 #: é o resumo do nome, `chave_do_app`).
 GRUPO_APP = "app_entra"
-#: O login do ativo: contagens e último login, uma linha por aplicativo (`entra|<app>`); o
-#: aplicador junta os aplicativos de cada ativo.
+#: O login do ativo: contagens e último login, uma linha por aplicativo (`entra|<app>`, e o
+#: último login também por data); o aplicador junta as linhas de cada ativo.
 GRUPO_LOGIN = "login_entra"
 CHAVE_LOGIN = "entra"
 #: Identificador que só existe na importação: o nome de um aplicativo que já casou nela.
@@ -256,7 +256,10 @@ def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Conta
         return [Contagem(SEM_DATA_DE_LOGIN)]
     ponta = Ponta(identificadores(lida.chaves()))
     dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
-    return [Achado(GRUPO_LOGIN, f"{CHAVE_LOGIN}|{lida.app_id}", ponta, None, dados)]
+    # A data na chave: duas datas do mesmo aplicativo não se juntam antes de o aplicador
+    # descartar a que passa da data da coleta.
+    chave = f"{CHAVE_LOGIN}|{lida.app_id}|{dados['ultimo_login']}"
+    return [Achado(GRUPO_LOGIN, chave, ponta, None, dados)]
 
 
 #: tipo → leitor, para a lista da importação bruta (`LEITORES`). Os logins por nome são lidos

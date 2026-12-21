@@ -224,7 +224,8 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         # Nome com ponto é host ou domínio (FQDN): não é guardado.
         raise RegraViolada("O `name` parece um host: o recurso não é lido.")
     grupo = texto(campos, "resourceGroup")
-    if not grupo or not _GRUPO.fullmatch(grupo) or motivo_de_contato(grupo):
+    # Grupo com ponto pode ser host (FQDN): como no nome, não é guardado.
+    if not grupo or not _GRUPO.fullmatch(grupo) or "." in grupo or motivo_de_contato(grupo):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
     tipo_arm = (texto(campos, "type") or "").lower()
     regiao = (texto(campos, "location") or "").lower()
@@ -397,6 +398,7 @@ CHAVES_DO_USO = ("chamou", "foi_chamado")
 #: Identificador que só existe na importação: o nome de um recurso que já casou nela.
 RECURSO_DA_COLETA = "recurso_da_coleta"
 
+_FALHAS_DESCONHECIDAS = "falhas_desconhecidas"
 _CONTAGEM_DO_ARQUIVO = {
     "az_appinsights_dependencias_30d": "appinsights",
     "az_dados_movimentos": "movimentos",
@@ -468,7 +470,10 @@ def dados_da_ligacao(lig: LigacaoLida) -> dict[str, Valor]:
     dados: dict[str, Valor] = {_CONTAGEM_DO_ARQUIVO[lig.arquivo]: 1}
     if lig.arquivo == "az_appinsights_dependencias_30d":
         dados["chamadas"] = lig.chamadas or 0
-        if lig.falhas is not None:
+        # Sem falhas numa linha, o total das outras não é o do par: a evidência não o mostra.
+        if lig.falhas is None:
+            dados[_FALHAS_DESCONHECIDAS] = 1
+        else:
             dados["falhas"] = lig.falhas
     return dados
 
@@ -486,7 +491,7 @@ def evidencia_da_ligacao(dados: Mapping[str, Valor]) -> str:
             continue
         if unidade is None:
             texto_ = f"{rotulo}: {numero(_inteiro(dados.get('chamadas')))} chamadas"
-            if isinstance(dados.get("falhas"), int):
+            if isinstance(dados.get("falhas"), int) and not dados.get(_FALHAS_DESCONHECIDAS):
                 texto_ += f", {numero(_inteiro(dados.get('falhas')))} falhas"
             partes.append(f"{texto_} em 30 dias")
         else:

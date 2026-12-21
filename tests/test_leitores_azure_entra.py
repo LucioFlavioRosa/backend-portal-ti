@@ -573,7 +573,12 @@ def test_ca463_o_tipo_arm_completo_decide_o_objeto(tipo, objeto):
 
 
 @pytest.mark.parametrize(
-    ("campo", "valor"), [("name", "srv-app.interno.local"), ("resourceGroup", "10.1.2.3")]
+    ("campo", "valor"),
+    [
+        ("name", "srv-app.interno.local"),
+        ("resourceGroup", "10.1.2.3"),
+        ("resourceGroup", "srv.interno.local"),
+    ],
 )
 def test_ca463_nome_com_host_ou_grupo_com_ip_recusa_a_linha(campo, valor):
     campos = {**linhas(RECURSOS)[0], campo: valor}
@@ -717,3 +722,26 @@ def test_ca465_aplicativos_do_ativo_se_juntam_sem_login_depois_da_coleta():
         periodo_dias=30, sucesso=5, falha=2, ultimo_login=date(2026, 12, 1)
     )
     assert login.com_atividade_90d(COLETA) is True
+
+
+def test_ca464_par_com_linha_sem_falhas_nao_mostra_total_de_falhas():
+    com, sem = (
+        azure.dados_da_ligacao(
+            azure.ler_ligacoes(
+                "az_appinsights_dependencias_30d", {**linhas(APPINSIGHTS)[0], "falhas": f}
+            )[0]
+        )
+        for f in ("5", "")
+    )
+    assert azure.evidencia_da_ligacao(somar_dados(com, sem)) == (
+        "App Insights: 2.468 chamadas em 30 dias"
+    )
+
+
+def test_ca465_duas_datas_do_mesmo_aplicativo_ficam_em_linhas_separadas():
+    base = linhas(ULTIMA)[0]
+    a, b = (
+        entra.achados_da_ultima_atividade({**base, "ultimoSignIn": d})[0]
+        for d in ("2026-12-01", "2027-01-01")
+    )
+    assert a.chave != b.chave
