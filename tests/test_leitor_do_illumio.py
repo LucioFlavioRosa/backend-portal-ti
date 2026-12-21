@@ -62,6 +62,7 @@ def _linha(**campos) -> dict[str, str]:
             "Source Username": "maria.silva@aegea.com.br",
             "Source Process": "sqlservr.exe",
             "Destination IP": "172.16.0.9",
+            "Destination Name": "srv-bi-02",
             "Destination Hostname": "srv-bi-02.aegea.local",
             "Destination Username": "AEGEA\\joao.souza",
             "Destination FQDN": "erp.aegea.com.br",
@@ -72,6 +73,8 @@ def _linha(**campos) -> dict[str, str]:
             "Port": "443",
             "Protocol": "TCP",
             "Num Flows": "10",
+            "Connection State": "A",
+            "Reported by": "srv-erp-01",
             "First Detected": "2026-10-01T08:00:00.000Z",
             "Last Detected": "2026-12-09T22:15:00.000Z",
             "Bytes In": "1000",
@@ -105,7 +108,7 @@ def _somado(*linhas, grupo=il.GRUPO_LIGACAO):
 def test_ca467_a_linha_so_leva_as_colunas_usadas():
     f = il.ler_linha(_linha())
     assert (f.origem, f.destino) == ("APP-ERP", "APP-BI")
-    assert (f.porta, f.protocolo, f.fluxos, f.bytes) == (443, "TCP", 10, 3000)
+    assert (f.porta, f.protocolo, f.fluxos, f.volume) == (443, "TCP", 10, 3000)
     assert (f.primeira, f.ultima) == (date(2026, 10, 1), date(2026, 12, 9))
     texto = repr(f)
     for pessoal in PESSOAIS:
@@ -142,8 +145,10 @@ def test_data_nao_reconhecida_conta_e_usa_a_outra(bruto):
     linha = _linha(**{"Last Detected": bruto})
     f = il.ler_linha(linha)
     assert not f.data_reconhecida
-    assert f.ultima == date(2026, 10, 1)
+    # A primeira detecção sozinha não decide o uso: a linha fica sem período.
+    assert (f.primeira, f.ultima) == (None, None)
     assert il.DATA_NAO_RECONHECIDA in _contagens(linha)
+    assert "ultima" not in _achados(linha, il.GRUPO_USO)[0].dados
 
 
 def test_sem_data_nenhuma_nao_e_data_nao_reconhecida():
@@ -166,8 +171,10 @@ def test_porta_fora_da_faixa_fica_sem_porta():
 
 
 def test_volume_sem_numero_conta_zero():
-    assert il.ler_linha(_linha(**{"Bytes In": "", "Bytes Out": "x"})).bytes == 0
-    assert il.ler_linha(_linha(**{"Bytes In": "1,500", "Bytes Out": "0"})).bytes == 1500
+    assert il.ler_linha(_linha(**{"Bytes In": "", "Bytes Out": "x"})).volume == 0
+    assert il.ler_linha(_linha(**{"Bytes In": "1,500", "Bytes Out": "0"})).volume == 1500
+    # Ponto de milhar é ambíguo (mil ou um): não se adivinha.
+    assert il.ler_linha(_linha(**{"Bytes In": "12.000.000", "Bytes Out": "0"})).volume == 0
 
 
 @pytest.mark.parametrize(
@@ -175,6 +182,8 @@ def test_volume_sem_numero_conta_zero():
     [
         {"Num Flows": "muitos"},
         {"Num Flows": "-3"},
+        {"Num Flows": "1.234"},
+        {"Num Flows": "2.5"},
         {"Source Application": "APP de maria.silva@aegea.com.br"},
         {"Destination Application": "10.20.30.40"},
         {"Source Application": "A" * 256},
@@ -226,7 +235,7 @@ def test_ca467_a_area_soma_o_par_com_portas_e_periodo():
         _linha(**{"Num Flows": "2", "Last Detected": "2026-12-10T01:00:00Z"}),
     )
     assert t.fluxos == 17
-    assert t.bytes == 9000
+    assert t.volume == 9000
     assert (t.primeira, t.ultima) == (date(2026, 9, 15), date(2026, 12, 10))
     assert t.portas == {"443/TCP": 12, "1433/TCP": 5}
 

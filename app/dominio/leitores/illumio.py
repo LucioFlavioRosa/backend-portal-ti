@@ -1,13 +1,13 @@
-"""Leitor do TrafficData do Illumio (varreduras brutas, etapa 4). Regra pura, sem banco.
+"""Leitor do TrafficData do Illumio na importação bruta. Regra pura, sem banco.
 
 Do arquivo só se leem as aplicações de origem e destino, a porta, o protocolo, os fluxos, o
 volume e a primeira e a última detecção. IP, nome, host, usuário, processo, FQDN, contas e
 tenants nunca saem daqui: `ler_linha` devolve só o `Fluxo`, e a linha bruta morre com ela.
 
-Cada linha vira, para a área do resultado da importação (1A): o uso de cada aplicação e, entre
-duas aplicações diferentes, a ligação origem → destino. A área soma os números e guarda o maior
-texto; por isso a primeira detecção vai invertida (`_primeira_invertida`), para o maior texto ser
-a data mais antiga.
+Cada linha vira, para a área do resultado da importação: o uso de cada aplicação e, entre duas
+aplicações diferentes, a ligação origem → destino. A área soma os números e guarda o maior texto;
+por isso a primeira detecção vai invertida (`_primeira_invertida`), para o maior texto ser a data
+mais antiga.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ DIAS_DO_USO = 90
 #: Portas citadas pelo nome na evidência; as outras viram "e mais N portas".
 PORTAS_NA_EVIDENCIA = 3
 _PREFIXO_PORTA = "porta:"
-_FLUXOS, _BYTES, _ULTIMA, _PRIMEIRA = "fluxos", "bytes", "ultima", "primeira_invertida"
+_FLUXOS, _VOLUME, _ULTIMA, _PRIMEIRA = "fluxos", "volume", "ultima", "primeira_invertida"
 _PROTOCOLO_POR_NUMERO = {"1": "ICMP", "6": "TCP", "17": "UDP", "58": "ICMPV6"}
 _PROTOCOLO = re.compile(r"[A-Z0-9-]{1,12}")
 _DATA_AMERICANA = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})\b")
@@ -69,10 +69,11 @@ _INVERSAO = 99_999_999
 
 @dataclass(frozen=True)
 class Fluxo:
-    """O que uma linha do TrafficData diz, sem nenhum dado de pessoa ou de rede.
+    """Guarda o fluxo de uma linha do TrafficData (conexão, tráfego, comunicação, linha lida).
 
-    `origem`/`destino` nulos: a ponta não tem rótulo de aplicação (lista de IPs, máquina sem
-    rótulo). `porta`/`protocolo`/datas nulos: o arquivo não trouxe ou o valor não se reconhece.
+    Sem nenhum dado de pessoa ou de rede. `origem`/`destino` nulos: a ponta não tem rótulo de
+    aplicação (lista de IPs, máquina sem rótulo). `porta`/`protocolo`/datas nulos: o arquivo não
+    trouxe ou o valor não se reconhece. `volume` é Bytes In + Bytes Out.
     """
 
     origem: str | None
@@ -80,7 +81,7 @@ class Fluxo:
     porta: int | None
     protocolo: str | None
     fluxos: int
-    bytes: int
+    volume: int
     primeira: date | None
     ultima: date | None
     data_reconhecida: bool = True
@@ -101,15 +102,13 @@ def _rotulo(valor: str | None, ponta: str) -> str | None:
     return texto
 
 
+#: Inteiro sem sinal, com ou sem vírgula de milhar. Ponto não é aceito: `1.234` seria mil ou um.
+_INTEIRO = re.compile(r"\d+|\d{1,3}(,\d{3})+")
+
+
 def _inteiro(valor: str | None) -> int | None:
-    texto = (valor or "").strip().replace(",", "")
-    if not texto:
-        return None
-    try:
-        numero = int(float(texto))
-    except (ValueError, OverflowError):
-        return None
-    return numero if numero >= 0 else None
+    texto = (valor or "").strip()
+    return int(texto.replace(",", "")) if _INTEIRO.fullmatch(texto) else None
 
 
 def _porta(valor: str | None) -> int | None:
@@ -154,20 +153,27 @@ def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
     """
     fluxos = _inteiro(campos.get(FLUXOS))
     if fluxos is None:
-        raise RegraViolada("Num Flows não é um número inteiro: a linha não foi lida.")
+        raise RegraViolada(
+            "Num Flows não é um número inteiro: a linha não foi lida. Exporte o TrafficData de "
+            "novo pelo Illumio, sem abrir no Excel."
+        )
     brutas = (campos.get(PRIMEIRA), campos.get(ULTIMA))
     primeira, ultima = (_data(x) for x in brutas)
     reconhecida = all(
         d is not None or not (b or "").strip()
         for d, b in zip((primeira, ultima), brutas, strict=True)
     )
+    if not reconhecida:
+        # Data ilegível não entra no período nem no uso: a outra sozinha poderia dar "sem uso".
+        primeira = ultima = None
     return Fluxo(
         origem=_rotulo(campos.get(ORIGEM), "origem"),
         destino=_rotulo(campos.get(DESTINO), "destino"),
         porta=_porta(campos.get(PORTA)),
         protocolo=_protocolo(campos.get(PROTOCOLO)),
         fluxos=fluxos,
-        bytes=(_inteiro(campos.get(BYTES_ENTRADA)) or 0) + (_inteiro(campos.get(BYTES_SAIDA)) or 0),
+        volume=(_inteiro(campos.get(BYTES_ENTRADA)) or 0)
+        + (_inteiro(campos.get(BYTES_SAIDA)) or 0),
         primeira=primeira or ultima,
         ultima=ultima or primeira,
         data_reconhecida=reconhecida,
@@ -197,7 +203,7 @@ def dados_da_ligacao(f: Fluxo) -> dict[str, Valor]:
     Returns:
         Números que a área do resultado soma e datas em que ela guarda o maior texto.
     """
-    dados: dict[str, Valor] = {_FLUXOS: f.fluxos, _BYTES: f.bytes}
+    dados: dict[str, Valor] = {_FLUXOS: f.fluxos, _VOLUME: f.volume}
     if porta := _porta_no_texto(f.porta, f.protocolo):
         dados[_PREFIXO_PORTA + porta] = f.fluxos
     if f.ultima is not None:
@@ -208,7 +214,7 @@ def dados_da_ligacao(f: Fluxo) -> dict[str, Valor]:
 
 
 def dados_do_uso(f: Fluxo) -> dict[str, Valor]:
-    """Monta o que a linha soma no uso de cada aplicação (fluxos, última detecção)."""
+    """Monta o que a linha soma no uso de cada aplicação (atividade, fluxos, acessos, detecção)."""
     dados: dict[str, Valor] = {_FLUXOS: f.fluxos}
     if f.ultima is not None:
         dados[_ULTIMA] = f.ultima.isoformat()
@@ -226,9 +232,10 @@ class LeitorDoIllumio:
     grupos = frozenset({GRUPO_LIGACAO, GRUPO_USO})
 
     def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        """Transforma uma linha em uso por aplicação, ligação entre as duas e contagens.
+        """Transforma uma linha em achados de uso e de ligação (ler, converter, mapear, contar).
 
-        Ponta sem aplicação e a aplicação com ela mesma não viram ligação: só contagem.
+        O uso vai para cada aplicação; a ligação, entre duas aplicações diferentes. Ponta sem
+        aplicação e a aplicação com ela mesma não viram ligação: só contagem.
         """
         try:
             f = ler_linha(linha)
@@ -270,10 +277,10 @@ def _numero(valor: Valor | None) -> int:
 
 @dataclass(frozen=True)
 class Trafego:
-    """O tráfego somado de uma ligação ou de um uso (fluxos, volume, portas, período)."""
+    """Guarda o tráfego somado de uma ligação ou de um uso (fluxos, volume, portas, período)."""
 
     fluxos: int = 0
-    bytes: int = 0
+    volume: int = 0
     primeira: date | None = None
     ultima: date | None = None
     #: "443/TCP" → fluxos.
@@ -281,11 +288,15 @@ class Trafego:
 
     @classmethod
     def dos_dados(cls, dados: Mapping[str, Valor]) -> Trafego:
-        """Lê o que a área do resultado somou (`dados_da_ligacao` ou `dados_do_uso`)."""
+        """Lê o tráfego que a área do resultado somou (converter, decodificar, ler contagens).
+
+        Args:
+            dados: o que `dados_da_ligacao` ou `dados_do_uso` montaram, já somado pela área.
+        """
         primeira = dados.get(_PRIMEIRA)
         return cls(
             fluxos=_numero(dados.get(_FLUXOS)),
-            bytes=_numero(dados.get(_BYTES)),
+            volume=_numero(dados.get(_VOLUME)),
             primeira=_desinverter(str(primeira)) if primeira is not None else None,
             ultima=_data_iso(dados.get(_ULTIMA)),
             portas=Counter(
@@ -310,7 +321,7 @@ def _contagem(n: int) -> str:
     return f"{_milhar(inteiro)},{decimal} mi"
 
 
-def _volume(n: int) -> str:
+def _volume_no_texto(n: int) -> str:
     valor, unidade = float(n), "B"
     for proxima in ("KB", "MB", "GB", "TB"):
         if valor < 1024:
@@ -343,8 +354,8 @@ def evidencia(t: Trafego) -> str:
             texto += f" e mais {resto} porta{'s' if resto > 1 else ''}"
         partes.append(texto)
     partes.append(f"{_contagem(t.fluxos)} fluxo{'s' if t.fluxos != 1 else ''}")
-    if t.bytes:
-        partes.append(_volume(t.bytes))
+    if t.volume:
+        partes.append(_volume_no_texto(t.volume))
     if t.primeira and t.ultima:
         partes.append(f"{t.primeira:%d/%m/%Y} a {t.ultima:%d/%m/%Y}")
     return "; ".join(partes)

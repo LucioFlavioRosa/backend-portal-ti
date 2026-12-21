@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 from datetime import date
 
 import pytest
@@ -27,58 +28,22 @@ from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.dominio.identificadores import normalizar
 from tests import apoio_de_ativos as apoio
 from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
-from tests.test_leitor_do_illumio import COLUNAS
+from tests.test_leitor_do_illumio import COLUNAS, PESSOAIS
+from tests.test_leitor_do_illumio import _linha as _linha_do_leitor
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
 
 __all__ = ["_cache_limpo", "area", "cliente", "csrf", "sessao"]
 
 COLETA = "2026-12-10"
 NOME = "TrafficData 12_10_2026, 4_39_08 PM.csv"
-#: Os valores de rede e de pessoa da fixture: nenhum pode aparecer em lugar nenhum.
-PROIBIDOS = (
-    "10.20.30.40",
-    "172.16.0.9",
-    "srv-erp-01",
-    "srv-bi-02",
-    "maria.silva",
-    "joao.souza",
-    "sqlservr",
-    "erp.aegea.com.br",
-    "AEGEA-DC-01",
-)
+#: Os valores de rede e de pessoa da fixture, e a aplicação sem ativo: nenhum pode aparecer.
+PROIBIDOS = (*PESSOAIS, "AEGEA-DC-01")
 
 
 def _linha(origem: str, destino: str, **campos) -> dict[str, str]:
-    base = {c: "" for c in COLUNAS}
-    base.update(
-        {
-            "Source IP": "10.20.30.40",
-            "Source Name": "srv-erp-01",
-            "Source Hostname": "srv-erp-01.aegea.local",
-            "Source Username": "maria.silva@aegea.com.br",
-            "Source Process": "sqlservr.exe",
-            "Destination IP": "172.16.0.9",
-            "Destination Name": "srv-bi-02",
-            "Destination Hostname": "srv-bi-02.aegea.local",
-            "Destination Username": "AEGEA\\joao.souza",
-            "Destination FQDN": "erp.aegea.com.br",
-            "Source Application": origem,
-            "Destination Application": destino,
-            "Source Environment": "PRD",
-            "Destination Environment": "PRD",
-            "Port": "443",
-            "Protocol": "TCP",
-            "Num Flows": "10",
-            "Connection State": "A",
-            "Reported by": "srv-erp-01",
-            "First Detected": "2026-10-01T08:00:00.000Z",
-            "Last Detected": "2026-12-09T22:15:00.000Z",
-            "Bytes In": "1000",
-            "Bytes Out": "2000",
-        }
+    return _linha_do_leitor(
+        **{"Source Application": origem, "Destination Application": destino, **campos}
     )
-    base.update(campos)
-    return base
 
 
 def _arquivo(*linhas: dict[str, str]) -> bytes:
@@ -181,9 +146,10 @@ def test_ca467_par_de_aplicacoes_vira_ligacao_a_confirmar_com_a_evidencia(
     assert "Varredura Illumio de 10/12/2026: 1 sugestão" in list(eventos)
 
 
-def test_ca467_nenhum_ip_host_ou_usuario_no_banco_no_resumo_ou_no_relatorio(
-    cliente, csrf, sessao, ativos
+def test_ca467_nenhum_ip_host_ou_usuario_no_banco_no_resumo_no_relatorio_ou_no_log(
+    cliente, csrf, sessao, ativos, caplog
 ):
+    caplog.set_level(logging.DEBUG)
     erp, bi, app_erp, app_bi = ativos
     simulada = _enviar(cliente, csrf, [(NOME, _trafego(app_erp, app_bi))])
     area_do_resultado = sessao.execute(
@@ -205,6 +171,7 @@ def test_ca467_nenhum_ip_host_ou_usuario_no_banco_no_resumo_ou_no_relatorio(
             json.dumps(sessao.get(ImportacaoDaVarredura, aplicada["id"]).resumo_da_simulacao),
             " ".join(str(d.varredura_evidencia) for d in deps),
             " ".join(eventos),
+            caplog.text,
         ]
     )
     for proibido in PROIBIDOS:

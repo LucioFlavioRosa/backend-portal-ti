@@ -1,6 +1,6 @@
-"""Aplicar o TrafficData do Illumio nas fichas (varreduras brutas, etapa 4): ligações e uso.
+"""Aplicar o TrafficData do Illumio nas fichas: ligações sugeridas e uso em 90 dias.
 
-Os aplicadores recebem o resultado já casado da coleta inteira (decisão Q2): o par de ativos
+Os aplicadores recebem de uma vez o resultado já casado da coleta inteira: o par de ativos
 diferentes vira dependência `dados` a confirmar, origem → destino, com a evidência do tráfego
 (portas, fluxos, volume, período); cada ativo casado recebe o uso em 90 dias da fonte `illumio`.
 Cada gravação num savepoint: o erro de uma não leva as outras. Nada é gravado como `declarada`.
@@ -12,7 +12,7 @@ import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import Protocol
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -22,25 +22,19 @@ from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.importacao_da_varredura import motivo_da_evidencia
-from app.dominio.leitor_de_varredura import Valor
 from app.dominio.leitores.illumio import FONTE, Trafego, com_atividade_90d, evidencia
 from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado, Sugestao, rotulo_da_fonte
 
+if TYPE_CHECKING:
+    # Só o tipo: a importação bruta importa este módulo para registrar os aplicadores.
+    from app.casos_de_uso.importar_varredura_bruta import Resultado as LinhaDaArea
+
 _log = logging.getLogger(__name__)
 
 
-class _Resultado(Protocol):
-    """Uma linha da área do resultado (a `Resultado` da importação bruta, 1A)."""
-
-    ativo_id: UUID
-    outro_ativo_id: UUID | None
-    coletado_em: date
-    contagens: Mapping[str, Valor]
-
-
 def aplicar_ligacoes(
-    sessao: Session, resultados: Sequence[_Resultado], _usuario: UsuarioAtual
+    sessao: Session, resultados: Sequence[LinhaDaArea], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Sugere a ligação de dados entre dois ativos que o Illumio viu conversar (tráfego, fluxo).
 
@@ -50,17 +44,23 @@ def aplicar_ligacoes(
     rótulos que casam com o mesmo ativo não viram ligação.
 
     Returns:
-        Contagens para o resumo: `ligacoes_<resultado>`, `mesmo_ativo`, `ligacoes_com_erro`.
+        Contagens para o resumo: `ligacoes_<resultado>`, `mesmo_ativo`, `ativo_ausente` (a ponta
+        saiu do inventário entre simular e aplicar) e `ligacoes_com_erro`.
     """
     total: Counter[str] = Counter()
     novas: Counter[UUID] = Counter()
     datas: dict[UUID, date] = {}
     for r in resultados:
-        if r.outro_ativo_id is None or r.outro_ativo_id == r.ativo_id:
+        if r.outro_ativo_id == r.ativo_id:
             total["mesmo_ativo"] += 1
             continue
         origem = sessao.get(Ativo, r.ativo_id)
-        if origem is None or sessao.get(Ativo, r.outro_ativo_id) is None:
+        if (
+            origem is None
+            or r.outro_ativo_id is None
+            or sessao.get(Ativo, r.outro_ativo_id) is None
+        ):
+            total["ativo_ausente"] += 1
             continue
         texto = evidencia(Trafego.dos_dados(r.contagens))
         transacao = sessao.begin_nested()
@@ -91,22 +91,28 @@ def aplicar_ligacoes(
             datas[origem.id] = r.coletado_em
     for ativo_id, n in novas.items():
         sv.registrar_evento_da_rodada(
-            sessao, sessao.get(Ativo, ativo_id), rotulo_da_fonte(FONTE), datas[ativo_id], n, 0
+            sessao,
+            sessao.get(Ativo, ativo_id),
+            rotulo_da_fonte(FONTE),
+            datas[ativo_id],
+            sugestoes=n,
+            divergencias=0,
         )
     sessao.flush()
     return dict(total)
 
 
 def aplicar_uso(
-    sessao: Session, resultados: Sequence[_Resultado], _usuario: UsuarioAtual
+    sessao: Session, resultados: Sequence[LinhaDaArea], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Grava o uso em 90 dias da fonte Illumio em cada ativo casado (atividade, tráfego, sim/não).
 
     "Sim" se a última detecção é de até 90 dias antes da coleta, "não" se é mais velha; sem data
-    de detecção nada é gravado. A combinação com as outras fontes é a da 1B (CA-458).
+    de detecção nada é gravado. A combinação com as outras fontes é a do uso por fonte.
 
     Returns:
-        Contagens para o resumo: `uso_<resultado>`, `uso_sem_data`, `uso_com_erro`.
+        Contagens para o resumo: `uso_<resultado>`, `uso_sem_data`, `ativo_ausente` e
+        `uso_com_erro`.
     """
     total: Counter[str] = Counter()
     for r in resultados:
@@ -116,6 +122,7 @@ def aplicar_uso(
             total["uso_sem_data"] += 1
             continue
         if sessao.get(Ativo, r.ativo_id) is None:
+            total["ativo_ausente"] += 1
             continue
         transacao = sessao.begin_nested()
         try:

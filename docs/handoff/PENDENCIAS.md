@@ -172,6 +172,7 @@ que o encontrou.
 | P162 | **Contagem por achado no Illumio (etapa 4).** A 1A conta casadas, por nome parecido e sem correspondência por achado: a linha com duas aplicações rende até três (o uso de cada ponta e a ligação), e por isso `casadas` pode passar de `linhas` | **provisório:** como a 1A conta; `outras` traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida` por linha | Dono do produto |
 | P163 | **Laço repetido das ligações sugeridas (etapas 2 e 4).** `aplicar_trafego_do_illumio.aplicar_ligacoes` e `aplicar_coleta_databricks.aplicar_ligacoes` fazem o mesmo laço (`sugerir_dependencia` num savepoint e um evento por ativo); as duas branches andaram em paralelo | **provisório:** extrair um `sugerir_ligacoes_da_coleta` quando as duas estiverem na `main` | engenharia |
 | P164 | **Portas por par na área do resultado (etapa 4).** Cada porta/protocolo do par é uma chave no `jsonb` da área; um par com milhares de portas (varredura de portas) faz uma linha grande enquanto a simulação vive | **provisório:** sem teto; a evidência cita só as três de mais fluxos | engenharia |
+| P165 | **Dois rótulos do mesmo ativo numa linha (etapa 4).** Se a origem e o destino de uma linha são rótulos diferentes que casam com o mesmo ativo, os fluxos daquela linha entram duas vezes nos acessos do uso do Illumio (a área soma por ponta) | **provisório:** aceito; não muda o sim/não, só o número de acessos. Casar o mesmo ativo com dois rótulos é raro | engenharia |
 ## Decisões técnicas
 
 | # | Pendência | Provisório | Quem decide |
