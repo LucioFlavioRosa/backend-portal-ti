@@ -166,6 +166,7 @@ que o encontrou.
 | P150 | **"Pessoas distintas" do login** não vem nos arquivos do Entra (Q4): fica "sem informação" até a varredura trazer a coluna | **decidido (Q4);** pendência da próxima varredura | Dono do produto |
 | P151 | **A parte da importação bruta entra na fila dos envios de arquivo** (`limite_de_concorrencia`), como os demais uploads: a tela manda uma parte por vez. O número de parte fora de 1 a 256 é 422 da validação, sem `proxima_parte` | **provisório:** como descrito; a tela segue `proxima_parte` da consulta | Dono do produto |
 | P152 | **Ordem dos arquivos da Azure e do Entra.** As ligações casam pelos recursos, e os logins pelos aplicativos, casados na mesma importação: a tela precisa enviar os arquivos de recurso e o `entra_service_principals` antes (senão 409). Alvo do App Insights que é IP ou nome curto sem recurso não casa | **provisório:** 409 e a tela ordena (par do front) | front |
+| P153 | **Testes defensivos da etapa 3 (revisão do Codex).** Faltam: CSV dos detalhes da Azure com fórmula perigosa e BOM no conteúdo, arquivo grande em várias partes, agregação de dois arquivos no mesmo par pelo fluxo completo | **provisório:** cobertos por unidade (leitores) e pelo fluxo de ponta a ponta principal | dev do back |
 ## Decisões técnicas
 
 | # | Pendência | Provisório | Quem decide |

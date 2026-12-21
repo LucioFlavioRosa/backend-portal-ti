@@ -61,9 +61,14 @@ class PrincipalLido:
     nome: str
     da_microsoft: bool
 
+    @staticmethod
+    def chaves_do_app(app_id: str) -> tuple[Chave, ...]:
+        """A chave técnica de um aplicativo (identificador, `appId`), de qualquer arquivo."""
+        return (("entra_app_id", app_id),)
+
     def chaves(self) -> tuple[Chave, ...]:
         """A chave técnica do aplicativo (identificador, `appId`)."""
-        return (("entra_app_id", self.app_id),)
+        return self.chaves_do_app(self.app_id)
 
     def nome_de_sistema(self) -> tuple[str, Chave] | None:
         """O nome comparado com o dos ativos (nome parecido) e o `appId` que ele sugere.
@@ -146,10 +151,6 @@ class UltimaAtividadeLida:
 
     app_id: str
     ultimo_login: date | None
-
-    def chaves(self) -> tuple[Chave, ...]:
-        """A chave técnica do aplicativo (identificador, `appId`)."""
-        return (("entra_app_id", self.app_id),)
 
 
 def ler_ultima_atividade(campos: Mapping[str, str]) -> UltimaAtividadeLida:
@@ -254,7 +255,7 @@ def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Conta
     lida = ler_ultima_atividade(linha)
     if lida.ultimo_login is None:
         return [Contagem(SEM_DATA_DE_LOGIN)]
-    ponta = Ponta(identificadores(lida.chaves()))
+    ponta = Ponta(identificadores(PrincipalLido.chaves_do_app(lida.app_id)))
     dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
     # A data na chave: duas datas do mesmo aplicativo não se juntam antes de o aplicador
     # descartar a que passa da data da coleta.

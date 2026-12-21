@@ -1618,7 +1618,8 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
 Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azure_tag_aplicacao`,
 `azure_grupo_de_recursos`, `entra_app_id`) ou pelo nome parecido (sugestão, §15.2). Nunca lidos:
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
-assinatura. Nenhum ativo é criado. Nome de recurso com ponto fica só com o primeiro pedaço; região
+assinatura. Nenhum ativo é criado. Nome de recurso ou grupo de recursos com ponto (host) recusa a
+linha; região
 e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
 guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
@@ -1634,7 +1635,7 @@ também: data diferente é recusada ao criar a importação.
   divergência.
 - **Envia e recebe (CA-464).** `az_appinsights_dependencias_30d` (origem → alvo),
   `az_dados_movimentos` e `az_logicapps_conectores` (pelo `sentido`: leitura, o alvo envia;
-  escrita, recebe; outro valor recusa a linha) e `az_mensageria` (o namespace envia a cada
+  escrita ou execução, recebe; outro valor recusa a linha) e `az_mensageria` (o namespace envia a cada
   consumidor nomeado, até 200). A ponta casa **só pelo nome do recurso que a mesma importação já
   casou**: nem tag, nem grupo, nem nome parecido; endereço IP nunca é nome de recurso, e nomes que
   casam em ativos diferentes não escolhem um (compartilhado). Só as duas pontas casadas, em ativos diferentes, viram uma **ligação de
@@ -1651,7 +1652,7 @@ também: data diferente é recusada ao criar a importação.
   `entra_sp_ultima_atividade` traz o último login pelo `appId`. A ficha mostra sucesso, falha,
   período, último login e a data da coleta; vários aplicativos do ativo somam, e vale o último
   login mais recente. Contagem que não veio fica sem informação (não vira zero); período fora de
-  1 a 366 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova substitui a anterior inteira (a mais velha não muda
+  1 a 90 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova substitui a anterior inteira (a mais velha não muda
   nada) e a troca fica na trilha. **Pessoas distintas: sem informação** (decisão do dono, Q4).
   Nada de pessoa é lido.
 - **Uso em 90 dias (CA-466),** pela regra de §15.3: o Entra diz **sim** com login com sucesso
