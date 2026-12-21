@@ -8,8 +8,8 @@ casado pelo `entra_app_id`). A área do resultado soma os achados por ativo e ch
 job que só o `dbx_jobs` traz.
 
 Dado pessoal nunca sai daqui: de `usuario` que é pessoa sai só a contagem; `ultimoUsuario`,
-`origemCaminho`, `criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario`,
-`descricao`, `tags` e `executaComo` de pessoa nem são lidos.
+`criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario`, `descricao`, `tags` e
+`executaComo` de pessoa nem são lidos; de `origemCaminho` só se vê se veio, sem guardar o caminho.
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ from app.dominio.leitor_de_varredura import (
     Identificador,
     Ponta,
     Valor,
+    ignorada,
 )
+from app.dominio.leitores.campos_da_linha import sem_casa_decimal_zero, texto
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -44,6 +46,8 @@ USO_DO_APLICATIVO = "tabela_do_aplicativo"
 PESSOA = "uso_de_pessoa"
 SEM_SENTIDO = "acao_sem_sentido"
 EXECUCAO_SEM_APLICATIVO = "execucao_sem_aplicativo"
+#: O motivo da linhagem ignorada (frase fixa do relatório).
+ARQUIVO_NO_STORAGE = "Arquivo no storage, sem tabela"
 
 #: Ações do `dbx_uso_tabelas_90d` com sentido conhecido (lista fechada, sem caixa, A3). Outra
 #: ação conta como uso sem sentido: o acesso vale para o uso, mas não diz se leu ou escreveu.
@@ -52,7 +56,8 @@ ACOES_DE_ESCRITA = frozenset({"insert", "update", "merge", "delete", "write", "c
 
 _NOME_NOS_DADOS = 200
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_PARTE = r"[a-z0-9_$-]+"
+#: Letra (com acento também), algarismo, `_`, `$` ou `-`; símbolo e espaço ficam de fora.
+_PARTE = r"[\w$-]+"
 _TABELA = re.compile(rf"^{_PARTE}\.{_PARTE}\.{_PARTE}$")
 _IDENTIFICADOR = re.compile(r"^[a-z0-9_]{1,255}$")
 _DATA = re.compile(
@@ -129,6 +134,7 @@ def _inteiro(texto: str | None, *, obrigatorio: bool = False) -> int | None:
     texto = (texto or "").strip()
     if not texto:
         return None if obrigatorio else 0
+    texto = sem_casa_decimal_zero(texto)
     if len(texto) > len(str(MAIOR_INTEIRO)) or not re.fullmatch(r"[0-9]+", texto):
         return None
     valor = int(texto)
@@ -303,12 +309,38 @@ def _id_valido(objeto: str, ident: str) -> bool:
     return bool((_ID_DO_JOB if objeto == "job" else _ID_DO_PIPELINE).match(ident))
 
 
+def _so_storage(linha: Mapping[str, str]) -> bool:
+    """Diz se as pontas da linhagem sem tabela são arquivo no storage (caminho, PATH, volume).
+
+    Quem chama já viu que nenhuma ponta tem nome de tabela. Cada ponta é `PATH` ou vem vazia sem
+    tipo; ao menos uma é `PATH` ou há `origemCaminho` (só a presença dele conta: não é guardado).
+    """
+    pontas = []
+    for lado in ("origem", "destino"):
+        tipo = (texto(linha, f"{lado}Tipo") or "").upper()
+        if not (tipo == "PATH" or (texto(linha, lado) is None and not tipo)):
+            return False
+        pontas.append(tipo)
+    return "PATH" in pontas or texto(linha, "origemCaminho") is not None
+
+
+def _linhagem_sem_uso(linha: Mapping[str, str], eventos: int | None) -> Contagem:
+    """A linhagem sem tabela ou sem eventos: ignorada se só de arquivo no storage, ou rejeitada.
+
+    Só chega aqui sem as duas tabelas ou sem eventos; com eventos, faltam as duas tabelas.
+    """
+    if eventos is not None and _so_storage(linha):
+        return ignorada(ARQUIVO_NO_STORAGE)
+    return REJEITADA
+
+
 class LeitorDeLinhagem:
     """`dbx_linhagem_tabelas_90d`: a origem é lida e o destino escrito pela entidade.
 
     O job ou pipeline do `entityId` entra no schema de cada ponta (leitura na origem, escrita no
     destino); origem e destino em schemas diferentes viram a ligação entre os dois schemas.
-    `ultimoUsuario` (pessoa) e `origemCaminho` (storage) não são lidos.
+    `ultimoUsuario` (pessoa) não é lido; de `origemCaminho` (storage) só conta se veio, para
+    ignorar a linha só de arquivo, e o caminho não é guardado.
     """
 
     tipo = "dbx_linhagem_tabelas_90d"
@@ -320,7 +352,7 @@ class LeitorDeLinhagem:
         destino = _tabela(linha.get("destino"))
         eventos = _inteiro(linha.get("qtdEventos"), obrigatorio=True)
         if (origem is None and destino is None) or eventos is None:
-            return [REJEITADA]
+            return [_linhagem_sem_uso(linha, eventos)]
         ultimo = _data(linha.get("ultimoEvento"))
         entidade = _entidade(linha)
         saida: list[Achado | Contagem] = []

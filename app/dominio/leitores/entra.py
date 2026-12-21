@@ -18,6 +18,7 @@ from app.dominio.leitor_de_varredura import (
     Achado,
     Contagem,
     Identificador,
+    LinhaIgnorada,
     Ponta,
     Valor,
 )
@@ -37,6 +38,8 @@ from app.dominio.uso import MAIOR_CONTAGEM
 
 FONTE = "entra"
 PERIODO_PADRAO = 30
+#: O motivo da linha de login ignorada (frase fixa do relatório).
+LOGIN_SEM_APLICATIVO = "Login sem nome do aplicativo"
 
 _GUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -103,19 +106,25 @@ class LoginsLidos:
 
 
 _PERIODO = re.compile(r"(?:d|p)?\s*(\d{1,3})\s*(?:d|dias?|days?)?")
+#: Os dias no meio de um texto ("últimos 30 dias"): o número seguido da unidade.
+_DIAS_NO_TEXTO = re.compile(r"(?<![\d-])(\d{1,3})\s*(?:dias?|days?|d)\b")
 
 
 def periodo_em_dias(valor: str | None) -> int:
-    """Os dias do período do relatório (janela, intervalo, prazo: "D30", "30", "30 dias").
+    """Os dias do período do relatório (janela, intervalo, prazo: "D30", "30", "últimos 30 dias").
 
-    Vazio é 30. Até 90 dias: o login com sucesso no período diz "sim" ao uso em 90 dias.
+    Vazio é 30. Até 90 dias: o login com sucesso no período diz "sim" ao uso em 90 dias. No
+    texto por extenso, vale o único número seguido de "dias" (ou "d", "days").
 
     Raises:
-        RegraViolada: outro formato, ou fora de 1 a 90 dias.
+        RegraViolada: outro formato, mais de um número, ou fora de 1 a 90 dias.
     """
     if not (valor or "").strip():
         return PERIODO_PADRAO
-    m = _PERIODO.fullmatch(valor.strip().lower())
+    limpo = valor.strip().lower()
+    m = _PERIODO.fullmatch(limpo)
+    if not m and len(re.findall(r"\d+", limpo)) == 1:
+        m = _DIAS_NO_TEXTO.search(limpo)
     if not m or not 1 <= int(m[1]) <= DIAS_DO_USO:
         raise RegraViolada(f"O `periodo` precisa ser de 1 a {DIAS_DO_USO} dias (ex.: D30).")
     return int(m[1])
@@ -130,18 +139,23 @@ def ler_logins(campos: Mapping[str, str]) -> LoginsLidos:
     """Lê uma linha do `entra_signins_por_aplicacao_30d` (logins com sucesso e com falha).
 
     Raises:
-        RegraViolada: sem o nome do aplicativo, sem as duas contagens, contagem que não é
+        LinhaIgnorada: sem o nome do aplicativo (não há a quem dar o login).
+        RegraViolada: nome com e-mail ou IP, sem as duas contagens, contagem que não é
             inteira ou período fora do formato.
     """
     sucesso = contagem(campos, "signInsComSucesso")
     falha = contagem(campos, "signInsComFalha")
     if sucesso is None and falha is None:
         raise RegraViolada("A linha veio sem `signInsComSucesso` nem `signInsComFalha`.")
+    periodo = periodo_em_dias(texto(campos, "periodo"))
+    # Só a linha certa no resto é ignorada por não ter o nome.
+    if texto(campos, "appDisplayName") is None:
+        raise LinhaIgnorada(LOGIN_SEM_APLICATIVO)
     return LoginsLidos(
         nome_do_app=chave_do_app(_nome(campos, "appDisplayName")),
         sucesso=sucesso,
         falha=falha,
-        periodo_dias=periodo_em_dias(texto(campos, "periodo")),
+        periodo_dias=periodo,
     )
 
 

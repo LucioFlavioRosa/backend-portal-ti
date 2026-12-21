@@ -439,6 +439,12 @@ as perguntas que eles usavam; a obrigatoriedade não volta.
 | CA-467 | varreduras brutas, Illumio: o par de aplicações casadas pelo `illumio_rotulo_app` vira ligação `dados` a confirmar, origem → destino, uma por par de ativos, fonte `varredura:illumio` e data da coleta, com porta, protocolo, fluxos, volume e primeira/última detecção na evidência; a mesma coleta de novo é `igual` e a descartada não volta; ponta sem aplicação, sem ativo ou a mesma aplicação não liga; nenhum IP, host, usuário, processo ou FQDN no banco, na área do resultado, no resumo, no relatório ou no histórico | `test_leitor_do_illumio.py`, `test_trafego_do_illumio.py` |
 | CA-468 | dois TrafficData idênticos na mesma importação: o segundo é "repetido de" o primeiro, não é enviado e não conta de novo (nem linhas, nem fluxos) | `test_trafego_do_illumio.py` |
 | CA-469 | uso em 90 dias da fonte Illumio em cada ponta casada: sim com a maior detecção até 90 dias antes da coleta (ou depois dela), não se mais velha e toda linha traz a última detecção, nada sem data; data depois de amanhã não se reconhece; acessos com teto do `bigint`; combinado pela regra do CA-458 | `test_leitor_do_illumio.py`, `test_trafego_do_illumio.py` |
+| CA-471 | período do login do Entra por extenso ("últimos 30 dias") é lido como 30 e a linha entra; mais de um número ou fora de 1 a 90 dias segue recusado | `test_recusas_da_pasta_real.py` |
+| CA-472 | nome de tabela com acento é lido no `dbx_tabelas`, no `dbx_uso_tabelas_90d` e no `dbx_linhagem_tabelas_90d`; com símbolo (`{}`, `+`, `=`, `:`) ou espaço segue recusado | `test_recusas_da_pasta_real.py` |
+| CA-473 | "12.0" nas execuções do `dbx_jobs` vale 12; "12.5" segue recusado | `test_recusas_da_pasta_real.py` |
+| CA-474 | grupo de recursos da Azure com ponto é lido; com cara de domínio ou IP segue recusado, sem repetir o valor | `test_recusas_da_pasta_real.py` |
+| CA-475 | linhagem só com arquivo no storage, pipeline chamando pipeline sem destino, recurso auxiliar da Azure com ponto no nome, dependência com destino só IP e login sem nome do aplicativo contam como ignorada, com o motivo, e não somam em rejeitadas; o resumo traz `ignoradas`, `ignoradas_por_motivo` e `linhas_ignoradas`, e o relatório CSV a coluna `ignoradas` | `test_recusas_da_pasta_real.py`, `test_importacao_bruta.py` |
+| CA-476 | a pasta inteira escolhida na tela sobe sem parar por ordem de envio (os arquivos de recurso da Azure e o `entra_service_principals` primeiro) | front (`useImportacaoBruta`); o back mantém o 409 de `depois_de` |
 
 ## 4. Critério de pronto
 

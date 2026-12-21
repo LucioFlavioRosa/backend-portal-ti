@@ -431,6 +431,59 @@ def test_linha_com_colunas_de_menos_conta_como_rejeitada(cliente, csrf):
     assert resumo["linhas_rejeitadas"] == 1
 
 
+SIGNINS = '"appDisplayName";"signInsComSucesso";"signInsComFalha";"percentualSucesso";"periodo"'
+
+
+DEPENDENCIAS = ('"workspace";"componente";"origem";"tipo";"alvo";"chamadas";"falhas";"primeiro";'
+                '"ultimo"')
+
+
+def _csv(cabecalho: str, *linhas: str) -> bytes:
+    return "\r\n".join(["﻿" + cabecalho, *linhas]).encode() + b"\r\n"
+
+
+def test_ca475_linha_ignorada_conta_a_parte_com_o_motivo_no_resumo_e_no_relatorio(
+    cliente, csrf, partes_pequenas
+):
+    logins = _csv(
+        SIGNINS,
+        '"Portal Vendas";"10";"1";"90";"últimos 30 dias"',
+        '"";"3";"0";"100";"últimos 30 dias"',
+        '" ";"4";"0";"100";"últimos 30 dias"',
+        '"Portal Vendas";"x";"y";"0";"últimos 30 dias"',
+    )
+    chamadas = _csv(
+        DEPENDENCIAS,
+        '"ws";"appi-vendas";"app-vendas";"SQL";"10.20.30.40:1433";"7";"0";"";""',
+        '"ws";"appi-vendas";"app-vendas";"SQL";"[2001:db8::1]:443";"2";"0";"";""',
+    )
+    imp = _criar(cliente, csrf, _entrada("entra_signins_por_aplicacao_30d.csv", logins),
+                 _entrada("az_appinsights_dependencias_30d.csv", chamadas)).json()
+    for arquivo, conteudo in zip(imp["arquivos"], (logins, chamadas), strict=True):
+        _enviar_tudo(cliente, csrf, imp["id"], arquivo["id"], conteudo)
+    resumo = cliente.get(f"{URL}/{imp['id']}").json()["simulacao"]
+    entra, azure = resumo["por_arquivo"]
+    assert (entra["linhas"], entra["rejeitadas"], entra["ignoradas"]) == (4, 1, 2)
+    assert entra["ignoradas_por_motivo"] == {"Login sem nome do aplicativo": 2}
+    assert (azure["rejeitadas"], azure["ignoradas"]) == (0, 2)
+    assert azure["ignoradas_por_motivo"] == {"Destino só com IP": 2}
+    assert not any(k.startswith("ignorada") for k in entra["outras"] | azure["outras"])
+    assert (resumo["linhas_ignoradas"], resumo["linhas_rejeitadas"]) == (4, 1)
+    assert "ignoradas" not in resumo["por_resultado"]
+
+    # Aplicar não muda nada nas fichas e guarda as mesmas contagens.
+    aplicada = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf).json()
+    assert aplicada["aplicacao"]["linhas_ignoradas"] == 4
+    assert aplicada["aplicacao"]["por_grupo"] == {}
+
+    relatorio = cliente.get(f"/api/importacoes-da-varredura/{imp['id']}/relatorio").content
+    cabecalho, linha = list(csv.reader(io.StringIO(relatorio.decode("utf-8-sig")),
+                                       delimiter=";"))[:2]
+    i = cabecalho.index("rejeitadas")
+    assert cabecalho[i + 1] == "ignoradas"
+    assert (linha[i], linha[i + 1]) == ("1", "2")
+
+
 # -- o encaixe dos leitores, a área do resultado e o relatório: CA-453 ------------------------
 
 

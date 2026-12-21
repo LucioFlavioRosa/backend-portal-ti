@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from datetime import date
+from pathlib import Path
 
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import motivo_de_contato
@@ -18,6 +19,14 @@ from app.dominio.uso import MAIOR_CONTAGEM
 #: A data e, se vier, a hora (com `T` ou espaço) e o fuso; nada mais depois do dia.
 _DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-][0-9:]+)?)?")
 _DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
+#: Os fins de domínio: os TLDs da IANA, versionados em `tlds_da_iana.txt` (para renovar, baixe a
+#: lista de data.iana.org/TLD/ e troque o arquivo), e os nomes de rede interna, que a IANA não tem.
+_FINS_DE_DOMINIO = frozenset(
+    linha.strip()
+    for linha in Path(__file__).with_name("tlds_da_iana.txt").read_text("utf-8").splitlines()
+    if linha.strip() and not linha.startswith("#")
+) | {"local", "localdomain", "corp", "internal", "intranet", "lan", "home"}
+_MILHAR = re.compile(r"[0-9]{1,3}(\.[0-9]{3})+")
 #: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
 #: textos enormes).
 _ALGARISMOS = 12
@@ -52,9 +61,30 @@ def nome_valido(nome: str | None, coluna: str) -> str:
     return nome
 
 
+def parece_dominio(nome: str) -> bool:
+    """Diz se o nome tem cara de host da rede (domínio, FQDN, TLD no fim: `x.aegea.com.br`).
+
+    Conta como domínio o nome com ponto que termina num TLD da IANA ou num nome de rede interna
+    (`.local`, `.corp`…), e o que termina em ponto: na dúvida, o nome não é guardado.
+    """
+    if "." not in nome:
+        return False
+    return nome.endswith(".") or nome.rsplit(".", 1)[1].lower() in _FINS_DE_DOMINIO
+
+
 def texto(campos: Mapping[str, str], coluna: str) -> str | None:
     """O texto da coluna sem espaços nas pontas (célula, valor, campo); vazio vira nulo."""
     return (campos.get(coluna) or "").strip() or None
+
+
+def sem_casa_decimal_zero(valor: str) -> str:
+    """Tira o `.0` do fim do número ("12.0" vira "12": decimal zero, planilha, real, inteiro).
+
+    Número com ponto de milhar ("1.000") fica como veio: o ponto ali não é casa decimal.
+    """
+    if _MILHAR.fullmatch(valor):
+        return valor
+    return re.sub(r"\.0+$", "", valor)
 
 
 def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
@@ -69,10 +99,10 @@ def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
     valor = texto(campos, coluna)
     if valor is None:
         return None
-    if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", valor):
+    if _MILHAR.fullmatch(valor):
         limpo = valor.replace(".", "")
     else:
-        limpo = re.sub(r"\.0+$", "", valor)
+        limpo = sem_casa_decimal_zero(valor)
     if (
         not re.fullmatch(f"[0-9]{{1,{_ALGARISMOS}}}", limpo)
         or int(limpo) > MAIOR_CONTAGEM

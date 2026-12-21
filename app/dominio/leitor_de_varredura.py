@@ -90,6 +90,48 @@ class Contagem:
 #: A linha não serve: conta em "rejeitadas".
 REJEITADA = Contagem(REJEITADAS)
 
+#: O começo do nome da contagem de uma linha ignorada; o resto é o motivo.
+_IGNORADA = "ignorada:"
+
+
+def ignorada(motivo: str) -> Contagem:
+    """Marca a linha que o portal ignora de propósito (contagem, motivo, fora do inventário).
+
+    Não soma em "rejeitadas": a linha está certa, só não diz nada sobre um ativo.
+
+    Args:
+        motivo: frase fixa do código, sem valor da linha; vira a chave no relatório.
+    """
+    return Contagem(f"{_IGNORADA}{motivo}")
+
+
+class LinhaIgnorada(Exception):  # noqa: N818 (é um desfecho da leitura, não um erro)
+    """Avisa que a linha é ignorada de propósito (sinal, motivo, linha fora do inventário).
+
+    Quem lê por função (`LeitorPorLinha`) a levanta do fundo da leitura e a troca por
+    `ignorada(motivo)`; o leitor que monta a saída ele mesmo devolve `ignorada` direto.
+    """
+
+    def __init__(self, motivo: str) -> None:
+        super().__init__(motivo)
+        self.motivo = motivo
+
+
+def separar_ignoradas(contagens: Mapping[str, int]) -> tuple[dict[str, int], dict[str, int]]:
+    """Separa as linhas ignoradas das outras contagens (motivo, relatório, resumo, totais).
+
+    Returns:
+        (as outras contagens, quantas linhas ignoradas por motivo).
+    """
+    outras: dict[str, int] = {}
+    por_motivo: dict[str, int] = {}
+    for nome, n in contagens.items():
+        if nome.startswith(_IGNORADA):
+            por_motivo[nome.removeprefix(_IGNORADA)] = int(n)
+        else:
+            outras[nome] = int(n)
+    return outras, por_motivo
+
 
 class Leitor(Protocol):
     """Lê as linhas de um tipo de arquivo (leitor, interpretar, extrair achados).
