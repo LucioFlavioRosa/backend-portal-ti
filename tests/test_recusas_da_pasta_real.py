@@ -176,7 +176,7 @@ def test_ca475_pipeline_chamando_pipeline_sem_destino_e_ignorado(sentido):
     assert _ler("az_dados_movimentos", linha) == [ignorada(azure.PIPELINE_SEM_DESTINO)]
 
 
-def test_ca475_movimento_sem_destino_que_nao_e_pipeline_segue_rejeitado():
+def test_ca475_movimento_sem_destino_de_outra_atividade_ou_sem_fabrica_segue_rejeitado():
     # Outra atividade sem alvo, ou sem a fábrica, segue rejeitada.
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "tipoAtividade": "Copy"}) == [REJEITADA]
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "fabrica": ""}) == [REJEITADA]
