@@ -19,8 +19,11 @@ from app.dominio.uso import MAIOR_CONTAGEM
 _DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-][0-9:]+)?)?")
 _DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
 #: Os fins de nome de domínio de rede (TLD, sufixo de host); a lista é a mesma em toda fonte.
-SUFIXOS_DE_DOMINIO = "local|corp|internal|intranet|lan|com|net|org|io|br|cloud"
-_FIM_DE_DOMINIO = re.compile(rf"\.(?:{SUFIXOS_DE_DOMINIO})$", re.IGNORECASE)
+SUFIXOS_DE_DOMINIO = (
+    "local|corp|internal|intranet|lan|com|net|org|io|br|cloud|gov|edu|mil|info|biz|dev|app"
+)
+#: Fim da lista, fim de país (duas letras: `.de`, `.com.mx`) ou ponto final (`servidor.com.`).
+_FIM_DE_DOMINIO = re.compile(rf"\.(?:{SUFIXOS_DE_DOMINIO}|[a-z]{{2}})$|\.$", re.IGNORECASE)
 _MILHAR = re.compile(r"[0-9]{1,3}(\.[0-9]{3})+")
 #: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
 #: textos enormes).
@@ -57,7 +60,11 @@ def nome_valido(nome: str | None, coluna: str) -> str:
 
 
 def parece_dominio(nome: str) -> bool:
-    """Diz se o nome tem cara de host da rede (domínio, FQDN, TLD no fim: `x.aegea.com.br`)."""
+    """Diz se o nome tem cara de host da rede (domínio, FQDN, TLD no fim: `x.aegea.com.br`).
+
+    Conta como domínio o fim da lista `SUFIXOS_DE_DOMINIO`, qualquer fim de duas letras (país)
+    e o ponto final: na dúvida, o nome não é guardado.
+    """
     return bool(_FIM_DE_DOMINIO.search(nome))
 
 

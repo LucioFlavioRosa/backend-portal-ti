@@ -263,8 +263,9 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
     tipo_arm = (texto(campos, "type") or "").lower()
-    nome = _nome_do_recurso(texto(campos, "name"), tipo_arm)
+    # O grupo antes do nome: o recurso auxiliar só é ignorado com o resto da linha certo.
     grupo = _grupo_de_recursos(texto(campos, "resourceGroup"))
+    nome = _nome_do_recurso(texto(campos, "name"), tipo_arm)
     regiao = (texto(campos, "location") or "").lower()
     if arquivo == "az_recursos_todos":
         objeto = objeto_do_tipo(tipo_arm)
@@ -299,9 +300,10 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
     recurso e fica de fora. Nada disso é guardado.
     """
     nomes: dict[str, None] = {}
-    for host in map(_sem_porta, _hosts(alvo)):
-        # Dois-pontos que sobram depois da porta são de IPv6: nunca é nome de recurso.
-        if not host or ":" in host or _e_ip(host):
+    for bruto in _hosts(alvo):
+        host = _sem_porta(bruto)
+        # Entre colchetes, ou com dois-pontos depois da porta, é IPv6: nunca é nome de recurso.
+        if not host or bruto.startswith("[") or ":" in host or _e_ip(host):
             continue
         primeiro = host.split(".", 1)[0]
         nomes[host] = None
@@ -417,26 +419,27 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
             cujo destino é só IP: com a origem, não há sistema do outro lado.
         RegraViolada: falta uma das pontas, ou a contagem não é um inteiro.
     """
+    # A ponta que falta só torna a linha ignorada depois de o resto dela estar conferido.
+    motivo_sem_ponta: str | None = None
     if arquivo == "az_appinsights_dependencias_30d":
         origem = PontaLida(
             recursos=_recurso(texto(campos, "origem")) + _recurso(texto(campos, "componente"))
         )
         destino = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
-        if destino.vazia and not origem.vazia and _so_enderecos_ip(texto(campos, "alvo")):
-            raise LinhaIgnorada(DESTINO_SO_IP)
         chamadas = contagem(campos, "chamadas")
         if chamadas is None:
             raise RegraViolada("A linha veio sem `chamadas`.")
         ligacoes = [
             LigacaoLida(arquivo, origem, destino, chamadas, contagem(campos, "falhas"))
         ]
+        if not origem.vazia and _so_enderecos_ip(texto(campos, "alvo")):
+            motivo_sem_ponta = DESTINO_SO_IP
     elif arquivo == "az_dados_movimentos":
         fabrica = PontaLida(recursos=_recurso(texto(campos, "fabrica")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
-        sem_alvo = texto(campos, "alvo") is None
-        if sem_alvo and not fabrica.vazia and _executa_pipeline(campos):
-            raise LinhaIgnorada(PIPELINE_SEM_DESTINO)
         ligacoes = [_orientar(arquivo, fabrica, alvo, texto(campos, "sentido"))]
+        if not fabrica.vazia and texto(campos, "alvo") is None and _executa_pipeline(campos):
+            motivo_sem_ponta = PIPELINE_SEM_DESTINO
     elif arquivo == "az_logicapps_conectores":
         fluxo = PontaLida(_recurso(texto(campos, "fluxo")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
@@ -447,6 +450,8 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
         raise RegraViolada("Este arquivo não traz ligações da Azure.")
     for lig in ligacoes:
         if lig.origem.vazia or lig.destino.vazia:
+            if motivo_sem_ponta:
+                raise LinhaIgnorada(motivo_sem_ponta)
             raise RegraViolada("A linha veio sem as duas pontas da ligação.")
     return ligacoes
 

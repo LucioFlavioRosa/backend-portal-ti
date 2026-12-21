@@ -107,7 +107,7 @@ class LoginsLidos:
 
 _PERIODO = re.compile(r"(?:d|p)?\s*(\d{1,3})\s*(?:d|dias?|days?)?")
 #: Os dias no meio de um texto ("últimos 30 dias"): o número seguido da unidade.
-_DIAS_NO_TEXTO = re.compile(r"(?<!\d)(\d{1,3})\s*(?:dias?|days?|d)\b")
+_DIAS_NO_TEXTO = re.compile(r"(?<![\d-])(\d{1,3})\s*(?:dias?|days?|d)\b")
 
 
 def periodo_em_dias(valor: str | None) -> int:
@@ -143,17 +143,19 @@ def ler_logins(campos: Mapping[str, str]) -> LoginsLidos:
         RegraViolada: nome com e-mail ou IP, sem as duas contagens, contagem que não é
             inteira ou período fora do formato.
     """
-    if texto(campos, "appDisplayName") is None:
-        raise LinhaIgnorada(LOGIN_SEM_APLICATIVO)
     sucesso = contagem(campos, "signInsComSucesso")
     falha = contagem(campos, "signInsComFalha")
     if sucesso is None and falha is None:
         raise RegraViolada("A linha veio sem `signInsComSucesso` nem `signInsComFalha`.")
+    periodo = periodo_em_dias(texto(campos, "periodo"))
+    # Só a linha certa no resto é ignorada por não ter o nome.
+    if texto(campos, "appDisplayName") is None:
+        raise LinhaIgnorada(LOGIN_SEM_APLICATIVO)
     return LoginsLidos(
         nome_do_app=chave_do_app(_nome(campos, "appDisplayName")),
         sucesso=sucesso,
         falha=falha,
-        periodo_dias=periodo_em_dias(texto(campos, "periodo")),
+        periodo_dias=periodo,
     )
 
 

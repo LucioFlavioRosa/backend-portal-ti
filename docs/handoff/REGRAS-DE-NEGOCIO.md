@@ -1667,9 +1667,9 @@ Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azur
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
 assinatura. Nenhum ativo é criado. Nome de recurso com ponto (host) recusa a linha, menos o do
 recurso auxiliar, que é ignorado (§15.12); grupo de recursos com ponto vale, menos o que tem cara de
-domínio (fim `.com`, `.net`, `.br`, `.local`…) ou IP, que recusa a linha; região e tipo ARM fora
-do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
-guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
+domínio (fim `.com`, `.net`, `.local`…, fim de duas letras ou ponto final) ou IP, que recusa
+a linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve
+para casar e não é guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
 também: data diferente é recusada ao criar a importação.
 
@@ -1750,8 +1750,8 @@ FQDN, contas e tenants nunca são lidos para gravar** nem vão para log.
 
 A linha **rejeitada** está errada ou não pode ser lida; a **ignorada** está certa, mas não diz nada
 sobre um sistema, e o portal a descarta de propósito. Nenhuma das duas muda as fichas; o resumo e
-o relatório contam a ignorada à parte (`ignoradas`), por motivo, numa frase fixa do portal e sem
-valor da linha (CA-475):
+o relatório contam a ignorada à parte (`ignoradas`); o resumo também por motivo, numa frase fixa
+do portal e sem valor da linha (CA-475):
 
 | Arquivo | Linha ignorada | Motivo |
 |---|---|---|

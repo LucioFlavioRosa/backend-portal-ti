@@ -8,8 +8,8 @@ casado pelo `entra_app_id`). A área do resultado soma os achados por ativo e ch
 job que só o `dbx_jobs` traz.
 
 Dado pessoal nunca sai daqui: de `usuario` que é pessoa sai só a contagem; `ultimoUsuario`,
-`origemCaminho`, `criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario`,
-`descricao`, `tags` e `executaComo` de pessoa nem são lidos.
+`criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario`, `descricao`, `tags` e
+`executaComo` de pessoa nem são lidos; de `origemCaminho` só se vê se veio, sem guardar o caminho.
 """
 
 from __future__ import annotations
@@ -314,9 +314,10 @@ def _id_valido(objeto: str, ident: str) -> bool:
 
 
 def _so_storage(linha: Mapping[str, str]) -> bool:
-    """Diz se as duas pontas da linhagem são arquivo no storage, sem tabela (caminho, PATH).
+    """Diz se as pontas da linhagem sem tabela são arquivo no storage (caminho, PATH, volume).
 
-    Cada ponta é `PATH` ou vem vazia sem tipo de tabela; ao menos uma traz o caminho.
+    Quem chama já viu que nenhuma ponta tem nome de tabela. Cada ponta é `PATH` ou vem vazia sem
+    tipo; ao menos uma é `PATH` ou há `origemCaminho` (só a presença dele conta: não é guardado).
     """
     pontas = []
     for lado in ("origem", "destino"):
@@ -327,12 +328,23 @@ def _so_storage(linha: Mapping[str, str]) -> bool:
     return "PATH" in pontas or texto(linha, "origemCaminho") is not None
 
 
+def _linhagem_sem_uso(linha: Mapping[str, str], eventos: int | None) -> Contagem:
+    """A linhagem sem tabela ou sem eventos: ignorada se só de arquivo no storage, ou rejeitada.
+
+    Só chega aqui sem as duas tabelas ou sem eventos; com eventos, faltam as duas tabelas.
+    """
+    if eventos is not None and _so_storage(linha):
+        return ignorada(ARQUIVO_NO_STORAGE)
+    return REJEITADA
+
+
 class LeitorDeLinhagem:
     """`dbx_linhagem_tabelas_90d`: a origem é lida e o destino escrito pela entidade.
 
     O job ou pipeline do `entityId` entra no schema de cada ponta (leitura na origem, escrita no
     destino); origem e destino em schemas diferentes viram a ligação entre os dois schemas.
-    `ultimoUsuario` (pessoa) e `origemCaminho` (storage) não são lidos.
+    `ultimoUsuario` (pessoa) não é lido; de `origemCaminho` (storage) só conta se veio, para
+    ignorar a linha só de arquivo, e o caminho não é guardado.
     """
 
     tipo = "dbx_linhagem_tabelas_90d"
@@ -340,13 +352,11 @@ class LeitorDeLinhagem:
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha de linhagem vira as tabelas, a entidade e, entre schemas, a ligação."""
-        if _so_storage(linha):
-            return [ignorada(ARQUIVO_NO_STORAGE)]
         origem = _tabela(linha.get("origem"))
         destino = _tabela(linha.get("destino"))
         eventos = _inteiro(linha.get("qtdEventos"), obrigatorio=True)
         if (origem is None and destino is None) or eventos is None:
-            return [REJEITADA]
+            return [_linhagem_sem_uso(linha, eventos)]
         ultimo = _data(linha.get("ultimoEvento"))
         entidade = _entidade(linha)
         saida: list[Achado | Contagem] = []

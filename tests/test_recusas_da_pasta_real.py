@@ -62,7 +62,9 @@ def test_ca471_periodo_com_texto_em_volta_e_lido_pelos_dias(valor, dias):
     assert entra.periodo_em_dias(valor) == dias
 
 
-@pytest.mark.parametrize("valor", ["últimos 120 dias", "de 7 a 30 dias", "últimos dias"])
+@pytest.mark.parametrize(
+    "valor", ["últimos 120 dias", "de 7 a 30 dias", "últimos dias", "-30 dias", "últimos -30 d"]
+)
 def test_ca471_periodo_fora_de_1_a_90_ou_ambiguo_segue_recusado(valor):
     with pytest.raises(RegraViolada):
         entra.periodo_em_dias(valor)
@@ -111,7 +113,18 @@ def test_ca474_grupo_de_recursos_com_ponto_e_lido(grupo):
 
 
 @pytest.mark.parametrize(
-    "grupo", ["vendas.aegea.com.br", "rg.vendas.net", "intranet.local", "10.0.0.4", "rg.10.1.2.3"]
+    "grupo",
+    [
+        "vendas.aegea.com.br",
+        "rg.vendas.net",
+        "intranet.local",
+        "10.0.0.4",
+        "rg.10.1.2.3",
+        "rg.contoso.de",
+        "servidor.com.mx",
+        "api.azure.dev",
+        "servidor.com.",
+    ],
 )
 def test_ca474_grupo_com_cara_de_dominio_ou_ip_segue_recusado(grupo):
     with pytest.raises(RegraViolada) as erro:
@@ -139,6 +152,13 @@ def test_ca475_linhagem_so_com_arquivo_no_storage_e_ignorada():
     assert LeitorDeLinhagem().ler(linha) == [ignorada(ARQUIVO_NO_STORAGE)]
 
 
+def test_ca475_linhagem_com_tabela_marcada_path_e_lida_e_sem_eventos_e_rejeitada():
+    com_tabela = {**_linhagem("", ""), "origem": "c.s.t"}  # origemTipo "PATH"
+    assert "tabela:c.s.t" in _chaves(LeitorDeLinhagem().ler(com_tabela))
+    sem_eventos = {**_linhagem("", ""), "qtdEventos": "x"}
+    assert LeitorDeLinhagem().ler(sem_eventos) == [REJEITADA]
+
+
 def test_ca475_linhagem_sem_tabela_e_sem_caminho_segue_rejeitada():
     linha = _linhagem("", "", origemTipo="TABLE", destinoTipo="TABLE", origemCaminho="")
     assert LeitorDeLinhagem().ler(linha) == [REJEITADA]
@@ -151,8 +171,9 @@ def test_ca475_pipeline_chamando_pipeline_sem_destino_e_ignorado():
     # Outra atividade sem alvo, ou sem a fábrica, segue rejeitada.
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "tipoAtividade": "Copy"}) == [REJEITADA]
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "fabrica": ""}) == [REJEITADA]
-    # Com alvo escrito (mesmo só IP), não é pipeline sem destino.
+    # Com alvo escrito (mesmo só IP), ou com sentido desconhecido, não é pipeline sem destino.
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "alvo": "10.0.0.9"}) == [REJEITADA]
+    assert _ler("az_dados_movimentos", {**MOVIMENTO, "sentido": "leitrua"}) == [REJEITADA]
 
 
 @pytest.mark.parametrize(
@@ -172,6 +193,12 @@ def test_ca475_recurso_auxiliar_com_ponto_no_nome_e_ignorado(tipo, nome):
     assert _ler("az_recursos_todos", linha) == [ignorada(azure.RECURSO_AUXILIAR)]
 
 
+def test_ca475_recurso_auxiliar_sem_grupo_segue_rejeitado():
+    linha = {**RECURSO, "type": "Microsoft.Compute/snapshots", "name": "d.snap",
+             "resourceGroup": ""}
+    assert _ler("az_recursos_todos", linha) == [REJEITADA]
+
+
 def test_ca475_recurso_comum_com_ponto_no_nome_segue_rejeitado():
     linha = {**RECURSO, "name": "app.vendas.com.br"}
     assert _ler("az_recursos_todos", linha) == [REJEITADA]
@@ -187,6 +214,12 @@ def test_ca475_dependencia_sem_destino_ou_sem_origem_segue_rejeitada():
     assert _ler("az_appinsights_dependencias_30d", {**DEPENDENCIA, "alvo": ""}) == [REJEITADA]
     sem_origem = {**DEPENDENCIA, "origem": "", "componente": ""}
     assert _ler("az_appinsights_dependencias_30d", sem_origem) == [REJEITADA]
+    sem_chamadas = {**DEPENDENCIA, "chamadas": "abc"}
+    assert _ler("az_appinsights_dependencias_30d", sem_chamadas) == [REJEITADA]
+
+
+def test_ca475_alvo_entre_colchetes_nao_vira_nome_de_recurso():
+    assert azure.nomes_do_alvo("[app-vendas]:443") == ()
 
 
 def test_ca475_login_sem_nome_do_aplicativo_e_ignorado():
@@ -196,3 +229,6 @@ def test_ca475_login_sem_nome_do_aplicativo_e_ignorado():
     ]
     com_email = {**SIGNIN, "appDisplayName": "fulana@empresa.com"}
     assert _ler("entra_signins_por_aplicacao_30d", com_email) == [REJEITADA]
+    for errado in ({"signInsComSucesso": "x"}, {"periodo": "últimos 120 dias"}):
+        linha = {**SIGNIN, "appDisplayName": "", **errado}
+        assert _ler("entra_signins_por_aplicacao_30d", linha) == [REJEITADA]

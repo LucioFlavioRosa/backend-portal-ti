@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, NonNegativeInt
 
 TipoDoArquivo = Literal["sugestoes", "detalhes", "bruta"]
 Situacao = Literal["recebendo", "simulada", "aplicada", "falhou"]
@@ -42,9 +42,9 @@ class ResumoDoArquivo(BaseModel):
     sem_correspondencia: int = 0
     rejeitadas: int = 0
     #: Linhas que o portal descarta de propósito; não somam em `rejeitadas`.
-    ignoradas: int = 0
+    ignoradas: NonNegativeInt = 0
     #: As ignoradas por motivo (frase fixa do portal, sem valor da linha).
-    ignoradas_por_motivo: dict[str, int] = {}
+    ignoradas_por_motivo: dict[str, NonNegativeInt] = {}
     #: Contagens próprias do leitor (pessoa, ponta sem ativo…), por nome.
     outras: dict[str, int] = {}
     #: Falso enquanto o portal não lê este tipo: só contou as linhas.
@@ -62,7 +62,7 @@ class ResumoDaRodada(BaseModel):
     ativos: int
     linhas_rejeitadas: int
     #: Só na bruta: a soma das `ignoradas` dos arquivos.
-    linhas_ignoradas: int = 0
+    linhas_ignoradas: NonNegativeInt = 0
     #: Só em detalhes: objetos dos ativos gravados ou previstos.
     objetos: int | None = None
     itens: list[ItemDoRelatorio]
