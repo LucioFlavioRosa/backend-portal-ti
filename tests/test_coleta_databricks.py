@@ -231,7 +231,7 @@ def test_ca460_linhagem_entre_dois_ativos_vira_dependencia_a_confirmar(
     assert str(d.destino_id) == fin["id"]
     assert d.a_confirmar and d.fonte == "varredura:databricks"
     assert d.varredura_em == date(2026, 11, 4)
-    assert d.varredura_evidencia == "2 tabelas, 7 eventos em 90 dias (linhagem do Databricks)"
+    assert d.varredura_evidencia == "2 tabelas, 7 eventos em 90 dias"
     assert aplicada["aplicacao"]["por_grupo"]["ligacao_databricks"] == {"ligacoes_sugerida": 1}
     # A ponta sem ativo (cat.sem_ativo) não liga nada.
     assert sessao.scalars(
@@ -279,3 +279,15 @@ def test_ca462_coleta_nova_substitui_e_a_mais_velha_nao_muda(cliente, csrf, sess
     velha = _importar(cliente, csrf, _coleta(), coletado_em="2026-11-01")
     assert velha["aplicacao"]["por_grupo"]["detalhe_databricks"].get("detalhes_gravado") is None
     assert set(_detalhes(sessao, vendas["id"])) == set(v)
+    # A coleta mais velha não sugere ligação nova nem mexe no uso.
+    assert velha["aplicacao"]["por_grupo"]["ligacao_databricks"] == {
+        "ligacoes_coleta_mais_antiga": 1
+    }
+    assert sessao.get(UsoPorFonte, (vendas["id"], "databricks")).coletado_em == date(2026, 11, 10)
+
+
+def test_ca461_aplicativo_sem_schema_e_sem_atividade_nao_ganha_uso(cliente, csrf, sessao, ativos):
+    _, _, app = ativos
+    parado = {"dbx_jobs": _arquivo("dbx_jobs", _job("101", "carga silver", APP, execucoes=0))}
+    _importar(cliente, csrf, parado)
+    assert sessao.get(UsoPorFonte, (app["id"], "databricks")) is None

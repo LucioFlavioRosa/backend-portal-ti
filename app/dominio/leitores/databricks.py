@@ -1,4 +1,4 @@
-"""Leitores das varreduras brutas do Databricks (etapa 2). Regra pura, sem banco.
+"""Leitores da coleta bruta do Databricks (arquivos, linhas, achados). Regra pura, sem banco.
 
 Cinco arquivos da mesma coleta: `dbx_tabelas`, `dbx_jobs`, `dbx_pipelines`, `dbx_uso_tabelas_90d`
 e `dbx_linhagem_tabelas_90d`. Cada linha vira achados (`leitor_de_varredura`) presos a um schema
@@ -19,10 +19,11 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
+from app.dominio.arquivo_bruto import DATABRICKS
+from app.dominio.detalhes_da_varredura import MAIOR_INTEIRO, Sentido
 from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import (
     REJEITADA,
@@ -33,10 +34,12 @@ from app.dominio.leitor_de_varredura import (
     Valor,
 )
 
-FONTE = "databricks"
+FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
 GRUPO_DETALHES = "detalhe_databricks"
 GRUPO_LIGACOES = "ligacao_databricks"
+#: A tabela vista do aplicativo que a acessou (chave `tabela_do_aplicativo:<nome>`).
+USO_DO_APLICATIVO = "tabela_do_aplicativo"
 #: Contagens que só vão para o relatório.
 PESSOA = "uso_de_pessoa"
 SEM_SENTIDO = "acao_sem_sentido"
@@ -47,23 +50,37 @@ EXECUCAO_SEM_APLICATIVO = "execucao_sem_aplicativo"
 ACOES_DE_LEITURA = frozenset({"select", "read"})
 ACOES_DE_ESCRITA = frozenset({"insert", "update", "merge", "delete", "write", "create"})
 
-_MAIOR_INTEIRO = 2_147_483_647
 _NOME_NOS_DADOS = 200
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _PARTE = r"[a-z0-9_$-]+"
 _TABELA = re.compile(rf"^{_PARTE}\.{_PARTE}\.{_PARTE}$")
 _IDENTIFICADOR = re.compile(r"^[a-z0-9_]{1,255}$")
-_ROTULO = re.compile(r"^[A-Za-z_]{1,40}$")
-_ACAO = re.compile(r"[^a-z0-9]+")
-_ID_DE_EXECUCAO = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
-
-
-class Sentido(StrEnum):
-    """Como o objeto foi usado na coleta: lido, escrito ou os dois."""
-
-    LEITURA = "leitura"
-    ESCRITA = "escrita"
-    LEITURA_E_ESCRITA = "leitura_e_escrita"
+_DATA = re.compile(
+    r"(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+)
+#: O id do job é número; o do pipeline, um GUID. Outro formato não entra (pode ser um nome).
+_ID_DO_JOB = re.compile(r"^[0-9]{1,20}$")
+_ID_DO_PIPELINE = _GUID
+#: Os estados de fim de execução do Databricks Jobs; outro texto fica de fora.
+RESULTADOS = frozenset(
+    {
+        "SUCCESS",
+        "FAILED",
+        "TIMEDOUT",
+        "CANCELED",
+        "CANCELLED",
+        "SKIPPED",
+        "INTERNAL_ERROR",
+        "SUCCESS_WITH_FAILURES",
+        "UPSTREAM_FAILED",
+        "UPSTREAM_CANCELED",
+        "EXCLUDED",
+        "MAXIMUM_CONCURRENT_RUNS_REACHED",
+        "DISABLED",
+    }
+)
+#: Texto que parece caminho, endereço ou conta não vai para o nome do job ou do pipeline.
+_NOME_COM_CAMINHO = re.compile(r"[/\\@]|://")
 
 
 def sentido_da_acao(acao: str | None) -> Sentido | None:
@@ -77,7 +94,10 @@ def sentido_da_acao(acao: str | None) -> Sentido | None:
 
 
 def sentido_das_marcas(leitura: int, escrita: int) -> Sentido | None:
-    """O sentido de um objeto pelas marcas somadas (leitura, escrita, as duas ou nenhuma)."""
+    """O sentido de um objeto pelas marcas somadas (sentido, uso, combinar marcas).
+
+    Leitura e escrita dão as duas; nenhuma marca dá nulo.
+    """
     if leitura and escrita:
         return Sentido.LEITURA_E_ESCRITA
     if leitura:
@@ -88,25 +108,34 @@ def sentido_das_marcas(leitura: int, escrita: int) -> Sentido | None:
 
 
 def e_aplicativo(usuario: str | None) -> bool:
-    """O `usuario`/`executaComo` é o appId (GUID) de um aplicativo, e não uma pessoa (A4)."""
+    """Diz se o `usuario`/`executaComo` é um aplicativo (appId, GUID, service principal).
+
+    O que não é GUID é pessoa e vira só contagem.
+    """
     return bool(_GUID.match((usuario or "").strip().lower()))
 
 
-def _inteiro(texto: str | None) -> int | None:
-    """Inteiro ≥ 0 (vazio = 0); nulo quando não é número: a linha é recusada."""
+def _inteiro(texto: str | None, *, obrigatorio: bool = False) -> int | None:
+    """Inteiro de 0 ao teto do banco; nulo (a linha é recusada) fora disso ou vazio obrigatório.
+
+    O tamanho é conferido antes de converter: milhares de algarismos não chegam ao `int`.
+    """
     texto = (texto or "").strip()
     if not texto:
-        return 0
-    if not re.fullmatch(r"[0-9]+", texto):
+        return None if obrigatorio else 0
+    if len(texto) > len(str(MAIOR_INTEIRO)) or not re.fullmatch(r"[0-9]+", texto):
         return None
-    return min(int(texto), _MAIOR_INTEIRO)
+    valor = int(texto)
+    return valor if valor <= MAIOR_INTEIRO else None
 
 
 def _data(texto: str | None) -> str | None:
-    """A data ISO (AAAA-MM-DD) do começo do texto (o script grava ISO 8601); senão, nulo."""
-    texto = (texto or "").strip()[:10]
+    """A data ISO de um texto ISO 8601 inteiro (`AAAA-MM-DD`, com ou sem hora); senão, nulo."""
+    achado = _DATA.fullmatch((texto or "").strip())
+    if achado is None:
+        return None
     try:
-        return date.fromisoformat(texto).isoformat()
+        return date.fromisoformat(achado.group(1)).isoformat()
     except ValueError:
         return None
 
@@ -122,7 +151,10 @@ def _schema(tabela: str) -> str:
 
 
 def ponta_do_schema(schema: str) -> Ponta:
-    """A ponta de um schema: casa pelo `databricks_schema` ou pelo catálogo, e sugere pelo nome."""
+    """A ponta de um schema (ponta, casamento, identificador do schema, catálogo).
+
+    Casa pelo `databricks_schema` ou pelo catálogo, e sugere pelo nome.
+    """
     catalogo, nome = schema.split(".", 1)
     if not (_IDENTIFICADOR.match(catalogo) and _IDENTIFICADOR.match(nome)):
         # Fora do formato do identificador técnico, nada pode casar nem ser sugerido.
@@ -151,11 +183,20 @@ def _detalhe(chave: str, ponta: Ponta, **dados: Valor | None) -> Achado:
 
 
 def _nome(texto: str | None) -> str | None:
-    """Nome de job ou pipeline: espaços juntos, até 200 caracteres, sem e-mail nem IP."""
-    nome = " ".join((texto or "").split())[:_NOME_NOS_DADOS]
-    if not nome or motivo_de_contato(nome):
+    """Nome de job ou pipeline: espaços juntos, até 200 caracteres (nome seguro, sem contato).
+
+    Conferido inteiro antes de cortar. Com e-mail, IP, caminho, URL ou `@`, nulo: o objeto
+    aparece como "job <id>".
+    """
+    nome = " ".join((texto or "").split())
+    if not nome or motivo_de_contato(nome) or _NOME_COM_CAMINHO.search(nome):
         return None
-    return nome
+    return nome[:_NOME_NOS_DADOS]
+
+
+def _acao(acao: str) -> str:
+    """A ação como fica na chave da contagem: só as da lista fechada; o resto é `outra`."""
+    return acao if acao in ACOES_DE_LEITURA | ACOES_DE_ESCRITA else "outra"
 
 
 # -- os leitores (um por arquivo) -------------------------------------------------------------
@@ -200,12 +241,11 @@ class LeitorDeUso:
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha de uso vira o acesso na tabela e, se o usuário é aplicativo, nele também."""
         nome = _tabela(linha.get("tabela"))
-        acessos = _inteiro(linha.get("qtdAcessos"))
+        acessos = _inteiro(linha.get("qtdAcessos"), obrigatorio=True)
         if nome is None or acessos is None:
             return [REJEITADA]
-        acao_bruta = (linha.get("acao") or "").strip().lower()
-        sentido = sentido_da_acao(acao_bruta)
-        acao = _ACAO.sub("_", acao_bruta).strip("_")[:40] or "sem_acao"
+        acao = (linha.get("acao") or "").strip().lower()
+        sentido = sentido_da_acao(acao)
         usuario = (linha.get("usuario") or "").strip().lower()
         app = usuario if e_aplicativo(usuario) else None
         marcas: dict[str, Valor | None] = {
@@ -214,12 +254,18 @@ class LeitorDeUso:
             "escrita": int(sentido is Sentido.ESCRITA),
             "ultimo_uso": _data(linha.get("ultimoAcesso")),
         }
-        quem = f"servicos_{acao}" if app else f"pessoas_{acao}"
+        # Sem usuário, o acesso conta e ninguém entra nas pessoas nem nos aplicativos.
+        quem = {}
+        if usuario:
+            quem = {f"{'servicos' if app else 'pessoas'}_{_acao(acao)}": 1}
         saida: list[Achado | Contagem] = [
-            _detalhe(f"tabela:{nome}", ponta_do_schema(_schema(nome)), **marcas, **{quem: 1})
+            _detalhe(f"tabela:{nome}", ponta_do_schema(_schema(nome)), **marcas, **quem)
         ]
         if app:
-            saida.append(_detalhe(f"tabela:{nome}", ponta_do_aplicativo(app), **marcas))
+            # Chave própria: se o aplicativo e o schema forem do mesmo ativo, não soma duas vezes.
+            saida.append(
+                _detalhe(f"{USO_DO_APLICATIVO}:{nome}", ponta_do_aplicativo(app), **marcas)
+            )
         elif usuario:
             saida.append(Contagem(PESSOA))
         if sentido is None:
@@ -232,8 +278,12 @@ def _entidade(linha: Mapping[str, str]) -> str | None:
     tipo = {"JOB": "job", "PIPELINE": "pipeline"}.get(
         (linha.get("tipoEntidade") or "").strip().upper()
     )
-    ident = (linha.get("entityId") or "").strip()
-    return f"{tipo}:{ident}" if tipo and _ID_DE_EXECUCAO.match(ident) else None
+    ident = (linha.get("entityId") or "").strip().lower()
+    return f"{tipo}:{ident}" if tipo and _id_valido(tipo, ident) else None
+
+
+def _id_valido(objeto: str, ident: str) -> bool:
+    return bool((_ID_DO_JOB if objeto == "job" else _ID_DO_PIPELINE).match(ident))
 
 
 class LeitorDeLinhagem:
@@ -251,7 +301,7 @@ class LeitorDeLinhagem:
         """Uma linha de linhagem vira as tabelas, a entidade e, entre schemas, a ligação."""
         origem = _tabela(linha.get("origem"))
         destino = _tabela(linha.get("destino"))
-        eventos = _inteiro(linha.get("qtdEventos"))
+        eventos = _inteiro(linha.get("qtdEventos"), obrigatorio=True)
         if (origem is None and destino is None) or eventos is None:
             return [REJEITADA]
         ultimo = _data(linha.get("ultimoEvento"))
@@ -294,16 +344,23 @@ class _LeitorDeExecucoes:
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha vira o job (ou pipeline) no aplicativo que o executa."""
-        ident = (linha.get(self.coluna_do_id) or "").strip()
-        nome = _nome(linha.get(self.coluna_do_nome))
+        ident = (linha.get(self.coluna_do_id) or "").strip().lower()
         dados = self._dados(linha)
-        if not _ID_DE_EXECUCAO.match(ident) or nome is None or dados is None:
+        if not _id_valido(self.objeto, ident) or dados is None:
             return [REJEITADA]
         executa = (linha.get("executaComo") or "").strip().lower()
         if not e_aplicativo(executa):
             return [Contagem(EXECUCAO_SEM_APLICATIVO)]
+        # Nome inseguro fica de fora; a marca `listado` diz que a linha veio deste arquivo.
+        nome = _nome(linha.get(self.coluna_do_nome))
         return [
-            _detalhe(f"{self.objeto}:{ident}", ponta_do_aplicativo(executa), nome=nome, **dados)
+            _detalhe(
+                f"{self.objeto}:{ident}",
+                ponta_do_aplicativo(executa),
+                listado=1,
+                nome=nome,
+                **dados,
+            )
         ]
 
 
@@ -318,11 +375,11 @@ class LeitorDeJobs(_LeitorDeExecucoes):
         execucoes = _inteiro(linha.get("execucoes90d"))
         if execucoes is None:
             return None
-        resultado = (linha.get("ultimoResultado") or "").strip()
+        resultado = (linha.get("ultimoResultado") or "").strip().upper()
         return {
             "execucoes": execucoes,
             "executado_em": _data(linha.get("ultimaExecucao")),
-            "resultado": resultado.upper() if _ROTULO.match(resultado) else None,
+            "resultado": resultado if resultado in RESULTADOS else None,
         }
 
 
@@ -377,20 +434,29 @@ class ObjetoDaColeta:
 
 @dataclass(frozen=True)
 class ColetaDoAtivo:
-    """O que um ativo recebe da coleta: os objetos e a atividade em 90 dias.
+    """O que um ativo recebe da coleta (objetos, uso em 90 dias, atividade, cobertura).
 
-    `atividade`: acessos, eventos de linhagem e execuções somados; maior que zero = em uso.
+    `acessos`: acessos às tabelas e execuções dos jobs, cada um contado uma vez.
+    `com_atividade`: houve acesso, execução ou evento de linhagem em 90 dias.
+    `coberto`: o ativo tem schema no Databricks (casou por `databricks_*`); só o aplicativo
+    que executa ou acessa não é coberto pela fonte.
     """
 
     ativo_id: UUID
     objetos: tuple[ObjetoDaColeta, ...]
-    atividade: int
+    acessos: int
+    com_atividade: bool
+    coberto: bool
     coletado_em: date
 
 
 def _n(c: Mapping[str, Valor], chave: str) -> int:
     valor = c.get(chave, 0)
-    return min(valor, _MAIOR_INTEIRO) if isinstance(valor, int) else 0
+    return min(valor, MAIOR_INTEIRO) if isinstance(valor, int) else 0
+
+
+def _soma(*valores: int) -> int:
+    return min(sum(valores), MAIOR_INTEIRO)
 
 
 def _dia(c: Mapping[str, Valor], chave: str) -> date | None:
@@ -414,16 +480,20 @@ def _ultima(*datas: date | None) -> date | None:
     return max((d for d in datas if d is not None), default=None)
 
 
-def _tabela_do_resultado(nome: str, c: Mapping[str, Valor]) -> ObjetoDaColeta:
+def _sentido(c: Mapping[str, Valor]) -> Sentido | None:
+    return sentido_das_marcas(_n(c, "leitura"), _n(c, "escrita"))
+
+
+def _tabela_do_resultado(nome: str, c: Mapping[str, Valor], view: bool) -> ObjetoDaColeta:
     return ObjetoDaColeta(
-        objeto="view" if _n(c, "view") else "tabela",
+        objeto="view" if view else "tabela",
         nome=nome,
         schema_pai=_schema(nome),
         atualizado_ou_executado_em=_dia(c, "atualizado_em") or _dia(c, "ultimo_uso"),
         acessos_90d=_n(c, "acessos"),
         pessoas_90d=_maior_por_acao(c, "pessoas_"),
         servicos_90d=_maior_por_acao(c, "servicos_"),
-        sentido=sentido_das_marcas(_n(c, "leitura"), _n(c, "escrita")),
+        sentido=_sentido(c),
     )
 
 
@@ -443,7 +513,7 @@ def _schemas(tabelas: Sequence[ObjetoDaColeta]) -> list[ObjetoDaColeta]:
                 nome=schema,
                 schema_pai=schema,
                 atualizado_ou_executado_em=_ultima(*(t.atualizado_ou_executado_em for t in ts)),
-                acessos_90d=min(sum(t.acessos_90d or 0 for t in ts), _MAIOR_INTEIRO),
+                acessos_90d=_soma(*(t.acessos_90d or 0 for t in ts)),
                 pessoas_90d=max(t.pessoas_90d or 0 for t in ts),
                 servicos_90d=max(t.servicos_90d or 0 for t in ts),
                 sentido=sentido_das_marcas(int(leitura), int(escrita)),
@@ -452,40 +522,116 @@ def _schemas(tabelas: Sequence[ObjetoDaColeta]) -> list[ObjetoDaColeta]:
     return saida
 
 
-def _execucoes_conhecidas(linhas: Iterable[LinhaDoResultado]) -> dict[str, Mapping[str, Valor]]:
-    """O que o `dbx_jobs`/`dbx_pipelines` trouxe de cada execução, venha de qual ativo vier."""
-    return {
-        x.chave: x.contagens
-        for x in linhas
-        if x.chave.startswith(("job:", "pipeline:")) and "nome" in x.contagens
-    }
+@dataclass(frozen=True)
+class _DaColetaInteira:
+    """O que vale para todos os ativos: views, o que o `dbx_jobs` trouxe e o sentido de cada job."""
+
+    views: frozenset[str]
+    execucoes: Mapping[str, Mapping[str, Valor]]
+    sentidos: Mapping[str, tuple[int, int]]
 
 
-def _execucao(chave: str, c: Mapping[str, Valor], conhecida: Mapping[str, Valor]) -> ObjetoDaColeta:
+def _da_coleta_inteira(linhas: Iterable[LinhaDoResultado]) -> _DaColetaInteira:
+    """Junta, venha de qual ativo vier, o que um objeto precisa para aparecer igual em todos.
+
+    Do mesmo job em dois ativos fica a linha de execução mais recente (pela data e, empatada,
+    pelo maior número de execuções), para o resultado ser o da última execução.
+    """
+    views: set[str] = set()
+    execucoes: dict[str, Mapping[str, Valor]] = {}
+    marcas: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for x in linhas:
+        objeto, nome = x.chave.split(":", 1)
+        c = x.contagens
+        if objeto == "tabela" and _n(c, "view"):
+            views.add(nome)
+        if objeto not in ("job", "pipeline"):
+            continue
+        marcas[x.chave][0] += _n(c, "leitura")
+        marcas[x.chave][1] += _n(c, "escrita")
+        if _n(c, "listado"):
+            atual = execucoes.get(x.chave)
+            if atual is None or _ordem_da_execucao(c) > _ordem_da_execucao(atual):
+                execucoes[x.chave] = c
+    return _DaColetaInteira(
+        frozenset(views), execucoes, {k: (le, es) for k, (le, es) in marcas.items()}
+    )
+
+
+def _ordem_da_execucao(c: Mapping[str, Valor]) -> tuple[str, int]:
+    return (_texto(c, "executado_em") or "", _n(c, "execucoes"))
+
+
+def _execucao(chave: str, c: Mapping[str, Valor], todos: _DaColetaInteira) -> ObjetoDaColeta:
     objeto, ident = chave.split(":", 1)
-    info = {**conhecida, **c}
-    execucoes = info.get("execucoes")
+    listada = todos.execucoes.get(chave, {})
+    # No aplicativo que executa não há marca da linhagem: vale a do job na coleta inteira.
+    sentido = _sentido(c) or sentido_das_marcas(*todos.sentidos.get(chave, (0, 0)))
     return ObjetoDaColeta(
         objeto=objeto,
-        nome=_texto(info, "nome") or f"{objeto} {ident}",
-        atualizado_ou_executado_em=_dia(info, "executado_em") or _dia(info, "ultimo_uso"),
-        execucoes_90d=execucoes if isinstance(execucoes, int) else None,
-        ultimo_resultado=_texto(info, "resultado"),
-        sentido=sentido_das_marcas(_n(c, "leitura"), _n(c, "escrita")),
+        nome=_texto(listada, "nome") or f"{objeto} {ident}",
+        atualizado_ou_executado_em=_dia(listada, "executado_em") or _dia(c, "ultimo_uso"),
+        execucoes_90d=_n(listada, "execucoes") if "execucoes" in listada else None,
+        ultimo_resultado=_texto(listada, "resultado"),
+        sentido=sentido,
     )
 
 
 def _nomes_unicos(objetos: list[ObjetoDaColeta], chaves: list[str]) -> list[ObjetoDaColeta]:
-    """Dois jobs com o mesmo nome no ativo: o segundo leva o id, para caber na chave do banco."""
-    vistos: set[tuple[str, str]] = set()
+    """Dois objetos com o mesmo nome no ativo: o seguinte leva o id, até não repetir nenhum."""
+    vistos = {(o.objeto, o.nome) for o in objetos}
+    usados: set[tuple[str, str]] = set()
     saida = []
     for o, chave in zip(objetos, chaves, strict=True):
-        if (o.objeto, o.nome) in vistos:
-            sufixo = f" (#{chave.split(':', 1)[1]})"
-            o = replace(o, nome=o.nome[: 500 - len(sufixo)] + sufixo)
-        vistos.add((o.objeto, o.nome))
+        if (o.objeto, o.nome) in usados:
+            ident = chave.split(":", 1)[1]
+            n = 1
+            while True:
+                sufixo = f" (#{ident})" if n == 1 else f" (#{ident}-{n})"
+                novo = o.nome[: 500 - len(sufixo)] + sufixo
+                if (o.objeto, novo) not in vistos | usados:
+                    break
+                n += 1
+            o = replace(o, nome=novo)
+        usados.add((o.objeto, o.nome))
         saida.append(o)
     return saida
+
+
+def _coleta_do_ativo(
+    ativo_id: UUID, linhas: Sequence[LinhaDoResultado], todos: _DaColetaInteira
+) -> ColetaDoAtivo:
+    do_schema: dict[str, Mapping[str, Valor]] = {}
+    do_aplicativo: dict[str, Mapping[str, Valor]] = {}
+    execucoes: list[tuple[str, ObjetoDaColeta]] = []
+    acessos = eventos = 0
+    for x in sorted(linhas, key=lambda r: r.chave):
+        objeto, nome = x.chave.split(":", 1)
+        c = x.contagens
+        eventos = _soma(eventos, _n(c, "eventos"))
+        if objeto == "tabela":
+            do_schema[nome] = c
+        elif objeto == USO_DO_APLICATIVO:
+            do_aplicativo[nome] = c
+        elif objeto in ("job", "pipeline"):
+            o = _execucao(x.chave, c, todos)
+            execucoes.append((x.chave, o))
+            acessos = _soma(acessos, o.execucoes_90d or 0)
+    # A tabela que o ativo tem pelo schema já soma o acesso do aplicativo dele.
+    usos = {**do_aplicativo, **do_schema}
+    tabelas = [_tabela_do_resultado(n, c, n in todos.views) for n, c in sorted(usos.items())]
+    acessos = _soma(acessos, *(t.acessos_90d or 0 for t in tabelas))
+    objetos = [*_schemas([t for t in tabelas if t.nome in do_schema]), *tabelas]
+    chaves = [f"{o.objeto}:{o.nome}" for o in objetos] + [k for k, _ in execucoes]
+    objetos += [o for _, o in execucoes]
+    return ColetaDoAtivo(
+        ativo_id=ativo_id,
+        objetos=tuple(_nomes_unicos(objetos, chaves)),
+        acessos=acessos,
+        com_atividade=acessos > 0 or eventos > 0,
+        coberto=bool(do_schema),
+        coletado_em=max(x.coletado_em for x in linhas),
+    )
 
 
 def montar_detalhes(linhas: Sequence[LinhaDoResultado]) -> list[ColetaDoAtivo]:
@@ -500,40 +646,16 @@ def montar_detalhes(linhas: Sequence[LinhaDoResultado]) -> list[ColetaDoAtivo]:
     Returns:
         Um item por ativo, na ordem do id.
     """
-    conhecidas = _execucoes_conhecidas(linhas)
+    todos = _da_coleta_inteira(linhas)
     por_ativo: dict[UUID, list[LinhaDoResultado]] = defaultdict(list)
     for x in linhas:
         por_ativo[x.ativo_id].append(x)
-    saida = []
-    for ativo_id in sorted(por_ativo, key=str):
-        tabelas: list[ObjetoDaColeta] = []
-        execucoes: list[tuple[str, ObjetoDaColeta]] = []
-        atividade = 0
-        for x in sorted(por_ativo[ativo_id], key=lambda r: r.chave):
-            objeto, nome = x.chave.split(":", 1)
-            c = x.contagens
-            atividade += _n(c, "acessos") + _n(c, "eventos") + _n(c, "execucoes")
-            if objeto == "tabela":
-                tabelas.append(_tabela_do_resultado(nome, c))
-            elif objeto in ("job", "pipeline"):
-                execucoes.append((x.chave, _execucao(x.chave, c, conhecidas.get(x.chave, {}))))
-        objetos = [*_schemas(tabelas), *tabelas]
-        chaves = [f"{o.objeto}:{o.nome}" for o in objetos] + [k for k, _ in execucoes]
-        objetos += [o for _, o in execucoes]
-        saida.append(
-            ColetaDoAtivo(
-                ativo_id=ativo_id,
-                objetos=tuple(_nomes_unicos(objetos, chaves)),
-                atividade=min(atividade, _MAIOR_INTEIRO),
-                coletado_em=max(x.coletado_em for x in por_ativo[ativo_id]),
-            )
-        )
-    return saida
+    return [_coleta_do_ativo(a, por_ativo[a], todos) for a in sorted(por_ativo, key=str)]
 
 
 @dataclass(frozen=True)
 class LigacaoEntreAtivos:
-    """Linhagem entre schemas de dois ativos: vira dependência `dados` origem → destino."""
+    """Linhagem entre schemas de dois ativos (ligação, fluxo de dados, dependência sugerida)."""
 
     origem_id: UUID
     destino_id: UUID
@@ -543,19 +665,22 @@ class LigacaoEntreAtivos:
     coletado_em: date
 
     def evidencia(self) -> str:
-        """O texto curto da sugestão: "N tabelas, M eventos em 90 dias"."""
+        """O texto curto da sugestão (evidência, motivo): "N tabelas, M eventos em 90 dias"."""
         t = "tabela" if self.tabelas == 1 else "tabelas"
         e = "evento" if self.eventos == 1 else "eventos"
-        return f"{self.tabelas} {t}, {self.eventos} {e} em 90 dias (linhagem do Databricks)"
+        return f"{self.tabelas} {t}, {self.eventos} {e} em 90 dias"
 
 
 def montar_ligacoes(linhas: Sequence[LinhaDoResultado]) -> list[LigacaoEntreAtivos]:
     """Uma ligação por par de ativos, com as tabelas distintas e os eventos somados (fluxo).
 
-    O fluxo entre dois schemas do mesmo ativo não é ligação.
+    O fluxo entre dois schemas do mesmo ativo não é ligação. "Tabelas" conta as de origem e as
+    de destino do par.
 
     Args:
         linhas: as do grupo `ligacao_databricks` (chave `origem>destino`, as duas pontas casadas).
+    Returns:
+        Uma por par (origem, destino), na ordem dos ids.
     """
     tabelas: dict[tuple[UUID, UUID], set[str]] = defaultdict(set)
     eventos: dict[tuple[UUID, UUID], int] = defaultdict(int)
@@ -566,7 +691,7 @@ def montar_ligacoes(linhas: Sequence[LinhaDoResultado]) -> list[LigacaoEntreAtiv
             continue
         par = (x.ativo_id, x.outro_ativo_id)
         tabelas[par].update(x.chave.split(">", 1))
-        eventos[par] = min(eventos[par] + _n(x.contagens, "eventos"), _MAIOR_INTEIRO)
+        eventos[par] = _soma(eventos[par], _n(x.contagens, "eventos"))
         ultimo[par] = _ultima(ultimo.get(par), _dia(x.contagens, "ultimo"))
         coleta[par] = max(coleta.get(par, x.coletado_em), x.coletado_em)
     return [

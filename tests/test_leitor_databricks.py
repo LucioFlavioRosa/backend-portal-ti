@@ -33,6 +33,7 @@ from app.dominio.leitores.databricks import (
 )
 
 APP = "7f257308-e006-4eaf-8fc6-f40b40cfb18c"
+PIPE = "5f0c2a1e-1111-4222-8333-444455556666"
 PESSOAS = ("fulana.silva@empresa.com.br", "beltrano@empresa.com.br")
 CAMINHO = "abfss://raw@contaprd.dfs.core.windows.net/landing/arquivo.parquet"
 
@@ -132,14 +133,14 @@ def _coleta():
             LeitorDeLinhagem(),
             _linhagem(f"{silver}.v_pedidos", "financeiro.gold.receita", eventos=12),
         ),
-        (LeitorDeLinhagem(), _linhagem("", f"{bronze}.clientes", entidade="PIPELINE", ident="p-1")),
+        (LeitorDeLinhagem(), _linhagem("", f"{bronze}.clientes", entidade="PIPELINE", ident=PIPE)),
         (
             LeitorDeLinhagem(),
             _linhagem(f"{bronze}.pedidos", "outro.sem_ativo.t", entidade="NOTEBOOK"),
         ),
         (LeitorDeJobs(), _job("101", "carga silver", APP)),
         (LeitorDeJobs(), _job("202", "job de pessoa", PESSOAS[0], execucoes=0)),
-        (LeitorDePipelines(), _pipeline("p-1", "ingestao clientes", "")),
+        (LeitorDePipelines(), _pipeline(PIPE, "ingestao clientes", "")),
     ]
 
 
@@ -237,7 +238,8 @@ def test_linha_invalida_e_recusada():
     sem_nome = {**_tabela("c.s.t"), "nomeCompleto": "", "tabela": ""}
     assert LeitorDeTabelas().ler(sem_nome) == [REJEITADA]
     assert LeitorDeLinhagem().ler(_linhagem("", "")) == [REJEITADA]
-    assert LeitorDeJobs().ler(_job("1", "job do fulano@empresa.com.br", APP)) == [REJEITADA]
+    assert LeitorDeJobs().ler(_job("nome-do-fulano", "carga", APP)) == [REJEITADA]
+    assert LeitorDePipelines().ler(_pipeline("123", "carga", APP)) == [REJEITADA]
 
 
 def test_acao_desconhecida_conta_sem_sentido():
@@ -296,7 +298,7 @@ def test_ca459_tabelas_com_sentido_pela_linhagem_e_pela_acao(ativos):
     assert view.sentido is Sentido.LEITURA_E_ESCRITA
     schema = objetos[("schema", "comercial.bronze_scae")]
     assert (schema.sentido, schema.acessos_90d) == (Sentido.LEITURA_E_ESCRITA, 26)
-    assert coleta.atividade > 0
+    assert coleta.com_atividade and coleta.coberto
 
 
 def test_ca459_jobs_e_pipelines_com_execucoes_pelo_cruzamento(ativos):
@@ -312,7 +314,7 @@ def test_ca459_jobs_e_pipelines_com_execucoes_pelo_cruzamento(ativos):
     )
     assert job.atualizado_ou_executado_em == date(2026, 11, 3)
     # Pipeline executado por pessoa: chega pela linhagem, sem o nome do outro arquivo.
-    assert objetos[("pipeline", "pipeline p-1")].sentido is Sentido.ESCRITA
+    assert objetos[("pipeline", f"pipeline {PIPE}")].sentido is Sentido.ESCRITA
     do_app, _ = _objetos(coletas, app)
     assert do_app[("job", "carga silver")].execucoes_90d == 30
     assert do_app[("tabela", "comercial.bronze_scae.pedidos")].sentido is Sentido.ESCRITA
@@ -333,7 +335,7 @@ def test_schema_sem_uso_tem_atividade_zero():
         {("databricks_schema", "comercial.parado"): ativo},
     )
     [coleta] = montar_detalhes(area[GRUPO_DETALHES])
-    assert coleta.atividade == 0
+    assert (coleta.acessos, coleta.com_atividade, coleta.coberto) == (0, False, True)
 
 
 def test_dois_jobs_com_o_mesmo_nome_no_ativo_ficam_os_dois():
@@ -342,6 +344,117 @@ def test_dois_jobs_com_o_mesmo_nome_no_ativo_ficam_os_dois():
     area, _ = _area(coleta, {("entra_app_id", APP): ativo})
     [c] = montar_detalhes(area[GRUPO_DETALHES])
     assert sorted(o.nome for o in c.objetos) == ["carga", "carga (#2)"]
+
+
+def test_nome_gerado_nao_colide_com_nome_que_ja_existe():
+    ativo = uuid4()
+    coleta = [
+        (LeitorDeJobs(), _job("1", "carga", APP)),
+        (LeitorDeJobs(), _job("2", "carga", APP)),
+        (LeitorDeJobs(), _job("3", "carga (#2)", APP)),
+    ]
+    area, _ = _area(coleta, {("entra_app_id", APP): ativo})
+    [c] = montar_detalhes(area[GRUPO_DETALHES])
+    nomes = [o.nome for o in c.objetos]
+    assert len(nomes) == len(set(nomes)) == 3
+
+
+# -- entrada fora do contrato (revisão defensiva) --------------------------------------------------
+
+
+def test_acao_fora_da_lista_nao_vira_chave():
+    """A ação com texto livre (um e-mail, por exemplo) cai em `outra`, sem o texto."""
+    achados = LeitorDeUso().ler(_uso("c.s.t", PESSOAS[0], PESSOAS[1], 1))
+    [tabela] = [x for x in achados if isinstance(x, Achado)]
+    assert set(tabela.dados) >= {"pessoas_outra"}
+    assert "beltrano" not in repr(tabela)
+
+
+def test_usuario_vazio_conta_o_acesso_e_nenhuma_pessoa():
+    achados = LeitorDeUso().ler(_uso("c.s.t", "", "SELECT", 5))
+    [tabela] = [x for x in achados if isinstance(x, Achado)]
+    assert tabela.dados["acessos"] == 5
+    assert not [k for k in tabela.dados if k.startswith(("pessoas_", "servicos_"))]
+    assert Contagem(PESSOA) not in achados
+
+
+@pytest.mark.parametrize("valor", ["9" * 5000, "2147483648", "-1", "1.5", " 1 2 "])
+def test_numero_fora_do_contrato_recusa_a_linha(valor):
+    linha = {**_uso("c.s.t", APP, "SELECT", 1), "qtdAcessos": valor}
+    assert LeitorDeUso().ler(linha) == [REJEITADA]
+
+
+def test_quantidade_vazia_recusa_uso_e_linhagem():
+    assert LeitorDeUso().ler({**_uso("c.s.t", APP, "SELECT", 1), "qtdAcessos": ""}) == [REJEITADA]
+    assert LeitorDeLinhagem().ler({**_linhagem("c.s.a", "c.s.b"), "qtdEventos": ""}) == [REJEITADA]
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("2026-11-04T08:00:00Z", "2026-11-04"),
+        ("2026-11-04", "2026-11-04"),
+        ("2026-11-04 08:00:00.123+00:00", "2026-11-04"),
+        ("2026-11-04XYZ", None),
+        ("2026-02-30", None),
+        ("2026-W45-1", None),
+    ],
+)
+def test_data_so_no_formato_inteiro(texto, esperado):
+    [tabela] = LeitorDeTabelas().ler(_tabela("c.s.t", atualizado=texto))
+    assert tabela.dados.get("atualizado_em") == esperado
+
+
+def test_resultado_fora_da_lista_e_entidade_com_nome_ficam_de_fora():
+    [job] = LeitorDeJobs().ler(_job("1", "carga", APP, resultado="FULANA_SILVA"))
+    assert "resultado" not in job.dados
+    nomeada = LeitorDeLinhagem().ler(_linhagem("c.s.a", "c.s.b", ident="fulana_silva"))
+    assert all(not x.chave.startswith("job:") for x in nomeada if isinstance(x, Achado))
+
+
+@pytest.mark.parametrize(
+    "nome", [r"Carga C:\Users\fulana\a.csv", "Carga /Users/fulana", "abfss://c/landing", "x@y"]
+)
+def test_nome_com_caminho_ou_conta_vira_job_com_o_id(nome):
+    [job] = LeitorDeJobs().ler(_job("7", nome, APP))
+    assert "nome" not in job.dados and job.dados["listado"] == 1
+    area, _ = _area([(LeitorDeJobs(), _job("7", nome, APP))], {("entra_app_id", APP): uuid4()})
+    [c] = montar_detalhes(area[GRUPO_DETALHES])
+    assert [o.nome for o in c.objetos] == ["job 7"]
+
+
+def test_acessos_e_eventos_contam_uma_vez_por_ativo():
+    """Aplicativo e schema do mesmo ativo não somam o acesso duas vezes; evento não é acesso."""
+    ativo = uuid4()
+    coleta = [
+        (LeitorDeUso(), _uso("comercial.s.t", APP, "SELECT", 10)),
+        (LeitorDeLinhagem(), _linhagem("comercial.s.t", "comercial.s.u", eventos=7)),
+    ]
+    casados = {("databricks_schema", "comercial.s"): ativo, ("entra_app_id", APP): ativo}
+    area, _ = _area(coleta, casados)
+    [c] = montar_detalhes(area[GRUPO_DETALHES])
+    objetos = {(o.objeto, o.nome): o for o in c.objetos}
+    assert objetos[("tabela", "comercial.s.t")].acessos_90d == 10
+    assert (c.acessos, c.com_atividade) == (10, True)
+
+
+def test_aplicativo_sem_schema_nao_e_coberto_e_job_leva_o_sentido_da_linhagem(ativos):
+    _, _, app, casados = ativos
+    area, _ = _area(_coleta(), casados)
+    objetos, c = _objetos(montar_detalhes(area[GRUPO_DETALHES]), app)
+    assert not c.coberto
+    assert objetos[("job", "carga silver")].sentido is Sentido.LEITURA_E_ESCRITA
+
+
+def test_view_acessada_pelo_aplicativo_continua_view(ativos):
+    _, _, app, casados = ativos
+    coleta = [
+        *_coleta(),
+        (LeitorDeUso(), _uso("comercial.silver_scae.v_pedidos", APP, "SELECT", 1)),
+    ]
+    area, _ = _area(coleta, casados)
+    objetos, _ = _objetos(montar_detalhes(area[GRUPO_DETALHES]), app)
+    assert ("view", "comercial.silver_scae.v_pedidos") in objetos
 
 
 # -- ligações entre ativos (CA-460) --------------------------------------------------------------
@@ -358,7 +471,7 @@ def test_ca460_linhagem_entre_schemas_de_dois_ativos_vira_uma_ligacao_por_par(at
         12,
     )
     assert lig.ultimo == date(2026, 11, 2)
-    assert lig.evidencia() == "2 tabelas, 12 eventos em 90 dias (linhagem do Databricks)"
+    assert lig.evidencia() == "2 tabelas, 12 eventos em 90 dias"
     assert "sem_correspondencia" in contagens, "bronze → outro.sem_ativo: só contagem (A1)"
 
 

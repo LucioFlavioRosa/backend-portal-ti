@@ -540,9 +540,9 @@ importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
 Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta
 `uso_de_pessoa`, `acao_sem_sentido` e `execucao_sem_aplicativo`. `aplicacao.por_grupo` traz
 `detalhe_databricks` (`detalhes_gravado`, `detalhes_igual`, `detalhes_ignorado_mais_antigo`,
-`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`) e `ligacao_databricks`
-(`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`, `ligacoes_ja_descartada`,
-`ligacoes_com_erro`).
+`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`, `ativos_que_sumiram`) e
+`ligacao_databricks` (`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`,
+`ligacoes_ja_descartada`, `ligacoes_coleta_mais_antiga`, `ligacoes_sem_ativo`, `ligacoes_com_erro`).
 
 ## Planilha de ativos (.xlsx)
 

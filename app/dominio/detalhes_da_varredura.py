@@ -19,10 +19,8 @@ FONTES = ("databricks",)
 #: Na ordem das contagens e das seções do modal.
 OBJETOS = ("catalogo", "schema", "tabela", "view", "job", "pipeline", "conexao", "volume")
 AMBIENTES = ("prd", "qas", "dev")
-#: Como o objeto foi usado na coleta; nulo quando não se sabe (o CSV do conciliador não traz).
-SENTIDOS = ("leitura", "escrita", "leitura_e_escrita")
 MAX_LINHAS = 50_000
-_MAIOR_INTEIRO = 2_147_483_647
+MAIOR_INTEIRO = 2_147_483_647
 _ROTULO_DA_FONTE = {"databricks": "Databricks"}
 _PLURAL = {
     "catalogo": ("catálogo", "catálogos"),
@@ -34,6 +32,20 @@ _PLURAL = {
     "conexao": ("conexão", "conexões"),
     "volume": ("volume", "volumes"),
 }
+
+
+class Sentido(StrEnum):
+    """Como o objeto foi usado na coleta (leitura, escrita, uso, direção do acesso).
+
+    Nulo quando não se sabe: o CSV do conciliador não traz.
+    """
+
+    LEITURA = "leitura"
+    ESCRITA = "escrita"
+    LEITURA_E_ESCRITA = "leitura_e_escrita"
+
+
+SENTIDOS = tuple(s.value for s in Sentido)
 _STORAGE = re.compile(r"storage\s+(\S+)")
 
 
@@ -87,8 +99,8 @@ def _inteiro(texto: str, campo: str) -> int | None:
     if not texto:
         return None
     # `isdigit` aceita `²`, que o `int` recusa: só algarismos ASCII.
-    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > _MAIOR_INTEIRO:
-        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {_MAIOR_INTEIRO}.")
+    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > MAIOR_INTEIRO:
+        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {MAIOR_INTEIRO}.")
     return int(texto)
 
 

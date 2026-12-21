@@ -198,7 +198,7 @@ def fabricar_casador(
 ) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
-    É o casador da 1B: identificador igual casa; o nome parecido vai para a `area`, no grupo da
+    Identificador igual casa; o nome parecido vai para a `area`, no grupo da
     sugestão de identificador, e só vira sugestão ao aplicar.
 
     Args:

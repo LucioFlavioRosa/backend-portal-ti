@@ -21,6 +21,7 @@ Fonte = Annotated[str, Query()]
 Texto = Annotated[str | None, Query(max_length=200)]
 #: Pode repetir: `ambiente=prd&ambiente=qas`, `objeto=tabela&objeto=view`, `sentido=leitura`.
 Ambientes = Annotated[list[str] | None, Query()]
+Sentidos = Annotated[list[str] | None, Query()]
 
 
 @rotas.get("/{id}/detalhes-da-varredura")
@@ -43,7 +44,7 @@ def objetos(  # noqa: PLR0913
     q: Texto = None,
     ordem: str = "nome",
     pagina: Pagina = 1,
-    sentido: Ambientes = None,
+    sentido: Sentidos = None,
 ) -> PaginaDeObjetos:
     return detalhes.objetos(
         sessao,
@@ -72,7 +73,7 @@ def objetos_em_csv(  # noqa: PLR0913
     ambiente: Ambientes = None,
     q: Texto = None,
     ordem: str = "nome",
-    sentido: Ambientes = None,
+    sentido: Sentidos = None,
 ) -> Response:
     conteudo = detalhes.objetos_em_csv(
         sessao,

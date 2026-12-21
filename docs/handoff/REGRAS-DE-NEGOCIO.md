@@ -1631,13 +1631,20 @@ Databricks não a traz.
   Databricks".
 - **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
   `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
-  tabelas, M eventos em 90 dias"), uma por par. A descartada não volta; a declarada fica `igual`.
-  A ponta sem ativo só conta.
-- **Uso em 90 dias:** cada ativo coberto ganha o uso da fonte `databricks` (§15.3): com acessos,
-  eventos de linhagem ou execuções é "sim"; sem nenhum, "não".
+  tabelas, M eventos em 90 dias", contando as tabelas de origem e de destino), uma por par. A
+  descartada não volta; a declarada fica `igual`. A ponta sem ativo só conta. A coleta mais velha
+  que a dos detalhes já gravados da origem não sugere nada.
+- **Uso em 90 dias:** cada ativo coberto (com schema na coleta) ganha o uso da fonte `databricks`
+  (§15.3): com acesso, execução ou evento de linhagem é "sim"; sem nenhum, "não". O número é o de
+  acessos às tabelas mais as execuções dos jobs, cada um contado uma vez por ativo (o evento de
+  linhagem só diz que houve uso). O ativo só de aplicativo ganha o "sim" quando executa ou acessa;
+  sem atividade, nada (a fonte não o cobre). A coleta mais velha não mexe no uso.
 - **Nunca lidos:** o usuário de pessoa, `ultimoUsuario`, `criadoPor`, `owner`, `atualizadoPor`,
-  `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. Nome de job com e-mail ou
-  IP é recusado.
+  `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. A ação entra só pela
+  lista fechada (a de fora vira `outra`). O id do job é número e o do pipeline é GUID; o resultado
+  só entre os estados do Databricks Jobs. Nome de job ou pipeline com e-mail, IP, caminho, URL ou
+  `@` fica de fora e o objeto aparece como "job <id>". Quantidade vazia, com sinal, decimal ou
+  acima de 2.147.483.647 recusa a linha; data fora do ISO 8601 fica vazia.
 - **Limite do job:** o job que chega a um schema só pela linhagem leva o nome e as execuções do
   `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
   (a linha sem ativo não fica guardada, Q1).
