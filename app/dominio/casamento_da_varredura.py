@@ -9,7 +9,7 @@ confirmar. Nome de pessoa nunca entra aqui. Nenhum ativo é criado.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from uuid import UUID
@@ -193,32 +193,6 @@ def escolher_o_mais_parecido(
         sugestao=nome.sugere,
         nome_na_varredura=nome.texto.strip(),
     )
-
-
-@dataclass
-class ContagemDoCasamento:
-    """Quantas linhas de um arquivo deram em cada resultado (relatório, só números)."""
-
-    casadas: int = 0
-    por_nome_parecido: int = 0
-    compartilhadas: int = 0
-    empates: int = 0
-    sem_correspondencia: int = 0
-
-    def somar(self, c: Casamento) -> None:
-        """Conta a linha no resultado do casamento dela."""
-        campo = {
-            ResultadoDoCasamento.CASADA: "casadas",
-            ResultadoDoCasamento.POR_NOME_PARECIDO: "por_nome_parecido",
-            ResultadoDoCasamento.COMPARTILHADO: "compartilhadas",
-            ResultadoDoCasamento.EMPATE: "empates",
-            ResultadoDoCasamento.SEM_CORRESPONDENCIA: "sem_correspondencia",
-        }[c.resultado]
-        setattr(self, campo, getattr(self, campo) + 1)
-
-    def como_dict(self) -> dict[str, int]:
-        """As contagens com os nomes do relatório da importação."""
-        return asdict(self)
 
 
 def fontes_dos_tipos(tipos: Iterable[str]) -> frozenset[str]:

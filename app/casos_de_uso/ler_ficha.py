@@ -512,6 +512,18 @@ def pergunta_que_vale(
     return pergunta
 
 
+def _identificadores_para(sessao: Session, ativo_id: UUID, edita: bool) -> dict[str, object]:
+    """Os identificadores técnicos e as sugestões deles: só quem edita vê (None some da ficha)."""
+    if not edita:
+        return {"identificadores": None, "sugestoes_de_identificador": None}
+    return {
+        "identificadores": consultar_identificadores.do_ativo(sessao, ativo_id),
+        "sugestoes_de_identificador": consultar_identificadores.sugestoes_do_ativo(
+            sessao, ativo_id
+        ),
+    }
+
+
 def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
     # Onde roda sugerido pela varredura aparece na ficha, mas não vale para regra nenhuma
     # (suporte, perguntas que se aplicam, divergências) até uma pessoa confirmar.
@@ -903,10 +915,7 @@ def montar_ficha(sessao: Session, a: Ativo, usuario: UsuarioAtual) -> Ficha:
         ),
         tamanho_maximo_da_evidencia=blob.tamanho_maximo(),
         tamanho_maximo_da_planilha=blob.tamanho_maximo_da_planilha(),
-        identificadores=(consultar_identificadores.do_ativo(sessao, a.id) if edita else None),
-        sugestoes_de_identificador=(
-            consultar_identificadores.sugestoes_do_ativo(sessao, a.id) if edita else None
-        ),
+        **_identificadores_para(sessao, a.id, edita),
         a_confirmar=consultar_varredura.a_confirmar(
             sessao, a, {p.id for p in catalogo if pode_ver(p, papel)}
         ),
