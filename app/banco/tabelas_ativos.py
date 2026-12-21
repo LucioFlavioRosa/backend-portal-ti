@@ -589,7 +589,18 @@ class UsoDoAtivo(Tabela):
     )
 
 
-class UsoPorFonte(Tabela):
+class _ColetaDoAtivoPorFonte:
+    """As colunas de uma medição por (ativo, fonte): a coleta mais nova substitui a anterior."""
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    fonte: Mapped[str] = mapped_column(Text, primary_key=True)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    atualizado_em: Mapped[datetime] = _quando_fez()
+
+
+class UsoPorFonte(_ColetaDoAtivoPorFonte, Tabela):
     """O uso em 90 dias que uma fonte mediu (varreduras brutas, por fonte): a mais nova vale."""
 
     __tablename__ = "uso_por_fonte"
@@ -600,14 +611,39 @@ class UsoPorFonte(Tabela):
         CheckConstraint("acessos >= 0", name="uso_por_fonte_acessos_check"),
     )
 
-    ativo_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
-    )
-    fonte: Mapped[str] = mapped_column(Text, primary_key=True)
     com_atividade_90d: Mapped[bool] = mapped_column(Boolean)
     acessos: Mapped[int | None] = mapped_column(BigInteger)
-    coletado_em: Mapped[date] = mapped_column(Date)
-    atualizado_em: Mapped[datetime] = _quando_fez()
+
+
+class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
+    """O login do ativo pelo Entra ID: contagens da coleta mais nova, sem pessoa."""
+
+    __tablename__ = "login_do_ativo"
+    __table_args__ = (
+        CheckConstraint("fonte in ('entra')", name="login_do_ativo_fonte_check"),
+        CheckConstraint(
+            "periodo_dias between 1 and 366", name="login_do_ativo_periodo_dias_check"
+        ),
+        *(
+            CheckConstraint(regra, name=f"login_do_ativo_{coluna}_check")
+            for coluna, regra in (
+                ("sucesso", "sucesso >= 0"),
+                ("falha", "falha >= 0"),
+                ("pessoas_distintas", "pessoas_distintas is null"),
+            )
+        ),
+        CheckConstraint(
+            "sucesso is not null or falha is not null or ultimo_login is not null",
+            name="login_com_alguma_contagem",
+        ),
+    )
+
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
+    periodo_dias: Mapped[int | None] = mapped_column(Integer)
+    sucesso: Mapped[int | None] = mapped_column(Integer)
+    falha: Mapped[int | None] = mapped_column(Integer)
+    ultimo_login: Mapped[date | None] = mapped_column(Date)
+    pessoas_distintas: Mapped[int | None] = mapped_column(Integer)
 
 
 class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
@@ -647,6 +683,17 @@ class DetalheDaVarredura(Tabela):
     """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""
 
     __tablename__ = "detalhe_da_varredura"
+    __table_args__ = (
+        CheckConstraint(
+            "fonte in ('databricks', 'azure')", name="detalhe_da_varredura_fonte_check"
+        ),
+        CheckConstraint(
+            "(fonte = 'databricks' and objeto in ('catalogo','schema','conexao','pipeline',"
+            "'job','volume','tabela','view')) or (fonte = 'azure' and objeto in "
+            "('web_app','vm','banco','aks','storage','recurso'))",
+            name="detalhe_da_varredura_objeto_check",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
@@ -668,6 +715,8 @@ class DetalheDaVarredura(Tabela):
     importado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: leitura, escrita ou leitura_e_escrita na coleta; nulo quando não se sabe (CSV antigo).
+    sentido: Mapped[str | None] = mapped_column(Text)
 
 
 class ImportacaoDaVarredura(Tabela):

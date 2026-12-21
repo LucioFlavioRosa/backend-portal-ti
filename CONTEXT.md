@@ -74,6 +74,11 @@ schemas, tabelas, views, jobs, pipelines, conexões e volumes. Só leitura e só
 recente; não é resposta nem sugestão, e a fonte da verdade continua sendo a ferramenta.
 _Evite_: inventário do Databricks, metadados (sozinho)
 
+**Sentido** (do objeto da varredura):
+Se o ativo lê, escreve ou lê e escreve aquele objeto, pelo que a linhagem e a ação de acesso do
+Databricks mostram. Ação fora da lista conta o acesso e não dá sentido.
+_Evite_: direção, fluxo (é o da ligação de dados)
+
 **Importação da varredura**:
 Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, com o histórico e os
 relatórios guardados. Usa os mesmos importadores dos comandos.
@@ -89,6 +94,10 @@ Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas p
 acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).
 Informação de apoio: a medição mais recente vale e não entra na completude.
 _Evite_: licenças (é a `o5`), usuários ativos (sem a data)
+
+**Login do ativo**:
+Quantos logins com sucesso e com falha o Entra ID viu no aplicativo do ativo no período da coleta, e quando foi o último. Só contagem e data: nenhuma pessoa. "Pessoas distintas" fica sem informação.
+_Evite_: acessos, usuários do sistema
 
 **Uso por fonte**:
 O que cada fonte da varredura mediu no ativo: se houve atividade nos 90 dias antes da coleta, a

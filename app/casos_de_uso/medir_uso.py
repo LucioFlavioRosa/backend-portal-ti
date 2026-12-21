@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_ativos import Ativo, UsoDoAtivo
+from app.banco.tabelas_ativos import Ativo, UsoDoAtivo, UsoPorFonte
 from app.casos_de_uso import consultar_uso
 from app.casos_de_uso.consultar_uso import medicao_de
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
@@ -22,8 +22,12 @@ from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.uso import (
     Medicao,
+    UsoDaFonte,
     conferir,
+    conferir_da_fonte,
+    grava_a_coleta,
     medicao_combinada,
+    vale_a_coleta,
     vale_a_combinada,
     vale_a_nova,
 )
@@ -75,6 +79,55 @@ def gravar(
     marcar_autor_na_sessao(sessao, autor.id)
     _gravar(sessao, a, atual, m, autor.id)
     return montar_ficha(sessao, a, autor)
+
+
+def registrar_uso_da_fonte(
+    sessao: Session,
+    ativo_id: UUID,
+    u: UsoDaFonte,
+    *,
+    relogio: Relogio = _SISTEMA,
+) -> Resultado:
+    """Grava o uso em 90 dias que uma fonte mediu no ativo e recombina o uso (por fonte).
+
+    Só para a linha casada por identificador. A coleta mais nova da fonte substitui a gravada;
+    a mais velha não muda nada; a de janela de 30 dias sem atividade não grava. Depois, a
+    combinação das fontes regrava o uso do ativo com origem `varredura`, sem tocar a medição
+    declarada mais nova que ela.
+
+    Trava o ativo antes de ler: duas importações, ou a importação e a ficha, gravando o uso do
+    mesmo ativo esperam uma pela outra e cada uma combina o que a outra gravou.
+
+    Returns:
+        Sugerida (primeira coleta da fonte), substituiu ou igual.
+    Raises:
+        RegraViolada: fonte fora da lista, contagem negativa ou coleta no futuro.
+    """
+    conferir_da_fonte(u, relogio.hoje())
+    if not grava_a_coleta(u):
+        return Resultado.IGUAL
+    buscar_ativo(sessao, ativo_id, trava=True)
+    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), populate_existing=True)
+    atual = consultar_uso.uso_da_fonte(linha)
+    if not vale_a_coleta(atual, u):
+        return Resultado.IGUAL
+    if linha is None:
+        sessao.add(
+            UsoPorFonte(
+                ativo_id=ativo_id,
+                fonte=u.fonte,
+                com_atividade_90d=u.com_atividade_90d,
+                acessos=u.acessos,
+                coletado_em=u.coletado_em,
+            )
+        )
+    else:
+        linha.com_atividade_90d, linha.acessos = u.com_atividade_90d, u.acessos
+        linha.coletado_em = u.coletado_em
+        linha.atualizado_em = datetime.now(UTC)
+    sessao.flush()
+    recombinar(sessao, ativo_id)
+    return Resultado.SUGERIDA if linha is None else Resultado.SUBSTITUIU
 
 
 def recombinar(sessao: Session, ativo_id: UUID) -> None:

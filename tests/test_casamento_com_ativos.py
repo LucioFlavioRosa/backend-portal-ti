@@ -699,3 +699,66 @@ def test_ca458_a_medicao_do_csv_com_contagens_nao_e_corrigida_por_coleta_mais_ve
     _coleta(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 2))
     uso = _ficha(cliente, a["id"])["uso"]
     assert (uso["pessoas_que_usam"], uso["medido_em"]) == (30, "2026-12-09")
+
+
+# -- CA-458: a gravação da coleta da fonte (veio da 1B com o primeiro leitor que a chama) ------
+
+
+def test_ca458_coleta_mais_nova_substitui_e_a_velha_nao(cliente, sessao):
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(4))
+    assert medir_uso.registrar_uso_da_fonte(
+        sessao, a["id"], _uso("entra", True, QUATRO_NOV, 5)
+    ) is Resultado.SUGERIDA
+    assert medir_uso.registrar_uso_da_fonte(
+        sessao, a["id"], _uso("entra", False, NOVE_DEZ)
+    ) is Resultado.SUBSTITUIU
+    assert medir_uso.registrar_uso_da_fonte(
+        sessao, a["id"], _uso("entra", True, QUATRO_NOV, 5)
+    ) is Resultado.IGUAL
+    linha = sessao.get(UsoPorFonte, (a["id"], "entra"))
+    assert (linha.com_atividade_90d, linha.coletado_em) == (False, NOVE_DEZ)
+    trilha = sessao.scalars(
+        select(AtivoAuditoria).where(
+            AtivoAuditoria.ativo_id == a["id"], AtivoAuditoria.tabela == "uso_por_fonte"
+        )
+    ).all()
+    assert trilha, "a coleta substituída fica na auditoria"
+
+
+def test_ca458_fonte_fora_da_lista_e_recusada(cliente, sessao):
+    a = _ativo(cliente, sessao)
+    with pytest.raises(RegraViolada):
+        medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("aws", True, QUATRO_NOV))
+
+
+def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
+    """30 dias sem atividade não provam 90: a fonte segue sem coleta e o "não" não sai."""
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "azure_grupo_de_recursos", f"rg-{apoio.sufixo()}")
+    curta = UsoDaFonte("azure", False, 0, NOVE_DEZ, janela_de_30_dias=True)
+    assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], curta) is Resultado.IGUAL
+    assert sessao.get(UsoPorFonte, (a["id"], "azure")) is None
+    uso = _ficha(cliente, a["id"])["uso_90d"]
+    assert (uso["situacao"], uso["fontes_sem_coleta"]) == ("sem_informacao", ["azure"])
+    ativa = UsoDaFonte("azure", True, 40, NOVE_DEZ, janela_de_30_dias=True)
+    assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], ativa) is Resultado.SUGERIDA
+    assert _ficha(cliente, a["id"])["uso_90d"]["situacao"] == "sim"
+    # A mesma coleta curta de novo não regrava a linha.
+    assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], ativa) is Resultado.IGUAL
+
+
+def test_ca458_o_uso_da_fonte_trava_o_ativo_antes_de_ler(cliente, sessao, monkeypatch):
+    """A importação e a ficha gravando o uso do mesmo ativo esperam uma pela outra."""
+    travas = []
+    original = medir_uso.buscar_ativo
+
+    def buscar(s, id_, *, trava=False):
+        travas.append((str(id_), trava))
+        return original(s, id_, trava=trava)
+
+    monkeypatch.setattr(medir_uso, "buscar_ativo", buscar)
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(17))
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 1))
+    assert travas == [(a["id"], True)]

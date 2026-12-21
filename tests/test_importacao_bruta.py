@@ -427,7 +427,7 @@ def test_linha_com_colunas_de_menos_conta_como_rejeitada(cliente, csrf):
     _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
     resumo = cliente.get(f"{URL}/{imp['id']}").json()["simulacao"]
     arquivo = resumo["por_arquivo"][0]
-    assert (arquivo["linhas"], arquivo["rejeitadas"], arquivo["com_leitor"]) == (2, 1, False)
+    assert (arquivo["linhas"], arquivo["rejeitadas"], arquivo["com_leitor"]) == (2, 1, True)
     assert resumo["linhas_rejeitadas"] == 1
 
 

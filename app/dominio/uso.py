@@ -13,6 +13,7 @@ from enum import StrEnum
 
 from app.dominio.erros import RegraViolada
 from app.dominio.varredura import ORIGEM as ORIGEM_DA_VARREDURA
+from app.dominio.varredura import conferir_fonte
 
 #: A partir daqui a ficha mostra "medição antiga"; não há outra consequência.
 DIAS_DA_MEDICAO_ANTIGA = 180
@@ -51,6 +52,9 @@ def vale_a_nova(atual: Medicao | None, nova: Medicao) -> bool:
     return nova.medido_em > atual.medido_em
 
 
+ACESSOS_NEGATIVOS = "A contagem de acessos da fonte não pode ser negativa. Informe zero ou mais."
+
+
 class SituacaoDoUso(StrEnum):
     """Se o ativo foi usado nos últimos 90 dias, pelas fontes da varredura (sim, não, sem info)."""
 
@@ -77,6 +81,31 @@ class UsoDaFonte:
     coletado_em: date
     #: Não é gravada: fica fora da comparação, para a mesma coleta de novo dar igual.
     janela_de_30_dias: bool = field(default=False, compare=False)
+
+
+def grava_a_coleta(u: UsoDaFonte) -> bool:
+    """Diz se a coleta entra no uso por fonte (janela curta, 30 dias não provam 90, sem uso)."""
+    return u.com_atividade_90d or not u.janela_de_30_dias
+
+
+def conferir_da_fonte(u: UsoDaFonte, hoje: date) -> None:
+    """Confere a coleta da fonte (fonte da lista, contagem não negativa, data não futura).
+
+    Raises:
+        RegraViolada: com a frase do que corrigir.
+    """
+    conferir_fonte(u.fonte)
+    if u.acessos is not None and u.acessos < 0:
+        raise RegraViolada(ACESSOS_NEGATIVOS)
+    if u.coletado_em > hoje:
+        raise RegraViolada(NO_FUTURO)
+
+
+def vale_a_coleta(atual: UsoDaFonte | None, nova: UsoDaFonte) -> bool:
+    """Diz se a coleta substitui a gravada da fonte (mais nova, ou do mesmo dia e diferente)."""
+    if atual is None:
+        return True
+    return nova != atual and nova.coletado_em >= atual.coletado_em
 
 
 def situacao_do_uso(
