@@ -80,7 +80,12 @@ RESULTADOS = frozenset(
     }
 )
 #: Texto que parece caminho, endereço ou conta não vai para o nome do job ou do pipeline.
-_NOME_COM_CAMINHO = re.compile(r"[/\\@]|://")
+_NOME_COM_CAMINHO = re.compile(
+    r"[/\\@]|://"
+    r"|\b[\w-]+(?:\.[\w-]+)*:\d{2,5}\b"  # host:porta
+    r"|\.(?:local|corp|internal|intranet|lan|com|net|org|io|br|cloud)\b",  # nome de domínio
+    re.IGNORECASE,
+)
 
 
 def sentido_da_acao(acao: str | None) -> Sentido | None:
@@ -263,8 +268,15 @@ class LeitorDeUso:
         ]
         if app:
             # Chave própria: se o aplicativo e o schema forem do mesmo ativo, não soma duas vezes.
+            # O schema é a outra ponta: a tabela só fica guardada se o schema também casou.
             saida.append(
-                _detalhe(f"{USO_DO_APLICATIVO}:{nome}", ponta_do_aplicativo(app), **marcas)
+                Achado(
+                    grupo=GRUPO_DETALHES,
+                    chave=f"{USO_DO_APLICATIVO}:{nome}",
+                    ponta=ponta_do_aplicativo(app),
+                    outra_ponta=ponta_do_schema(_schema(nome)),
+                    dados={k: v for k, v in marcas.items() if v is not None},
+                )
             )
         elif usuario:
             saida.append(Contagem(PESSOA))

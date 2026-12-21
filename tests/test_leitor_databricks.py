@@ -413,7 +413,15 @@ def test_resultado_fora_da_lista_e_entidade_com_nome_ficam_de_fora():
 
 
 @pytest.mark.parametrize(
-    "nome", [r"Carga C:\Users\fulana\a.csv", "Carga /Users/fulana", "abfss://c/landing", "x@y"]
+    "nome",
+    [
+        r"Carga C:\Users\fulana\a.csv",
+        "Carga /Users/fulana",
+        "abfss://c/landing",
+        "x@y",
+        "carga srv-fin-01.corp.local",
+        "srv01:443 carga",
+    ],
 )
 def test_nome_com_caminho_ou_conta_vira_job_com_o_id(nome):
     [job] = LeitorDeJobs().ler(_job("7", nome, APP))
@@ -479,3 +487,13 @@ def test_ca460_fluxo_dentro_do_mesmo_ativo_nao_e_ligacao(ativos):
     comercial = ativos[0]
     area, _ = _area(_coleta(), {("databricks_catalogo", "comercial"): comercial})
     assert montar_ligacoes(area[GRUPO_LIGACOES]) == []
+
+
+def test_tabela_do_aplicativo_so_fica_com_o_schema_casado():
+    """O nome da tabela não chega à área só porque o aplicativo casou (pode não ser tabela)."""
+    app = uuid4()
+    area, contagens = _area(
+        [(LeitorDeUso(), _uso("srv.interno.local", APP, "SELECT", 1))], {("entra_app_id", APP): app}
+    )
+    assert area[GRUPO_DETALHES] == []
+    assert "sem_correspondencia" in contagens
