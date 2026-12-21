@@ -628,11 +628,20 @@ def test_ca464_alvo_com_nomes_demais_recusa_a_linha_em_vez_de_cortar():
         azure.nomes_do_alvo(alvo)
 
 
-@pytest.mark.parametrize("sentido", ["execucao", "Execução", "run"])
+@pytest.mark.parametrize("sentido", ["execucao", "Execução", "run", "chama pipeline"])
 def test_ca464_sentido_de_execucao_vai_para_o_alvo(sentido):
     campos = {**linhas(MOVIMENTOS)[0], "sentido": sentido}
     (lig,) = azure.ler_ligacoes("az_dados_movimentos", campos)
     assert lig.origem.recursos == ("adf-dados",)
+    assert lig.destino.recursos[-1] == "sql-comercial"
+
+
+def test_ca464_logic_app_com_sentido_chama_pipeline_envia_para_o_alvo():
+    # A lista de sentidos é a mesma dos dois arquivos (REGRAS §15.10).
+    campos = {**linhas(LOGICAPPS)[0], "sentido": "chama pipeline"}
+    (lig,) = azure.ler_ligacoes("az_logicapps_conectores", campos)
+    assert lig.origem.recursos == ("la-integra",)
+    assert lig.destino.recursos[-1] == "app-comercial"
 
 
 def test_ca464_app_insights_sem_falhas_nao_inventa_zero():
