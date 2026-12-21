@@ -239,7 +239,9 @@ def gravar_coleta(
             AtivoEvento(
                 ativo_id=ativo_id,
                 tipo=TIPO_DO_EVENTO,
-                texto=texto_do_evento(nova_em, contagens(d.objeto for d in novos), fonte),
+                texto=texto_do_evento(
+                    nova_em, contagens((d.objeto for d in novos), fonte), fonte
+                ),
             )
         )
         sessao.flush()

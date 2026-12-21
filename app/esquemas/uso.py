@@ -22,6 +22,20 @@ class UsoSaida(BaseModel):
     versao: int
 
 
+class LoginSaida(BaseModel):
+    """O login do ativo pelo Entra ID (logins com sucesso e falha, último login), sem pessoa."""
+
+    fonte: str
+    #: A janela de `sucesso` e `falha`, em dias (30 quando o arquivo não diz).
+    periodo_dias: int | None
+    sucesso: int | None
+    falha: int | None
+    ultimo_login: date | None
+    #: Nulo quando o arquivo não traz (os do Entra ID não trazem): "sem informação".
+    pessoas_distintas: int | None
+    coletado_em: date
+
+
 class UsoDaFonteSaida(BaseModel):
     """O que uma fonte da varredura mediu: a ficha mostra "Databricks 04/11"."""
 

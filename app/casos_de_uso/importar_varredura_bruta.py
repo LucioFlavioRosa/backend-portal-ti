@@ -26,13 +26,16 @@ from app.banco.tabelas_ativos import (
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
 )
+from app.casos_de_uso import aplicar_trafego_do_illumio as illumio_na_ficha
 from app.casos_de_uso import importar_pela_tela as tela
 from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes, aplicar_ligacoes
+from app.casos_de_uso.aplicar_varredura_azure_entra import APLICADORES_DA_AZURE_E_DO_ENTRA
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
     aplicar_sugestoes_de_identificador,
 )
+from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_bruto import (
@@ -45,10 +48,12 @@ from app.dominio.arquivo_bruto import (
     REPETIDO,
 )
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
-from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
+from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
-from app.dominio.leitores import databricks
+from app.dominio.leitores import databricks, illumio
+from app.dominio.leitores.azure import LEITORES_DA_AZURE
+from app.dominio.leitores.entra import LEITORES_DO_ENTRA
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
     ArquivoEntrada,
@@ -86,6 +91,7 @@ class Resultado:
         chave: o que o ativo recebe, sem o grupo.
         outro_ativo_id: a outra ponta de uma ligação, ou nulo.
         contagens: números somados e marcas (texto, fica o maior).
+        importacao_id: de que importação veio (rastro do que se grava, área da importação).
     """
 
     ativo_id: UUID
@@ -94,6 +100,7 @@ class Resultado:
     fonte: str
     coletado_em: date
     contagens: Mapping[str, Valor]
+    importacao_id: UUID | None = None
 
 
 #: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo. O grupo
@@ -105,15 +112,20 @@ LOTE_DA_APLICACAO = 2000
 #: Importações paradas fechadas por vez na limpeza.
 PARADAS_POR_VEZ = 20
 
-#: grupo → aplicador. Todo grupo que um leitor produz precisa do seu.
+#: grupo → aplicador. Cada etapa acrescenta o seu; todo grupo que um leitor produz precisa do seu.
 APLICADORES: dict[str, Aplicador] = {
     GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
     databricks.GRUPO_DETALHES: aplicar_detalhes,
     databricks.GRUPO_LIGACOES: aplicar_ligacoes,
+    **APLICADORES_DA_AZURE_E_DO_ENTRA,
+    illumio.GRUPO_LIGACAO: illumio_na_ficha.aplicar_ligacoes,
+    illumio.GRUPO_USO: illumio_na_ficha.aplicar_uso,
 }
 
 #: tipo → leitor: cada etapa registra os seus aqui, ao lado do aplicador dos grupos deles.
 leitura.LEITORES.update({x.tipo: x for x in databricks.LEITORES_DO_DATABRICKS})
+leitura.LEITORES.update(LEITORES_DA_AZURE | LEITORES_DO_ENTRA)
+leitura.LEITORES[illumio.TIPO] = illumio.LeitorDoIllumio()
 
 
 class AreaDoResultado:
@@ -209,10 +221,13 @@ def fabricar_casador(
 ) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
-    Casa pelo identificador técnico igual; o nome parecido guarda na `area` só a sugestão de
-    identificador, com a fonte e a data da coleta do arquivo.
+    Primeiro o nome que já casou na mesma importação (recurso da Azure, aplicativo do Entra
+    ID); depois o identificador técnico e o nome parecido, que guarda a sugestão na `area`.
     """
-    return CasadorDaImportacao(sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em)
+    interno = CasadorDaImportacao(
+        sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
+    )
+    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -316,6 +331,7 @@ def criar(
         _classificar(i, a, entrada.coletado_em, vistos) for i, a in enumerate(entrada.arquivos)
     ]
     faltas = _faltas_de_data(linhas, entrada.coletado_em, agora.date())
+    faltas += _coletas_misturadas(linhas)
     if faltas:
         raise RegraViolada.das_faltas(faltas)
     if not vistos:
@@ -347,6 +363,28 @@ def criar(
         sessao.add(ArquivoDaImportacao(importacao_id=registro.id, **x))
     sessao.flush()
     return ler(sessao, registro.id)
+
+
+#: As fontes cujos arquivos se cruzam na importação (ligações pelos recursos, logins pelos
+#: aplicativos) e se somam por ativo: todos da mesma coleta, ou a soma juntaria dias diferentes.
+_DE_UMA_COLETA = (regra.AZURE, regra.ENTRA)
+
+
+def _coletas_misturadas(linhas: list[dict]) -> list[Falta]:
+    """As faltas dos arquivos da Azure ou do Entra ID com data de coleta diferente da primeira."""
+    primeira: dict[str, date] = {}
+    faltas: list[Falta] = []
+    for x in linhas:
+        fonte, quando = x.get("fonte"), x.get("coletado_em")
+        if x["situacao"] != AGUARDANDO or fonte not in _DE_UMA_COLETA or quando is None:
+            continue
+        if primeira.setdefault(fonte, quando) != quando:
+            faltas.append(Falta(
+                f"arquivos.{x['posicao'] - 1}.coletado_em",
+                f"Os arquivos de {fonte} de uma importação são da mesma coleta: {x['nome']} "
+                "tem outra data.",
+            ))
+    return faltas
 
 
 # -- receber uma parte ------------------------------------------------------------------------
@@ -399,6 +437,7 @@ def receber_parte(
     )
     if decisao == regra.REPETIDA:
         return _parte_saida(sessao, registro, arquivo)
+    _conferir_a_ordem(arquivo, arquivos, numero)
 
     arquivo.hashes_das_partes = [*arquivo.hashes_das_partes, hash_informado]
     arquivo.atualizado_em = agora
@@ -411,6 +450,28 @@ def receber_parte(
     if all(a.situacao != AGUARDANDO and a.situacao != RECEBENDO for a in arquivos):
         _fechar(sessao, registro, arquivos)
     return _parte_saida(sessao, registro, arquivo)
+
+
+def _conferir_a_ordem(
+    arquivo: ArquivoDaImportacao, arquivos: list[ArquivoDaImportacao], numero: int
+) -> None:
+    """O arquivo que casa pelo que outro da importação casou só é lido depois dele.
+
+    As ligações da Azure acham as pontas pelos recursos casados, e os logins do Entra ID pelos
+    aplicativos casados (`depois_de` do leitor). Arquivo de que ele depende e que não está na
+    importação não segura nada: as pontas só não casam por ele.
+
+    Raises:
+        Conflito: um arquivo de que este depende ainda não foi lido inteiro.
+    """
+    leitor = leitura.LEITORES.get(arquivo.tipo or "")
+    antes = getattr(leitor, "depois_de", frozenset())
+    for a in arquivos:
+        if a.tipo in antes and a.situacao in (AGUARDANDO, RECEBENDO):
+            raise Conflito(
+                f"Envie antes o arquivo {_nome(a.nome)}: este depende dele.",
+                dados={"proxima_parte": numero},
+            )
 
 
 def _ler_parte(
@@ -707,7 +768,7 @@ def _resultados(sessao: Session, iid: UUID, grupo: str) -> Iterator[Resultado]:
     while True:
         consulta = (
             select(t.id, t.ativo_id, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
-                   t.contagens)
+                   t.contagens, t.importacao_id)
             .where(t.importacao_id == iid, t.grupo == grupo)
             .order_by(t.id)
             .limit(LOTE_DA_APLICACAO)

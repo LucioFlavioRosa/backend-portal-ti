@@ -22,7 +22,7 @@ from app.esquemas.detalhes_da_varredura import DetalhesNaFicha
 from app.esquemas.identificadores import IdentificadorSaida, SugestaoDeIdentificadorSaida
 from app.esquemas.organizacao import PessoaNova
 from app.esquemas.qualidade import DivergenciaSaida, SeloSaida
-from app.esquemas.uso import Uso90DiasSaida, UsoSaida
+from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoSaida
 from app.esquemas.varredura import AConfirmarSaida, VarreduraSaida
 
 
@@ -896,6 +896,8 @@ class Ficha(BaseModel):
     sugestoes_de_identificador: list[SugestaoDeIdentificadorSaida] | None = None
     #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
     uso: UsoSaida | None = None
+    #: Login pelo Entra ID (varreduras brutas); nulo sem coleta que casou com o ativo.
+    login: LoginSaida | None = None
     #: Usado nos últimos 90 dias pelas fontes da varredura (1B).
     uso_90d: Uso90DiasSaida = Field(
         default_factory=lambda: Uso90DiasSaida(situacao=SituacaoDoUso.SEM_INFORMACAO)
