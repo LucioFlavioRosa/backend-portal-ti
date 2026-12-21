@@ -79,6 +79,11 @@ Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, co
 relatórios guardados. Usa os mesmos importadores dos comandos.
 _Evite_: upload (sozinho), carga
 
+**Importação bruta**:
+Os arquivos de uma coleta (Databricks, Azure, Entra, Illumio) subidos pela tela como vieram, em
+partes, numa importação só. O portal lê parte a parte e guarda só o **resultado já casado** (o que
+cada ativo cadastrado recebe) até aplicar ou por 24 horas.
+_Evite_: upload grande, carga bruta
 **Uso medido**:
 Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas pessoas usam e quantos
 acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).

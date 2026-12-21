@@ -1488,6 +1488,8 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 - **Dois passos:** subir sempre **simula** (nada muda nas fichas) e guarda o resultado no histórico.
   **Aplicar** é outro clique, com o arquivo de novo: precisa ser o mesmo (SHA-256), simulado há até
   24 horas e ainda não aplicado. O arquivo não fica guardado no portal; só o relatório.
+  A importação bruta (§15.8) é a exceção decidida pelo dono em 20/12/2026: guarda o resultado já
+  casado, e aplicar é um clique, sem reenviar o arquivo.
 - **O resultado da aplicação vale**, e fica ao lado do da simulação: se o portal mudou entre um e
   outro, os dois podem diferir.
 - **Uma aplicação por vez** (trava no banco). Na tela, a aplicação é uma transação só, com cada
@@ -1572,6 +1574,46 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   calculado. Os cabeçalhos das abas Ativos e Listas vão sempre como texto. O valor exportado que
   volta igual não muda nada. Limites: 10 MB e 2000 linhas de dados.
 
+### 15.8 Importação bruta da varredura (1A)
+
+Decisões do dono de 20/12/2026 (Q1 e Q2). Quem tem `importa_varredura` sobe pela aba Varreduras os
+arquivos da coleta **como vieram** do Databricks, da Azure, do Entra e do Illumio: a pasta inteira
+ou vários arquivos viram **uma importação**. Nenhum ativo novo é criado; só os já cadastrados
+recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava dado de plataforma.
+
+- **O tipo sai do cabeçalho.** Separador `;` (com BOM e aspas) ou `,`. Vale o tipo de mais colunas
+  entre os que cabem; dois de mesmas colunas desempatam pelo começo do nome do arquivo
+  (`az_recursos_todos` e `az_recursos_sem_tag_de_aplicacao`). O arquivo conhecido que a importação
+  não usa (`dbx_colunas`, `az_custo_por_recurso_30d`…) é **não usado** e não se envia; o
+  desconhecido e o do Illumio regravado pelo Excel (a linha inteira numa célula) são **recusados**
+  com a frase do que fazer. Sem nenhum arquivo usado, a importação não é criada.
+- **Data da coleta:** todo arquivo usado tem a sua, ou a da importação. Sem nenhuma, a tela
+  pergunta: o portal não a inventa. Data no futuro é recusada.
+- **Em partes de 8 MiB**, em ordem, cada uma com o seu SHA-256. A identidade do arquivo é o SHA-256
+  dos hashes das partes, declarado ao criar e conferido no fim ("o arquivo mudou durante o envio").
+  A parte repetida com o mesmo hash não muda nada (retomada depois de uma queda); fora de ordem ou
+  com outro conteúdo é recusada com a parte esperada. Só quem criou a importação envia as partes.
+  Limites: 2 GiB por arquivo, 100 arquivos por importação, linha de até 1 MiB.
+- **Leitura em fluxo:** cada parte é lida quando chega, sem juntar o arquivo. A linha cortada entre
+  duas partes (dentro de aspas, ou no meio de um caractere) é lida uma vez, com a parte seguinte:
+  só esse pedaço de linha fica guardado enquanto o envio anda, e se apaga quando o arquivo termina,
+  falha ou para.
+- **Repetição:** o mesmo arquivo duas vezes na mesma importação é avisado ("repetido de …") e lido
+  uma vez só. O arquivo que já entrou numa importação aplicada é avisado e lido de novo (para que
+  uma sugestão de identificador confirmada depois leve os dados ao ativo, Q3).
+- **Defeito do conteúdo** (não é UTF-8, aspas sem fechar, célula grande demais, cabeçalho diferente
+  do que a tela leu, linha longa demais) faz o arquivo e a importação **falharem**, com o motivo:
+  nada se aplica, e o resultado guardado se apaga. Envio parado por mais de 24 horas também falha.
+   A limpeza roda sozinha a cada 5 minutos enquanto o app está no ar. O cabeçalho guardado
+   não traz o nome de coluna que o portal não lê, e a coluna lida repetida recusa o arquivo.
+- **Só número para o que não casa:** o relatório traz, por arquivo, as linhas lidas, as casadas, as
+  por nome parecido, as compartilhadas, as sem correspondência e as rejeitadas. Nenhum valor de
+  linha sem par vai para o relatório, o resumo ou o banco.
+- **O resultado já casado fica guardado** só o que cada ativo recebe, sem o arquivo, sem linha sem
+  par e sem dado pessoal (texto com e-mail ou IP descarta o achado), até aplicar ou por 24 horas
+  depois do fim da leitura. **Aplicar é um clique**, uma vez, dentro desse prazo e uma aplicação por
+  vez (a trava de §15.6); depois o resultado guardado se apaga. O histórico (resumo e relatório)
+  fica.
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import ModuleType
 from typing import Annotated, Literal, NamedTuple
 from urllib.parse import quote
@@ -9,6 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.api.dependencias import exigir_bandeira
 from app.banco.sessao import SessaoDoPedido
@@ -57,6 +59,7 @@ def rotas_da_importacao(
     resumo: type[BaseModel],
     simulacao: str,
     historico: str,
+    antes_de_listar: Callable[[Session], object] | None = None,
 ) -> None:
     """Põe no roteador as rotas de simular, aplicar, listar o histórico e baixar o relatório.
 
@@ -65,6 +68,7 @@ def rotas_da_importacao(
         saida: o que simular e aplicar devolvem.
         resumo: uma linha do histórico.
         simulacao, historico: os caminhos (a varredura usa a raiz; a planilha, caminhos próprios).
+        antes_de_listar: roda antes do histórico (a varredura fecha o que venceu da bruta).
     """
 
     @rotas.post(simulacao, status_code=status.HTTP_201_CREATED, response_model=saida)
@@ -80,6 +84,8 @@ def rotas_da_importacao(
     @rotas.get(historico, response_model=list[resumo])
     def listar(sessao: SessaoDoPedido, _usuario: QuemImporta):  # noqa: ANN202
         """O histórico, da importação mais nova à mais velha, até 50."""
+        if antes_de_listar is not None:
+            antes_de_listar(sessao)
         return casos.listar(sessao)
 
     @rotas.get("/{iid}/relatorio", responses=_RESPOSTA_CSV)

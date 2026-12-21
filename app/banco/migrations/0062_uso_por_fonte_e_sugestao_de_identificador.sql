@@ -10,7 +10,7 @@
 -- `ativo_identificador`) ou descarta (`sugestao_descartada`, alvo `identificador`). Sem gatilho
 -- de auditoria aqui, pela mesma razão da 0030: o valor iria ao histórico, que quem só lê vê.
 --
--- `importacao_id` aponta para `importacao_da_varredura` (0034); não depende da 0061.
+-- Não depende da 0061.
 
 create table uso_por_fonte (
   ativo_id uuid not null references ativo(id),
@@ -19,7 +19,6 @@ create table uso_por_fonte (
   -- Contagem da própria fonte (acessos, execuções, logins, fluxos); nula quando ela não conta.
   acessos bigint check (acessos >= 0),
   coletado_em date not null,
-  importacao_id uuid references importacao_da_varredura(id),
   atualizado_em timestamptz not null default now(),
   primary key (ativo_id, fonte)
 );
@@ -42,7 +41,6 @@ create table sugestao_de_identificador (
   fonte text not null check (fonte in ('entra', 'azure', 'databricks', 'illumio')),
   coletado_em date not null,
   semelhanca real not null check (semelhanca > 0 and semelhanca <= 1),
-  importacao_id uuid references importacao_da_varredura(id),
   criado_em timestamptz not null default now(),
   unique (ativo_id, tipo, valor_normalizado)
 );

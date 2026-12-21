@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-TipoDoArquivo = Literal["sugestoes", "detalhes"]
-Situacao = Literal["simulada", "aplicada"]
+TipoDoArquivo = Literal["sugestoes", "detalhes", "bruta"]
+Situacao = Literal["recebendo", "simulada", "aplicada", "falhou"]
 
 
 class ItemDoRelatorio(BaseModel):
@@ -28,6 +28,27 @@ class ItemDoRelatorio(BaseModel):
     motivo: str = ""
 
 
+class ResumoDoArquivo(BaseModel):
+    """Conta o que um arquivo da importação bruta rendeu (totais, relatório, só números)."""
+
+    nome: str
+    fonte: str | None = None
+    tipo: str | None = None
+    situacao: str
+    linhas: int
+    casadas: int = 0
+    por_nome_parecido: int = 0
+    compartilhadas: int = 0
+    sem_correspondencia: int = 0
+    rejeitadas: int = 0
+    #: Contagens próprias do leitor (pessoa, ponta sem ativo…), por nome.
+    outras: dict[str, int] = {}
+    #: Falso enquanto o portal não lê este tipo: só contou as linhas.
+    com_leitor: bool = False
+    repetido_de: str | None = None
+    motivo: str | None = None
+
+
 class ResumoDaRodada(BaseModel):
     """As contagens. `por_resultado` é o que a tela mostra em destaque."""
 
@@ -41,6 +62,10 @@ class ResumoDaRodada(BaseModel):
     itens: list[ItemDoRelatorio]
     #: Quantos itens o relatório tem; `itens` traz até 2.000, o CSV traz todos.
     total_de_itens: int
+    #: Só na bruta: as contagens de cada arquivo.
+    por_arquivo: list[ResumoDoArquivo] = []
+    #: Só na aplicação da bruta: o que cada grupo de resultado gravou.
+    por_grupo: dict[str, dict[str, int]] = {}
 
 
 class ImportacaoResumo(BaseModel):

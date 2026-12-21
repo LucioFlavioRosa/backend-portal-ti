@@ -33,6 +33,7 @@ from app.casos_de_uso.casar_com_ativos import (
     sugerir_identificador,
 )
 from app.casos_de_uso.confirmar_varredura import SUGESTAO_DE_IDENTIFICADOR_MUDOU
+from app.casos_de_uso.importar_varredura_bruta import Resultado as ResultadoGuardado
 from app.dominio.casamento_da_varredura import (
     Casamento,
     ChaveTecnica,
@@ -41,6 +42,7 @@ from app.dominio.casamento_da_varredura import (
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.identificadores import normalizar
+from app.dominio.leitor_de_varredura import Identificador, Ponta
 from app.dominio.relogio import RelogioDoSistema
 from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado
@@ -541,34 +543,12 @@ def test_ca458_tirar_o_identificador_recombina_o_uso(cliente, sessao):
 # -- CA-456: o encaixe no envio em partes (contrato da 1A, B2 e B4) -------------------------
 
 
-@dataclass(frozen=True)
-class _Id:
-    tipo: str
-    valor: str
-
-
-@dataclass(frozen=True)
-class _Ponta:
-    identificadores: tuple
-    nome: str | None = None
-
-
 @dataclass
 class _Area:
     linhas: list = field(default_factory=list)
 
     def somar(self, ativo_id, grupo, chave, dados, *, fonte, coletado_em, outro_ativo_id=None):
         self.linhas.append((ativo_id, grupo, chave, dict(dados), fonte, coletado_em))
-
-
-@dataclass(frozen=True)
-class _Guardado:
-    ativo_id: UUID
-    chave: str
-    outro_ativo_id: UUID | None
-    fonte: str
-    coletado_em: date
-    contagens: dict
 
 
 def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, sessao):
@@ -579,13 +559,14 @@ def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, s
     area = _Area()
     casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
 
-    casada = casador.casar(_Ponta((_Id("entra_app_id", _guid(8)),), "Qualquer"))
+    casada = casador.casar(Ponta((Identificador("entra_app_id", _guid(8)),), "Qualquer"))
     assert (casada.como, str(casada.ativo_id)) == ("identificador", dono["id"])
-    parecida = casador.casar(_Ponta((_Id("entra_app_id", _guid(9)),), f"Quokka {s} Recebiveis"))
+    novo_app = Identificador("entra_app_id", _guid(9))
+    parecida = casador.casar(Ponta((novo_app,), f"Quokka {s} Recebiveis"))
     assert (parecida.como, str(parecida.ativo_id)) == ("nome_parecido", a["id"])
     # Sem identificador não há o que sugerir; formato errado também não.
-    assert casador.casar(_Ponta((), f"Quokka {s} Recebiveis")).como == "sem_correspondencia"
-    assert casador.casar(_Ponta((_Id("entra_app_id", "x"),), "Quokka")).como == (
+    assert casador.casar(Ponta((), f"Quokka {s} Recebiveis")).como == "sem_correspondencia"
+    assert casador.casar(Ponta((Identificador("entra_app_id", "x"),), "Quokka")).como == (
         "sem_correspondencia"
     )
     [(ativo_id, grupo, chave, dados, fonte, em)] = area.linhas
@@ -604,7 +585,7 @@ def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, s
 
     contagem = aplicar_sugestoes_de_identificador(
         sessao,
-        [_Guardado(ativo_id, chave, None, fonte, em, dados)],
+        [ResultadoGuardado(ativo_id, chave, None, fonte, em, dados)],
         None,
     )
     assert contagem == {"sugerida": 1}
@@ -623,7 +604,7 @@ def test_ca456_nome_com_arroba_nao_entra_na_area(cliente, sessao):
     _ativo(cliente, sessao, f"quokka.{s}@exemplo.test")
     area = _Area()
     casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
-    ponta = _Ponta((_Id("entra_app_id", _guid(12)),), f"quokka.{s}@exemplo.test")
+    ponta = Ponta((Identificador("entra_app_id", _guid(12)),), f"quokka.{s}@exemplo.test")
     assert casador.casar(ponta).como == "sem_correspondencia"
     assert area.linhas == []
 
@@ -634,11 +615,11 @@ def _guardada(cliente, sessao, n):
     a = _ativo(cliente, sessao, f"Quokka {s} Tesouraria")
     area = _Area()
     casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
-    assert casador.casar(_Ponta((_Id("entra_app_id", _guid(n)),), a["nome"])).como == (
+    assert casador.casar(Ponta((Identificador("entra_app_id", _guid(n)),), a["nome"])).como == (
         "nome_parecido"
     )
     [(ativo_id, _grupo, chave, dados, fonte, em)] = area.linhas
-    return a, _Guardado(ativo_id, chave, None, fonte, em, dados)
+    return a, ResultadoGuardado(ativo_id, chave, None, fonte, em, dados)
 
 
 def test_ca456_a_aplicacao_casa_de_novo_e_conta_a_obsoleta(cliente, sessao):
@@ -648,7 +629,9 @@ def test_ca456_a_aplicacao_casa_de_novo_e_conta_a_obsoleta(cliente, sessao):
     b, foi_para_outro = _guardada(cliente, sessao, 14)
     _identificador(sessao, _ativo(cliente, sessao)["id"], "entra_app_id", _guid(14))
     _c, sem_tipo = _guardada(cliente, sessao, 15)
-    sem_tipo = _Guardado(sem_tipo.ativo_id, "sem-tipo", None, "entra", NOVE_DEZ, sem_tipo.contagens)
+    sem_tipo = ResultadoGuardado(
+        sem_tipo.ativo_id, "sem-tipo", None, "entra", NOVE_DEZ, sem_tipo.contagens
+    )
     contagem = aplicar_sugestoes_de_identificador(
         sessao, [guardada, foi_para_outro, sem_tipo], None
     )

@@ -39,6 +39,16 @@ def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
     return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
 
 
+def _lista_de_texto() -> Mapped[list[str]]:
+    """Mapeia uma lista de textos (array, vetor, text[]); nasce vazia."""
+    return mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
+
+
+def _texto() -> Mapped:
+    """Mapeia uma coluna de texto (text, string, frase)."""
+    return mapped_column(Text)
+
+
 def _quando_fez(*, nullable: bool = False) -> Mapped:
     """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
     if nullable:
@@ -109,9 +119,7 @@ class Ativo(Tabela):
     acesso_outro_canal: Mapped[str | None] = mapped_column(Text)
     tecnologias_texto: Mapped[str | None] = mapped_column(Text)
     #: Os campos do registro em que a pessoa respondeu "Não sei" (`dominio.nao_sei`).
-    campos_nao_sei: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), default=list, server_default=text("'{}'")
-    )
+    campos_nao_sei: Mapped[list[str]] = _lista_de_texto()
     versao: Mapped[int] = mapped_column(Integer, default=1)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -598,7 +606,6 @@ class UsoPorFonte(Tabela):
     com_atividade_90d: Mapped[bool] = mapped_column(Boolean)
     acessos: Mapped[int | None] = mapped_column(BigInteger)
     coletado_em: Mapped[date] = mapped_column(Date)
-    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -635,7 +642,6 @@ class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
     fonte: Mapped[str] = mapped_column(Text)
     coletado_em: Mapped[date] = mapped_column(Date)
     semelhanca: Mapped[float] = mapped_column(REAL)
-    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
 
 
 class DetalheDaVarredura(Tabela):
@@ -674,8 +680,8 @@ class ImportacaoDaVarredura(Tabela):
     tipo: Mapped[str] = mapped_column(Text)
     nome_do_arquivo: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(Text)
-    tamanho: Mapped[int] = mapped_column(Integer)
-    linhas: Mapped[int] = mapped_column(Integer)
+    tamanho: Mapped[int] = mapped_column(BigInteger)
+    linhas: Mapped[int] = mapped_column(BigInteger)
     situacao: Mapped[str] = mapped_column(Text, server_default="simulada")
     resumo_da_simulacao: Mapped[dict] = mapped_column(JSONB)
     relatorio_da_simulacao: Mapped[bytes] = mapped_column(LargeBinary)
@@ -689,3 +695,72 @@ class ImportacaoDaVarredura(Tabela):
     )
     aplicada_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     aplicada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArquivoDaImportacao(Tabela):
+    """Um arquivo de uma importação bruta (0061): o tipo, o andamento das partes e as contagens.
+
+    `resto` guarda só o pedaço da última linha incompleta enquanto o envio anda; esvazia quando
+    o arquivo termina, falha ou para.
+    """
+
+    __tablename__ = "arquivo_da_importacao"
+    __table_args__ = (
+        UniqueConstraint("importacao_id", "posicao", name="arquivo_da_importacao_posicao_unica"),
+        CheckConstraint(
+            "cardinality(hashes_das_partes) <= partes",
+            name="arquivo_da_importacao_partes_recebidas",
+        ),
+        Index("arquivo_da_importacao_por_sha256", "sha256"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
+    posicao: Mapped[int] = mapped_column(SmallInteger)
+    nome: Mapped[str] = _texto()
+    tamanho: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = _texto()
+    tipo: Mapped[str | None] = _texto()
+    fonte: Mapped[str | None] = _texto()
+    coletado_em: Mapped[date | None] = mapped_column(Date)
+    situacao: Mapped[str] = _texto()
+    motivo: Mapped[str | None] = _texto()
+    repetido_de: Mapped[str | None] = _texto()
+    separador: Mapped[str | None] = _texto()
+    colunas: Mapped[list[str]] = _lista_de_texto()
+    cabecalho_lido: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    partes: Mapped[int] = mapped_column(SmallInteger)
+    hashes_das_partes: Mapped[list[str]] = _lista_de_texto()
+    linhas: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    resto: Mapped[bytes] = mapped_column(
+        LargeBinary, default=b"", server_default=text("''::bytea")
+    )
+    atualizado_em: Mapped[datetime] = _quando_fez()
+
+
+class ResultadoDaImportacao(Tabela):
+    """O resultado já casado de uma importação bruta, até aplicar ou por 24 h (0061).
+
+    Só ativo casado entra; linha sem correspondência é só número no relatório.
+    """
+
+    __tablename__ = "resultado_da_importacao"
+    __table_args__ = (
+        UniqueConstraint(
+            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id", "fonte",
+            name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    grupo: Mapped[str] = _texto()
+    chave: Mapped[str] = _texto()
+    outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    fonte: Mapped[str] = _texto()
+    coletado_em: Mapped[date] = mapped_column(Date)
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
