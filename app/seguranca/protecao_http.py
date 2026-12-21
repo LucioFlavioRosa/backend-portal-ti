@@ -34,6 +34,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.configuracao import obter_configuracao
+from app.dominio.arquivo_bruto import PARTE
 from app.dominio.arquivo_da_varredura import TAMANHO_MAXIMO as TAMANHO_MAXIMO_DA_IMPORTACAO
 
 #: Um megabyte. O maior corpo legítimo em JSON é o formulário de interação —
@@ -133,6 +134,11 @@ class CabecalhosDeSegurancaMiddleware:
         await self.app(scope, receive, enviar)
 
 
+#: A parte da importação bruta da varredura: octet-stream de até 8 MiB, sem multipart.
+_PARTE_DA_IMPORTACAO_BRUTA = re.compile(
+    r"^/api/importacoes-da-varredura/brutas/[^/]+/arquivos/[^/]+/partes/[^/]+$"
+)
+
 #: A ROTA DO ARQUIVO FICA DE FORA DO TETO GLOBAL.
 #:
 #: O teto de 1 MB protege as rotas de formulario, onde corpo grande so pode ser
@@ -179,6 +185,9 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     # Envio do Inventário de Agentes de IA (IA-3): o export do Base360 tem 19 MB. O teto dele
     # é `inventario_ia_tamanho_maximo` (50 MB), conferido na rota.
     re.compile(r"^/api/inventario-ia/importacoes$"),
+    # Parte da importação bruta da varredura: 8 MiB em octet-stream. O teto dela é
+    # `TETO_DA_PARTE`, e a rota recusa com a frase o que passar de 8 MiB.
+    _PARTE_DA_IMPORTACAO_BRUTA,
 )
 
 
@@ -198,8 +207,14 @@ def _fora_do_limite_de_corpo(caminho: str) -> bool:
 _INVENTARIO_IA = re.compile(r"^/api/inventario-ia/importacoes$")
 
 
+#: A parte da importação bruta: 8 MiB e uma folga; sem multipart, a folga é pequena.
+TETO_DA_PARTE = PARTE + 64 * 1024
+
+
 def teto_do_caminho(caminho: str, maximo_de_upload: int, maximo: int) -> int:
     """Diz o teto do corpo de uma rota (limite, upload, 413), em bytes."""
+    if _PARTE_DA_IMPORTACAO_BRUTA.match(caminho):
+        return min(TETO_DA_PARTE, maximo_de_upload)
     if _IMPORTACAO.match(caminho):
         return min(TETO_DA_IMPORTACAO, maximo_de_upload)
     if _INVENTARIO_IA.match(caminho):

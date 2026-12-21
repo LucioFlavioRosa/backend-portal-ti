@@ -14,6 +14,7 @@ from app.api import (
     diretorio,
     grafo,
     identificadores,
+    importacao_bruta,
     importacao_da_varredura,
     inventario_ia,
     leituras,
@@ -29,6 +30,7 @@ from app.api import (
 from app.api.entrada_sem_nulo import EntradaSemNuloMiddleware
 from app.api.erros import registrar_tratadores
 from app.api.invalidar_leituras import InvalidarLeiturasMiddleware
+from app.api.limpeza_periodica import ciclo_de_vida
 from app.api.sessao_antes_do_corpo import SessaoAntesDoCorpoMiddleware
 
 # O SQLAlchemy só resolve chaves entre módulos depois de todas as tabelas importadas.
@@ -60,6 +62,8 @@ def criar_app() -> FastAPI:
         redoc_url=None,
         # O front gera o cliente daqui (`pnpm gen:api`). Passa pelo proxy só de `/api`.
         openapi_url="/api/openapi.json" if docs else None,
+        # A limpeza do prazo de 24 h da importação bruta roda enquanto o app está no ar.
+        lifespan=ciclo_de_vida,
     )
 
     # `add_middleware` empilha: o último registrado é o mais externo. De fora para dentro:
@@ -121,6 +125,8 @@ def criar_app() -> FastAPI:
     app.include_router(varredura.rotas)
     app.include_router(uso.rotas)
     app.include_router(detalhes_da_varredura.rotas)
+    # Antes da importação de sempre: `/brutas` não pode cair em `/{iid}`.
+    app.include_router(importacao_bruta.rotas)
     app.include_router(importacao_da_varredura.rotas)
 
     @app.get("/api/saude", tags=["plataforma"])

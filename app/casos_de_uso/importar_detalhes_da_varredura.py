@@ -12,7 +12,7 @@ import io
 import logging
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from uuid import UUID
 
@@ -67,6 +67,7 @@ _CAMPOS_COMPARADOS = (
     "servicos_90d",
     "detalhe",
     "coletado_em",
+    "sentido",
 )
 
 
@@ -185,31 +186,33 @@ def _tupla(registro: object) -> tuple:
 
 
 def _novo(x: LinhaDeDetalhe) -> DetalheDaVarredura:
-    o = x.lido
-    return DetalheDaVarredura(
-        ativo_id=x.ativo_id,
-        outro_id=x.outro_id,
-        fonte=o.fonte,
-        coletado_em=o.coletado_em,
-        ligacao=o.ligacao,
-        objeto=o.objeto,
-        schema_pai=o.schema_pai,
-        nome=o.nome,
-        ambiente=o.ambiente,
-        atualizado_ou_executado_em=o.atualizado_ou_executado_em,
-        execucoes_90d=o.execucoes_90d,
-        ultimo_resultado=o.ultimo_resultado,
-        acessos_90d=o.acessos_90d,
-        pessoas_90d=o.pessoas_90d,
-        servicos_90d=o.servicos_90d,
-        detalhe=o.detalhe,
-    )
+    # As colunas do detalhe têm os nomes dos campos lidos; os códigos `ativo` e `outro` viram
+    # os ids que o casamento achou.
+    campos = {k: v for k, v in asdict(x.lido).items() if k not in ("ativo", "outro")}
+    return DetalheDaVarredura(ativo_id=x.ativo_id, outro_id=x.outro_id, **campos)
 
 
-def _aplicar_ativo(
-    sessao: Session, ativo_id: UUID, fonte: str, linhas: list[LinhaDeDetalhe], *, gravar: bool
+def gravar_coleta(
+    sessao: Session,
+    ativo_id: UUID,
+    fonte: str,
+    nova_em: date,
+    novos: list[DetalheDaVarredura],
+    *,
+    gravar: bool,
 ) -> tuple[Resultado, str]:
-    """Simulando (`gravar=False`), só lê e compara: nada de trava, DELETE, INSERT nem evento."""
+    """Troca a coleta de detalhes do ativo pela nova (substituir, gravar, fotografia).
+
+    A coleta mais nova apaga a anterior inteira de (ativo, fonte) e insere, com um evento; a mais
+    antiga é ignorada; a mesma de novo é `igual` e não escreve nada. Simulando (`gravar=False`),
+    só lê e compara: nada de trava, DELETE, INSERT nem evento.
+
+    Args:
+        nova_em: a data da coleta dos objetos novos.
+        novos: os objetos, ainda fora da sessão, todos de `ativo_id` e `fonte`.
+    Returns:
+        O resultado e, quando ignorada, o motivo.
+    """
     if gravar:
         sessao.get(Ativo, ativo_id, with_for_update=True)
     gravados = list(
@@ -220,8 +223,6 @@ def _aplicar_ativo(
         )
     )
     gravada_em = max((d.coletado_em for d in gravados), default=None)
-    nova_em = linhas[0].lido.coletado_em
-    novos = [_novo(x) for x in linhas]
     igual = sorted(map(_tupla, gravados), key=repr) == sorted(map(_tupla, novos), key=repr)
     resultado = decidir(gravada_em, nova_em, igual=igual)
     if resultado is Resultado.IGNORADO:
@@ -238,11 +239,22 @@ def _aplicar_ativo(
             AtivoEvento(
                 ativo_id=ativo_id,
                 tipo=TIPO_DO_EVENTO,
-                texto=texto_do_evento(nova_em, contagens(x.lido.objeto for x in linhas), fonte),
+                texto=texto_do_evento(
+                    nova_em, contagens((d.objeto for d in novos), fonte), fonte
+                ),
             )
         )
         sessao.flush()
     return resultado, ""
+
+
+def _aplicar_ativo(
+    sessao: Session, ativo_id: UUID, fonte: str, linhas: list[LinhaDeDetalhe], *, gravar: bool
+) -> tuple[Resultado, str]:
+    nova_em = linhas[0].lido.coletado_em
+    return gravar_coleta(
+        sessao, ativo_id, fonte, nova_em, [_novo(x) for x in linhas], gravar=gravar
+    )
 
 
 def importar(

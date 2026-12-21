@@ -9,14 +9,31 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
-from app.banco.tabelas_ativos import Ativo, AtivoIdentificador
+from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
 from app.banco.tabelas_vocabulario import TipoDeIdentificador
+from app.dominio.casamento_da_varredura import texto_da_sugestao
+from app.dominio.identificadores import TipoDeIdentificador as TipoDeIdentificadorDaRegra
 from app.esquemas.identificadores import (
     IdentificadorSaida,
     LinhaDoMapaDeIdentificadores,
     OutroAtivo,
+    SugestaoDeIdentificadorSaida,
     TipoDeIdentificadorSaida,
 )
+
+
+def ja_tem(sessao: Session, ativo_id: UUID, tipo: str, valor_normalizado: str) -> bool:
+    """Diz se o ativo já tem este identificador técnico (repetido, duplicado, já gravado)."""
+    return (
+        sessao.scalar(
+            select(AtivoIdentificador.id).where(
+                AtivoIdentificador.ativo_id == ativo_id,
+                AtivoIdentificador.tipo == tipo,
+                AtivoIdentificador.valor_normalizado == valor_normalizado,
+            )
+        )
+        is not None
+    )
 
 
 def outros_ativos(
@@ -73,6 +90,45 @@ def do_ativo(sessao: Session, ativo_id: UUID) -> list[IdentificadorSaida]:
             outros_ativos=compartilhados.get((i.tipo, i.valor_normalizado), []),
         )
         for i, rotulo in linhas
+    ]
+
+
+def tipos_do_dominio(sessao: Session) -> dict[str, TipoDeIdentificadorDaRegra]:
+    """Os tipos de identificador com o formato, para a regra conferir (regex, exemplo, rótulo)."""
+    return {
+        t.codigo: TipoDeIdentificadorDaRegra(t.codigo, t.rotulo, t.formato, t.exemplo)
+        for t in sessao.scalars(select(TipoDeIdentificador))
+    }
+
+
+def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdentificadorSaida]:
+    """As sugestões de identificador por nome parecido que esperam decisão no ativo.
+
+    Quem chama confere a edição: só o superusuário e o Owner do ativo as veem.
+    """
+    linhas = sessao.execute(
+        select(SugestaoDeIdentificador, TipoDeIdentificador.rotulo)
+        .join(TipoDeIdentificador, TipoDeIdentificador.codigo == SugestaoDeIdentificador.tipo)
+        .where(SugestaoDeIdentificador.ativo_id == ativo_id)
+        .order_by(
+            SugestaoDeIdentificador.semelhanca.desc(),
+            SugestaoDeIdentificador.coletado_em.desc(),
+            SugestaoDeIdentificador.id,
+        )
+    )
+    return [
+        SugestaoDeIdentificadorSaida(
+            id=s.id,
+            tipo=s.tipo,
+            rotulo=rotulo,
+            valor=s.valor,
+            nome_na_varredura=s.nome_na_varredura,
+            fonte=s.fonte,
+            coletado_em=s.coletado_em,
+            semelhanca=round(s.semelhanca, 2),
+            texto=texto_da_sugestao(s.tipo, s.nome_na_varredura, s.fonte),
+        )
+        for s, rotulo in linhas
     ]
 
 

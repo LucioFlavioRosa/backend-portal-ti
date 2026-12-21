@@ -23,9 +23,11 @@ from app.banco.tabelas_ativos import (
     AtivoTecnologia,
     Dependencia,
     Resposta,
+    SugestaoDeIdentificador,
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
@@ -34,6 +36,7 @@ from app.casos_de_uso.ler_ficha import (
     montar_ficha,
     papel_de,
 )
+from app.casos_de_uso.manter_identificadores import gravar_identificador
 from app.casos_de_uso.responder_ficha import esvaziar, limpar_varredura, reaplicar_derivados
 from app.casos_de_uso.sugestoes_da_varredura import (
     ALVO_DEPENDENCIA,
@@ -44,8 +47,10 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     alvo_da_resposta,
     registrar_descarte,
 )
+from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, descarte_do_identificador
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.identificadores import conferir
 from app.dominio.perguntas import pode_ver
 from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.varredura import ORIGEM, texto_do_confirmado
@@ -56,7 +61,12 @@ DESATUALIZADA = (
     "A ficha mudou enquanto você revisava as sugestões. Recarregue a página e confira de novo."
 )
 SEM_SUGESTAO = "Este item não tem sugestão da varredura para confirmar."
+SUGESTAO_DE_IDENTIFICADOR_MUDOU = (
+    "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma "
+    "sugestão pendente deste ativo."
+)
 DESCARTADA = "Sugestão da varredura descartada"
+ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
 
 def perguntas_visiveis(sessao: Session, autor: UsuarioAtual) -> frozenset[str]:
@@ -121,6 +131,31 @@ def _tecnologia(sessao: Session, a: Ativo, ref: str) -> AtivoTecnologia:
     if ligada is None or ligada.origem != ORIGEM:
         raise RegraViolada(SEM_SUGESTAO)
     return ligada
+
+
+def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoDeIdentificador:
+    """Relida com o ativo já travado: a importação e outra aba travam o mesmo ativo antes."""
+    try:
+        sugestao_id = UUID(ref)
+    except ValueError:
+        raise RegraViolada(SUGESTAO_DE_IDENTIFICADOR_MUDOU) from None
+    pendente = sessao.scalar(
+        select(SugestaoDeIdentificador)
+        .where(SugestaoDeIdentificador.id == sugestao_id, SugestaoDeIdentificador.ativo_id == a.id)
+        .execution_options(populate_existing=True)
+    )
+    if pendente is None:
+        raise RegraViolada(SUGESTAO_DE_IDENTIFICADOR_MUDOU)
+    return pendente
+
+
+def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:
+    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão."""
+    s = _sugestao_de_identificador(sessao, a, ref)
+    if not ja_tem(sessao, a.id, s.tipo, s.valor_normalizado):
+        tipo = tipos_do_dominio(sessao)[s.tipo]
+        gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
+    sessao.delete(s)
 
 
 def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
@@ -189,7 +224,10 @@ def _confirmar_um(
         d.declarada_no_ativo = a.id
         d.varredura_em = d.varredura_evidencia = None
         return None
-    raise RegraViolada("Escolha resposta, hospedagem, tecnologia ou dependência.")
+    if item.alvo == ALVO_IDENTIFICADOR:
+        _confirmar_identificador(sessao, a, item.ref, autor)
+        return None
+    raise RegraViolada(ALVO_DESCONHECIDO)
 
 
 def confirmar(
@@ -269,8 +307,13 @@ def _descartar_um(
         alvo, fonte = ALVO_DEPENDENCIA, d.fonte.removeprefix("varredura:")
         dono, valor = chave_do_descarte(d)
         sessao.delete(d)
+    elif item.alvo == ALVO_IDENTIFICADOR:
+        s = _sugestao_de_identificador(sessao, a, item.ref)
+        alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
+        valor = descarte_do_identificador(s.tipo, s.valor)
+        sessao.delete(s)
     else:
-        raise RegraViolada("Escolha resposta, hospedagem, tecnologia ou dependência.")
+        raise RegraViolada(ALVO_DESCONHECIDO)
     registrar_descarte(sessao, dono, alvo, valor, fonte, autor.id)
     _evento(sessao, a, DESCARTADA, autor, alvo=alvo, **extra)
 

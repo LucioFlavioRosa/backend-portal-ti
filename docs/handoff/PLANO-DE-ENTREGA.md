@@ -58,6 +58,23 @@ anterior. A ordem de abertura e de rebase está na RU-P1.
 | RU-1 | **Contrato e regras** | campos opcionais em `RegistroDeAtivo` (paisagem, `respostas_da_ficha`, `ligacoes`, `sem_dados`) e as regras puras do corpo em `dominio/`, com teste sem banco | CA-211, CA-212, CA-213 | RU-0 |
 | RU-2 | **Caso de uso e rota** | o registro completo numa transação, reaproveitando o miolo de `registrar`, `editar_paisagem`, `responder` e `salvar`; testes de permissão e de atomicidade; `API.md`, `REGRAS-DE-NEGOCIO.md`; o OpenAPI exportado para o front | CA-201 a CA-210, CA-212 a CA-216 | RU-1 |
 
+## Varreduras brutas
+
+Os arquivos da coleta do Databricks, da Azure, do Entra e do Illumio sobem como vieram e completam
+os ativos já cadastrados (REGRAS §15.8). Um PR por etapa e por repositório, cada um a partir da
+`main` atualizada; critérios CA-449 a CA-470 em `PLANO-DE-TESTES.md`. Migrations reservadas e
+mescladas em ordem: 0061 (1A), 0062 (1B), 0063 (2), 0064 (3).
+
+| # | Etapa | Entra | Pronto quando | Depende de |
+|---|---|---|---|---|
+| 1A | **Envio em partes** | 0061; `dominio/arquivo_bruto.py` (cabeçalho, partes, leitura em fluxo); `dominio/leitor_de_varredura.py` (o encaixe dos leitores e do casamento); `casos_de_uso/importar_varredura_bruta.py` (área do resultado, aplicadores); rotas `brutas`; teto próprio da parte. Sem dado de plataforma | CA-449 a CA-455 | — |
+| 1B | **Casamento e uso por fonte** | 0062; o casador (`fabricar_casador`), a sugestão de identificador, o uso por fonte | CA-456 a CA-458 | — (mescla depois da 1A) |
+| 2 | **Databricks** | 0063; leitores `dbx_*` e o aplicador dos detalhes com leitura/escrita | CA-459 a CA-462 | 1A e 1B |
+| 3 | **Azure e Entra** | 0064; leitores `az_*` e `entra_*`, login | CA-463 a CA-466 | 1A e 1B |
+| 4 | **Illumio** | leitor `illumio_trafego` | CA-467 a CA-470 | 1A e 1B |
+
+Cada etapa de plataforma acrescenta uma linha em `leitor_de_varredura.LEITORES` e uma em
+`importar_varredura_bruta.APLICADORES`; nenhuma mexe no fluxo das partes.
 ## Paralelismo com o front
 
 O front já existe. Para não travar:
