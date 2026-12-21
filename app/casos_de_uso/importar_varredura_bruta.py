@@ -205,21 +205,14 @@ _SOMAR = text(
 
 
 def fabricar_casador(
-    sessao: Session,
-    area: AreaDoResultado,
-    *,
-    fonte: str | None = None,
-    coletado_em: date | None = None,
+    sessao: Session, area: AreaDoResultado, arquivo: ArquivoDaImportacao
 ) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
-    Identificador igual casa; o nome parecido vai para a `area`, no grupo da
-    sugestão de identificador, e só vira sugestão ao aplicar.
-
-    Args:
-        fonte: a do arquivo; com `coletado_em`, deixa o nome parecido ser guardado.
+    Casa pelo identificador técnico igual; o nome parecido guarda na `area` só a sugestão de
+    identificador, com a fonte e a data da coleta do arquivo.
     """
-    return CasadorDaImportacao(sessao, area, fonte=fonte, coletado_em=coletado_em)
+    return CasadorDaImportacao(sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -445,10 +438,8 @@ def _ler_parte(
 
     area = AreaDoResultado(sessao, registro.id)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
-    arquivo.linhas += _ler_registros(registros, arquivo, fabricar_casador(
-        sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
-    ), area,
-                                     contas)
+    casador = fabricar_casador(sessao, area, arquivo)
+    arquivo.linhas += _ler_registros(registros, arquivo, casador, area, contas)
     area.gravar()
     arquivo.contagens = dict(contas)
     arquivo.resto = pedaco.resto
