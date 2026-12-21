@@ -548,6 +548,13 @@ Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: t
 `ligacao_databricks` (`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`,
 `ligacoes_ja_descartada`, `ligacoes_coleta_mais_antiga`, `ligacoes_sem_ativo`, `ligacoes_com_erro`).
 
+Illumio (etapa 4, REGRAS §15.11): o TrafficData é o tipo `illumio_trafego`; `outras` do arquivo
+traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida`. Ao aplicar,
+`aplicacao.por_grupo` traz `ligacao_illumio` (`ligacoes_<resultado>`, `mesmo_ativo`,
+`ativo_ausente`, `ligacoes_com_erro`) e `uso_illumio` (`uso_<resultado>`, `uso_sem_data`,
+`ativo_ausente`, `uso_com_erro`), com os resultados de sempre (`sugerida`, `igual`,
+`substituiu_varredura_anterior`, `ja_descartada`). Nenhuma rota nova.
+
 ## Planilha de ativos (.xlsx)
 
 REGRAS §15.7. Baixar é de quem lê o inventário; subir, simular e aplicar são só de `importa_varredura`

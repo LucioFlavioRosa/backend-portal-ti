@@ -28,8 +28,8 @@ from app.banco.tabelas_ativos import (
     UsoPorFonte,
 )
 from app.casos_de_uso.aplicar_varredura_azure_entra import (
+    aplicar_grupo_de_ligacoes,
     aplicar_grupo_de_uso,
-    aplicar_ligacao,
     aplicar_login,
 )
 from app.casos_de_uso.importar_varredura_bruta import Resultado as LinhaDaArea
@@ -337,8 +337,14 @@ def test_ca466_trinta_dias_sem_sucesso_nao_dizem_nao(cliente, csrf, area, sessao
 
 def test_ca464_ligacao_descartada_nao_volta(cliente, csrf, area, sessao):
     origem, destino = _ativo(cliente, csrf, area), _ativo(cliente, csrf, area)
-    a = sessao.get(Ativo, UUID(origem["id"]))
-    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), EVIDENCIA, COLETA)) == "sugerida"
+
+    def ligar(em: date) -> dict[str, int]:
+        linha = LinhaDaArea(
+            UUID(origem["id"]), "par", UUID(destino["id"]), "azure", em, {"chamadas": 1234}
+        )
+        return aplicar_grupo_de_ligacoes(sessao, [linha])
+
+    assert ligar(COLETA) == {"ligacoes_sugerida": 1}
     ficha = _ficha(cliente, origem)
     (sugerida,) = ficha["dependencias"]["envia"]
     assert sugerida["a_confirmar"]
@@ -348,10 +354,7 @@ def test_ca464_ligacao_descartada_nao_volta(cliente, csrf, area, sessao):
         headers=csrf,
     )
     assert r.status_code == 200, r.text
-    depois = date(2026, 12, 20)
-    assert str(aplicar_ligacao(sessao, a, UUID(destino["id"]), EVIDENCIA, depois)) == (
-        "ja_descartada"
-    )
+    assert ligar(date(2026, 12, 20)) == {"ligacoes_ja_descartada": 1}
 
 
 def test_ca463_onde_roda_declarado_nao_e_sobrescrito(cliente, csrf, area, sessao):

@@ -25,6 +25,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
+from app.casos_de_uso.ligacoes_da_coleta import LigacaoDaColeta, sugerir_ligacoes_da_coleta
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
 from app.dominio.detalhes_da_varredura import Resultado as ResultadoDosDetalhes
 from app.dominio.detalhes_da_varredura import decidir as decidir_a_coleta
@@ -95,21 +96,6 @@ def aplicar_recursos(
         ),
     )
     return detalhes, hospedagem
-
-
-def aplicar_ligacao(
-    sessao: Session, origem: Ativo, destino_id: UUID, evidencia: str, coletado_em: date
-) -> Resultado:
-    """Sugere a ligação de dados origem → destino, a confirmar, com a evidência da coleta.
-
-    A mesma ligação já declarada fica igual; a descartada não volta (regras do V2).
-    """
-    return sv.sugerir_dependencia(
-        sessao,
-        origem,
-        sv.DependenciaSugerida(tipo="dados", origem_id=origem.id, destino_id=destino_id),
-        Sugestao(valor=str(destino_id), fonte=azure.FONTE, em=coletado_em, evidencia=evidencia),
-    )
 
 
 def _mesmo_login(atual: LoginDoAtivo, novo: LoginDaColeta, coletado_em: date) -> bool:
@@ -190,24 +176,37 @@ def aplicar_grupo_de_recursos(
 def aplicar_grupo_de_ligacoes(
     sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
-    """Aplicador do grupo `ligacao_azure`: uma ligação a confirmar por par de ativos."""
+    """Aplicador do grupo `ligacao_azure`: uma ligação a confirmar por par de ativos.
+
+    Vai pelo caminho comum da coleta bruta (`ligacoes_da_coleta`, como o Databricks e o
+    Illumio): as de uma origem juntas num savepoint, a descartada não volta, a já declarada fica
+    igual. Returns: `ligacoes_<resultado>`, `ligacoes_com_erro`, `ativo_nao_encontrado` e
+    `ligacao_no_mesmo_ativo`.
+    """
     total: Counter = Counter()
-    sugeridas: Counter = Counter()
+    validas: list[LigacaoDaColeta] = []
     for r in resultados:
-        origem = sessao.get(Ativo, r.ativo_id)
-        if origem is None or r.outro_ativo_id is None:
+        if (
+            r.outro_ativo_id is None
+            or sessao.get(Ativo, r.ativo_id) is None
+            or sessao.get(Ativo, r.outro_ativo_id) is None
+        ):
             total["ativo_nao_encontrado"] += 1
             continue
-        if r.outro_ativo_id == origem.id:
+        if r.outro_ativo_id == r.ativo_id:
             # Dois recursos do mesmo ativo conversando: não é ligação entre ativos.
             total["ligacao_no_mesmo_ativo"] += 1
             continue
-        evidencia = azure.evidencia_da_ligacao(r.contagens)
-        resultado = aplicar_ligacao(sessao, origem, r.outro_ativo_id, evidencia, r.coletado_em)
-        total[f"ligacao_{resultado}"] += 1
-        sugeridas[(origem.id, r.coletado_em)] += resultado in _MUDOU
-    for (ativo_id, em), n in sugeridas.items():
-        _evento(sessao, sessao.get(Ativo, ativo_id), em, n, 0)
+        validas.append(
+            LigacaoDaColeta(
+                r.ativo_id, r.outro_ativo_id, r.coletado_em, azure.evidencia_da_ligacao(r.contagens)
+            )
+        )
+    total.update(
+        sugerir_ligacoes_da_coleta(
+            sessao, validas, fonte=azure.FONTE, rotulo=rotulo_da_fonte(azure.FONTE)
+        )
+    )
     return dict(total)
 
 

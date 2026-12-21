@@ -1706,6 +1706,42 @@ também: data diferente é recusada ao criar a importação.
   pelas chamadas do App Insights: as que o ativo fez mais as que recebeu, e a chamada entre dois
   recursos do mesmo ativo conta uma vez.
 
+### 15.11 Coleta bruta do Illumio (etapa 4)
+
+O `TrafficData*.csv` (vírgula, 59 colunas) é o tipo `illumio_trafego`. Do arquivo só se leem a
+aplicação de origem e a de destino, a porta, o protocolo, os fluxos, o volume (`Bytes In` +
+`Bytes Out`) e a primeira e a última detecção. **IP, lista de IPs, nome, host, usuário, processo,
+FQDN, contas e tenants nunca são lidos para gravar** nem vão para log.
+
+- **Casamento:** a aplicação casa com o ativo pelo identificador `illumio_rotulo_app` (1B); sem ele,
+  o nome parecido só gera a sugestão de identificador (Q3). Ponta sem aplicação (lista de IPs,
+  máquina sem rótulo, ou o rótulo igual ao nome da máquina daquela ponta) e nome de
+  infraestrutura sem ativo (controlador de domínio, impressão) são só contagem.
+- **Ligação:** entre dois ativos diferentes, uma dependência `dados` **a confirmar**, origem →
+  destino (quem abre a conexão → quem recebe), uma por par de ativos (rótulos que casam com os
+  mesmos dois ativos somam), fonte `varredura:illumio`, data da coleta e evidência como
+  "443/TCP, 1433/TCP e mais 2 portas; 1.237 fluxos; 12,3 MB; 15/09/2026 a 09/12/2026" (as três
+  portas de mais fluxos; contagem acima de 1 milhão abreviada, "1,2 mi", "3,4 bi"). A porta de
+  serviço conhecida (`PORTAS_DE_SERVICO`) vai pelo número; as outras, pela faixa (`0-1023`,
+  `1024-49151`, `49152-65535`), para o par ter poucas chaves mesmo numa varredura de portas. O
+  protocolo só vale da lista (TCP, UDP, ICMP, ICMPV6, GRE, ESP, AH, SCTP, ou o número deles). A
+  descartada não volta; a já declarada fica `igual`. A mesma aplicação nas duas pontas não liga.
+- **Uso (CA-469):** cada ponta casada recebe o uso da fonte `illumio`: com atividade se a maior
+  detecção é de até 90 dias antes da coleta, sem atividade se mais velha; acessos = soma dos
+  fluxos, com o teto do `bigint`. Sem data de detecção, nada é gravado. Detecção depois da data
+  da coleta conta como uso (o Illumio a registrou; a exportação é que é mais nova que a data
+  informada). A combinação é a de §15.3.
+- **Datas:** ISO 8601 ou mês/dia/ano, com a hora opcional (a tela em inglês do Illumio). Data
+  que não se reconhece, primeira depois da última, ou depois de amanhã (o dia da leitura e um de
+  folga para o fuso) conta como `data_nao_reconhecida`: a linha liga e soma fluxos, mas não
+  entra no período nem decide o sim/não do uso. Sem a última detecção, a primeira prova tráfego
+  naquela data (vale para o "sim"), mas o "não" fica sem prova: o ativo com alguma linha assim e
+  sem tráfego recente não recebe uso do Illumio.
+- **Linha rejeitada:** `Num Flows` sem número inteiro (ponto de milhar não é aceito; até 18
+  dígitos), aplicação com e-mail, IP, nome de máquina com domínio ou usuário de domínio
+  (`DOMINIO\usuario`) no texto, rótulo acima de 255 caracteres. O salvo de novo pelo Excel e o
+  arquivo repetido são da importação bruta (§15.8).
+
 ## 16. Inventário de Agentes de IA
 
 Um módulo separado dos ativos: agente de IA não é ativo, não tem ficha de ativo, selo nem

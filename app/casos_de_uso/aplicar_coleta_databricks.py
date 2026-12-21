@@ -10,8 +10,8 @@ dependência `dados` a confirmar. Cada ativo num savepoint: o erro de um não le
 from __future__ import annotations
 
 import logging
-from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict
 from datetime import date
 from uuid import UUID
@@ -21,8 +21,8 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, DetalheDaVarredura
-from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
+from app.casos_de_uso.ligacoes_da_coleta import LigacaoDaColeta, sugerir_ligacoes_da_coleta
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
 from app.dominio.detalhes_da_varredura import Resultado as ResultadoDoDetalhe
 from app.dominio.erros import RegraViolada
@@ -30,14 +30,12 @@ from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitores.databricks import (
     FONTE,
     ColetaDoAtivo,
-    LigacaoEntreAtivos,
     LinhaDoResultado,
     montar_detalhes,
     montar_ligacoes,
 )
 from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.uso import UsoDaFonte
-from app.dominio.varredura import Resultado, Sugestao
 
 _log = logging.getLogger(__name__)
 #: O nome do ativo da plataforma (A2): a outra ponta dos detalhes, quando cadastrada.
@@ -166,34 +164,6 @@ def _coleta_vigente(sessao: Session, ativo_id: UUID) -> date | None:
     )
 
 
-def _sugerir_do_ativo(
-    sessao: Session, origem: Ativo, ligacoes: Sequence[LigacaoEntreAtivos]
-) -> list[Resultado]:
-    """As sugestões de uma origem e o evento da rodada, juntos no mesmo savepoint."""
-    resultados = [
-        sv.sugerir_dependencia(
-            sessao,
-            origem,
-            sv.DependenciaSugerida(
-                tipo="dados", origem_id=lig.origem_id, destino_id=lig.destino_id
-            ),
-            Sugestao(
-                valor=f"dados:{lig.destino_id}",
-                fonte=FONTE,
-                em=lig.coletado_em,
-                evidencia=lig.evidencia(),
-            ),
-        )
-        for lig in ligacoes
-    ]
-    novas = sum(r in (Resultado.SUGERIDA, Resultado.SUBSTITUIU) for r in resultados)
-    if novas:
-        em = max(lig.coletado_em for lig in ligacoes)
-        sv.registrar_evento_da_rodada(sessao, origem, ROTULO_DA_PLATAFORMA, em, novas, 0)
-    sessao.flush()
-    return resultados
-
-
 def aplicar_ligacoes(
     sessao: Session, resultados: Iterable[LinhaDoResultado], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
@@ -208,7 +178,7 @@ def aplicar_ligacoes(
         `ligacoes_com_erro` (pares da origem que falhou) e `ligacoes_sem_ativo`.
     """
     total: Counter[str] = Counter()
-    por_origem: dict[UUID, list[LigacaoEntreAtivos]] = defaultdict(list)
+    validas: list[LigacaoDaColeta] = []
     for lig in montar_ligacoes(list(resultados)):
         if sessao.get(Ativo, lig.origem_id) is None or sessao.get(Ativo, lig.destino_id) is None:
             total["ligacoes_sem_ativo"] += 1
@@ -217,15 +187,10 @@ def aplicar_ligacoes(
         if vigente is not None and vigente > lig.coletado_em:
             total["ligacoes_coleta_mais_antiga"] += 1
             continue
-        por_origem[lig.origem_id].append(lig)
-    for origem_id in sorted(por_origem, key=str):
-        origem = sessao.get(Ativo, origem_id)
-        ligacoes = por_origem[origem_id]
-        ok, feitos = _isolado(
-            sessao, "sugerir as ligações", _sugerir_do_ativo, sessao, origem, ligacoes
+        validas.append(
+            LigacaoDaColeta(lig.origem_id, lig.destino_id, lig.coletado_em, lig.evidencia())
         )
-        if not ok or feitos is None:
-            total["ligacoes_com_erro"] += len(ligacoes)
-            continue
-        total.update(f"ligacoes_{r.value}" for r in feitos)
+    total.update(
+        sugerir_ligacoes_da_coleta(sessao, validas, fonte=FONTE, rotulo=ROTULO_DA_PLATAFORMA)
+    )
     return dict(total)
