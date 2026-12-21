@@ -628,7 +628,7 @@ def test_ca464_alvo_com_nomes_demais_recusa_a_linha_em_vez_de_cortar():
         azure.nomes_do_alvo(alvo)
 
 
-@pytest.mark.parametrize("sentido", ["execucao", "Execução", "run"])
+@pytest.mark.parametrize("sentido", ["execucao", "Execução", "run", "chama pipeline"])
 def test_ca464_sentido_de_execucao_vai_para_o_alvo(sentido):
     campos = {**linhas(MOVIMENTOS)[0], "sentido": sentido}
     (lig,) = azure.ler_ligacoes("az_dados_movimentos", campos)

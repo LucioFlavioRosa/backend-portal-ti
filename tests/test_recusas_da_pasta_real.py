@@ -139,7 +139,8 @@ def test_ca474_grupo_com_cara_de_dominio_ou_ip_segue_recusado(grupo):
 # -- CA-475: a linha ignorada de propósito conta à parte, com o motivo --------------
 
 MOVIMENTO = {"plataforma": "DataFactory", "fabrica": "adf-dados", "pipeline": "pl_mestre",
-             "atividade": "chama_filho", "tipoAtividade": "ExecutePipeline", "sentido": "",
+             "atividade": "chama_filho", "tipoAtividade": "ExecutePipeline",
+             "sentido": "chama pipeline",
              "dataset": "", "objeto": "", "servicoVinculado": "", "tipoServico": "", "alvo": ""}
 DEPENDENCIA = {"workspace": "ws", "componente": "appi-vendas", "origem": "app-vendas",
                "tipo": "SQL", "alvo": "10.20.30.40:1433", "chamadas": "7", "falhas": "0",
@@ -168,10 +169,14 @@ def test_ca475_linhagem_sem_tabela_e_sem_caminho_segue_rejeitada():
     assert LeitorDeLinhagem().ler(linha) == [REJEITADA]
 
 
-def test_ca475_pipeline_chamando_pipeline_sem_destino_e_ignorado():
-    assert _ler("az_dados_movimentos", MOVIMENTO) == [
-        ignorada(azure.PIPELINE_SEM_DESTINO)
-    ]
+@pytest.mark.parametrize("sentido", ["chama pipeline", "Chama Pipeline", ""])
+def test_ca475_pipeline_chamando_pipeline_sem_destino_e_ignorado(sentido):
+    # O `sentido` da coleta real é "chama pipeline"; vazio também vale.
+    linha = {**MOVIMENTO, "sentido": sentido}
+    assert _ler("az_dados_movimentos", linha) == [ignorada(azure.PIPELINE_SEM_DESTINO)]
+
+
+def test_ca475_movimento_sem_destino_que_nao_e_pipeline_segue_rejeitado():
     # Outra atividade sem alvo, ou sem a fábrica, segue rejeitada.
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "tipoAtividade": "Copy"}) == [REJEITADA]
     assert _ler("az_dados_movimentos", {**MOVIMENTO, "fabrica": ""}) == [REJEITADA]

@@ -102,10 +102,11 @@ _AMBIENTES = {
 _GRUPO = re.compile(r"[-\w._()]{1,90}")
 _SEPARADOR_DE_CONSUMIDORES = re.compile(r"[|,;]")
 #: Leitura: o dado vem do alvo. As outras (escrita, execução, verbos HTTP de escrita) vão para ele.
+#: "chama pipeline" é o sentido que a coleta dá ao `ExecutePipeline`: execução, como as outras.
 _SENTIDOS_DE_LEITURA = ("leitura", "get", "recebe", "read")
 _SENTIDOS_DE_ESCRITA = (
     "escrita", "post", "put", "patch", "delete", "envia", "write", "grava",
-    "execucao", "executa", "execute", "run", "invoke",
+    "execucao", "executa", "execute", "run", "invoke", "chama pipeline",
 )
 _REGIAO = re.compile(r"[a-z0-9]{1,60}")
 #: provedor.namespace/tipo[/subtipo]: começa por letra (nada de IP ou caminho).

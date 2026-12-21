@@ -1683,7 +1683,8 @@ também: data diferente é recusada ao criar a importação.
   divergência.
 - **Envia e recebe (CA-464).** `az_appinsights_dependencias_30d` (origem → alvo),
   `az_dados_movimentos` e `az_logicapps_conectores` (pelo `sentido`: leitura, o alvo envia;
-  escrita ou execução, recebe; outro valor recusa a linha) e `az_mensageria` (o namespace envia
+  escrita ou execução, inclusive o "chama pipeline" do `ExecutePipeline`, recebe; outro valor
+  recusa a linha) e `az_mensageria` (o namespace envia
   a cada consumidor nomeado, até 200). A ponta casa **só pelo nome do recurso que a mesma importação já
   casou**: nem tag, nem grupo, nem nome parecido; endereço IP nunca é nome de recurso, e nomes que
   casam em ativos diferentes não escolhem um (compartilhado). Só as duas pontas casadas, em
@@ -1756,7 +1757,7 @@ do portal e sem valor da linha (CA-475):
 | Arquivo | Linha ignorada | Motivo |
 |---|---|---|
 | `dbx_linhagem_tabelas_90d` | as duas pontas são arquivo no storage (`PATH`, ou vazia sem tipo), sem tabela | Arquivo no storage, sem tabela |
-| `az_dados_movimentos` | atividade `ExecutePipeline` sem `alvo` (pipeline chamando pipeline) | Pipeline chamando pipeline, sem destino |
+| `az_dados_movimentos` | atividade `ExecutePipeline` sem `alvo` (pipeline chamando pipeline; `sentido` "chama pipeline" ou vazio) | Pipeline chamando pipeline, sem destino |
 | `az_recursos_todos` e os de recurso | tipo auxiliar (placa de rede, DNS privado, extensão de VM ou do Arc, snapshot, chave SSH, versão de imagem) com ponto no nome | Recurso auxiliar da Azure |
 | `az_appinsights_dependencias_30d` | o `alvo` é só endereço IP (v4 ou v6, com ou sem porta) | Destino só com IP |
 | `entra_signins_por_aplicacao_30d` | sem `appDisplayName` | Login sem nome do aplicativo |
