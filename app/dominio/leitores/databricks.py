@@ -33,6 +33,7 @@ from app.dominio.leitor_de_varredura import (
     Ponta,
     Valor,
 )
+from app.dominio.leitores.campos_da_linha import SUFIXOS_DE_DOMINIO, sem_casa_decimal_zero
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -52,7 +53,8 @@ ACOES_DE_ESCRITA = frozenset({"insert", "update", "merge", "delete", "write", "c
 
 _NOME_NOS_DADOS = 200
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_PARTE = r"[a-z0-9_$-]+"
+#: Letra (com acento também), algarismo, `_`, `$` ou `-`; símbolo e espaço ficam de fora.
+_PARTE = r"[\w$-]+"
 _TABELA = re.compile(rf"^{_PARTE}\.{_PARTE}\.{_PARTE}$")
 _IDENTIFICADOR = re.compile(r"^[a-z0-9_]{1,255}$")
 _DATA = re.compile(
@@ -84,7 +86,7 @@ _NOME_COM_CAMINHO = re.compile(
     r"[/\\@]|://"
     r"|\b[\w-]+(?:\.[\w-]+)*:\d{1,5}\b"  # host:porta
     r"|\b[\w-]+\.[\w-]+\.[\w-]+"  # três partes com ponto (servidor.dominio.sufixo)
-    r"|\.(?:local|corp|internal|intranet|lan|com|net|org|io|br|cloud)\b",  # nome de domínio
+    rf"|\.(?:{SUFIXOS_DE_DOMINIO})\b",  # nome de domínio
     re.IGNORECASE,
 )
 
@@ -129,6 +131,7 @@ def _inteiro(texto: str | None, *, obrigatorio: bool = False) -> int | None:
     texto = (texto or "").strip()
     if not texto:
         return None if obrigatorio else 0
+    texto = sem_casa_decimal_zero(texto)
     if len(texto) > len(str(MAIOR_INTEIRO)) or not re.fullmatch(r"[0-9]+", texto):
         return None
     valor = int(texto)

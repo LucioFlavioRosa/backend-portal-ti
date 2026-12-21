@@ -18,6 +18,9 @@ from app.dominio.uso import MAIOR_CONTAGEM
 #: A data e, se vier, a hora (com `T` ou espaço) e o fuso; nada mais depois do dia.
 _DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-][0-9:]+)?)?")
 _DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
+#: Os fins de nome de domínio de rede (TLD, sufixo de host); a lista é a mesma em toda fonte.
+SUFIXOS_DE_DOMINIO = "local|corp|internal|intranet|lan|com|net|org|io|br|cloud"
+_FIM_DE_DOMINIO = re.compile(rf"\.(?:{SUFIXOS_DE_DOMINIO})$", re.IGNORECASE)
 #: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
 #: textos enormes).
 _ALGARISMOS = 12
@@ -52,9 +55,19 @@ def nome_valido(nome: str | None, coluna: str) -> str:
     return nome
 
 
+def parece_dominio(nome: str) -> bool:
+    """Diz se o nome tem cara de host da rede (domínio, FQDN, TLD no fim: `x.aegea.com.br`)."""
+    return bool(_FIM_DE_DOMINIO.search(nome))
+
+
 def texto(campos: Mapping[str, str], coluna: str) -> str | None:
     """O texto da coluna sem espaços nas pontas (célula, valor, campo); vazio vira nulo."""
     return (campos.get(coluna) or "").strip() or None
+
+
+def sem_casa_decimal_zero(valor: str) -> str:
+    """O número sem o `.0` do fim (decimal zero, planilha, inteiro gravado como real): "12.0"."""
+    return re.sub(r"\.0+$", "", valor)
 
 
 def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
@@ -72,7 +85,7 @@ def contagem(campos: Mapping[str, str], coluna: str) -> int | None:
     if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{3})+", valor):
         limpo = valor.replace(".", "")
     else:
-        limpo = re.sub(r"\.0+$", "", valor)
+        limpo = sem_casa_decimal_zero(valor)
     if (
         not re.fullmatch(f"[0-9]{{1,{_ALGARISMOS}}}", limpo)
         or int(limpo) > MAIOR_CONTAGEM

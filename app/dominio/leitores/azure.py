@@ -37,6 +37,7 @@ from app.dominio.leitores.campos_da_linha import (
     identificadores,
     nome_comparavel,
     nome_valido,
+    parece_dominio,
     texto,
 )
 from app.dominio.leitores.por_linha import LeitorPorLinha
@@ -224,8 +225,13 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         # Nome com ponto é host ou domínio (FQDN): não é guardado.
         raise RegraViolada("O `name` parece um host: o recurso não é lido.")
     grupo = texto(campos, "resourceGroup")
-    # Grupo com ponto pode ser host (FQDN): como no nome, não é guardado.
-    if not grupo or not _GRUPO.fullmatch(grupo) or "." in grupo or motivo_de_contato(grupo):
+    # Grupo com ponto vale ("rg.vendas.prd"); com cara de host (TLD no fim, IP), não é guardado.
+    if (
+        not grupo
+        or not _GRUPO.fullmatch(grupo)
+        or parece_dominio(grupo)
+        or motivo_de_contato(grupo)
+    ):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
     tipo_arm = (texto(campos, "type") or "").lower()
     regiao = (texto(campos, "location") or "").lower()
