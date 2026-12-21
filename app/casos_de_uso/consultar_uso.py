@@ -9,12 +9,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import AtivoIdentificador, UsoDoAtivo, UsoPorFonte
+from app.banco.tabelas_ativos import AtivoIdentificador, LoginDoAtivo, UsoDoAtivo, UsoPorFonte
 from app.banco.tabelas_vocabulario import SituacaoAtivo
 from app.dominio.casamento_da_varredura import fontes_dos_tipos
+from app.dominio.leitores import entra
 from app.dominio.uso import Medicao, UsoDaFonte, antiga, situacao_do_uso
 from app.dominio.varredura import FONTES
-from app.esquemas.uso import Uso90DiasSaida, UsoDaFonteSaida, UsoSaida
+from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoDaFonteSaida, UsoSaida
 
 
 def medicao_de(u: UsoDoAtivo | None) -> Medicao | None:
@@ -101,4 +102,21 @@ def do_ativo(sessao: Session, ativo_id: UUID, hoje: date) -> UsoSaida | None:
         fonte=u.fonte,
         antiga=antiga(u.medido_em, hoje),
         versao=u.versao,
+    )
+
+
+def login_do_ativo(sessao: Session, ativo_id: UUID) -> LoginSaida | None:
+    """O login do ativo pelo Entra ID na ficha (sucesso, falha, último login); nulo sem coleta."""
+    login = sessao.get(LoginDoAtivo, (ativo_id, entra.FONTE))
+    if login is None:
+        return None
+    return LoginSaida(
+        fonte=login.fonte,
+        periodo_dias=login.periodo_dias,
+        sucesso=login.sucesso,
+        falha=login.falha,
+        ultimo_login=login.ultimo_login,
+        # Nenhum arquivo traz pessoas distintas (Q4): sempre sem informação.
+        pessoas_distintas=None,
+        coletado_em=login.coletado_em,
     )

@@ -61,5 +61,5 @@ def objetos_em_csv(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, filtro: F
     return Response(
         content=conteudo,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="detalhes-databricks.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="detalhes-{filtro.fonte}.csv"'},
     )

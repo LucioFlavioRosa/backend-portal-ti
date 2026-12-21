@@ -18,6 +18,8 @@ class ResumoDaFonteNaFicha(BaseModel):
 
 class DetalhesNaFicha(BaseModel):
     databricks: ResumoDaFonteNaFicha | None = None
+    #: Os recursos da Azure; `ligacoes` conta os grupos de recursos.
+    azure: ResumoDaFonteNaFicha | None = None
 
 
 class OutraPonta(BaseModel):
@@ -29,7 +31,8 @@ class LigacaoDosDetalhes(BaseModel):
     ligacao: str
     #: A outra ponta, vista deste ativo: no Databricks, o sistema; no sistema, o Databricks.
     outro: OutraPonta | None
-    #: catalogo, schema, tabela, view, job, pipeline, conexao, volume
+    #: Os objetos da fonte: no Databricks catalogo, schema, tabela, view, job, pipeline,
+    #: conexao, volume; na Azure web_app, vm, banco, aks, storage, recurso.
     contagens: dict[str, int]
     ultima_atualizacao: date | None
 
