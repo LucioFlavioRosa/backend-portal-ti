@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
@@ -61,24 +62,17 @@ def _ligacao(ativo: Ativo, plataforma: Ativo | None) -> str:
 
 
 def _detalhes(c: ColetaDoAtivo, ativo: Ativo, plataforma: Ativo | None) -> list[DetalheDaVarredura]:
-    ligacao = _ligacao(ativo, plataforma)
+    # Os campos do objeto têm o nome das colunas; o sentido vai como texto.
+    comuns = {
+        "ativo_id": ativo.id,
+        "outro_id": plataforma.id if plataforma else None,
+        "fonte": FONTE,
+        "coletado_em": c.coletado_em,
+        "ligacao": _ligacao(ativo, plataforma),
+    }
     return [
         DetalheDaVarredura(
-            ativo_id=ativo.id,
-            outro_id=plataforma.id if plataforma else None,
-            fonte=FONTE,
-            coletado_em=c.coletado_em,
-            ligacao=ligacao,
-            objeto=o.objeto,
-            schema_pai=o.schema_pai,
-            nome=o.nome,
-            atualizado_ou_executado_em=o.atualizado_ou_executado_em,
-            execucoes_90d=o.execucoes_90d,
-            ultimo_resultado=o.ultimo_resultado,
-            acessos_90d=o.acessos_90d,
-            pessoas_90d=o.pessoas_90d,
-            servicos_90d=o.servicos_90d,
-            sentido=o.sentido.value if o.sentido else None,
+            **comuns, **asdict(o) | {"sentido": o.sentido.value if o.sentido else None}
         )
         for o in c.objetos
     ]

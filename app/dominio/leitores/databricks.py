@@ -227,6 +227,15 @@ class LeitorDeUso:
         return saida
 
 
+def _entidade(linha: Mapping[str, str]) -> str | None:
+    """A chave do job ou pipeline da linhagem (`job:<id>`); notebook e outros não entram."""
+    tipo = {"JOB": "job", "PIPELINE": "pipeline"}.get(
+        (linha.get("tipoEntidade") or "").strip().upper()
+    )
+    ident = (linha.get("entityId") or "").strip()
+    return f"{tipo}:{ident}" if tipo and _ID_DE_EXECUCAO.match(ident) else None
+
+
 class LeitorDeLinhagem:
     """`dbx_linhagem_tabelas_90d`: a origem é lida e o destino escrito pela entidade.
 
@@ -246,11 +255,7 @@ class LeitorDeLinhagem:
         if (origem is None and destino is None) or eventos is None:
             return [REJEITADA]
         ultimo = _data(linha.get("ultimoEvento"))
-        tipo = {"JOB": "job", "PIPELINE": "pipeline"}.get(
-            (linha.get("tipoEntidade") or "").strip().upper()
-        )
-        ident = (linha.get("entityId") or "").strip()
-        entidade = f"{tipo}:{ident}" if tipo and _ID_DE_EXECUCAO.match(ident) else None
+        entidade = _entidade(linha)
         saida: list[Achado | Contagem] = []
         for nome, marca in ((origem, "leitura"), (destino, "escrita")):
             if nome is None:
