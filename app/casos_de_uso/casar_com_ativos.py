@@ -1,6 +1,6 @@
 """Casar as linhas da varredura bruta com os ativos cadastrados.
 
-É o que os leitores das plataformas (etapas 2 a 4) chamam: um `Casador` por importação, que
+O envio em partes chama, por parte, o `CasadorDaImportacao`: um `Casador`, que
 lê os identificadores técnicos uma vez e consulta o nome parecido pelo índice `ativo_nome_trgm`
 (operador `%`, limiar padrão do `pg_trgm`). Só a linha casada por identificador grava dado no
 ativo; a casada por nome parecido gera, ao aplicar, uma sugestão de identificador no ativo mais
@@ -10,7 +10,7 @@ parecido, e os dados dela só entram na aplicação seguinte à confirmação. N
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -37,7 +37,10 @@ from app.dominio.casamento_da_varredura import (
     substitui_a_sugestao,
 )
 from app.dominio.erros import RegraViolada
+from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar
+from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
+from app.dominio.leitor_de_varredura import Ponta
 from app.dominio.varredura import Resultado, conferir_fonte
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
@@ -131,7 +134,6 @@ def sugerir_identificador(
     *,
     fonte: str,
     coletado_em: date,
-    importacao_id: UUID | None = None,
 ) -> Resultado:
     """Grava a sugestão de identificador no ativo mais parecido (nome parecido, a confirmar).
 
@@ -180,7 +182,6 @@ def sugerir_identificador(
                 fonte=fonte,
                 coletado_em=coletado_em,
                 semelhanca=c.semelhanca,
-                importacao_id=importacao_id,
             )
         )
         sessao.flush()
@@ -192,8 +193,7 @@ def sugerir_identificador(
         fonte,
         coletado_em,
     )
-    atual.semelhanca, atual.importacao_id = c.semelhanca, importacao_id
-    atual.id = uuid4()
+    atual.semelhanca, atual.id = c.semelhanca, uuid4()
     sessao.flush()
     return Resultado.SUBSTITUIU
 
@@ -204,17 +204,12 @@ def sugerir_identificador(
 GRUPO_DA_SUGESTAO = "sugestao_de_identificador"
 
 
-class _Identificador(Protocol):
-    tipo: str
-    valor: str
+class AreaDoResultado(Protocol):
+    """O que o casador usa da área do resultado do envio em partes (guardar até aplicar).
 
+    A área é do envio em partes, que importa este módulo: aqui só a forma, sem o import.
+    """
 
-class _Ponta(Protocol):
-    identificadores: Sequence[_Identificador]
-    nome: str | None
-
-
-class _Area(Protocol):
     def somar(
         self,
         ativo_id: UUID,
@@ -224,11 +219,14 @@ class _Area(Protocol):
         *,
         fonte: str,
         coletado_em: date,
-        outro_ativo_id: UUID | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Soma o achado do ativo no grupo, até a aplicação."""
+        ...
 
 
-class _ResultadoGuardado(Protocol):
+class ResultadoGuardado(Protocol):
+    """O que o aplicador lê de uma linha da área do resultado (ativo, chave, nome, coleta)."""
+
     ativo_id: UUID
     chave: str
     fonte: str
@@ -239,36 +237,32 @@ class _ResultadoGuardado(Protocol):
 class CasadorDaImportacao:
     """Casa a ponta de um achado do leitor durante a simulação (envio em partes, casador).
 
-    O leitor põe primeiro, na ponta, o identificador que o ativo receberia como sugestão. Sem
-    identificador, a ponta não tem o que sugerir e o nome não é comparado: o nome parecido só
-    gera sugestão de identificador (decisão Q3), nunca dado. O nome parecido vai para a área
-    do resultado, no grupo da sugestão, e só vira `sugestao_de_identificador` ao aplicar.
+    Um por parte: lê os identificadores ao criar. O leitor põe primeiro, na ponta, o
+    identificador que o ativo receberia como sugestão. Sem identificador, a ponta não tem o que
+    sugerir e o nome não é comparado: o nome parecido só gera sugestão de identificador (decisão
+    Q3), nunca dado. O nome parecido vai para a área do resultado, no grupo da sugestão, e só
+    vira `sugestao_de_identificador` ao aplicar.
 
     Args:
-        area: a área do resultado da importação; sem ela (ou sem a fonte e a data da coleta),
-            o nome parecido só conta.
+        area: a área do resultado da importação.
+        fonte: a plataforma do arquivo, e `coletado_em` a data da coleta dele.
     """
 
     def __init__(
-        self,
-        sessao: Session,
-        area: _Area | None = None,
-        *,
-        fonte: str | None = None,
-        coletado_em: date | None = None,
-        casador: Casador | None = None,
+        self, sessao: Session, area: AreaDoResultado, *, fonte: str, coletado_em: date
     ) -> None:
         self._sessao = sessao
         self._area = area
         self._fonte = fonte
         self._coletado_em = coletado_em
-        self._casador = casador or Casador.carregar(sessao)
+        self._casador = Casador.carregar(sessao)
 
-    def casar(self, ponta: _Ponta) -> Casamento:
+    def casar(self, ponta: Ponta) -> CasamentoDaPonta:
         """Casa a ponta do achado (identificador, nome parecido) e guarda a sugestão na área.
 
         Returns:
-            O casamento, com `.ativo_id` e `.como` para o envio em partes.
+            O ativo e como casou, nos nomes do envio em partes; o empate conta como sem
+            correspondência.
         """
         chaves = [ChaveTecnica(i.tipo, i.valor) for i in ponta.identificadores]
         nome = None
@@ -278,8 +272,8 @@ class CasadorDaImportacao:
             c = self._casador.casar(self._sessao, chaves, nome)
         except RegraViolada:
             # Identificador fora do formato do tipo, ou nome que não é de sistema: nada a sugerir.
-            return SEM_CORRESPONDENCIA
-        if c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO and self._guarda():
+            c = SEM_CORRESPONDENCIA
+        if c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO:
             self._area.somar(
                 c.ativo_id,
                 GRUPO_DA_SUGESTAO,
@@ -288,18 +282,11 @@ class CasadorDaImportacao:
                 fonte=self._fonte,
                 coletado_em=self._coletado_em,
             )
-        return c
-
-    def _guarda(self) -> bool:
-        return self._area is not None and self._fonte is not None and self._coletado_em is not None
+        return CasamentoDaPonta(c.ativo_id, c.como)
 
 
 def aplicar_sugestoes_de_identificador(
-    sessao: Session,
-    resultados: Sequence[_ResultadoGuardado],
-    _autor: object = None,
-    *,
-    importacao_id: UUID | None = None,
+    sessao: Session, resultados: Iterable[ResultadoGuardado], _autor: UsuarioAtual
 ) -> dict[str, int]:
     """Grava as sugestões de identificador guardadas na simulação (aplicador do grupo).
 
@@ -310,7 +297,6 @@ def aplicar_sugestoes_de_identificador(
 
     Args:
         _autor: quem aplica; a sugestão não tem autor (ninguém a deu ainda).
-        importacao_id: a importação aplicada, guardada com a sugestão.
 
     Returns:
         Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada, obsoleta).
@@ -322,18 +308,15 @@ def aplicar_sugestoes_de_identificador(
         if c is None:
             contagem[OBSOLETA] += 1
             continue
-        resultado = sugerir_identificador(
-            sessao, c, fonte=r.fonte, coletado_em=r.coletado_em, importacao_id=importacao_id
-        )
+        resultado = sugerir_identificador(sessao, c, fonte=r.fonte, coletado_em=r.coletado_em)
         contagem[str(resultado)] += 1
     return dict(contagem)
-
 
 #: A sugestão guardada na simulação que não vale mais na aplicação.
 OBSOLETA = "obsoleta"
 
 
-def _casar_de_novo(sessao: Session, casador: Casador, r: _ResultadoGuardado) -> Casamento | None:
+def _casar_de_novo(sessao: Session, casador: Casador, r: ResultadoGuardado) -> Casamento | None:
     tipo, separador, valor = r.chave.partition(":")
     nome = r.contagens.get("nome")
     if not separador or not isinstance(nome, str):

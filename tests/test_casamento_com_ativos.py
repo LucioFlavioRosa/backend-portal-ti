@@ -33,6 +33,7 @@ from app.casos_de_uso.casar_com_ativos import (
     sugerir_identificador,
 )
 from app.casos_de_uso.confirmar_varredura import SUGESTAO_DE_IDENTIFICADOR_MUDOU
+from app.casos_de_uso.importar_varredura_bruta import Resultado as ResultadoGuardado
 from app.dominio.casamento_da_varredura import (
     Casamento,
     ChaveTecnica,
@@ -41,6 +42,7 @@ from app.dominio.casamento_da_varredura import (
 )
 from app.dominio.erros import RegraViolada
 from app.dominio.identificadores import normalizar
+from app.dominio.leitor_de_varredura import Identificador, Ponta
 from app.dominio.relogio import RelogioDoSistema
 from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado
@@ -115,8 +117,9 @@ def test_ca456_nome_parecido_vai_ao_mais_parecido_e_nao_grava_dado(cliente, sess
 
 def test_ca456_empate_no_nome_so_conta(cliente, sessao):
     s = apoio.sufixo()
-    _ativo(cliente, sessao, f"Quokka {s} 1")
-    _ativo(cliente, sessao, f"Quokka {s} 2")
+    # Letras fora do hexadecimal do sufixo: as duas ficam igualmente parecidas.
+    _ativo(cliente, sessao, f"Quokka {s} X")
+    _ativo(cliente, sessao, f"Quokka {s} Y")
     c = Casador.carregar(sessao).casar(sessao, [], _nome(f"Quokka {s}"))
     assert c.resultado is ResultadoDoCasamento.EMPATE
 
@@ -421,6 +424,26 @@ def _uso(fonte, ativo, em, acessos=None):
     return UsoDaFonte(fonte=fonte, com_atividade_90d=ativo, acessos=acessos, coletado_em=em)
 
 
+def _coleta(sessao, ativo_id, u):
+    """Grava a coleta no uso por fonte como o leitor grava, com o ativo travado, e recombina.
+
+    Gravar a coleta (conferir, mais nova vence, janela de 30 dias) é do leitor; aqui só a linha,
+    para testar a combinação e a ficha.
+    """
+    sessao.get(Ativo, ativo_id, with_for_update=True)
+    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte))
+    if linha is None:
+        linha = UsoPorFonte(ativo_id=ativo_id, fonte=u.fonte)
+        sessao.add(linha)
+    linha.com_atividade_90d, linha.acessos, linha.coletado_em = (
+        u.com_atividade_90d,
+        u.acessos,
+        u.coletado_em,
+    )
+    sessao.flush()
+    medir_uso.recombinar(sessao, ativo_id)
+
+
 def test_ca458_sem_fonte_que_cubra_e_sem_informacao(cliente, sessao):
     a = _ativo(cliente, sessao)
     assert _ficha(cliente, a["id"])["uso_90d"] == {
@@ -435,11 +458,11 @@ def test_ca458_todas_as_que_cobrem_sem_atividade_e_nao(cliente, sessao):
     a = _ativo(cliente, sessao)
     _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
     _identificador(sessao, a["id"], "entra_app_id", _guid(3))
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("databricks", False, QUATRO_NOV, 0))
+    _coleta(sessao, a["id"], _uso("databricks", False, QUATRO_NOV, 0))
     uso = _ficha(cliente, a["id"])["uso_90d"]
     assert (uso["situacao"], uso["fontes_sem_coleta"]) == ("sem_informacao", ["entra"])
     assert sessao.get(UsoDoAtivo, a["id"]) is None
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    _coleta(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
     ficha = _ficha(cliente, a["id"])
     assert ficha["uso_90d"] == {
         "situacao": "nao",
@@ -475,12 +498,210 @@ def test_ca458_qualquer_fonte_com_atividade_e_sim(cliente, sessao):
     a = _ativo(cliente, sessao)
     _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
     _identificador(sessao, a["id"], "illumio_rotulo_app", f"APP-{apoio.sufixo()}")
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("databricks", False, NOVE_DEZ))
-    r = medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 12))
-    assert r is Resultado.SUGERIDA
+    _coleta(sessao, a["id"], _uso("databricks", False, NOVE_DEZ))
+    _coleta(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 12))
     ficha = _ficha(cliente, a["id"])
     assert ficha["uso_90d"]["situacao"] == "sim"
     assert (ficha["uso"]["sem_uso_90d"], ficha["uso"]["fonte"]) == (False, "illumio")
+
+
+def test_ca458_declarada_mais_nova_que_a_coleta_nao_muda(cliente, sessao):
+    a = _ativo(cliente, sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(5))
+    r = cliente.put(
+        f"/api/ativos/{a['id']}/uso",
+        json={"versao": 0, "sem_uso_90d": False, "medido_em": NOVE_DEZ.isoformat()},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    _coleta(sessao, a["id"], _uso("entra", False, QUATRO_NOV))
+    ficha = _ficha(cliente, a["id"])
+    assert ficha["uso_90d"]["situacao"] == "nao"
+    assert (ficha["uso"]["origem"], ficha["uso"]["sem_uso_90d"]) == ("declarada", False)
+
+
+def test_ca458_tirar_o_identificador_recombina_o_uso(cliente, sessao):
+    """Sem a plataforma que faltava coletar, as que sobram bastam para o "não"."""
+    a = _ativo(cliente, sessao)
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(16))
+    _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
+    _coleta(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    assert sessao.get(UsoDoAtivo, a["id"]) is None
+    catalogo = sessao.scalar(
+        select(AtivoIdentificador).where(
+            AtivoIdentificador.ativo_id == a["id"], AtivoIdentificador.tipo == "databricks_catalogo"
+        )
+    )
+    r = cliente.delete(f"/api/ativos/{a['id']}/identificadores/{catalogo.id}", headers=csrf)
+    assert r.status_code == 204, r.text
+    uso = _ficha(cliente, a["id"])["uso"]
+    assert (uso["sem_uso_90d"], uso["origem"], uso["fonte"]) == (True, "varredura", "entra")
+
+
+# -- CA-456: o encaixe no envio em partes (contrato da 1A, B2 e B4) -------------------------
+
+
+@dataclass
+class _Area:
+    linhas: list = field(default_factory=list)
+
+    def somar(self, ativo_id, grupo, chave, dados, *, fonte, coletado_em, outro_ativo_id=None):
+        self.linhas.append((ativo_id, grupo, chave, dict(dados), fonte, coletado_em))
+
+
+def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, sessao):
+    s = apoio.sufixo()
+    a = _ativo(cliente, sessao, f"Quokka {s} Recebiveis")
+    dono = _ativo(cliente, sessao)
+    _identificador(sessao, dono["id"], "entra_app_id", _guid(8))
+    area = _Area()
+    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
+
+    casada = casador.casar(Ponta((Identificador("entra_app_id", _guid(8)),), "Qualquer"))
+    assert (casada.como, str(casada.ativo_id)) == ("identificador", dono["id"])
+    novo_app = Identificador("entra_app_id", _guid(9))
+    parecida = casador.casar(Ponta((novo_app,), f"Quokka {s} Recebiveis"))
+    assert (parecida.como, str(parecida.ativo_id)) == ("nome_parecido", a["id"])
+    # Sem identificador não há o que sugerir; formato errado também não.
+    assert casador.casar(Ponta((), f"Quokka {s} Recebiveis")).como == "sem_correspondencia"
+    assert casador.casar(Ponta((Identificador("entra_app_id", "x"),), "Quokka")).como == (
+        "sem_correspondencia"
+    )
+    [(ativo_id, grupo, chave, dados, fonte, em)] = area.linhas
+    assert (str(ativo_id), grupo, chave, fonte, em) == (
+        a["id"],
+        GRUPO_DA_SUGESTAO,
+        f"entra_app_id:{_guid(9)}",
+        "entra",
+        NOVE_DEZ,
+    )
+    assert dados == {"nome": f"Quokka {s} Recebiveis"}
+    # Nada foi gravado na simulação.
+    assert sessao.scalar(
+        select(SugestaoDeIdentificador).where(SugestaoDeIdentificador.ativo_id == a["id"])
+    ) is None
+
+    contagem = aplicar_sugestoes_de_identificador(
+        sessao,
+        [ResultadoGuardado(ativo_id, chave, None, fonte, em, dados)],
+        None,
+    )
+    assert contagem == {"sugerida": 1}
+    [s_] = sessao.scalars(
+        select(SugestaoDeIdentificador).where(SugestaoDeIdentificador.ativo_id == a["id"])
+    )
+    assert (s_.valor, s_.nome_na_varredura, s_.coletado_em) == (
+        _guid(9),
+        f"Quokka {s} Recebiveis",
+        NOVE_DEZ,
+    )
+
+
+def test_ca456_nome_com_arroba_nao_entra_na_area(cliente, sessao):
+    s = apoio.sufixo()
+    _ativo(cliente, sessao, f"quokka.{s}@exemplo.test")
+    area = _Area()
+    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
+    ponta = Ponta((Identificador("entra_app_id", _guid(12)),), f"quokka.{s}@exemplo.test")
+    assert casador.casar(ponta).como == "sem_correspondencia"
+    assert area.linhas == []
+
+
+def _guardada(cliente, sessao, n):
+    """Uma sugestão guardada na simulação, para a aplicação casar de novo."""
+    s = apoio.sufixo()
+    a = _ativo(cliente, sessao, f"Quokka {s} Tesouraria")
+    area = _Area()
+    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
+    assert casador.casar(Ponta((Identificador("entra_app_id", _guid(n)),), a["nome"])).como == (
+        "nome_parecido"
+    )
+    [(ativo_id, _grupo, chave, dados, fonte, em)] = area.linhas
+    return a, ResultadoGuardado(ativo_id, chave, None, fonte, em, dados)
+
+
+def test_ca456_a_aplicacao_casa_de_novo_e_conta_a_obsoleta(cliente, sessao):
+    a, guardada = _guardada(cliente, sessao, 13)
+    sessao.get(Ativo, a["id"]).situacao = "desativado"
+    sessao.flush()
+    b, foi_para_outro = _guardada(cliente, sessao, 14)
+    _identificador(sessao, _ativo(cliente, sessao)["id"], "entra_app_id", _guid(14))
+    _c, sem_tipo = _guardada(cliente, sessao, 15)
+    sem_tipo = ResultadoGuardado(
+        sem_tipo.ativo_id, "sem-tipo", None, "entra", NOVE_DEZ, sem_tipo.contagens
+    )
+    contagem = aplicar_sugestoes_de_identificador(
+        sessao, [guardada, foi_para_outro, sem_tipo], None
+    )
+    assert contagem == {"obsoleta": 3}
+    assert sessao.scalar(
+        select(SugestaoDeIdentificador).where(
+            SugestaoDeIdentificador.ativo_id.in_([a["id"], b["id"]])
+        )
+    ) is None
+
+
+def test_ca456_a_sugestao_trava_o_ativo_antes_de_ler(cliente, sessao, monkeypatch):
+    """A confirmação, o descarte e a ficha travam o mesmo ativo: a importação espera por eles."""
+    travas = []
+    original = casar_com_ativos.buscar_ativo
+
+    def buscar(s, id_, *, trava=False):
+        travas.append((str(id_), trava))
+        return original(s, id_, trava=trava)
+
+    monkeypatch.setattr(casar_com_ativos, "buscar_ativo", buscar)
+    a, c = _parecido(cliente, sessao)
+    sugerir_identificador(sessao, c, fonte="entra", coletado_em=NOVE_DEZ)
+    assert travas == [(a["id"], True)]
+
+
+def test_ca458_fonte_mais_velha_com_atividade_corrige_o_nao_que_a_combinacao_gravou(
+    cliente, sessao
+):
+    """A combinação corrige o "não" que ela gravou, mesmo com coleta mais velha de outra fonte."""
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
+    _identificador(sessao, a["id"], "entra_app_id", _guid(6))
+    _coleta(sessao, a["id"], _uso("databricks", False, NOVE_DEZ))
+    _coleta(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    assert _ficha(cliente, a["id"])["uso"]["sem_uso_90d"] is True
+    _coleta(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 3))
+    ficha = _ficha(cliente, a["id"])
+    assert ficha["uso_90d"]["situacao"] == "sim"
+    assert (ficha["uso"]["sem_uso_90d"], ficha["uso"]["fonte"]) == (False, "entra")
+    # A combinação também corrige com uma coleta mais velha de outra fonte.
+    b = _ativo(cliente, sessao)
+    _identificador(sessao, b["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
+    _identificador(sessao, b["id"], "entra_app_id", _guid(10))
+    _coleta(sessao, b["id"], _uso("databricks", False, NOVE_DEZ))
+    _coleta(sessao, b["id"], _uso("entra", False, NOVE_DEZ))
+    _coleta(sessao, b["id"], _uso("illumio", True, QUATRO_NOV, 9))
+    ficha = _ficha(cliente, b["id"])
+    assert (ficha["uso_90d"]["situacao"], ficha["uso"]["sem_uso_90d"]) == ("sim", False)
+    assert ficha["uso"]["medido_em"] == "2026-11-04"
+
+
+def test_ca458_a_medicao_do_csv_com_contagens_nao_e_corrigida_por_coleta_mais_velha(
+    cliente, sessao
+):
+    """O uso do CSV do conciliador (com acessos) só cede à coleta da mesma data ou mais nova."""
+    a = _ativo(cliente, sessao)
+    _identificador(sessao, a["id"], "entra_app_id", _guid(11))
+    _coleta(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
+    do_csv = medir_uso.Medicao(30, 0, True, NOVE_DEZ, "varredura", "entra")
+    linha = sessao.get(UsoDoAtivo, a["id"])
+    linha.pessoas_que_usam, linha.acessos_30d = do_csv.pessoas_que_usam, do_csv.acessos_30d
+    linha.combinada = False  # gravada pelo CSV, como `registrar_da_varredura` faz
+    sessao.flush()
+    _coleta(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 2))
+    uso = _ficha(cliente, a["id"])["uso"]
+    assert (uso["pessoas_que_usam"], uso["medido_em"]) == (30, "2026-12-09")
+
+
+# -- CA-458: a gravação da coleta da fonte (veio da 1B com o primeiro leitor que a chama) ------
 
 
 def test_ca458_coleta_mais_nova_substitui_e_a_velha_nao(cliente, sessao):
@@ -505,191 +726,10 @@ def test_ca458_coleta_mais_nova_substitui_e_a_velha_nao(cliente, sessao):
     assert trilha, "a coleta substituída fica na auditoria"
 
 
-def test_ca458_declarada_mais_nova_que_a_coleta_nao_muda(cliente, sessao):
-    a = _ativo(cliente, sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    _identificador(sessao, a["id"], "entra_app_id", _guid(5))
-    r = cliente.put(
-        f"/api/ativos/{a['id']}/uso",
-        json={"versao": 0, "sem_uso_90d": False, "medido_em": NOVE_DEZ.isoformat()},
-        headers=csrf,
-    )
-    assert r.status_code == 200, r.text
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, QUATRO_NOV))
-    ficha = _ficha(cliente, a["id"])
-    assert ficha["uso_90d"]["situacao"] == "nao"
-    assert (ficha["uso"]["origem"], ficha["uso"]["sem_uso_90d"]) == ("declarada", False)
-
-
-def test_ca458_tirar_o_identificador_recombina_o_uso(cliente, sessao):
-    """Sem a plataforma que faltava coletar, as que sobram bastam para o "não"."""
-    a = _ativo(cliente, sessao)
-    csrf = apoio.entra_com_papel(cliente, sessao)
-    _identificador(sessao, a["id"], "entra_app_id", _guid(16))
-    _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
-    assert sessao.get(UsoDoAtivo, a["id"]) is None
-    catalogo = sessao.scalar(
-        select(AtivoIdentificador).where(
-            AtivoIdentificador.ativo_id == a["id"], AtivoIdentificador.tipo == "databricks_catalogo"
-        )
-    )
-    r = cliente.delete(f"/api/ativos/{a['id']}/identificadores/{catalogo.id}", headers=csrf)
-    assert r.status_code == 204, r.text
-    uso = _ficha(cliente, a["id"])["uso"]
-    assert (uso["sem_uso_90d"], uso["origem"], uso["fonte"]) == (True, "varredura", "entra")
-
-
 def test_ca458_fonte_fora_da_lista_e_recusada(cliente, sessao):
     a = _ativo(cliente, sessao)
     with pytest.raises(RegraViolada):
         medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("aws", True, QUATRO_NOV))
-
-
-# -- CA-456: o encaixe no envio em partes (contrato da 1A, B2 e B4) -------------------------
-
-
-@dataclass(frozen=True)
-class _Id:
-    tipo: str
-    valor: str
-
-
-@dataclass(frozen=True)
-class _Ponta:
-    identificadores: tuple
-    nome: str | None = None
-
-
-@dataclass
-class _Area:
-    linhas: list = field(default_factory=list)
-
-    def somar(self, ativo_id, grupo, chave, dados, *, fonte, coletado_em, outro_ativo_id=None):
-        self.linhas.append((ativo_id, grupo, chave, dict(dados), fonte, coletado_em))
-
-
-@dataclass(frozen=True)
-class _Guardado:
-    ativo_id: UUID
-    chave: str
-    outro_ativo_id: UUID | None
-    fonte: str
-    coletado_em: date
-    contagens: dict
-
-
-def test_ca456_o_casador_da_importacao_guarda_o_nome_parecido_na_area(cliente, sessao):
-    s = apoio.sufixo()
-    a = _ativo(cliente, sessao, f"Quokka {s} Recebiveis")
-    dono = _ativo(cliente, sessao)
-    _identificador(sessao, dono["id"], "entra_app_id", _guid(8))
-    area = _Area()
-    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
-
-    casada = casador.casar(_Ponta((_Id("entra_app_id", _guid(8)),), "Qualquer"))
-    assert (casada.como, str(casada.ativo_id)) == ("identificador", dono["id"])
-    parecida = casador.casar(_Ponta((_Id("entra_app_id", _guid(9)),), f"Quokka {s} Recebiveis"))
-    assert (parecida.como, str(parecida.ativo_id)) == ("nome_parecido", a["id"])
-    # Sem identificador não há o que sugerir; formato errado também não.
-    assert casador.casar(_Ponta((), f"Quokka {s} Recebiveis")).como == "sem_correspondencia"
-    assert casador.casar(_Ponta((_Id("entra_app_id", "x"),), "Quokka")).como == (
-        "sem_correspondencia"
-    )
-    [(ativo_id, grupo, chave, dados, fonte, em)] = area.linhas
-    assert (str(ativo_id), grupo, chave, fonte, em) == (
-        a["id"],
-        GRUPO_DA_SUGESTAO,
-        f"entra_app_id:{_guid(9)}",
-        "entra",
-        NOVE_DEZ,
-    )
-    assert dados == {"nome": f"Quokka {s} Recebiveis"}
-    # Nada foi gravado na simulação.
-    assert sessao.scalar(
-        select(SugestaoDeIdentificador).where(SugestaoDeIdentificador.ativo_id == a["id"])
-    ) is None
-
-    contagem = aplicar_sugestoes_de_identificador(
-        sessao,
-        [_Guardado(ativo_id, chave, None, fonte, em, dados)],
-        None,
-    )
-    assert contagem == {"sugerida": 1}
-    [s_] = sessao.scalars(
-        select(SugestaoDeIdentificador).where(SugestaoDeIdentificador.ativo_id == a["id"])
-    )
-    assert (s_.valor, s_.nome_na_varredura, s_.coletado_em) == (
-        _guid(9),
-        f"Quokka {s} Recebiveis",
-        NOVE_DEZ,
-    )
-
-
-def test_ca456_nome_com_arroba_nao_entra_na_area(cliente, sessao):
-    s = apoio.sufixo()
-    _ativo(cliente, sessao, f"quokka.{s}@exemplo.test")
-    area = _Area()
-    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
-    ponta = _Ponta((_Id("entra_app_id", _guid(12)),), f"quokka.{s}@exemplo.test")
-    assert casador.casar(ponta).como == "sem_correspondencia"
-    assert area.linhas == []
-
-
-def _guardada(cliente, sessao, n):
-    """Uma sugestão guardada na simulação, para a aplicação casar de novo."""
-    s = apoio.sufixo()
-    a = _ativo(cliente, sessao, f"Quokka {s} Tesouraria")
-    area = _Area()
-    casador = CasadorDaImportacao(sessao, area, fonte="entra", coletado_em=NOVE_DEZ)
-    assert casador.casar(_Ponta((_Id("entra_app_id", _guid(n)),), a["nome"])).como == (
-        "nome_parecido"
-    )
-    [(ativo_id, _grupo, chave, dados, fonte, em)] = area.linhas
-    return a, _Guardado(ativo_id, chave, None, fonte, em, dados)
-
-
-def test_ca456_a_aplicacao_casa_de_novo_e_conta_a_obsoleta(cliente, sessao):
-    a, guardada = _guardada(cliente, sessao, 13)
-    sessao.get(Ativo, a["id"]).situacao = "desativado"
-    sessao.flush()
-    b, foi_para_outro = _guardada(cliente, sessao, 14)
-    _identificador(sessao, _ativo(cliente, sessao)["id"], "entra_app_id", _guid(14))
-    _c, sem_tipo = _guardada(cliente, sessao, 15)
-    sem_tipo = _Guardado(sem_tipo.ativo_id, "sem-tipo", None, "entra", NOVE_DEZ, sem_tipo.contagens)
-    contagem = aplicar_sugestoes_de_identificador(
-        sessao, [guardada, foi_para_outro, sem_tipo], None
-    )
-    assert contagem == {"obsoleta": 3}
-    assert sessao.scalar(
-        select(SugestaoDeIdentificador).where(
-            SugestaoDeIdentificador.ativo_id.in_([a["id"], b["id"]])
-        )
-    ) is None
-
-
-def test_ca456_a_sugestao_e_o_uso_travam_o_ativo_antes_de_ler(cliente, sessao, monkeypatch):
-    """A confirmação, o descarte e a ficha travam o mesmo ativo: a importação espera por eles."""
-    travas = []
-
-    def espiar(modulo):
-        original = modulo.buscar_ativo
-
-        def buscar(s, id_, *, trava=False):
-            travas.append((modulo.__name__, str(id_), trava))
-            return original(s, id_, trava=trava)
-
-        monkeypatch.setattr(modulo, "buscar_ativo", buscar)
-
-    espiar(casar_com_ativos)
-    espiar(medir_uso)
-    a, c = _parecido(cliente, sessao)
-    sugerir_identificador(sessao, c, fonte="entra", coletado_em=NOVE_DEZ)
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 1))
-    assert travas == [
-        ("app.casos_de_uso.casar_com_ativos", a["id"], True),
-        ("app.casos_de_uso.medir_uso", a["id"], True),
-    ]
 
 
 def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
@@ -708,44 +748,17 @@ def test_ca458_janela_de_30_dias_sem_atividade_nao_grava(cliente, sessao):
     assert medir_uso.registrar_uso_da_fonte(sessao, a["id"], ativa) is Resultado.IGUAL
 
 
-def test_ca458_fonte_mais_velha_com_atividade_corrige_o_nao_que_a_combinacao_gravou(
-    cliente, sessao
-):
-    """A combinação corrige o "não" que ela gravou, mesmo com coleta mais velha de outra fonte."""
-    a = _ativo(cliente, sessao)
-    _identificador(sessao, a["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
-    _identificador(sessao, a["id"], "entra_app_id", _guid(6))
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("databricks", False, NOVE_DEZ))
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
-    assert _ficha(cliente, a["id"])["uso"]["sem_uso_90d"] is True
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 3))
-    ficha = _ficha(cliente, a["id"])
-    assert ficha["uso_90d"]["situacao"] == "sim"
-    assert (ficha["uso"]["sem_uso_90d"], ficha["uso"]["fonte"]) == (False, "entra")
-    # A combinação também corrige com uma coleta mais velha de outra fonte.
-    b = _ativo(cliente, sessao)
-    _identificador(sessao, b["id"], "databricks_catalogo", f"c_{apoio.sufixo()}")
-    _identificador(sessao, b["id"], "entra_app_id", _guid(10))
-    medir_uso.registrar_uso_da_fonte(sessao, b["id"], _uso("databricks", False, NOVE_DEZ))
-    medir_uso.registrar_uso_da_fonte(sessao, b["id"], _uso("entra", False, NOVE_DEZ))
-    medir_uso.registrar_uso_da_fonte(sessao, b["id"], _uso("illumio", True, QUATRO_NOV, 9))
-    ficha = _ficha(cliente, b["id"])
-    assert (ficha["uso_90d"]["situacao"], ficha["uso"]["sem_uso_90d"]) == ("sim", False)
-    assert ficha["uso"]["medido_em"] == "2026-11-04"
+def test_ca458_o_uso_da_fonte_trava_o_ativo_antes_de_ler(cliente, sessao, monkeypatch):
+    """A importação e a ficha gravando o uso do mesmo ativo esperam uma pela outra."""
+    travas = []
+    original = medir_uso.buscar_ativo
 
+    def buscar(s, id_, *, trava=False):
+        travas.append((str(id_), trava))
+        return original(s, id_, trava=trava)
 
-def test_ca458_a_medicao_do_csv_com_contagens_nao_e_corrigida_por_coleta_mais_velha(
-    cliente, sessao
-):
-    """O uso do CSV do conciliador (com acessos) só cede à coleta da mesma data ou mais nova."""
+    monkeypatch.setattr(medir_uso, "buscar_ativo", buscar)
     a = _ativo(cliente, sessao)
-    _identificador(sessao, a["id"], "entra_app_id", _guid(11))
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", False, NOVE_DEZ))
-    do_csv = medir_uso.Medicao(30, 0, True, NOVE_DEZ, "varredura", "entra")
-    linha = sessao.get(UsoDoAtivo, a["id"])
-    linha.pessoas_que_usam, linha.acessos_30d = do_csv.pessoas_que_usam, do_csv.acessos_30d
-    linha.combinada = False  # gravada pelo CSV, como `registrar_da_varredura` faz
-    sessao.flush()
-    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("illumio", True, QUATRO_NOV, 2))
-    uso = _ficha(cliente, a["id"])["uso"]
-    assert (uso["pessoas_que_usam"], uso["medido_em"]) == (30, "2026-12-09")
+    _identificador(sessao, a["id"], "entra_app_id", _guid(17))
+    medir_uso.registrar_uso_da_fonte(sessao, a["id"], _uso("entra", True, NOVE_DEZ, 1))
+    assert travas == [(a["id"], True)]

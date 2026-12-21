@@ -59,6 +59,23 @@ def foi_descartada(sessao: Session, ativo_id: UUID, alvo: str, valor: str) -> bo
     return sessao.get(SugestaoDescartada, (ativo_id, alvo, normalizar(valor))) is not None
 
 
+#: Os resultados em que a sugestão é gravada; os outros só são devolvidos.
+_GRAVA = (Resultado.SUGERIDA, Resultado.SUBSTITUIU)
+
+
+def _decidir(
+    sessao: Session, ativo_id: UUID, alvo: str, atual: Atual | None, s: Sugestao, valor: str
+) -> Resultado:
+    """Decide a sugestão contra o que o ativo tem (descarte, divergência, mais nova vence).
+
+    A divergência já sai guardada como conflito; quem chama grava só em `_GRAVA`.
+    """
+    resultado = decidir(atual, s, descartada=foi_descartada(sessao, ativo_id, alvo, valor))
+    if resultado is Resultado.DIVERGENCIA:
+        return _guardar_conflito(sessao, ativo_id, alvo, s)
+    return resultado
+
+
 def _guardar_conflito(sessao: Session, ativo_id: UUID, alvo: str, s: Sugestao) -> Resultado:
     """Uma por alvo: só a coleta mais nova substitui; empate fica, senão a rodada alterna (P66)."""
     atual = sessao.get(SugestaoEmConflito, (ativo_id, alvo))
@@ -131,10 +148,8 @@ def sugerir_resposta(
         if r
         else None
     )
-    resultado = decidir(atual, s, descartada=foi_descartada(sessao, a.id, alvo, valor))
-    if resultado is Resultado.DIVERGENCIA:
-        return _guardar_conflito(sessao, a.id, alvo, s)
-    if resultado not in (Resultado.SUGERIDA, Resultado.SUBSTITUIU):
+    resultado = _decidir(sessao, a.id, alvo, atual, s, valor)
+    if resultado not in _GRAVA:
         return resultado
     if r is None:
         sessao.add(
@@ -194,10 +209,8 @@ def sugerir_hospedagem(sessao: Session, a: Ativo, codigos: list[str], s: Sugesta
     else:
         # A proposta do registro (não confirmada, sem fonte) cede lugar à varredura.
         atual = None
-    resultado = decidir(atual, s, descartada=foi_descartada(sessao, a.id, ALVO_HOSPEDAGEM, valor))
-    if resultado is Resultado.DIVERGENCIA:
-        return _guardar_conflito(sessao, a.id, ALVO_HOSPEDAGEM, s)
-    if resultado not in (Resultado.SUGERIDA, Resultado.SUBSTITUIU):
+    resultado = _decidir(sessao, a.id, ALVO_HOSPEDAGEM, atual, s, valor)
+    if resultado not in _GRAVA:
         return resultado
     for h in sessao.scalars(select(AtivoHospedagem).where(AtivoHospedagem.ativo_id == a.id)):
         sessao.delete(h)
