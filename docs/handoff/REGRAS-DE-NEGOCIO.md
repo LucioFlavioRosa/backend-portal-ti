@@ -1667,8 +1667,8 @@ Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azur
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
 assinatura. Nenhum ativo é criado. Nome de recurso com ponto (host) recusa a linha, menos o do
 recurso auxiliar, que é ignorado (§15.12); grupo de recursos com ponto vale, menos o que tem cara de
-domínio (fim `.com`, `.net`, `.local`…, fim de duas letras ou ponto final) ou IP, que recusa
-a linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve
+domínio (termina num TLD da IANA, num nome de rede interna como `.local`, ou em ponto) ou IP,
+que recusa a linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve
 para casar e não é guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
 também: data diferente é recusada ao criar a importação.

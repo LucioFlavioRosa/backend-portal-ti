@@ -34,11 +34,7 @@ from app.dominio.leitor_de_varredura import (
     Valor,
     ignorada,
 )
-from app.dominio.leitores.campos_da_linha import (
-    SUFIXOS_DE_DOMINIO,
-    sem_casa_decimal_zero,
-    texto,
-)
+from app.dominio.leitores.campos_da_linha import sem_casa_decimal_zero, texto
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -93,7 +89,7 @@ _NOME_COM_CAMINHO = re.compile(
     r"[/\\@]|://"
     r"|\b[\w-]+(?:\.[\w-]+)*:\d{1,5}\b"  # host:porta
     r"|\b[\w-]+\.[\w-]+\.[\w-]+"  # três partes com ponto (servidor.dominio.sufixo)
-    rf"|\.(?:{SUFIXOS_DE_DOMINIO})\b",  # nome de domínio
+    r"|\.(?:local|corp|internal|intranet|lan|com|net|org|io|br|cloud)\b",  # nome de domínio
     re.IGNORECASE,
 )
 
