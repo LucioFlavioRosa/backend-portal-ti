@@ -30,7 +30,13 @@ from app.dominio.leitor_de_varredura import (
     Ponta,
     Valor,
 )
-from app.dominio.leitores.campos_da_linha import contagem, texto
+from app.dominio.leitores.campos_da_linha import (
+    Chave,
+    contagem,
+    identificadores,
+    nome_valido,
+    texto,
+)
 from app.dominio.leitores.por_linha import LeitorPorLinha
 
 FONTE = "azure"
@@ -50,7 +56,6 @@ ARQUIVOS_DE_LIGACAO = (
     "az_mensageria",
     "az_appinsights_dependencias_30d",
 )
-#: 0: monta o índice da coleta; 1: precisa dele (os recursos casados) já lido.
 
 _OBJETO_DO_ARQUIVO = {
     "az_web_apps": "web_app",
@@ -85,20 +90,6 @@ _GRUPO = re.compile(r"[-\w._()]{1,90}")
 _SEPARADOR_DE_CONSUMIDORES = re.compile(r"[|,;]")
 #: Leitura: o dado vem do alvo. As outras (escrita, execução, verbos HTTP de escrita) vão para ele.
 _SENTIDOS_DE_LEITURA = ("leitura", "get", "recebe", "read")
-
-Chave = tuple[str, str]
-"""(tipo de identificador técnico, valor): o que se procura em `ativo_identificador`."""
-
-
-def _nome_valido(nome: str | None, coluna: str) -> str:
-    if not nome:
-        raise RegraViolada(f"A linha veio sem `{coluna}`.")
-    if len(nome) > 500:
-        raise RegraViolada(f"`{coluna}` passa de 500 caracteres.")
-    if motivo := motivo_de_contato(nome):
-        raise RegraViolada(motivo)
-    return nome
-
 
 def ambiente(valor: str | None) -> str | None:
     """O ambiente da tag (produção, homologação, desenvolvimento) como `prd`, `qas` ou `dev`."""
@@ -148,7 +139,8 @@ class RecursoLido:
 
     def nome_de_sistema(self) -> tuple[str, Chave]:
         """O nome comparado com o dos ativos (nome parecido) e o identificador que ele sugere."""
-        return self.chaves()[0][1], self.chaves()[0]
+        primeira = self.chaves()[0]
+        return primeira[1], primeira
 
     @property
     def ligacao(self) -> str:
@@ -157,6 +149,7 @@ class RecursoLido:
 
     @property
     def detalhe(self) -> str | None:
+        """O texto do detalhe na janela (região, tipo ARM): "Região X · tipo"."""
         partes = [f"Região {self.regiao}" if self.regiao else None, self.tipo_arm]
         texto_ = " · ".join(p for p in partes if p)
         return texto_[:300] or None
@@ -185,7 +178,7 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     """
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
-    nome = _nome_valido(texto(campos, "name"), "name")
+    nome = nome_valido(texto(campos, "name"), "name")
     grupo = texto(campos, "resourceGroup")
     if not grupo or not _GRUPO.fullmatch(grupo):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
@@ -245,6 +238,7 @@ class PontaLida:
     tags: tuple[str, ...] = ()
 
     def chaves(self) -> tuple[Chave, ...]:
+        """As chaves técnicas da ponta (tag de aplicação, grupo de recursos), em ordem."""
         chaves: list[Chave] = [("azure_tag_aplicacao", t) for t in self.tags if len(t) <= 256]
         if self.grupo and _GRUPO.fullmatch(self.grupo):
             chaves.append(("azure_grupo_de_recursos", self.grupo))
@@ -252,6 +246,7 @@ class PontaLida:
 
     @property
     def vazia(self) -> bool:
+        """Sem nada para casar (sem recurso, tag nem grupo): a ligação não tem a ponta."""
         return not (self.recursos or self.chaves())
 
 
@@ -351,7 +346,9 @@ GRUPO_LIGACAO = "ligacao_azure"
 CHAVE_LIGACAO = "dados"
 #: As chamadas do App Insights de cada ponta: só dizem "sim" ao uso em 90 dias.
 GRUPO_USO = "uso_azure"
-CHAVE_USO = "azure"
+#: A chamada conta uma vez em cada lado: quem chama e quem é chamado. O mesmo ativo nas
+#: duas pontas não soma duas vezes (o aplicador fica com o maior dos dois lados).
+CHAVES_DO_USO = ("chamou", "foi_chamado")
 #: Identificador que só existe na importação: o nome de um recurso que já casou nela.
 RECURSO_DA_COLETA = "recurso_da_coleta"
 
@@ -370,14 +367,10 @@ _EVIDENCIA = (
 )
 
 
-def _identificadores(chaves: tuple[Chave, ...]) -> tuple[Identificador, ...]:
-    return tuple(Identificador(tipo, valor) for tipo, valor in chaves)
-
-
 def ponta_do_recurso(r: RecursoLido) -> Ponta:
-    """A ponta do recurso: tag de aplicação, depois grupo; o primeiro é o que o nome sugere."""
+    """A ponta do recurso (como casar, chaves, nome de sistema): a tag decide antes do grupo."""
     nome, _ = r.nome_de_sistema()
-    return Ponta(_identificadores(r.chaves()), nome=nome)
+    return Ponta(identificadores(r.chaves()), nome=nome)
 
 
 def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
@@ -395,7 +388,7 @@ def dados_do_recurso(r: RecursoLido) -> dict[str, Valor]:
 
 
 def recurso_dos_dados(dados: Mapping[str, Valor]) -> RecursoLido:
-    """O recurso de volta, dos dados guardados na área (para aplicar)."""
+    """O recurso de volta (lido, restaurado, desguardado) dos dados da área, para aplicar."""
 
     def _t(campo: str) -> str | None:
         valor = dados.get(campo)
@@ -413,13 +406,15 @@ def recurso_dos_dados(dados: Mapping[str, Valor]) -> RecursoLido:
 
 
 def ponta_da_ligacao(p: PontaLida) -> Ponta:
-    """A ponta de uma ligação: o nome do recurso na coleta, a tag e o grupo; nunca nome parecido.
+    """A ponta da ligação (envia, recebe, extremidade): nome na coleta, tag e grupo.
+
+    Nunca casa por nome parecido.
 
     Sem `nome`: o alvo de uma chamada não é nome de sistema, e não pode virar sugestão.
     """
     return Ponta(
         tuple(Identificador(RECURSO_DA_COLETA, n) for n in p.recursos)
-        + _identificadores(p.chaves())
+        + identificadores(p.chaves())
     )
 
 
@@ -462,7 +457,7 @@ def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
 
 
 def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """O recurso casado vai à área pela tag e pelo grupo (detalhes e onde roda)."""
+    """Os achados do recurso (resultado, recurso casado, linha lida): detalhes e onde roda."""
     r = ler_recurso(tipo, linha)
     return [
         Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None, dados_do_recurso(r))
@@ -470,7 +465,7 @@ def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Con
 
 
 def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """Cada ligação da linha, e o uso das duas pontas de uma chamada do App Insights."""
+    """Os achados da ligação (resultado, envia e recebe, linha lida) e o uso das chamadas."""
     achados: list[Achado | Contagem] = []
     for lig in ler_ligacoes(tipo, linha):
         origem, destino = ponta_da_ligacao(lig.origem), ponta_da_ligacao(lig.destino)
@@ -479,9 +474,9 @@ def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | C
         )
         if lig.chamadas:
             # As duas pontas de uma chamada estão em uso; cada uma casa por si.
-            for ponta in (origem, destino):
+            for chave, ponta in zip(CHAVES_DO_USO, (origem, destino), strict=True):
                 achados.append(
-                    Achado(GRUPO_USO, CHAVE_USO, ponta, None, {"chamadas": lig.chamadas})
+                    Achado(GRUPO_USO, chave, ponta, None, {"chamadas": lig.chamadas})
                 )
     return achados
 

@@ -27,7 +27,12 @@ from app.banco.tabelas_ativos import (
     ResultadoDaImportacao,
     UsoPorFonte,
 )
-from app.casos_de_uso.aplicar_varredura_azure_entra import aplicar_ligacao, aplicar_login
+from app.casos_de_uso.aplicar_varredura_azure_entra import (
+    aplicar_grupo_de_uso,
+    aplicar_ligacao,
+    aplicar_login,
+)
+from app.casos_de_uso.importar_varredura_bruta import Resultado as LinhaDaArea
 from app.dominio.identificadores import normalizar
 from app.dominio.login import LoginDaColeta
 from tests import apoio_de_ativos as apoio
@@ -361,3 +366,14 @@ def test_ca463_onde_roda_declarado_nao_e_sobrescrito(cliente, csrf, area, sessao
     assert sessao.scalars(
         select(AtivoHospedagem.hospedagem).where(AtivoHospedagem.ativo_id == a.id)
     ).all() == ["onprem"]
+
+
+def test_ca466_chamada_dentro_do_mesmo_ativo_nao_conta_duas_vezes(cliente, csrf, area, sessao):
+    ativo = UUID(_ativo(cliente, csrf, area)["id"])
+    linhas = [
+        LinhaDaArea(ativo, chave, None, "azure", COLETA, {"chamadas": n})
+        for chave, n in (("chamou", 1234), ("foi_chamado", 1234))
+    ]
+    assert aplicar_grupo_de_uso(sessao, linhas) == {"uso_sugerida": 1}
+    uso = sessao.get(UsoPorFonte, (ativo, "azure"))
+    assert (uso.com_atividade_90d, uso.acessos, uso.coletado_em) == (True, 1234, COLETA)

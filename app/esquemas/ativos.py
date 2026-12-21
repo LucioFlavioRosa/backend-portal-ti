@@ -896,7 +896,7 @@ class Ficha(BaseModel):
     sugestoes_de_identificador: list[SugestaoDeIdentificadorSaida] | None = None
     #: Uso medido (V3), com a data e a origem; nulo enquanto ninguém mediu.
     uso: UsoSaida | None = None
-    #: Login pelo Entra ID (varreduras brutas, etapa 3); nulo sem coleta que casou com o ativo.
+    #: Login pelo Entra ID (varreduras brutas); nulo sem coleta que casou com o ativo.
     login: LoginSaida | None = None
     #: Usado nos últimos 90 dias pelas fontes da varredura (1B).
     uso_90d: Uso90DiasSaida = Field(

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.banco.tabelas_ativos import AtivoIdentificador, LoginDoAtivo, UsoDoAtivo, UsoPorFonte
 from app.banco.tabelas_vocabulario import SituacaoAtivo
 from app.dominio.casamento_da_varredura import fontes_dos_tipos
+from app.dominio.leitores import entra
 from app.dominio.uso import Medicao, UsoDaFonte, antiga, situacao_do_uso
 from app.dominio.varredura import FONTES
 from app.esquemas.uso import LoginSaida, Uso90DiasSaida, UsoDaFonteSaida, UsoSaida
@@ -112,7 +113,7 @@ def do_ativo(sessao: Session, ativo_id: UUID, hoje: date) -> UsoSaida | None:
 
 def login_do_ativo(sessao: Session, ativo_id: UUID) -> LoginSaida | None:
     """O login do ativo pelo Entra ID na ficha (sucesso, falha, último login); nulo sem coleta."""
-    login = sessao.get(LoginDoAtivo, (ativo_id, "entra"))
+    login = sessao.get(LoginDoAtivo, (ativo_id, entra.FONTE))
     if login is None:
         return None
     return LoginSaida(

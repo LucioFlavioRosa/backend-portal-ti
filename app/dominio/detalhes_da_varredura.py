@@ -48,7 +48,7 @@ _STORAGE = re.compile(r"storage\s+(\S+)")
 
 
 def numero(n: int) -> str:
-    """O número com ponto de milhar, como a tela mostra (1.234)."""
+    """O número com ponto de milhar (formatado, por extenso, milhar), como a tela: 1.234."""
     return f"{n:,}".replace(",", ".")
 
 

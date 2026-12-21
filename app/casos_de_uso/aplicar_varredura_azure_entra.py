@@ -122,7 +122,7 @@ def aplicar_login(
     """Grava o login do ativo pelo Entra ID (sucesso, falha, último login) da coleta mais nova.
 
     A coleta mais nova substitui a anterior inteira; a mais antiga é ignorada; a mesma, igual.
-    "Pessoas distintas" fica nulo: os arquivos não trazem (decisão Q4).
+    "Pessoas distintas" fica nulo: os arquivos do Entra ID não trazem.
     """
     if login.vazio():
         return ResultadoDosDetalhes.IGUAL
@@ -204,12 +204,21 @@ def _uso(sessao: Session, ativo_id: UUID, u: UsoDaFonte, total: Counter) -> None
 def aplicar_grupo_de_uso(
     sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
 ) -> dict[str, int]:
-    """Aplicador do grupo `uso_azure`: chamadas em 30 dias só dizem "sim" (CA-466)."""
+    """Aplicador do grupo `uso_azure`: chamadas em 30 dias só dizem "sim" (CA-466).
+
+    As chamadas do ativo são o maior entre as que ele fez e as que recebeu: a chamada de um
+    recurso do ativo a outro do mesmo ativo não conta duas vezes.
+    """
     total: Counter = Counter()
+    chamadas: dict[UUID, int] = defaultdict(int)
+    coletado_em: dict[UUID, date] = {}
     for r in resultados:
-        chamadas = r.contagens.get("chamadas")
-        if isinstance(chamadas, int) and chamadas > 0:
-            _uso(sessao, r.ativo_id, UsoDaFonte(azure.FONTE, True, chamadas, r.coletado_em), total)
+        n = r.contagens.get("chamadas")
+        if isinstance(n, int) and n > 0:
+            chamadas[r.ativo_id] = max(chamadas[r.ativo_id], n)
+            coletado_em[r.ativo_id] = max(coletado_em.get(r.ativo_id, r.coletado_em), r.coletado_em)
+    for ativo_id, n in chamadas.items():
+        _uso(sessao, ativo_id, UsoDaFonte(azure.FONTE, True, n, coletado_em[ativo_id]), total)
     return dict(total)
 
 

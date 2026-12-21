@@ -1,7 +1,7 @@
 """Login do ativo pelo Entra ID: contagens da coleta, sem pessoa. Sem banco.
 
 Só contagens (logins com sucesso e com falha no período) e a data do último login. "Pessoas
-distintas" não vem nos arquivos de hoje: fica nulo, e a ficha mostra "sem informação".
+distintas" não vem nos arquivos do Entra ID: fica nulo, e a ficha mostra "sem informação".
 """
 
 from __future__ import annotations
@@ -42,4 +42,5 @@ class LoginDaColeta:
         return (coletado_em - self.ultimo_login).days <= DIAS_DO_USO
 
     def vazio(self) -> bool:
+        """Nada a gravar (sem sucesso, falha nem último login)."""
         return self.sucesso is None and self.falha is None and self.ultimo_login is None

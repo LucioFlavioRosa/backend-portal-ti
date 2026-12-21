@@ -10,17 +10,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from app.dominio.leitores.campos_da_linha import nome_comparavel
+
 
 class NoIndice(StrEnum):
-    """O que o índice diz de um nome: um ativo só, vários (não casa) ou nenhum."""
+    """O que o índice diz de um nome (achado, resposta, procura): um ativo, vários, nenhum."""
 
     UM = "um"
     VARIOS = "varios"
     NENHUM = "nenhum"
-
-
-def _normal(nome: str) -> str:
-    return " ".join(nome.split()).lower()
 
 
 @dataclass
@@ -34,14 +32,16 @@ class IndiceDaColeta:
     apps: dict[str, set[str]] = field(default_factory=dict)
 
     def guardar_recurso(self, nome: str, ativo_id: str) -> None:
-        self.recursos.setdefault(_normal(nome), set()).add(ativo_id)
+        """Guarda o recurso casado (nome, ativo) para as ligações o acharem."""
+        self.recursos.setdefault(nome_comparavel(nome), set()).add(ativo_id)
 
     def guardar_app(self, nome_do_app: str, ativo_id: str) -> None:
-        self.apps.setdefault(_normal(nome_do_app), set()).add(ativo_id)
+        """Guarda o aplicativo casado (nome, ativo) para os logins por nome."""
+        self.apps.setdefault(nome_comparavel(nome_do_app), set()).add(ativo_id)
 
     @staticmethod
     def _procurar(tabela: dict[str, set[str]], nome: str) -> tuple[NoIndice, str | None]:
-        ativos = tabela.get(_normal(nome))
+        ativos = tabela.get(nome_comparavel(nome))
         if not ativos:
             return NoIndice.NENHUM, None
         if len(ativos) > 1:

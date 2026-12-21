@@ -31,7 +31,7 @@ class LoginSaida(BaseModel):
     sucesso: int | None
     falha: int | None
     ultimo_login: date | None
-    #: Sempre nulo hoje: os arquivos do Entra não trazem; a tela mostra "sem informação".
+    #: Nulo quando o arquivo não traz (os do Entra ID não trazem): "sem informação".
     pessoas_distintas: int | None
     coletado_em: date
 class UsoDaFonteSaida(BaseModel):

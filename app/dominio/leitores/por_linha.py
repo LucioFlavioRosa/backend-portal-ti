@@ -31,6 +31,7 @@ class LeitorPorLinha:
     depois_de: frozenset[str] = frozenset()
 
     def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
+        """Os achados da linha (leitura, resultado); a que não serve vira rejeitada."""
         try:
             return list(self.achados(linha))
         except RegraViolada:

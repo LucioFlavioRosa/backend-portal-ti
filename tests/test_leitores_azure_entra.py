@@ -447,9 +447,9 @@ def test_ca465_login_de_dois_apps_do_mesmo_ativo_soma_e_fica_com_o_mais_recente(
     )
 
 
-def test_ca465_so_o_ultimo_login_da_um_login_sem_contagens():
+def test_ca465_so_o_ultimo_login_da_um_login_sem_contagens_e_o_periodo_padrao():
     login = entra.login_dos_dados({"ultimo_login": "2026-12-08"})
-    assert (login.sucesso, login.falha, login.periodo_dias) == (None, None, None)
+    assert (login.sucesso, login.falha, login.periodo_dias) == (None, None, 30)
     assert not login.vazio()
 
 
@@ -471,9 +471,12 @@ def test_ca466_uso_do_entra_so_diz_nao_pelo_ultimo_login(login, esperado):
 
 def test_ca466_azure_so_diz_sim_pelas_chamadas_nas_duas_pontas():
     uso = achados("az_appinsights_dependencias_30d", APPINSIGHTS, "uso_azure")
-    assert [(a.chave, a.dados) for a in uso] == [("azure", {"chamadas": 1234})] * 2 + [
-        ("azure", {"chamadas": 7})
-    ] * 2
+    assert [(a.chave, a.dados) for a in uso] == [
+        ("chamou", {"chamadas": 1234}),
+        ("foi_chamado", {"chamadas": 1234}),
+        ("chamou", {"chamadas": 7}),
+        ("foi_chamado", {"chamadas": 7}),
+    ]
     assert not achados("az_dados_movimentos", MOVIMENTOS, "uso_azure")
     assert not achados("az_recursos_todos", RECURSOS, "uso_azure")
 

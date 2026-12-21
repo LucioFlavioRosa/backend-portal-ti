@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.dominio.erros import RegraViolada
-from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import (
     Achado,
     Contagem,
@@ -21,7 +20,16 @@ from app.dominio.leitor_de_varredura import (
     Ponta,
     Valor,
 )
-from app.dominio.leitores.campos_da_linha import contagem, data, texto, verdadeiro
+from app.dominio.leitores.campos_da_linha import (
+    Chave,
+    contagem,
+    data,
+    identificadores,
+    nome_comparavel,
+    nome_valido,
+    texto,
+    verdadeiro,
+)
 from app.dominio.leitores.por_linha import LeitorPorLinha
 from app.dominio.login import LoginDaColeta
 
@@ -32,10 +40,6 @@ _GUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 
-Chave = tuple[str, str]
-"""(tipo de identificador técnico, valor): o que se procura em `ativo_identificador`."""
-
-
 def _app_id(campos: Mapping[str, str]) -> str:
     valor = texto(campos, "appId")
     if not valor or not _GUID.fullmatch(valor):
@@ -43,20 +47,8 @@ def _app_id(campos: Mapping[str, str]) -> str:
     return valor.lower()
 
 
-def nome_do_app(nome: str | None) -> str:
-    """O nome do aplicativo como chave do índice (sem espaços repetidos, minúsculas)."""
-    return " ".join((nome or "").split()).lower()
-
-
 def _nome(campos: Mapping[str, str], coluna: str) -> str:
-    nome = texto(campos, coluna)
-    if not nome:
-        raise RegraViolada(f"A linha veio sem `{coluna}`.")
-    if len(nome) > 500:
-        raise RegraViolada(f"`{coluna}` passa de 500 caracteres.")
-    if motivo := motivo_de_contato(nome):
-        raise RegraViolada(motivo)
-    return nome
+    return nome_valido(texto(campos, coluna), coluna)
 
 
 @dataclass(frozen=True)
@@ -68,6 +60,7 @@ class PrincipalLido:
     da_microsoft: bool
 
     def chaves(self) -> tuple[Chave, ...]:
+        """A chave técnica do aplicativo (identificador, `appId`)."""
         return (("entra_app_id", self.app_id),)
 
     def nome_de_sistema(self) -> tuple[str, Chave] | None:
@@ -115,7 +108,7 @@ def ler_logins(campos: Mapping[str, str]) -> LoginsLidos:
         RegraViolada: sem o nome do aplicativo, ou contagem que não é inteira.
     """
     return LoginsLidos(
-        nome_do_app=nome_do_app(_nome(campos, "appDisplayName")),
+        nome_do_app=nome_comparavel(_nome(campos, "appDisplayName")),
         sucesso=contagem(campos, "signInsComSucesso") or 0,
         falha=contagem(campos, "signInsComFalha") or 0,
         periodo_dias=periodo_em_dias(texto(campos, "periodo")),
@@ -130,6 +123,7 @@ class UltimaAtividadeLida:
     ultimo_login: date | None
 
     def chaves(self) -> tuple[Chave, ...]:
+        """A chave técnica do aplicativo (identificador, `appId`)."""
         return (("entra_app_id", self.app_id),)
 
 
@@ -165,11 +159,13 @@ def dados_dos_logins(lidos: LoginsLidos) -> dict[str, Valor]:
 
 
 def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
-    """O login do ativo de volta, dos dados guardados na área (para aplicar)."""
+    """O login de volta (lido, restaurado, desguardado) dos dados da área, para aplicar."""
     periodo = dados.get("periodo_dias")
     quando = dados.get("ultimo_login")
     return LoginDaColeta(
-        periodo_dias=int(periodo) if isinstance(periodo, str) and periodo.isdigit() else None,
+        periodo_dias=(
+            int(periodo) if isinstance(periodo, str) and periodo.isdigit() else PERIODO_PADRAO
+        ),
         sucesso=dados["sucesso"] if isinstance(dados.get("sucesso"), int) else None,
         falha=dados["falha"] if isinstance(dados.get("falha"), int) else None,
         ultimo_login=date.fromisoformat(quando) if isinstance(quando, str) and quando else None,
@@ -177,29 +173,29 @@ def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
 
 
 def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """O aplicativo casa pelo `appId` (ou nome parecido) e guarda o nome para os logins."""
+    """Os achados do aplicativo (resultado, app casado, linha lida): `appId` e o nome."""
     p = ler_principal(linha)
     sistema = p.nome_de_sistema()
     ponta = Ponta(
-        tuple(Identificador(tipo, valor) for tipo, valor in p.chaves()),
+        identificadores(p.chaves()),
         nome=sistema[0] if sistema else None,
     )
-    return [Achado(GRUPO_APP, nome_do_app(p.nome), ponta)]
+    return [Achado(GRUPO_APP, nome_comparavel(p.nome), ponta)]
 
 
 def achados_dos_logins(linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """Os logins do aplicativo, pelo nome dele no índice da coleta."""
+    """Os achados dos logins (resultado, sign-ins, linha lida), pelo nome do aplicativo."""
     lidos = ler_logins(linha)
     ponta = Ponta((Identificador(APP_DA_COLETA, lidos.nome_do_app),))
     return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados_dos_logins(lidos))]
 
 
 def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """O último login do aplicativo pelo `appId`; sem data, só contagem."""
+    """Os achados do último login (resultado, última atividade, linha lida) pelo `appId`."""
     lida = ler_ultima_atividade(linha)
     if lida.ultimo_login is None:
         return [Contagem(SEM_DATA_DE_LOGIN)]
-    ponta = Ponta(tuple(Identificador(tipo, valor) for tipo, valor in lida.chaves()))
+    ponta = Ponta(identificadores(lida.chaves()))
     dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
     return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados)]
 
