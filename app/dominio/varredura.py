@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from app.dominio.erros import RegraViolada
+
 ORIGEM = "varredura"
 FONTES = ("entra", "azure", "databricks", "illumio")
 #: "da Azure", "do Entra ID": o artigo vai junto, para as frases.
@@ -69,6 +71,19 @@ def normalizar(valor: str) -> str:
     return " ".join(valor.split()).lower()
 
 
+FONTE_FORA_DA_LISTA = "A fonte é entra, azure, databricks ou illumio."
+
+
+def conferir_fonte(fonte: str | None) -> None:
+    """Recusa a fonte da varredura fora da lista (Entra, Azure, Databricks, Illumio).
+
+    Raises:
+        RegraViolada: com a lista das fontes aceitas.
+    """
+    if fonte not in FONTES:
+        raise RegraViolada(FONTE_FORA_DA_LISTA)
+
+
 def rotulo_da_fonte(fonte: str) -> str:
     return _FONTE_COM_ARTIGO.get(fonte, (fonte, "da"))[0]
 
@@ -97,9 +112,17 @@ def _data(d: date) -> str:
     return f"{d:%d/%m/%Y}"
 
 
-def texto_da_divergencia(fonte: str, em: date, sugerido: str, na_ficha: str) -> str:
+def fonte_com_artigo(fonte: str) -> str:
+    """O nome da fonte com o artigo, para as frases: "do Entra ID", "da Azure"."""
     nome, artigo = _FONTE_COM_ARTIGO.get(fonte, (fonte, "da"))
-    return f"A varredura {artigo} {nome} de {_data(em)} indica {sugerido}; a ficha diz {na_ficha}."
+    return f"{artigo} {nome}"
+
+
+def texto_da_divergencia(fonte: str, em: date, sugerido: str, na_ficha: str) -> str:
+    return (
+        f"A varredura {fonte_com_artigo(fonte)} de {_data(em)} indica {sugerido}; "
+        f"a ficha diz {na_ficha}."
+    )
 
 
 def texto_do_confirmado(fonte: str, em: date) -> str:

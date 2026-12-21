@@ -447,7 +447,7 @@ REGRAS §15.2. "Edição" é a mesma das respostas: quem pode editar a ficha do 
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
-| POST | `/api/ativos/{id}/varredura/confirmacao` | edição | `{versao, itens: [{alvo, ref}]}` ou `{versao, todos: true}`, um dos dois. `alvo` ∈ `resposta`, `hospedagem`, `tecnologia`, `dependencia`; `ref` = `pergunta_id`, `hospedagem`, `tecnologia_id` ou o `id` da dependência. Devolve a ficha. Versão antiga → 409; item que não é sugestão → 422 |
+| POST | `/api/ativos/{id}/varredura/confirmacao` | edição | `{versao, itens: [{alvo, ref}]}` ou `{versao, todos: true}`, um dos dois. `alvo` ∈ `resposta`, `hospedagem`, `tecnologia`, `dependencia`, `identificador`; `ref` = `pergunta_id`, `hospedagem`, `tecnologia_id`, o `id` da dependência ou o `id` da sugestão de identificador. `todos: true` não inclui as sugestões de identificador. Confirmar o identificador grava-o no ativo, com o evento sem o valor. Devolve a ficha. Versão antiga → 409; item que não é sugestão → 422 |
 | POST | `/api/ativos/{id}/varredura/descarte` | edição | `{versao, itens}`. Devolve a ficha |
 
 Na ficha: cada pergunta traz `origem` e, com `varredura`, `varredura: {fonte, em,
@@ -458,6 +458,12 @@ pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/r
 `GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
 `a_confirmar` (quantas). `GET /api/inicio` traz `numeros.sugestoes_da_varredura` e o sinal `sugestoes_da_varredura` em Pendências, com a lista de ativos.
 
+Sugestão de identificador por nome parecido (varreduras brutas, 1B; REGRAS §15.2): a ficha traz
+`sugestoes_de_identificador: [{id, tipo, rotulo, valor, nome_na_varredura, fonte, coletado_em,
+semelhanca, texto}]`, mais parecida primeiro, **só para quem edita** (para os outros a chave não
+existe). Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
+Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão pendente do ativo → 422 "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma sugestão pendente deste ativo." (a coleta mais nova troca o `id` da sugestão).
+
 ## Uso medido (varreduras, V3)
 
 REGRAS §15.3.
@@ -467,7 +473,10 @@ REGRAS §15.3.
 | PUT | `/api/ativos/{id}/uso` | edição | `{pessoas_que_usam?, acessos_30d?, sem_uso_90d, medido_em?, versao}`; `versao` é a do uso, 0 se ainda não há medição. Grava `declarada`, com hoje se `medido_em` não vier. Devolve a ficha. Incoerente ou no futuro → 422; versão antiga → 409. Não muda a `versao` do ativo |
 
 A ficha traz `uso: {pessoas_que_usam, acessos_30d, sem_uso_90d, medido_em, origem, fonte,
-antiga, versao}` ou `null`. `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
+antiga, versao}` ou `null`, e, para quem lê, `uso_90d: {situacao, fontes: [{fonte,
+com_atividade_90d, acessos, coletado_em, cobre}], fontes_que_cobrem, fontes_sem_coleta}`, com
+`situacao` ∈ `sim`, `nao`, `sem_informacao` (usado nos últimos 90 dias, pelas fontes da
+varredura; 1B). `GET /api/ativos?sem_uso_90d=true` filtra pela medição mais recente,
 e cada linha traz `sem_uso_90d`; `GET /api/inicio` traz o sinal `sem_uso_90d` (P67). A divergência
 `uso-situacao` corrige pela opção `substituicao`. As contagens vão até 2.147.483.647.
 
@@ -479,15 +488,20 @@ inválidas não param o arquivo, saem `rejeitada` no relatório.
 
 ## Detalhes da varredura (D1)
 
-REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_varredura`.
+REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_varredura` ou pela
+coleta bruta do Databricks (§15.9). Cada objeto traz `sentido` (`leitura`, `escrita`,
+`leitura_e_escrita` ou `null`); `?sentido=` filtra pelo valor exato e pode repetir (outro → 422);
+o CSV ganha a coluna `sentido` no fim.
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
 | GET | `/api/ativos/{id}/detalhes-da-varredura?fonte=databricks` | `le_inventario` | `{coletado_em, ligacoes: [{ligacao, outro: {id, nome}, contagens: {catalogo, schema, tabela, view, job, pipeline, conexao, volume}, ultima_atualizacao}]}`; as ligações em que o ativo é qualquer ponta, e `ligacoes: []` sem detalhes |
-| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos?fonte=&ligacao=&objeto=&schema=&ambiente=&q=&ordem=&pagina=` | `le_inventario` | `{itens, total, pagina}`, 100 por página. `ambiente` e `objeto` podem repetir (o schema aberto pede `objeto=tabela&objeto=view`); `ordem` ∈ `nome`, `acessos`, `atualizado`, `execucoes` (outra → 422); `q` busca no nome sem acento nem caixa. Cada item traz `dado_pessoal` e `storage`, lidos do `detalhe` |
+| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos?fonte=&ligacao=&objeto=&schema=&ambiente=&sentido=&q=&ordem=&pagina=` | `le_inventario` | `{itens, total, pagina}`, 100 por página. `ambiente` e `objeto` podem repetir (o schema aberto pede `objeto=tabela&objeto=view`); `ordem` ∈ `nome`, `acessos`, `atualizado`, `execucoes` (outra → 422); `q` busca no nome sem acento nem caixa. Cada item traz `dado_pessoal` e `storage`, lidos do `detalhe` |
 | GET | `/api/ativos/{id}/detalhes-da-varredura/objetos.csv?…` | `le_inventario` | os mesmos filtros, sem página, em CSV `;` UTF-8 com BOM, fórmula como texto |
 
-A ficha traz `detalhes_da_varredura: {databricks: {coletado_em, ligacoes, objetos}}` ou `null`.
+Com `fonte=azure` (etapa 3): a ligação é o grupo de recursos, `contagens: {web_app, vm, banco, aks, storage, recurso}`, `objeto` ∈ esses, o `detalhe` é "Região X · tipo ARM" e o CSV se chama `detalhes-azure.csv`. Outra fonte, ou objeto de outra fonte, é 422.
+
+A ficha traz `detalhes_da_varredura: {databricks: {coletado_em, ligacoes, objetos} | null, azure: {…} | null}` ou `null`, e, para quem lê, `login: {fonte: "entra", periodo_dias, sucesso, falha, ultimo_login, pessoas_distintas: null, coletado_em}` ou `null` (REGRAS §15.10).
 
 ## Importação da varredura pela tela (U1)
 
@@ -517,8 +531,8 @@ também a cada 5 minutos dentro do app.
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
-| POST | `/api/importacoes-da-varredura/brutas` | `importa_varredura` | JSON `{arquivos: [{nome, tamanho, cabecalho, sha256, coletado_em?}] (1 a 100), coletado_em?}`. `cabecalho` é a primeira linha (1 a 8 KiB em UTF-8; coluna lida repetida: `recusado`); `sha256` é o SHA-256 dos hashes das partes de 8 MiB, em ordem. Classifica cada arquivo (`aguardando`, `nao_usado`, `repetido`, `recusado` com `motivo`) e devolve 201 `ImportacaoBrutaSaida`. 422: data da coleta faltando ou no futuro (`campo: arquivos.<i>.coletado_em`), nenhum arquivo a enviar (com `arquivos`), fora dos limites (2 GiB por arquivo) |
-| PUT | `/api/importacoes-da-varredura/brutas/{iid}/arquivos/{aid}/partes/{n}` | `importa_varredura`, só quem criou (senão 403) | corpo `application/octet-stream` (outro tipo: 415) de até 8 MiB (413 acima; o middleware recusa acima de 8 MiB + 64 KiB antes de ler), cabeçalho `X-Parte-Sha256`. `n` de 1 em diante, em ordem. 200 `ParteSaida` (o arquivo e `situacao_da_importacao`); a repetida com o mesmo hash é 200 sem efeito; fora de ordem ou com outro conteúdo é 409 com `proxima_parte`; hash do corpo diferente do informado ou tamanho errado é 422. Defeito do conteúdo é 200 com `situacao: "falhou"` e `motivo` |
+| POST | `/api/importacoes-da-varredura/brutas` | `importa_varredura` | JSON `{arquivos: [{nome, tamanho, cabecalho, sha256, coletado_em?}] (1 a 100), coletado_em?}`. `cabecalho` é a primeira linha (1 a 8 KiB em UTF-8; coluna lida repetida: `recusado`); `sha256` é o SHA-256 dos hashes das partes de 8 MiB, em ordem. Classifica cada arquivo (`aguardando`, `nao_usado`, `repetido`, `recusado` com `motivo`) e devolve 201 `ImportacaoBrutaSaida`. 422: data da coleta faltando ou no futuro (`campo: arquivos.<i>.coletado_em`), nenhum arquivo a enviar (com `arquivos`), fora dos limites (2 GiB por arquivo), arquivos da Azure (ou do Entra ID) com datas de coleta diferentes ("… são da mesma coleta: X tem outra data.") |
+| PUT | `/api/importacoes-da-varredura/brutas/{iid}/arquivos/{aid}/partes/{n}` | `importa_varredura`, só quem criou (senão 403) | corpo `application/octet-stream` (outro tipo: 415) de até 8 MiB (413 acima; o middleware recusa acima de 8 MiB + 64 KiB antes de ler), cabeçalho `X-Parte-Sha256`. `n` de 1 em diante, em ordem. 200 `ParteSaida` (o arquivo e `situacao_da_importacao`); a repetida com o mesmo hash é 200 sem efeito; fora de ordem ou com outro conteúdo é 409 com `proxima_parte`; hash do corpo diferente do informado ou tamanho errado é 422. Defeito do conteúdo é 200 com `situacao: "falhou"` e `motivo`. Arquivo que depende de outro da importação ainda não lido inteiro (ligações da Azure antes dos recursos, logins do Entra antes dos aplicativos) é 409 "Envie antes o arquivo X: este depende dele." com `proxima_parte` |
 | GET | `/api/importacoes-da-varredura/brutas/{iid}` | `importa_varredura` | `ImportacaoBrutaSaida`: `ImportacaoSaida` mais `arquivos: [{id, nome, tamanho, tipo, fonte, usado, situacao, motivo, repetido_de, aplicado_antes, coletado_em, partes, recebidas, proxima_parte, linhas}]`, para mostrar e retomar o envio |
 | POST | `/api/importacoes-da-varredura/brutas/{iid}/aplicacao` | `importa_varredura` | sem corpo: aplica o resultado guardado (um clique). 409 já aplicada, ainda recebendo ou falhou; 422 simulação de mais de 24 horas. Devolve `ImportacaoBrutaSaida` com `aplicacao.por_grupo` |
 
@@ -526,6 +540,20 @@ Na bruta, `simulacao` traz `por_arquivo: [{nome, fonte, tipo, situacao, linhas, 
 por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, outras, com_leitor,
 repetido_de, motivo}]`; `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
 importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
+
+Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta
+`uso_de_pessoa`, `acao_sem_sentido` e `execucao_sem_aplicativo`. `aplicacao.por_grupo` traz
+`detalhe_databricks` (`detalhes_gravado`, `detalhes_igual`, `detalhes_ignorado_mais_antigo`,
+`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`, `ativos_que_sumiram`) e
+`ligacao_databricks` (`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`,
+`ligacoes_ja_descartada`, `ligacoes_coleta_mais_antiga`, `ligacoes_sem_ativo`, `ligacoes_com_erro`).
+
+Illumio (etapa 4, REGRAS §15.11): o TrafficData é o tipo `illumio_trafego`; `outras` do arquivo
+traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida`. Ao aplicar,
+`aplicacao.por_grupo` traz `ligacao_illumio` (`ligacoes_<resultado>`, `mesmo_ativo`,
+`ativo_ausente`, `ligacoes_com_erro`) e `uso_illumio` (`uso_<resultado>`, `uso_sem_data`,
+`ativo_ausente`, `uso_com_erro`), com os resultados de sempre (`sugerida`, `igual`,
+`substituiu_varredura_anterior`, `ja_descartada`). Nenhuma rota nova.
 
 ## Planilha de ativos (.xlsx)
 

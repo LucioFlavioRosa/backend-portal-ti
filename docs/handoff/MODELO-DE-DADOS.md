@@ -504,9 +504,10 @@ detalhe_da_varredura (
   schema_pai, nome (1 a 500), ambiente (prd|qas|dev), atualizado_ou_executado_em date,
   execucoes_90d, ultimo_resultado, acessos_90d, pessoas_90d, servicos_90d (inteiros ≥ 0),
   detalhe (até 300), importado_em,
+  sentido (leitura|escrita|leitura_e_escrita, nulo; 0063, etapa 2),
   unique (ativo_id, fonte, ligacao, objeto, nome)
 )                                      -- select, insert e delete: a importação apaga e insere
-index (ativo_id, fonte, ligacao), index (outro_id, fonte)
+index (ativo_id, fonte, ligacao), index (outro_id, fonte), index (ativo_id, fonte, sentido)
 ```
 
 ### Importação da varredura pela tela (0034, U1)

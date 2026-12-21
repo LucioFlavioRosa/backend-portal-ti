@@ -21,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -189,20 +189,26 @@ class AtivoAuditoria(Tabela):
     )
 
 
-class AtivoIdentificador(Tabela):
+class _IdentificadorTecnico:
+    """As colunas comuns ao identificador técnico gravado e ao sugerido (tipo, valor, ativo)."""
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    # A nulidade vem da anotação: `Mapped[uuid.UUID]` é `not null`.
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
+    valor: Mapped[str] = _texto()
+    valor_normalizado: Mapped[str] = _texto()
+    criado_em: Mapped[datetime] = _quando_fez()
+
+
+class AtivoIdentificador(_IdentificadorTecnico, Tabela):
     """Um nome do ativo numa ferramenta (V1 das varreduras). Sem auditoria: o valor não vai ao
     histórico."""
 
     __tablename__ = "ativo_identificador"
 
-    id: Mapped[uuid.UUID] = _uuid_gerado()
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
-    tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
-    valor: Mapped[str] = mapped_column(Text)
-    valor_normalizado: Mapped[str] = mapped_column(Text)
     observacao: Mapped[str | None] = mapped_column(Text)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
-    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AtivoEvento(Tabela):
@@ -573,11 +579,121 @@ class UsoDoAtivo(Tabela):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: Gravada pela combinação do uso por fonte (0062); a combinação regrava só a dela.
+    combinada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    __table_args__ = (
+        CheckConstraint(
+            "not combinada or origem = 'varredura'", name="combinada_so_da_varredura"
+        ),
+    )
+
+
+class _ColetaDoAtivoPorFonte:
+    """As colunas de uma medição por (ativo, fonte): a coleta mais nova substitui a anterior."""
+
+    ativo_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ativo.id"), primary_key=True
+    )
+    fonte: Mapped[str] = mapped_column(Text, primary_key=True)
+    coletado_em: Mapped[date] = mapped_column(Date)
+    atualizado_em: Mapped[datetime] = _quando_fez()
+
+
+class UsoPorFonte(_ColetaDoAtivoPorFonte, Tabela):
+    """O uso em 90 dias que uma fonte mediu (varreduras brutas, por fonte): a mais nova vale."""
+
+    __tablename__ = "uso_por_fonte"
+    __table_args__ = (
+        CheckConstraint(
+            "fonte in ('entra', 'azure', 'databricks', 'illumio')", name="uso_por_fonte_fonte_check"
+        ),
+        CheckConstraint("acessos >= 0", name="uso_por_fonte_acessos_check"),
+    )
+
+    com_atividade_90d: Mapped[bool] = mapped_column(Boolean)
+    acessos: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
+    """O login do ativo pelo Entra ID: contagens da coleta mais nova, sem pessoa."""
+
+    __tablename__ = "login_do_ativo"
+    __table_args__ = (
+        CheckConstraint("fonte in ('entra')", name="login_do_ativo_fonte_check"),
+        CheckConstraint(
+            "periodo_dias between 1 and 366", name="login_do_ativo_periodo_dias_check"
+        ),
+        *(
+            CheckConstraint(regra, name=f"login_do_ativo_{coluna}_check")
+            for coluna, regra in (
+                ("sucesso", "sucesso >= 0"),
+                ("falha", "falha >= 0"),
+                ("pessoas_distintas", "pessoas_distintas is null"),
+            )
+        ),
+        CheckConstraint(
+            "sucesso is not null or falha is not null or ultimo_login is not null",
+            name="login_com_alguma_contagem",
+        ),
+    )
+
+    importacao_id: Mapped[uuid.UUID | None] = _chave("importacao_da_varredura.id")
+    periodo_dias: Mapped[int | None] = mapped_column(Integer)
+    sucesso: Mapped[int | None] = mapped_column(Integer)
+    falha: Mapped[int | None] = mapped_column(Integer)
+    ultimo_login: Mapped[date | None] = mapped_column(Date)
+    pessoas_distintas: Mapped[int | None] = mapped_column(Integer)
+
+
+class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
+    """Identificador técnico sugerido por nome parecido: espera o Owner ou o superusuário."""
+
+    # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
+    __tablename__ = "sugestao_de_identificador"
+    __table_args__ = (
+        UniqueConstraint(
+            "ativo_id",
+            "tipo",
+            "valor_normalizado",
+            name="sugestao_de_identificador_ativo_id_tipo_valor_normalizado_key",
+        ),
+        CheckConstraint("tipo <> 'outro'", name="sugestao_de_identificador_tipo_check"),
+        CheckConstraint("length(trim(valor)) > 0", name="sugestao_de_identificador_valor_check"),
+        CheckConstraint(
+            "length(trim(nome_na_varredura)) > 0",
+            name="sugestao_de_identificador_nome_na_varredura_check",
+        ),
+        CheckConstraint(
+            "fonte in ('entra', 'azure', 'databricks', 'illumio')",
+            name="sugestao_de_identificador_fonte_check",
+        ),
+        CheckConstraint(
+            "semelhanca > 0 and semelhanca <= 1", name="sugestao_de_identificador_semelhanca_check"
+        ),
+    )
+
+    nome_na_varredura: Mapped[str] = _texto()
+    fonte: Mapped[str] = _texto()
+    coletado_em: Mapped[date] = mapped_column(Date)
+    semelhanca: Mapped[float] = mapped_column(REAL)
+
 
 class DetalheDaVarredura(Tabela):
     """Um objeto da fotografia da varredura (D1). Só a coleta mais recente de (ativo, fonte)."""
 
     __tablename__ = "detalhe_da_varredura"
+    __table_args__ = (
+        CheckConstraint(
+            "fonte in ('databricks', 'azure')", name="detalhe_da_varredura_fonte_check"
+        ),
+        CheckConstraint(
+            "(fonte = 'databricks' and objeto in ('catalogo','schema','conexao','pipeline',"
+            "'job','volume','tabela','view')) or (fonte = 'azure' and objeto in "
+            "('web_app','vm','banco','aks','storage','recurso'))",
+            name="detalhe_da_varredura_objeto_check",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
@@ -599,6 +715,8 @@ class DetalheDaVarredura(Tabela):
     importado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: leitura, escrita ou leitura_e_escrita na coleta; nulo quando não se sabe (CSV antigo).
+    sentido: Mapped[str | None] = mapped_column(Text)
 
 
 class ImportacaoDaVarredura(Tabela):

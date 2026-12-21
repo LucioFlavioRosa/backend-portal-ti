@@ -15,13 +15,17 @@ from enum import StrEnum
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import motivo_de_contato
 
+#: As fontes do CSV do conciliador; a Azure entra só pela varredura bruta.
 FONTES = ("databricks",)
 #: Na ordem das contagens e das seções do modal.
 OBJETOS = ("catalogo", "schema", "tabela", "view", "job", "pipeline", "conexao", "volume")
+#: Recursos da Azure; o grupo de recursos faz o papel da ligação.
+OBJETOS_DA_AZURE = ("web_app", "vm", "banco", "aks", "storage", "recurso")
+OBJETOS_POR_FONTE = {"databricks": OBJETOS, "azure": OBJETOS_DA_AZURE}
 AMBIENTES = ("prd", "qas", "dev")
 MAX_LINHAS = 50_000
-_MAIOR_INTEIRO = 2_147_483_647
-_ROTULO_DA_FONTE = {"databricks": "Databricks"}
+MAIOR_INTEIRO = 2_147_483_647
+_ROTULO_DA_FONTE = {"databricks": "do Databricks", "azure": "da Azure"}
 _PLURAL = {
     "catalogo": ("catálogo", "catálogos"),
     "schema": ("schema", "schemas"),
@@ -31,8 +35,44 @@ _PLURAL = {
     "pipeline": ("pipeline", "pipelines"),
     "conexao": ("conexão", "conexões"),
     "volume": ("volume", "volumes"),
+    "web_app": ("web app", "web apps"),
+    "vm": ("VM", "VMs"),
+    "banco": ("banco", "bancos"),
+    "aks": ("cluster AKS", "clusters AKS"),
+    "storage": ("conta de armazenamento", "contas de armazenamento"),
+    "recurso": ("outro recurso", "outros recursos"),
 }
+
+
+class Sentido(StrEnum):
+    """Como o objeto foi usado na coleta (leitura, escrita, uso, direção do acesso).
+
+    Nulo quando não se sabe: o CSV do conciliador não traz.
+    """
+
+    LEITURA = "leitura"
+    ESCRITA = "escrita"
+    LEITURA_E_ESCRITA = "leitura_e_escrita"
+
+
+SENTIDOS = tuple(s.value for s in Sentido)
 _STORAGE = re.compile(r"storage\s+(\S+)")
+
+
+def numero(n: int) -> str:
+    """O número com ponto de milhar (formatado, milhar, legível), como a tela: 1.234."""
+    return f"{n:,}".replace(",", ".")
+
+
+def contar_recursos(c: Mapping[str, int]) -> str:
+    """"2 web apps, 1 banco": os recursos da Azure por tipo, na ordem da janela, só os que há."""
+    partes = []
+    for objeto in OBJETOS_DA_AZURE:
+        n = c.get(objeto, 0)
+        if n:
+            singular, plural = _PLURAL[objeto]
+            partes.append(f"{numero(n)} {singular if n == 1 else plural}")
+    return ", ".join(partes)
 
 
 class Resultado(StrEnum):
@@ -85,8 +125,8 @@ def _inteiro(texto: str, campo: str) -> int | None:
     if not texto:
         return None
     # `isdigit` aceita `²`, que o `int` recusa: só algarismos ASCII.
-    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > _MAIOR_INTEIRO:
-        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {_MAIOR_INTEIRO}.")
+    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > MAIOR_INTEIRO:
+        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {MAIOR_INTEIRO}.")
     return int(texto)
 
 
@@ -151,15 +191,23 @@ def decidir(gravada_em: date | None, nova_em: date, *, igual: bool) -> Resultado
     return Resultado.GRAVADO
 
 
-def contagens(objetos: Iterable[str]) -> dict[str, int]:
-    total = dict.fromkeys(OBJETOS, 0)
+def contagens(objetos: Iterable[str], fonte: str = "databricks") -> dict[str, int]:
+    """Quantos objetos de cada tipo da fonte (tabelas, jobs, web apps, VMs), com zero nos outros."""
+    total = dict.fromkeys(OBJETOS_POR_FONTE[fonte], 0)
     for o in objetos:
         total[o] += 1
     return total
 
 
 def texto_do_evento(coletado_em: date, c: Mapping[str, int], fonte: str = "databricks") -> str:
-    """Schemas e tabelas sempre; o resto, quando houver. Catálogo fica fora, como no exemplo."""
+    """Schemas e tabelas sempre; o resto, quando houver. Catálogo fica fora, como no exemplo.
+
+    Na Azure, só os tipos de recurso que vieram ("3 web apps, 1 banco").
+    """
+    rotulo = _ROTULO_DA_FONTE.get(fonte, fonte)
+    quando = f"{coletado_em:%d/%m/%Y}"
+    if fonte == "azure":
+        return f"Detalhes {rotulo} atualizados (coleta de {quando}: {contar_recursos(c)})"
     ordem = ("schema", "tabela", *(o for o in OBJETOS if o not in ("schema", "tabela", "catalogo")))
     partes = []
     for objeto in ordem:
@@ -167,10 +215,7 @@ def texto_do_evento(coletado_em: date, c: Mapping[str, int], fonte: str = "datab
         if n or objeto in ("schema", "tabela"):
             singular, plural = _PLURAL[objeto]
             partes.append(f"{n} {singular if n == 1 else plural}")
-    rotulo = _ROTULO_DA_FONTE.get(fonte, fonte)
-    return (
-        f"Detalhes do {rotulo} atualizados (coleta de {coletado_em:%d/%m/%Y}: {', '.join(partes)})"
-    )
+    return f"Detalhes {rotulo} atualizados (coleta de {quando}: {', '.join(partes)})"
 
 
 def dado_pessoal(detalhe: str | None) -> bool:
