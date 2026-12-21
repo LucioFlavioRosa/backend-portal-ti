@@ -12,7 +12,7 @@ import hashlib
 import io
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from app.dominio.erros import Conflito, RegraViolada
@@ -28,6 +28,8 @@ ARQUIVOS_POR_IMPORTACAO = 100
 CABECALHO_MAXIMO = 8 * 1024
 #: Uma linha do CSV (registro) maior que isso não é de varredura: o arquivo falha.
 LINHA_MAXIMA = 1024 * 1024
+#: Uma célula, em bytes (o `csv` conta caracteres, e um caractere tem até 4 bytes).
+CELULA_MAXIMA = 128 * 1024
 
 DATABRICKS, AZURE, ENTRA, ILLUMIO = "databricks", "azure", "entra", "illumio"
 FONTES = (DATABRICKS, AZURE, ENTRA, ILLUMIO)
@@ -184,6 +186,8 @@ TIPOS: tuple[TipoDeArquivo, ...] = (
     # Illumio (`,` sem BOM): as colunas que o leitor do tráfego lê ou precisa saber que existem.
     TipoDeArquivo("illumio_trafego", ILLUMIO, frozenset(_ILLUMIO.split(",")), usado=True),
 )
+#: tipo → o tipo do catálogo.
+POR_TIPO = {t.tipo: t for t in TIPOS}
 
 NAO_RECONHECIDO = (
     "Não reconheci este arquivo pelo cabeçalho. Suba os CSVs da coleta do Databricks, da Azure "
@@ -204,6 +208,10 @@ CSV_ILEGIVEL = (
 LINHA_LONGA = (
     f"Uma linha do arquivo passa de {LINHA_MAXIMA // (1024 * 1024)} MB, o que um CSV de "
     "varredura não tem. Gere o arquivo de novo pela plataforma e suba outra vez."
+)
+COLUNA_REPETIDA = (
+    "O cabeçalho repete uma coluna que o portal lê. Gere o arquivo de novo pela plataforma "
+    "e suba outra vez."
 )
 CABECALHO_DIFERENTE = (
     "A primeira linha do arquivo não é a que a tela leu. Escolha o arquivo de novo e envie."
@@ -264,14 +272,17 @@ def reconhecer(nome: str, cabecalho: str) -> Reconhecimento:
         nome: o nome do arquivo (só desempata).
         cabecalho: a primeira linha, sem a quebra de linha.
     Returns:
-        O reconhecimento; recusado traz `motivo` (desconhecido ou regravado pelo Excel).
+        O reconhecimento; recusado traz `motivo` (desconhecido, Excel, coluna repetida).
     """
     texto = cabecalho.removeprefix(_BOM).split("\n", 1)[0].rstrip("\r")
     for separador in (";", ","):
         colunas = _colunas(texto, separador)
         candidatos = _candidatos(colunas)
         if candidatos:
-            return Reconhecimento(_escolher(candidatos, nome), separador, colunas)
+            tipo = _escolher(candidatos, nome)
+            if any(colunas.count(c) > 1 for c in tipo.colunas):
+                return Reconhecimento(None, None, (), COLUNA_REPETIDA)
+            return Reconhecimento(tipo, separador, colunas)
     for separador in (";", ","):
         colunas = [c for c in _colunas(texto, separador) if c]
         if len(colunas) == 1 and any(
@@ -405,24 +416,61 @@ def conferir_parte(
 # -- leitura em fluxo -------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
 class Pedaco:
-    """O que uma parte rendeu (registros lidos, resto, linha incompleta).
+    """O que uma parte rende (registros, resto da linha, leitura preguiçosa, fluxo).
 
-    Args:
-        registros: as linhas completas, já separadas em células (sem as vazias).
-        resto: os bytes da última linha incompleta, que vão na frente da parte seguinte.
+    Os registros saem um a um, ao percorrer: nenhuma lista com a parte inteira fica na memória.
+    O `resto` (os bytes da linha que ficou aberta, que vão na frente da parte seguinte) só vale
+    depois de percorrer tudo. O defeito do conteúdo aparece durante a leitura.
     """
 
-    registros: list[list[str]]
-    resto: bytes
+    def __init__(self, texto: str, cauda: bytes, separador: str, ultima: bool) -> None:
+        self._texto = texto
+        self._separador = separador
+        self._ultima = ultima
+        self.resto = cauda
+
+    def __iter__(self) -> Iterator[list[str]]:
+        texto, ultima = self._texto, self._ultima
+        # O csv recebe as linhas uma a uma; `pos` diz até onde do texto ele já leu, sem cópia.
+        pos = 0
+        acabou = False
+
+        def entrada() -> Iterator[str]:
+            nonlocal pos, acabou
+            for linha in io.StringIO(texto, newline=""):
+                pos += len(linha)
+                yield linha
+            acabou = True
+
+        leitor = csv.reader(entrada(), delimiter=self._separador)
+        while True:
+            comeco = pos
+            try:
+                registro = next(leitor)
+            except StopIteration:
+                break
+            except csv.Error as erro:
+                raise ArquivoComDefeito(CSV_ILEGIVEL) from erro
+            if acabou:
+                # O csv pediu mais texto do que a parte tinha: a linha está aberta (aspas).
+                if ultima:
+                    raise ArquivoComDefeito(CSV_ILEGIVEL)
+                self.resto = texto[comeco:].encode("utf-8") + self.resto
+                break
+            if pos - comeco > LINHA_MAXIMA // 4 and _passa(texto[comeco:pos], LINHA_MAXIMA):
+                raise ArquivoComDefeito(LINHA_LONGA)
+            if any(_passa(c, CELULA_MAXIMA) for c in registro):
+                raise ArquivoComDefeito(CSV_ILEGIVEL)
+            if registro:
+                yield registro
+        if len(self.resto) > LINHA_MAXIMA:
+            raise ArquivoComDefeito(LINHA_LONGA)
 
 
-def _longa(texto: str, comeco: int, fim: int) -> bool:
+def _passa(texto: str, teto: int) -> bool:
     # Um caractere tem de 1 a 4 bytes: só conta os bytes quando os caracteres não decidem.
-    if fim - comeco <= LINHA_MAXIMA // 4:
-        return False
-    return len(texto[comeco:fim].encode("utf-8")) > LINHA_MAXIMA
+    return len(texto) > teto // 4 and len(texto.encode("utf-8")) > teto
 
 
 def ler_pedaco(
@@ -442,9 +490,10 @@ def ler_pedaco(
         inicio: nada do arquivo foi lido ainda, nem o cabeçalho (tira o BOM do começo).
         ultima: é a última parte (a linha sem quebra no fim também conta).
     Returns:
-        Os registros completos e o novo resto.
+        O pedaço, que se percorre registro a registro.
     Raises:
-        ArquivoComDefeito: não é UTF-8, CSV ilegível, aspas sem fechar no fim ou linha longa.
+        ArquivoComDefeito: não é UTF-8 ou tem caractere nulo (aqui); CSV ilegível, aspas sem
+            fechar no fim, célula ou linha longa (ao percorrer).
     """
     dados = resto + parte
     if inicio:
@@ -458,49 +507,26 @@ def ler_pedaco(
         texto = cabeca.decode("utf-8")
     except UnicodeDecodeError as erro:
         raise ArquivoComDefeito(NAO_UTF8) from erro
-
-    # O csv recebe as linhas uma a uma; `pos` diz até onde do texto ele já leu, sem cópia.
-    pos = 0
-    acabou = False
-
-    def entrada():  # noqa: ANN202 - gerador que conta o texto entregue ao csv
-        nonlocal pos, acabou
-        for linha in io.StringIO(texto, newline=""):
-            pos += len(linha)
-            yield linha
-        acabou = True
-
-    leitor = csv.reader(entrada(), delimiter=separador)
-    registros: list[list[str]] = []
-    novo_resto = cauda
-    while True:
-        comeco = pos
-        try:
-            registro = next(leitor)
-        except StopIteration:
-            break
-        except csv.Error as erro:
-            raise ArquivoComDefeito(CSV_ILEGIVEL) from erro
-        if acabou:
-            # O csv pediu mais texto do que a parte tinha: a linha está aberta (aspas).
-            if ultima:
-                raise ArquivoComDefeito(CSV_ILEGIVEL)
-            novo_resto = texto[comeco:].encode("utf-8") + cauda
-            break
-        if _longa(texto, comeco, pos):
-            raise ArquivoComDefeito(LINHA_LONGA)
-        if registro:
-            registros.append(registro)
-    if len(novo_resto) > LINHA_MAXIMA:
-        raise ArquivoComDefeito(LINHA_LONGA)
-    return Pedaco(registros, novo_resto)
+    return Pedaco(texto, cauda, separador, ultima)
 
 
-def conferir_cabecalho(lido: Sequence[str], esperado: Sequence[str]) -> None:
+def colunas_guardadas(colunas: Sequence[str], tipo: str) -> list[str]:
+    """Dá as colunas do cabeçalho que se guardam (mascarar, sem coluna estranha, privacidade).
+
+    A coluna que o tipo não conhece vira texto vazio: o nome dela pode ser qualquer coisa,
+    até um dado pessoal, e o portal não a lê. A posição fica, para separar as células.
+    """
+    conhecidas = POR_TIPO[tipo].colunas
+    return [c if c in conhecidas else "" for c in colunas]
+
+
+def conferir_cabecalho(lido: Sequence[str], esperado: Sequence[str], tipo: str) -> None:
     """Confere a primeira linha lida contra o cabeçalho declarado (conferir, validar, colunas).
 
+    Args:
+        esperado: as colunas guardadas ao criar (`colunas_guardadas`).
     Raises:
-        ArquivoComDefeito: as colunas não são as mesmas, na mesma ordem.
+        ArquivoComDefeito: as colunas conhecidas não são as mesmas, na mesma posição.
     """
-    if tuple(c.strip() for c in lido) != tuple(esperado):
+    if colunas_guardadas([c.strip() for c in lido], tipo) != list(esperado):
         raise ArquivoComDefeito(CABECALHO_DIFERENTE)

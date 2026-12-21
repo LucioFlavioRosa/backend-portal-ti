@@ -603,7 +603,7 @@ class ImportacaoDaVarredura(Tabela):
     nome_do_arquivo: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(Text)
     tamanho: Mapped[int] = mapped_column(BigInteger)
-    linhas: Mapped[int] = mapped_column(Integer)
+    linhas: Mapped[int] = mapped_column(BigInteger)
     situacao: Mapped[str] = mapped_column(Text, server_default="simulada")
     resumo_da_simulacao: Mapped[dict] = mapped_column(JSONB)
     relatorio_da_simulacao: Mapped[bytes] = mapped_column(LargeBinary)
@@ -680,7 +680,7 @@ class ResultadoDaImportacao(Tabela):
     __tablename__ = "resultado_da_importacao"
     __table_args__ = (
         UniqueConstraint(
-            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id",
+            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id", "fonte",
             name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
         ),
     )

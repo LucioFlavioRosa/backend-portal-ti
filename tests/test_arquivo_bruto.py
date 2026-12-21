@@ -128,14 +128,18 @@ def _esperado(conteudo: bytes) -> list[list[str]]:
     return [r for r in csv.reader(io.StringIO(texto, newline=""), delimiter=";") if r]
 
 
+def _ler(resto: bytes, parte: bytes, *, inicio: bool = True,
+         ultima: bool = False) -> tuple[list[list[str]], bytes]:
+    p = regra.ler_pedaco(resto, parte, separador=";", inicio=inicio, ultima=ultima)
+    return list(p), p.resto
+
+
 def _em_partes(conteudo: bytes, cortes: list[int]) -> list[list[str]]:
     pedacos = [conteudo[i:j] for i, j in zip([0, *cortes], [*cortes, len(conteudo)], strict=True)]
     resto, lidos = b"", []
     for i, parte in enumerate(pedacos):
-        p = regra.ler_pedaco(resto, parte, separador=";", inicio=not lidos,
-                             ultima=i == len(pedacos) - 1)
-        lidos += p.registros
-        resto = p.resto
+        registros, resto = _ler(resto, parte, inicio=not lidos, ultima=i == len(pedacos) - 1)
+        lidos += registros
     assert resto == b""
     return lidos
 
@@ -155,52 +159,74 @@ def test_ca451_cortes_duplos_inclusive_no_meio_de_caractere_e_de_aspas():
 
 
 def test_ca451_o_resto_guarda_so_a_linha_aberta():
-    p = regra.ler_pedaco(b"", b'a;b\nc;"d\ne', separador=";", inicio=True, ultima=False)
-    assert p.registros == [["a", "b"]]
-    assert p.resto == b'c;"d\ne'
+    assert _ler(b"", b'a;b\nc;"d\ne') == ([["a", "b"]], b'c;"d\ne')
+
+
+def test_ca451_os_registros_saem_um_a_um_sem_lista_da_parte():
+    p = regra.ler_pedaco(b"", b"a;b\nc;d\n", separador=";", inicio=True, ultima=True)
+    leitura = iter(p)
+    assert next(leitura) == ["a", "b"]
+    assert next(leitura) == ["c", "d"]
 
 
 def test_ca451_aspas_sem_fechar_no_fim_do_arquivo_falha():
     with pytest.raises(regra.ArquivoComDefeito, match="aspas"):
-        regra.ler_pedaco(b"", b'a;b\nc;"d\n', separador=";", inicio=True, ultima=True)
+        _ler(b"", b'a;b\nc;"d\n', ultima=True)
 
 
 def test_ca451_nao_utf8_falha_com_a_frase():
     with pytest.raises(regra.ArquivoComDefeito, match="UTF-8"):
-        regra.ler_pedaco(b"", "a;ção\n".encode("latin-1"), separador=";", inicio=True,
-                         ultima=False)
+        _ler(b"", "a;ção\n".encode("latin-1"))
 
 
 def test_ca451_caractere_nulo_e_celula_gigante_falham():
     with pytest.raises(regra.ArquivoComDefeito, match="nulo"):
-        regra.ler_pedaco(b"", b"a;\x00b\n", separador=";", inicio=True, ultima=True)
+        _ler(b"", b"a;\x00b\n", ultima=True)
     with pytest.raises(regra.ArquivoComDefeito):
-        regra.ler_pedaco(b"", b"a;" + b"x" * 200_000 + b"\n", separador=";", inicio=True,
-                         ultima=True)
+        _ler(b"", b"a;" + b"x" * 200_000 + b"\n", ultima=True)
+
+
+def test_ca451_o_teto_da_celula_e_em_bytes(monkeypatch):
+    # Abaixo do limite de caracteres do `csv`, mas acima do teto em bytes ("ç" tem 2).
+    monkeypatch.setattr(regra, "CELULA_MAXIMA", 40)
+    assert _ler(b"", ("a;" + "ç" * 20 + "\n").encode(), ultima=True)[0]
+    with pytest.raises(regra.ArquivoComDefeito, match="célula"):
+        _ler(b"", ("a;" + "ç" * 21 + "\n").encode(), ultima=True)
 
 
 def test_ca451_linha_maior_que_o_teto_falha(monkeypatch):
     monkeypatch.setattr(regra, "LINHA_MAXIMA", 10)
     with pytest.raises(regra.ArquivoComDefeito, match="linha"):
-        regra.ler_pedaco(b"", b"a;b\n" + b"c" * 11, separador=";", inicio=True, ultima=False)
+        _ler(b"", b"a;b\n" + b"c" * 11)
 
 
 @pytest.mark.parametrize("ultima", [False, True])
 def test_ca451_linha_inteira_maior_que_o_teto_dentro_da_parte_falha(monkeypatch, ultima):
     # A linha completa também conta, e em bytes: "ç" tem 2 bytes em UTF-8.
     monkeypatch.setattr(regra, "LINHA_MAXIMA", 40)
-    cabe = "a;" + "ç" * 18 + "\n"
-    assert regra.ler_pedaco(b"", cabe.encode(), separador=";", inicio=True,
-                            ultima=ultima).registros
+    assert _ler(b"", ("a;" + "ç" * 18 + "\n").encode(), ultima=ultima)[0]
     with pytest.raises(regra.ArquivoComDefeito, match="linha"):
-        regra.ler_pedaco(b"", ("a;" + "ç" * 20 + "\nb;c\n").encode(), separador=";",
-                         inicio=True, ultima=ultima)
+        _ler(b"", ("a;" + "ç" * 20 + "\nb;c\n").encode(), ultima=ultima)
 
 
 def test_ca451_cabecalho_lido_tem_de_ser_o_declarado():
-    regra.conferir_cabecalho(["a", " b "], ("a", "b"))
+    guardadas = regra.colunas_guardadas(["jobId", "extra", "job"], "dbx_jobs")
+    regra.conferir_cabecalho(["jobId", " extra ", "job"], guardadas, "dbx_jobs")
     with pytest.raises(regra.ArquivoComDefeito, match="primeira linha"):
-        regra.conferir_cabecalho(["a", "c"], ("a", "b"))
+        regra.conferir_cabecalho(["job", "extra", "jobId"], guardadas, "dbx_jobs")
+
+
+def test_ca453_coluna_que_o_tipo_nao_conhece_nao_se_guarda():
+    # O nome de uma coluna a mais pode ser qualquer coisa, até um dado pessoal.
+    guardadas = regra.colunas_guardadas(["jobId", "fulano@exemplo.com", "job"], "dbx_jobs")
+    assert guardadas == ["jobId", "", "job"]
+
+
+def test_ca452_coluna_lida_repetida_e_recusada():
+    jobs = next(t for t in regra.TIPOS if t.tipo == "dbx_jobs")
+    colunas = sorted(jobs.colunas)
+    r = regra.reconhecer("dbx_jobs.csv", ";".join([*colunas, colunas[0]]))
+    assert (r.tipo, r.motivo) == (None, regra.COLUNA_REPETIDA)
 
 
 # -- o encaixe dos leitores (contrato das etapas 1B a 4) --------------------------------------

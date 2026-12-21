@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.dominio import arquivo_bruto as regra
 from app.esquemas.importacao_da_varredura import ImportacaoSaida
@@ -18,6 +18,16 @@ SituacaoDoArquivo = Literal[
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
+def _cabe_em_bytes(cabecalho: str) -> str:
+    # O teto é em bytes, e não em caracteres: cem cabeçalhos cabem no corpo de 1 MB.
+    if len(cabecalho.encode("utf-8")) > regra.CABECALHO_MAXIMO:
+        raise ValueError(
+            f"A primeira linha passa de {regra.CABECALHO_MAXIMO // 1024} KB. Confira se o "
+            "arquivo é um CSV da coleta."
+        )
+    return cabecalho
+
+
 class ArquivoEntrada(BaseModel):
     """Descreve um arquivo escolhido na tela (seleção, metadados), sem o conteúdo."""
 
@@ -25,7 +35,9 @@ class ArquivoEntrada(BaseModel):
     tamanho: Annotated[int, Field(ge=1, le=regra.TAMANHO_MAXIMO)]
     #: A primeira linha do arquivo, sem a quebra de linha.
     cabecalho: Annotated[
-        str, StringConstraints(min_length=1, max_length=regra.CABECALHO_MAXIMO)
+        str,
+        StringConstraints(min_length=1, max_length=regra.CABECALHO_MAXIMO),
+        AfterValidator(_cabe_em_bytes),
     ]
     #: SHA-256 dos hashes das partes (`arquivo_bruto.hash_do_arquivo`).
     sha256: Sha256

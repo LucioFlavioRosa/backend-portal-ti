@@ -24,14 +24,26 @@ rotas = APIRouter(
 
 _MIB = regra.PARTE // (1024 * 1024)
 PARTE_GRANDE = f"A parte passa de {_MIB} MiB. Corte o arquivo em partes de {_MIB} MiB."
+OCTET_STREAM = "application/octet-stream"
+SO_OCTET_STREAM = f"Envie a parte como {OCTET_STREAM}, só os bytes, sem multipart."
+#: O corpo da parte no OpenAPI: bytes, e não JSON (a rota o lê em fluxo).
+_CORPO_BINARIO = {
+    "requestBody": {
+        "required": True,
+        "content": {OCTET_STREAM: {"schema": {"type": "string", "format": "binary"}}},
+    }
+}
 
 
 async def corpo_da_parte(requisicao: Request) -> bytes:
     """Lê o corpo da parte até 8 MiB e recusa o que passar (parte, octet-stream, 413).
 
     Raises:
-        HTTPException: 413 quando o corpo passa de 8 MiB.
+        HTTPException: 415 sem `application/octet-stream`; 413 acima de 8 MiB.
     """
+    tipo = requisicao.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if tipo != OCTET_STREAM:
+        raise HTTPException(415, SO_OCTET_STREAM)
     corpo = bytearray()
     async for pedaco in requisicao.stream():
         corpo += pedaco
@@ -51,7 +63,7 @@ def criar(
     return casos.criar(sessao, entrada, usuario)
 
 
-@rotas.put("/{iid}/arquivos/{aid}/partes/{numero}")
+@rotas.put("/{iid}/arquivos/{aid}/partes/{numero}", openapi_extra=_CORPO_BINARIO)
 def enviar_parte(
     sessao: SessaoDoPedido,
     usuario: QuemImporta,
@@ -59,7 +71,10 @@ def enviar_parte(
     aid: UUID,
     numero: Annotated[int, Path(ge=1, le=regra.numero_de_partes(regra.TAMANHO_MAXIMO))],
     corpo: Corpo,
-    x_parte_sha256: Annotated[str | None, Header()] = None,
+    x_parte_sha256: Annotated[
+        str | None,
+        Header(description="Obrigatório: o SHA-256 da parte, em hexadecimal minúsculo."),
+    ] = None,
 ) -> ParteSaida:
     """Recebe uma parte e a lê na hora (enviar, subir pedaço, upload em partes).
 
