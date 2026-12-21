@@ -404,6 +404,8 @@ def test_evidencia_sem_porta_nem_data():
         (date(2026, 9, 11), True),  # 90 dias antes da coleta: ainda conta
         (date(2026, 9, 10), False),
         (None, None),
+        (date(2026, 12, 10), True),  # o dia da coleta conta
+        (date(2026, 12, 15), None),  # depois da coleta: incoerente, não prova nada
     ],
 )
 def test_ca469_atividade_em_90_dias_pela_ultima_deteccao(ultima, esperado):

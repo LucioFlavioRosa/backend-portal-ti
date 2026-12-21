@@ -504,8 +504,9 @@ def com_atividade_90d(ultima: date | None, coletado_em: date) -> bool | None:
     """Diz se a aplicação teve tráfego nos 90 dias antes da coleta (uso, atividade, sim/não).
 
     Returns:
-        Nulo sem data de detecção: a linha não prova nem uso nem falta de uso.
+        Nulo sem data de detecção, ou com ela depois da coleta (data incoerente com a coleta
+        informada): o arquivo não prova nem uso nem falta de uso.
     """
-    if ultima is None:
+    if ultima is None or ultima > coletado_em:
         return None
     return ultima >= coletado_em - timedelta(days=DIAS_DO_USO)
