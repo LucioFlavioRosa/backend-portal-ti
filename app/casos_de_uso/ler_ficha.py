@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
@@ -409,11 +410,35 @@ def de_quem_herda(
         a.pai_id,
         (a.respostas_do_registro or {}).get("quem"),
     )
+    return de_quem_herda_pela_classificacao(
+        sessao, natureza, pai_id, quem, lambda: plataforma_do_ativo(sessao, a)
+    )
+
+
+def de_quem_herda_pela_classificacao(
+    sessao: Session,
+    natureza: str | None,
+    pai_id: UUID | None,
+    quem: str | None,
+    plataforma: Callable[[], Ativo | None],
+) -> Ativo | None:
+    """Acha de quem a natureza herda (sistema principal, plataforma, herança, herda_de).
+
+    Módulo e extensão herdam do sistema principal; dados, automação e low-code, da plataforma.
+
+    Args:
+        pai_id: o sistema principal; só conta para módulo e extensão.
+        quem: quem construiu, de `respostas_do_registro.quem`.
+        plataforma: dá a plataforma ligada pela ferramenta; só é chamada quando a natureza
+            herda dela.
+    Returns:
+        O ativo de quem herda, ou nulo quando não há de quem herdar.
+    """
     if natureza in NATUREZAS_DENTRO_DO_PAI:
         return sessao.get(Ativo, pai_id) if pai_id else None
     if not herdadas(natureza, quem):
         return None
-    return plataforma_do_ativo(sessao, a)
+    return plataforma()
 
 
 def _resumo(a: Ativo | None) -> AtivoLigado | None:

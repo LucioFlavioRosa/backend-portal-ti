@@ -24,6 +24,7 @@ from app.casos_de_uso.ler_ficha import (
 from app.dominio.completude import respondida
 from app.dominio.dados_do_registro import suporte_por_terceiro, texto_dado
 from app.dominio.derivados import (
+    FonteDosDerivados,
     RespostaGravada,
     aplicar,
     criticidade_derivada,
@@ -32,7 +33,7 @@ from app.dominio.derivados import (
 )
 from app.dominio.erros import Conflito
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.perguntas import resolver
+from app.dominio.perguntas import ContextoDoAtivo, Pergunta, resolver
 from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.respostas import complemento_da_resposta, valor_da_resposta
 from app.esquemas.ativos import Ficha, RespostaEdicao
@@ -96,6 +97,37 @@ def _tirar_nao_sei_da_empresa(
         tirar_nao_sei_dos_respondidos(a, ["empresa_terceira"])
 
 
+def conferir_resposta(  # noqa: PLR0913
+    sessao: Session,
+    pergunta_id: str,
+    ctx: ContextoDoAtivo,
+    fonte: FonteDosDerivados,
+    autor: UsuarioAtual,
+    *,
+    valor: str | None,
+    nao_sei: bool,
+    complemento: str | None,
+) -> tuple[Pergunta, str | None, str | None]:
+    """Confere uma resposta da ficha contra o ativo, sem gravar (pergunta, opção, dispensa).
+
+    Args:
+        ctx: o contexto do ativo: o lido do gravado, ou o previsto do registro novo.
+        fonte: o que tira opções da pergunta (triagem, gestão), do mesmo ativo do `ctx`.
+        valor: o valor enviado, antes de limpar; ignorado com `nao_sei`.
+    Returns:
+        A pergunta, o valor a gravar (nulo apaga a resposta) e o complemento que fica.
+    Raises:
+        NaoAutorizado: pergunta restrita a quem a pessoa não é.
+        NaoEncontrado: pergunta que não existe no catálogo.
+        RegraViolada: pergunta retirada, fora da natureza ou dispensada, valor fora das
+            opções, ou complemento que a pergunta não tem.
+    """
+    pergunta = pergunta_que_vale(sessao, pergunta_id, ctx, autor)
+    resolvida = reaproveitar(resolver(pergunta, ctx), fonte)
+    valor_a_gravar = valor_da_resposta(resolvida, valor, nao_sei=nao_sei)
+    return pergunta, valor_a_gravar, complemento_da_resposta(pergunta, valor_a_gravar, complemento)
+
+
 def gravar_resposta(
     sessao: Session, a: Ativo, pergunta_id: str, dados: RespostaEdicao, autor: UsuarioAtual
 ) -> None:
@@ -113,11 +145,16 @@ def gravar_resposta(
         NaoEncontrado: pergunta que não existe no catálogo.
         RegraViolada: pergunta retirada, dispensada, ou valor fora das opções.
     """
-    ctx = contexto_lido(sessao, a)
-    pergunta = pergunta_que_vale(sessao, pergunta_id, ctx, autor)
-    resolvida = reaproveitar(resolver(pergunta, ctx), fonte_dos_derivados(sessao, a))
-    valor = valor_da_resposta(resolvida, dados.valor, nao_sei=dados.nao_sei)
-    complemento = complemento_da_resposta(pergunta, valor, dados.complemento)
+    pergunta, valor, complemento = conferir_resposta(
+        sessao,
+        pergunta_id,
+        contexto_lido(sessao, a),
+        fonte_dos_derivados(sessao, a),
+        autor,
+        valor=dados.valor,
+        nao_sei=dados.nao_sei,
+        complemento=dados.complemento,
+    )
 
     atual = sessao.get(Resposta, (a.id, pergunta_id))
     if (atual.versao if atual else 0) != dados.versao:

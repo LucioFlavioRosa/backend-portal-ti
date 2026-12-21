@@ -89,12 +89,13 @@ def registrar_completo(
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo, ou pergunta restrita.
         NaoEncontrado: pergunta que não existe no catálogo.
-        RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
+        RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação; a
+            resposta da ficha recusada vem como falta com o id da pergunta no campo.
     """
     exigir_pode_registrar(autor)
     # A regra única, antes de qualquer escrita: a pré-checagem chama a mesma.
     faltas = (
-        faltas_dos_valores(sessao, dados, autor)
+        faltas_dos_valores(sessao, dados, autor, como_pendencia=True)
         if como_pendencia
         else faltas_do_corpo(sessao, dados, autor)
     )
@@ -130,8 +131,10 @@ def registrar_completo(
                 valor=r.valor, nao_sei=r.nao_sei, complemento=r.complemento, versao=0
             )
             gravar_resposta(sessao, a, r.pergunta_id, resposta, autor)
-            # Depois de gravar: o valor que não existe no catálogo fica com a frase de
-            # PUT /respostas (CA-204); o savepoint desfaz a gravação recusada aqui.
+            # Segunda barreira: `faltas_dos_valores` já recusa a opção fora do registro antes
+            # de gravar; se um caminho pular a conferência, o savepoint desfaz a gravação.
+            # Depois de gravar, o valor fora do catálogo fica com a frase de PUT /respostas
+            # (CA-204).
             conferir_opcao_do_registro(r.pergunta_id, valor)
         documentar_no_registro(sessao, a.id, link, autor)
         if dados.ligacoes or dados.sem_dados:

@@ -36,6 +36,7 @@ from app.casos_de_uso.editar_paisagem import conferir_pessoa_escolhida
 from app.casos_de_uso.ler_ficha import (
     FONTE_DA_FERRAMENTA_DO_REGISTRO,
     catalogo_de_perguntas,
+    de_quem_herda_pela_classificacao,
     montar_ficha,
 )
 from app.casos_de_uso.listar_fora_do_inventario import citados_com_o_nome
@@ -66,7 +67,7 @@ from app.dominio.classificacao import (
 )
 from app.dominio.completude import CAMPOS_DA_CAMADA_1, campos_aplicaveis_da_camada_1
 from app.dominio.dados_do_registro import FALTA_GESTAO, suporte_por_terceiro, texto_dado
-from app.dominio.derivados import origens_da_triagem
+from app.dominio.derivados import FonteDosDerivados, origens_da_triagem
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, RegraViolada
 from app.dominio.funil import ResultadoDoFunil, avaliar
 from app.dominio.identidade import UsuarioAtual
@@ -295,6 +296,25 @@ def escolha_no_registro_novo(sessao: Session, dados: RegistroDeAtivo) -> Escolha
     return escolha_da_natureza(
         sessao, c.natureza, dados.natureza_declarada, dados.natureza_que_vale
     )
+
+
+def natureza_escolhida_no_registro(
+    sessao: Session, dados: RegistroDeAtivo, *, como_pendencia: bool
+) -> tuple[EscolhaDaNatureza, Classificacao | None]:
+    """Dá a escolha da natureza do registro novo e a informada que vale (qual vale, tipo, escolha).
+
+    Args:
+        como_pendencia: o registro pela planilha, que não pergunta: vale a natureza das
+            respostas, sem escolha no histórico.
+    Returns:
+        A escolha e a classificação do tipo informado; esta é nula quando vale a das respostas.
+    Raises:
+        RegraViolada: resposta da régua fora da lista, ou tipo informado que precisa de algo
+            que as respostas não dão.
+    """
+    escolha = SEM_ESCOLHA if como_pendencia else escolha_no_registro_novo(sessao, dados)
+    r = respostas_do_json(dados.respostas_do_registro)
+    return escolha, natureza_declarada_que_vale(escolha, r)
 
 
 def avaliar_funil(
@@ -829,6 +849,89 @@ def _hospedagens_de(sessao: Session, a: Ativo | None) -> list[str]:
     )
 
 
+def _onde_roda_do_registro(
+    sessao: Session,
+    hospedagens: set[str],
+    plataforma: Ativo | None,
+    calc: ClassificacaoCalculada,
+    *,
+    nao_sei: bool,
+) -> list[str]:
+    """Dá onde roda o ativo novo: o declarado, o da plataforma, o herdado ou a proposta."""
+    return (
+        sorted(hospedagens)
+        or _hospedagens_de(sessao, plataforma)
+        or _onde_roda_sem_resposta(
+            sessao, calc.respostas_lidas, calc.natureza, calc.gestao, calc.pai, nao_sei=nao_sei
+        )
+    )
+
+
+def contexto_do_registro_novo(
+    sessao: Session, dados: RegistroDeAtivo, *, como_pendencia: bool = False
+) -> tuple[ContextoDoAtivo, FonteDosDerivados]:
+    """Prevê o contexto do ativo novo antes de gravar (contexto previsto, herança, onde roda).
+
+    É o contexto que `registrar_completo` lê ao gravar as respostas da ficha: a natureza que
+    vale, a gestão, quem construiu, onde roda (o declarado, o herdado ou a proposta), o
+    produto digital e de quem herda. Profundidade e criticidade ficam nulas: nenhuma regra da
+    resposta as lê, e a paisagem ainda pode elevar a profundidade.
+
+    Args:
+        como_pendencia: o registro pela planilha, que não pergunta qual natureza vale.
+    Returns:
+        O contexto e a fonte dos derivados que conferem as respostas da ficha.
+    Raises:
+        RegraViolada: o que o registro recusa antes das respostas (régua fora da lista ou
+            incompleta, gestão ou produto digital sem resposta, tipo informado sem o que ele
+            pede, ferramenta fora de uso, marca "Não sei" inválida).
+    """
+    _escolha, escolhida = natureza_escolhida_no_registro(
+        sessao, dados, como_pendencia=como_pendencia
+    )
+    calc = calcular_classificacao(
+        sessao,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
+        None,
+        aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
+    )
+    c, r = calc.c, calc.respostas_lidas
+    plataforma = _plataforma(sessao, dados, c.natureza, r.quem)
+    nao_sei = marcas_do_corpo(dados, natureza=c.natureza, escolhida=escolhida)
+    onde_roda = tuple(
+        sorted(
+            _onde_roda_do_registro(
+                sessao, set(dados.hospedagens), plataforma, calc, nao_sei="onde_roda" in nao_sei
+            )
+        )
+    )
+    quem = dados.respostas_do_registro.get("quem")
+    herda = de_quem_herda_pela_classificacao(
+        sessao, c.natureza, calc.pai_id, quem, lambda: plataforma
+    )
+    ctx = ContextoDoAtivo(
+        natureza=c.natureza,
+        gestao=calc.gestao,
+        subtipo=calc.subtipo,
+        produto_digital=calc.produto_digital,
+        quem=quem,
+        hospedagens=onde_roda,
+        herda_de=herda.nome if herda else None,
+    )
+    fonte = FonteDosDerivados(
+        triagem=tuple(dados.triagem),
+        origens=tuple(origens_da_triagem(dados.triagem, onde_roda)),
+        gestao=calc.gestao,
+        quem=quem,
+        hospedagens=onde_roda,
+        natureza=c.natureza,
+    )
+    return ctx, fonte
+
+
 SO_QUEM_REGISTRA = (
     "Registra ativo novo quem tem o perfil Owner, ou um superusuário. "
     "Peça o perfil Owner a um superusuário."
@@ -991,9 +1094,9 @@ def registrar[T](
     funcoes = set(dados.funcoes)
     hospedagens = set(dados.hospedagens)
     conferir_onde_roda_do_registro(sessao, hospedagens)
-    # A planilha não pergunta: vale a natureza das respostas, sem escolha no histórico.
-    escolha = SEM_ESCOLHA if como_pendencia else escolha_no_registro_novo(sessao, dados)
-    escolhida = natureza_declarada_que_vale(escolha, respostas_do_json(dados.respostas_do_registro))
+    escolha, escolhida = natureza_escolhida_no_registro(
+        sessao, dados, como_pendencia=como_pendencia
+    )
     calc = calcular_classificacao(
         sessao,
         dados.respostas_do_registro,
@@ -1056,12 +1159,8 @@ def registrar[T](
     )
     _inserir_o_ativo(sessao, ativo)
     sessao.add_all(AtivoFuncao(ativo_id=ativo.id, funcao_id=f) for f in sorted(funcoes))
-    onde_roda = (
-        sorted(hospedagens)
-        or _hospedagens_de(sessao, plataforma)
-        or _onde_roda_sem_resposta(
-            sessao, respostas, c.natureza, calc.gestao, pai, nao_sei="onde_roda" in nao_sei
-        )
+    onde_roda = _onde_roda_do_registro(
+        sessao, hospedagens, plataforma, calc, nao_sei="onde_roda" in nao_sei
     )
     if plataforma is not None:
         sessao.add(
