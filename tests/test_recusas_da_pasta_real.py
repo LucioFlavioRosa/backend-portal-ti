@@ -124,6 +124,9 @@ def test_ca474_grupo_de_recursos_com_ponto_e_lido(grupo):
         "servidor.com.mx",
         "api.azure.dev",
         "servidor.com.",
+        "rg.contoso.xyz",
+        "servidor.online",
+        "api.azure.tech",
     ],
 )
 def test_ca474_grupo_com_cara_de_dominio_ou_ip_segue_recusado(grupo):

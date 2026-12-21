@@ -19,8 +19,18 @@ from app.dominio.uso import MAIOR_CONTAGEM
 _DATA_ISO = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ][0-9:.]+(?:Z|[+-][0-9:]+)?)?")
 _DATA_BR = re.compile(r"(\d{2})/(\d{2})/(\d{4})(?: [0-9:.]+)?")
 #: Os fins de nome de domínio de rede (TLD, sufixo de host); a lista é a mesma em toda fonte.
-SUFIXOS_DE_DOMINIO = (
-    "local|corp|internal|intranet|lan|com|net|org|io|br|cloud|gov|edu|mil|info|biz|dev|app"
+#: Rede interna, os gTLDs antigos e os novos mais registrados; o país (duas letras) vem à parte.
+SUFIXOS_DE_DOMINIO = "|".join(
+    (
+        "local|localdomain|localhost|corp|internal|intranet|lan|home|arpa|test|example|invalid",
+        "com|net|org|int|gov|edu|mil|info|biz|name|pro|mobi|asia|tel|travel|jobs|museum|aero|"
+        "coop|cat|post|xxx",
+        "app|dev|io|ai|cloud|xyz|online|site|store|shop|tech|top|club|live|space|website|fun|icu|"
+        "vip|work|email|digital|solutions|services|systems|network|global|world|group|company|"
+        "center|agency|media|news|blog|page|link|click|host|hosting|software|technology|today|"
+        "life|ltd|llc|inc|plus|one|zone|tools|support|science|design|studio|run|"
+        "azure|microsoft|windows|google|amazon|aws",
+    )
 )
 #: Fim da lista, fim de país (duas letras: `.de`, `.com.mx`) ou ponto final (`servidor.com.`).
 _FIM_DE_DOMINIO = re.compile(rf"\.(?:{SUFIXOS_DE_DOMINIO}|[a-z]{{2}})$|\.$", re.IGNORECASE)
