@@ -86,7 +86,8 @@ def _linha(**campos) -> dict[str, str]:
     return base
 
 
-LEITOR = il.LeitorDoIllumio()
+HOJE = date(2026, 12, 20)
+LEITOR = il.LeitorDoIllumio(hoje=lambda: HOJE)
 
 
 def _achados(linha, grupo=None):
@@ -212,6 +213,27 @@ def test_aplicacao_igual_ao_nome_da_maquina_nao_e_aplicacao():
     assert f.origem is None
     f = il.ler_linha(_linha(**{"Destination Application": "srv-bi-02"}))
     assert f.destino is None
+
+
+@pytest.mark.parametrize(
+    ("primeira", "ultima", "reconhecida"),
+    [
+        ("2026-12-01", "2099-12-15", False),
+        ("2099-01-01", "", False),
+        # Um dia de folga para o fuso: a exportação em UTC pode estar um dia à frente.
+        ("2026-12-01", "2026-12-21", True),
+        ("2026-12-01", "2026-12-22", False),
+    ],
+)
+def test_deteccao_depois_de_hoje_nao_e_reconhecida(primeira, ultima, reconhecida):
+    linha = _linha(**{"First Detected": primeira, "Last Detected": ultima})
+    f = il.ler_linha(linha, HOJE)
+    assert f.data_reconhecida is reconhecida
+    if not reconhecida:
+        assert (f.primeira, f.ultima) == (None, None)
+        assert il.DATA_NAO_RECONHECIDA in _contagens(linha)
+        dados = _achados(linha, il.GRUPO_USO)[0].dados
+        assert il.atividade_do_uso(dados, COLETA) is None
 
 
 def test_periodo_invertido_e_data_nao_reconhecida():

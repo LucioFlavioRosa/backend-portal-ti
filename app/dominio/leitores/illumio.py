@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -244,11 +244,13 @@ def _data(valor: str | None) -> date | None:
     return None
 
 
-def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
+def ler_linha(campos: Mapping[str, str | None], hoje: date | None = None) -> Fluxo:
     """Extrai de uma linha do TrafficData só o fluxo entre aplicações (ler, interpretar, parsear).
 
     Args:
         campos: a linha pelo nome da coluna do cabeçalho.
+        hoje: o dia da leitura; a data de detecção depois dele (com um dia de folga para o fuso)
+            não se reconhece, porque o tráfego ainda não pode ter acontecido.
     Returns:
         O fluxo, sem IP, host, nome, usuário nem processo.
     Raises:
@@ -267,7 +269,10 @@ def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
         d is not None or not (b or "").strip()
         for d, b in zip((primeira, ultima), brutas, strict=True)
     )
-    if primeira and ultima and primeira > ultima:
+    teto = hoje + timedelta(days=1) if hoje else date.max
+    if any(d and d > teto for d in (primeira, ultima)) or (
+        primeira and ultima and primeira > ultima
+    ):
         reconhecida = False
     if not reconhecida:
         # Data ilegível não entra no período nem no uso: a outra sozinha poderia dar "sem uso".
@@ -351,6 +356,10 @@ class LeitorDoIllumio:
     tipo = TIPO
     grupos = frozenset({GRUPO_LIGACAO, GRUPO_USO})
 
+    def __init__(self, hoje: Callable[[], date] = date.today) -> None:
+        """Guarda de onde vem o dia da leitura (o relógio; nos testes, um dia fixo)."""
+        self._hoje = hoje
+
     def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
         """Transforma uma linha em achados de uso e de ligação (ler, converter, mapear, contar).
 
@@ -358,7 +367,7 @@ class LeitorDoIllumio:
         aplicação e a aplicação com ela mesma não viram ligação: só contagem.
         """
         try:
-            f = ler_linha(linha)
+            f = ler_linha(linha, self._hoje())
         except RegraViolada:
             return [REJEITADA]
         saida: list[Achado | Contagem] = [
