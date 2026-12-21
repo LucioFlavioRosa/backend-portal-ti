@@ -89,12 +89,13 @@ def registrar_completo(
     Raises:
         NaoAutorizado: a pessoa não registra ativo novo, ou pergunta restrita.
         NaoEncontrado: pergunta que não existe no catálogo.
-        RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação.
+        RegraViolada: qualquer regra do registro, da paisagem, da resposta ou da ligação; a
+            resposta da ficha recusada vem como falta com o id da pergunta no campo.
     """
     exigir_pode_registrar(autor)
     # A regra única, antes de qualquer escrita: a pré-checagem chama a mesma.
     faltas = (
-        faltas_dos_valores(sessao, dados, autor)
+        faltas_dos_valores(sessao, dados, autor, como_pendencia=True)
         if como_pendencia
         else faltas_do_corpo(sessao, dados, autor)
     )

@@ -23,6 +23,7 @@ from app.casos_de_uso.registrar_ativo import (
     classificacao_prevista,
     conferir_onde_roda_do_registro,
     conferir_owner_de_quem_registra,
+    contexto_do_registro_novo,
     escolha_no_registro_novo,
     exigir_pode_registrar,
     faltas_da_classificacao,
@@ -30,6 +31,7 @@ from app.casos_de_uso.registrar_ativo import (
     marcas_do_corpo,
     suporte_do_corpo,
 )
+from app.casos_de_uso.responder_ficha import conferir_resposta
 from app.casos_de_uso.torre_dos_bps import ler_torre_dos_bps
 from app.dominio.classificacao import gestao_fixa
 from app.dominio.dados_do_registro import (
@@ -37,11 +39,23 @@ from app.dominio.dados_do_registro import (
     faltas_do_registro,
     na_ordem_do_modal,
 )
-from app.dominio.erros import Falta, RegraViolada
+from app.dominio.derivados import FonteDosDerivados
+from app.dominio.erros import Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.perguntas import ContextoDoAtivo
 from app.dominio.politica import OWNER_SEM_EMAIL, e_superusuario, owner_sem_quem_edite
-from app.dominio.registro_completo import Pontas, conferir_corpo, pontas_da_ligacao
-from app.esquemas.ativos import FaltaSaida, FaltasDoRegistro, RegistroDeAtivo
+from app.dominio.registro_completo import (
+    Pontas,
+    conferir_corpo,
+    conferir_opcao_do_registro,
+    pontas_da_ligacao,
+)
+from app.esquemas.ativos import (
+    FaltaSaida,
+    FaltasDoRegistro,
+    RegistroDeAtivo,
+    RespostaDoRegistro,
+)
 from app.esquemas.organizacao import PessoaNova
 
 
@@ -127,12 +141,94 @@ def avisos_do_owner(
     return [FaltaSaida(campo="owner", detalhe=OWNER_SEM_EMAIL)] if sem_quem_edite else []
 
 
-def faltas_dos_valores(
-    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
+def _falta_da_resposta(  # noqa: PLR0913
+    sessao: Session,
+    r: RespostaDoRegistro,
+    ctx: ContextoDoAtivo,
+    fonte: FonteDosDerivados,
+    autor: UsuarioAtual,
+    *,
+    acesso_como_falta: bool,
 ) -> list[Falta]:
-    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, Owner).
+    """Confere uma resposta da ficha do corpo como o envio a grava e devolve a recusa como falta.
+
+    A falta leva o id da pergunta no campo.
+
+    Args:
+        acesso_como_falta: ver `faltas_das_respostas_da_ficha`.
+    """
+    try:
+        conferir_resposta(
+            sessao,
+            r.pergunta_id,
+            ctx,
+            fonte,
+            autor,
+            valor=r.valor,
+            nao_sei=r.nao_sei,
+            complemento=r.complemento,
+        )
+        conferir_opcao_do_registro(r.pergunta_id, None if r.nao_sei else r.valor)
+    except RegraViolada as erro:
+        return [Falta(campo=r.pergunta_id, detalhe=str(erro))]
+    except (NaoAutorizado, NaoEncontrado) as erro:
+        if not acesso_como_falta:
+            return []
+        return [Falta(campo=r.pergunta_id, detalhe=erro.publica(externo=autor.externo))]
+    return []
+
+
+def faltas_das_respostas_da_ficha(
+    sessao: Session,
+    dados: RegistroDeAtivo,
+    autor: UsuarioAtual,
+    *,
+    como_pendencia: bool,
+    acesso_como_falta: bool,
+) -> list[Falta]:
+    """Lista as respostas da ficha do corpo que o envio recusaria (pergunta, opção, dispensa).
+
+    Confere cada uma contra o contexto previsto do ativo novo, pelas mesmas regras de gravar a
+    resposta. Sem o contexto, outra regra do corpo já recusa o envio, e é ela que falta.
+
+    Args:
+        como_pendencia: o registro pela planilha, que não pergunta qual natureza vale.
+        acesso_como_falta: a pergunta restrita e a que não existe viram falta, com a frase do
+            403 e do 404 (pré-checagem). Sem isso ficam para a gravação, que responde 403 e
+            404 (CA-208).
+    Returns:
+        Uma falta por resposta recusada, com o id da pergunta no campo.
+    """
+    if not dados.respostas_da_ficha:
+        return []
+    try:
+        ctx, fonte = contexto_do_registro_novo(sessao, dados, como_pendencia=como_pendencia)
+    except RegraViolada:
+        return []
+    return [
+        falta
+        for r in dados.respostas_da_ficha
+        for falta in _falta_da_resposta(
+            sessao, r, ctx, fonte, autor, acesso_como_falta=acesso_como_falta
+        )
+    ]
+
+
+def faltas_dos_valores(
+    sessao: Session,
+    dados: RegistroDeAtivo,
+    autor: UsuarioAtual,
+    *,
+    como_pendencia: bool = False,
+    acesso_como_falta: bool = False,
+) -> list[Falta]:
+    """Lista os valores do corpo que o envio recusaria (pessoas, BP, funções, onde roda, ficha).
 
     Só o que veio errado: o que não veio é falta do registro, que `faltas_do_corpo` soma.
+
+    Args:
+        como_pendencia: o registro pela planilha, que não pergunta qual natureza vale.
+        acesso_como_falta: ver `faltas_das_respostas_da_ficha`.
     """
     faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
     for campo_do_id in RESPONSAVEL_INFORMADO:
@@ -141,16 +237,24 @@ def faltas_dos_valores(
         faltas += _falta_de(lambda: conferir_bp(sessao, dados.bp_n2_id))
     faltas += _falta_de(lambda: conferir_funcoes(sessao, dados.funcoes, exige_uma=False))
     faltas += _falta_de(lambda: conferir_onde_roda_do_registro(sessao, set(dados.hospedagens)))
+    faltas += faltas_das_respostas_da_ficha(
+        sessao, dados, autor, como_pendencia=como_pendencia, acesso_como_falta=acesso_como_falta
+    )
     return faltas
 
 
-def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual) -> list[Falta]:
+def faltas_do_corpo(
+    sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual, *, acesso_como_falta: bool = False
+) -> list[Falta]:
     """Lista todas as faltas do corpo do registro, sem gravar (faltas, obrigatórios, Revisão).
 
     O envio (`registrar_completo`) e a pré-checagem chamam esta função antes de qualquer
     escrita: as duas dão as mesmas faltas para o mesmo corpo. Quem tem o perfil Owner é o
     Owner do ativo novo, e por isso o Owner nunca falta para ele.
 
+    Args:
+        acesso_como_falta: a pré-checagem lista como falta a resposta de pergunta restrita ou
+            que não existe; o envio a recusa com 403 ou 404 (ver `faltas_das_respostas_da_ficha`).
     Returns:
         As faltas na ordem do modal, uma por campo; vazia quando o envio passa.
     Raises:
@@ -208,9 +312,8 @@ def faltas_do_corpo(sessao: Session, dados: RegistroDeAtivo, autor: UsuarioAtual
         aceita_gestao_nao_sei=True,
         escolhida=escolhida,
     )
-    return na_ordem_do_modal(
-        [*da_classificacao, *da_escolha, *do_modal, *faltas_dos_valores(sessao, dados, autor)]
-    )
+    dos_valores = faltas_dos_valores(sessao, dados, autor, acesso_como_falta=acesso_como_falta)
+    return na_ordem_do_modal([*da_classificacao, *da_escolha, *do_modal, *dos_valores])
 
 
 def conferir_faltas(
@@ -227,7 +330,7 @@ def conferir_faltas(
     return FaltasDoRegistro(
         faltas=[
             FaltaSaida(campo=f.campo, detalhe=f.detalhe)
-            for f in faltas_do_corpo(sessao, dados, autor)
+            for f in faltas_do_corpo(sessao, dados, autor, acesso_como_falta=True)
         ],
         avisos=avisos_do_owner(sessao, dados.owner_id, dados.owner_informado),
         natureza_a_escolher=escolha_no_registro_novo(sessao, dados).a_escolher,
