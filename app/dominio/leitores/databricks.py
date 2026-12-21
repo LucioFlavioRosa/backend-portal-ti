@@ -208,11 +208,16 @@ def _acao(acao: str) -> str:
 # -- os leitores (um por arquivo) -------------------------------------------------------------
 
 
-class LeitorDeTabelas:
+class _LeitorDosDetalhes:
+    """Leitor cujos achados são só objetos dos detalhes (tabela, uso, job, pipeline)."""
+
+    grupos = frozenset({GRUPO_DETALHES})
+
+
+class LeitorDeTabelas(_LeitorDosDetalhes):
     """`dbx_tabelas`: cada tabela ou view no schema dela, com a data do metadado."""
 
     tipo = "dbx_tabelas"
-    grupos = frozenset({GRUPO_DETALHES})
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma tabela vira um achado no schema; nome inválido é recusado."""
@@ -233,7 +238,7 @@ class LeitorDeTabelas:
         ]
 
 
-class LeitorDeUso:
+class LeitorDeUso(_LeitorDosDetalhes):
     """`dbx_uso_tabelas_90d`: acessos por tabela, com o sentido da ação; pessoa é só número.
 
     As pessoas e os aplicativos distintos saem do maior número numa mesma ação
@@ -242,7 +247,6 @@ class LeitorDeUso:
     """
 
     tipo = "dbx_uso_tabelas_90d"
-    grupos = frozenset({GRUPO_DETALHES})
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha de uso vira o acesso na tabela e, se o usuário é aplicativo, nele também."""
@@ -341,23 +345,27 @@ class LeitorDeLinhagem:
         return saida
 
 
-class _LeitorDeExecucoes:
+class _LeitorDeExecucoes(_LeitorDosDetalhes):
     """Jobs e pipelines: o que o arquivo traz da execução vai ao aplicativo que executa.
 
     Executado por pessoa, o job não tem a quem ir por esta linha (só contagem): ele chega ao
     schema pela linhagem, e o nome vem desta linha na montagem, se algum aplicativo casou.
+    O arquivo e as colunas seguem o objeto: `dbx_jobs`, `jobId`, `job`.
     """
 
     objeto = ""
-    coluna_do_id = ""
-    coluna_do_nome = ""
+
+    @property
+    def tipo(self) -> str:
+        """O tipo do arquivo, `dbx_<objeto>s`."""
+        return f"dbx_{self.objeto}s"
 
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         raise NotImplementedError
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha vira o job (ou pipeline) no aplicativo que o executa."""
-        ident = (linha.get(self.coluna_do_id) or "").strip().lower()
+        ident = (linha.get(f"{self.objeto}Id") or "").strip().lower()
         dados = self._dados(linha)
         if not _id_valido(self.objeto, ident) or dados is None:
             return [REJEITADA]
@@ -365,7 +373,7 @@ class _LeitorDeExecucoes:
         if not e_aplicativo(executa):
             return [Contagem(EXECUCAO_SEM_APLICATIVO)]
         # Nome inseguro fica de fora; a marca `listado` diz que a linha veio deste arquivo.
-        nome = _nome(linha.get(self.coluna_do_nome))
+        nome = _nome(linha.get(self.objeto))
         return [
             _detalhe(
                 f"{self.objeto}:{ident}",
@@ -380,9 +388,7 @@ class _LeitorDeExecucoes:
 class LeitorDeJobs(_LeitorDeExecucoes):
     """`dbx_jobs`: execuções em 90 dias, a última e o resultado dela."""
 
-    tipo = "dbx_jobs"
-    grupos = frozenset({GRUPO_DETALHES})
-    objeto, coluna_do_id, coluna_do_nome = "job", "jobId", "job"
+    objeto = "job"
 
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         execucoes = _inteiro(linha.get("execucoes90d"))
@@ -399,9 +405,7 @@ class LeitorDeJobs(_LeitorDeExecucoes):
 class LeitorDePipelines(_LeitorDeExecucoes):
     """`dbx_pipelines`: o pipeline e a data da última atualização."""
 
-    tipo = "dbx_pipelines"
-    grupos = frozenset({GRUPO_DETALHES})
-    objeto, coluna_do_id, coluna_do_nome = "pipeline", "pipelineId", "pipeline"
+    objeto = "pipeline"
 
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         return {"executado_em": _data(linha.get("atualizadoEm"))}
@@ -616,16 +620,15 @@ def _coleta_do_ativo(
 ) -> ColetaDoAtivo:
     do_schema: dict[str, Mapping[str, Valor]] = {}
     do_aplicativo: dict[str, Mapping[str, Valor]] = {}
+    usos_por_objeto = {"tabela": do_schema, USO_DO_APLICATIVO: do_aplicativo}
     execucoes: list[tuple[str, ObjetoDaColeta]] = []
     acessos = eventos = 0
     for x in sorted(linhas, key=lambda r: r.chave):
         objeto, nome = x.chave.split(":", 1)
         c = x.contagens
         eventos = _soma(eventos, _n(c, "eventos"))
-        if objeto == "tabela":
-            do_schema[nome] = c
-        elif objeto == USO_DO_APLICATIVO:
-            do_aplicativo[nome] = c
+        if objeto in usos_por_objeto:
+            usos_por_objeto[objeto][nome] = c
         elif objeto in ("job", "pipeline"):
             o = _execucao(x.chave, c, todos)
             execucoes.append((x.chave, o))

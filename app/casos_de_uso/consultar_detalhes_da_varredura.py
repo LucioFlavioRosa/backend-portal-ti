@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 from collections import defaultdict
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
@@ -113,45 +114,59 @@ def resumo(sessao: Session, ativo_id: UUID, fonte: str) -> ResumoDosDetalhes:
     return ResumoDosDetalhes(coletado_em=max(coletas) if coletas else None, ligacoes=saida)
 
 
-def _consulta(
-    ativo_id: UUID,
-    fonte: str,
-    ligacao: str | None,
-    objetos: list[str] | None,
-    schema: str | None,
-    ambientes: list[str] | None,
-    q: str | None,
-    ordem: str,
-    sentidos: list[str] | None = None,
-):  # noqa: ANN202, PLR0913
-    validos = OBJETOS_POR_FONTE[_fonte(fonte)]
+@dataclass(frozen=True)
+class FiltroDosObjetos:
+    """Os filtros da lista de objetos (busca, recorte, ordem): os mesmos na tela e no CSV.
+
+    Attributes:
+        ligacao: só os objetos desta ligação.
+        objetos: os tipos pedidos (tabela, view, job...).
+        schema: só os filhos deste schema.
+        ambientes: job, pipeline e conexão vêm sem ambiente e não somem com o filtro.
+        q: palavras que o nome contém, todas.
+        sentidos: leitura, escrita ou as duas.
+    """
+
+    fonte: str = "databricks"
+    ligacao: str | None = None
+    objetos: list[str] | None = None
+    schema: str | None = None
+    ambientes: list[str] | None = None
+    q: str | None = None
+    ordem: str = "nome"
+    sentidos: list[str] | None = None
+
+
+def _consulta(ativo_id: UUID, f: FiltroDosObjetos):  # noqa: ANN202
+    objetos, ambientes, sentidos = f.objetos, f.ambientes, f.sentidos
+    validos = OBJETOS_POR_FONTE[_fonte(f.fonte)]
     if objetos and set(objetos) - set(validos):
         raise RegraViolada(f"O `objeto` é um destes: {', '.join(validos)}.")
     if sentidos and set(sentidos) - set(SENTIDOS):
         raise RegraViolada(f"O `sentido` é um destes: {', '.join(SENTIDOS)}.")
-    if ordem not in ORDENS:
+    if f.ordem not in ORDENS:
         raise RegraViolada("Ordene por nome, acessos, atualizado ou execucoes.")
-    consulta = select(_D).where(_do_ativo(ativo_id), _D.fonte == _fonte(fonte))
-    if ligacao:
-        consulta = consulta.where(_D.ligacao == ligacao)
+    consulta = select(_D).where(_do_ativo(ativo_id), _D.fonte == _fonte(f.fonte))
+    if f.ligacao:
+        consulta = consulta.where(_D.ligacao == f.ligacao)
     if objetos:
         # O schema aberto pede tabelas e views juntas: o total e a página já saem certos.
         consulta = consulta.where(_D.objeto.in_(objetos))
-    if schema:
-        consulta = consulta.where(_D.schema_pai == schema)
+    if f.schema:
+        consulta = consulta.where(_D.schema_pai == f.schema)
     if ambientes:
         # Job, pipeline e conexão vêm sem ambiente: o filtro não os esconde (P71).
         consulta = consulta.where(or_(_D.ambiente.in_(ambientes), _D.ambiente.is_(None)))
     if sentidos:
         consulta = consulta.where(_D.sentido.in_(sentidos))
-    if termos := palavras(q or ""):
+    if termos := palavras(f.q or ""):
         consulta = consulta.where(contem_todas([_D.nome], termos))
     coluna = {
         "nome": None,
         "acessos": _D.acessos_90d,
         "atualizado": _D.atualizado_ou_executado_em,
         "execucoes": _D.execucoes_90d,
-    }[ordem]
+    }[f.ordem]
     criterios = [_D.nome, _D.id] if coluna is None else [coluna.desc().nulls_last(), _D.nome, _D.id]
     return consulta.order_by(*criterios)
 
@@ -176,22 +191,11 @@ def _saida(d: DetalheDaVarredura) -> ObjetoDosDetalhes:
     )
 
 
-def objetos(  # noqa: PLR0913
-    sessao: Session,
-    ativo_id: UUID,
-    *,
-    fonte: str = "databricks",
-    ligacao: str | None = None,
-    objetos: list[str] | None = None,
-    schema: str | None = None,
-    ambientes: list[str] | None = None,
-    q: str | None = None,
-    ordem: str = "nome",
-    pagina: int = 1,
-    sentidos: list[str] | None = None,
+def objetos(
+    sessao: Session, ativo_id: UUID, filtro: FiltroDosObjetos, pagina: int = 1
 ) -> PaginaDeObjetos:
     _existe(sessao, ativo_id)
-    consulta = _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem, sentidos)
+    consulta = _consulta(ativo_id, filtro)
     total = sessao.scalar(select(func.count()).select_from(consulta.order_by(None).subquery()))
     itens = sessao.scalars(consulta.offset((pagina - 1) * POR_PAGINA).limit(POR_PAGINA))
     return PaginaDeObjetos(itens=[_saida(d) for d in itens], total=total or 0, pagina=pagina)
@@ -219,26 +223,12 @@ COLUNAS_DO_CSV = (
 )
 
 
-def objetos_em_csv(  # noqa: PLR0913
-    sessao: Session,
-    ativo_id: UUID,
-    *,
-    fonte: str = "databricks",
-    ligacao: str | None = None,
-    objetos: list[str] | None = None,
-    schema: str | None = None,
-    ambientes: list[str] | None = None,
-    q: str | None = None,
-    ordem: str = "nome",
-    sentidos: list[str] | None = None,
-) -> bytes:
+def objetos_em_csv(sessao: Session, ativo_id: UUID, filtro: FiltroDosObjetos) -> bytes:
     """Os mesmos filtros, sem página. `;` e UTF-8 com BOM; fórmula sai como texto."""
     _existe(sessao, ativo_id)
     saida = io.StringIO()
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow(COLUNAS_DO_CSV)
-    for d in sessao.scalars(
-        _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem, sentidos)
-    ):
+    for d in sessao.scalars(_consulta(ativo_id, filtro)):
         escritor.writerow([_celula(getattr(d, c)) for c in COLUNAS_DO_CSV])
     return saida.getvalue().encode("utf-8-sig")

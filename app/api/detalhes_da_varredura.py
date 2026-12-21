@@ -31,11 +31,7 @@ def resumo(
     return detalhes.resumo(sessao, id, fonte)
 
 
-@rotas.get("/{id}/detalhes-da-varredura/objetos")
-def objetos(  # noqa: PLR0913
-    sessao: SessaoDoPedido,
-    _usuario: QuemLe,
-    id: UUID,
+def _filtro(  # noqa: PLR0913
     fonte: Fonte = "databricks",
     ligacao: Texto = None,
     objeto: Ambientes = None,
@@ -43,52 +39,27 @@ def objetos(  # noqa: PLR0913
     ambiente: Ambientes = None,
     q: Texto = None,
     ordem: str = "nome",
-    pagina: Pagina = 1,
     sentido: Sentidos = None,
+) -> detalhes.FiltroDosObjetos:
+    return detalhes.FiltroDosObjetos(fonte, ligacao, objeto, schema, ambiente, q, ordem, sentido)
+
+
+#: Os mesmos filtros (parâmetros da URL) na lista e no CSV.
+Filtro = Annotated[detalhes.FiltroDosObjetos, Depends(_filtro)]
+
+
+@rotas.get("/{id}/detalhes-da-varredura/objetos")
+def objetos(
+    sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, filtro: Filtro, pagina: Pagina = 1
 ) -> PaginaDeObjetos:
-    return detalhes.objetos(
-        sessao,
-        id,
-        fonte=fonte,
-        ligacao=ligacao,
-        objetos=objeto,
-        schema=schema,
-        ambientes=ambiente,
-        q=q,
-        ordem=ordem,
-        pagina=pagina,
-        sentidos=sentido,
-    )
+    return detalhes.objetos(sessao, id, filtro, pagina)
 
 
 @rotas.get("/{id}/detalhes-da-varredura/objetos.csv")
-def objetos_em_csv(  # noqa: PLR0913
-    sessao: SessaoDoPedido,
-    _usuario: QuemLe,
-    id: UUID,
-    fonte: Fonte = "databricks",
-    ligacao: Texto = None,
-    objeto: Ambientes = None,
-    schema: Texto = None,
-    ambiente: Ambientes = None,
-    q: Texto = None,
-    ordem: str = "nome",
-    sentido: Sentidos = None,
-) -> Response:
-    conteudo = detalhes.objetos_em_csv(
-        sessao,
-        id,
-        fonte=fonte,
-        ligacao=ligacao,
-        objetos=objeto,
-        schema=schema,
-        ambientes=ambiente,
-        q=q,
-        ordem=ordem,
-        sentidos=sentido,
-    )
+def objetos_em_csv(sessao: SessaoDoPedido, _usuario: QuemLe, id: UUID, filtro: Filtro) -> Response:
+    conteudo = detalhes.objetos_em_csv(sessao, id, filtro)
     return Response(
         content=conteudo,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="detalhes-{fonte}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="detalhes-{filtro.fonte}.csv"'},
     )

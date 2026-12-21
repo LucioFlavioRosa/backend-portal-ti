@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -42,11 +42,6 @@ from app.dominio.identificadores import TipoDeIdentificador, conferir, normaliza
 from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
 from app.dominio.leitor_de_varredura import Ponta
 from app.dominio.varredura import Resultado, conferir_fonte
-
-if TYPE_CHECKING:
-    # Só para as anotações: o envio em partes importa este módulo.
-    from app.casos_de_uso.importar_varredura_bruta import AreaDoResultado
-    from app.casos_de_uso.importar_varredura_bruta import Resultado as ResultadoGuardado
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
 _SITUACAO_FORA = "desativado"
@@ -207,6 +202,36 @@ def sugerir_identificador(
 
 #: O grupo da área do resultado que guarda a sugestão entre a simulação e a aplicação.
 GRUPO_DA_SUGESTAO = "sugestao_de_identificador"
+
+
+class AreaDoResultado(Protocol):
+    """O que o casador usa da área do resultado do envio em partes (guardar até aplicar).
+
+    A área é do envio em partes, que importa este módulo: aqui só a forma, sem o import.
+    """
+
+    def somar(
+        self,
+        ativo_id: UUID,
+        grupo: str,
+        chave: str,
+        dados: Mapping[str, int | str],
+        *,
+        fonte: str,
+        coletado_em: date,
+    ) -> None:
+        """Soma o achado do ativo no grupo, até a aplicação."""
+        ...
+
+
+class ResultadoGuardado(Protocol):
+    """O que o aplicador lê de uma linha da área do resultado (ativo, chave, nome, coleta)."""
+
+    ativo_id: UUID
+    chave: str
+    fonte: str
+    coletado_em: date
+    contagens: Mapping[str, int | str]
 
 
 class CasadorDaImportacao:

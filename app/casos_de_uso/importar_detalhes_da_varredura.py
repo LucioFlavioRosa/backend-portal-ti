@@ -12,7 +12,7 @@ import io
 import logging
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from uuid import UUID
 
@@ -186,25 +186,10 @@ def _tupla(registro: object) -> tuple:
 
 
 def _novo(x: LinhaDeDetalhe) -> DetalheDaVarredura:
-    o = x.lido
-    return DetalheDaVarredura(
-        ativo_id=x.ativo_id,
-        outro_id=x.outro_id,
-        fonte=o.fonte,
-        coletado_em=o.coletado_em,
-        ligacao=o.ligacao,
-        objeto=o.objeto,
-        schema_pai=o.schema_pai,
-        nome=o.nome,
-        ambiente=o.ambiente,
-        atualizado_ou_executado_em=o.atualizado_ou_executado_em,
-        execucoes_90d=o.execucoes_90d,
-        ultimo_resultado=o.ultimo_resultado,
-        acessos_90d=o.acessos_90d,
-        pessoas_90d=o.pessoas_90d,
-        servicos_90d=o.servicos_90d,
-        detalhe=o.detalhe,
-    )
+    # As colunas do detalhe têm os nomes dos campos lidos; os códigos `ativo` e `outro` viram
+    # os ids que o casamento achou.
+    campos = {k: v for k, v in asdict(x.lido).items() if k not in ("ativo", "outro")}
+    return DetalheDaVarredura(ativo_id=x.ativo_id, outro_id=x.outro_id, **campos)
 
 
 def gravar_coleta(
