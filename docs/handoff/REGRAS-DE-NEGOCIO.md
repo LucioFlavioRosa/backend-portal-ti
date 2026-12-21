@@ -1757,7 +1757,7 @@ do portal e sem valor da linha (CA-475):
 | Arquivo | Linha ignorada | Motivo |
 |---|---|---|
 | `dbx_linhagem_tabelas_90d` | as duas pontas são arquivo no storage (`PATH`, ou vazia sem tipo), sem tabela | Arquivo no storage, sem tabela |
-| `az_dados_movimentos` | atividade `ExecutePipeline` sem `alvo` (pipeline chamando pipeline; `sentido` "chama pipeline" ou vazio) | Pipeline chamando pipeline, sem destino |
+| `az_dados_movimentos` | atividade `ExecutePipeline` sem `alvo` (pipeline chamando pipeline; com `sentido` vazio ou aceito no §15.10, como o "chama pipeline" da coleta) | Pipeline chamando pipeline, sem destino |
 | `az_recursos_todos` e os de recurso | tipo auxiliar (placa de rede, DNS privado, extensão de VM ou do Arc, snapshot, chave SSH, versão de imagem) com ponto no nome | Recurso auxiliar da Azure |
 | `az_appinsights_dependencias_30d` | o `alvo` é só endereço IP (v4 ou v6, com ou sem porta) | Destino só com IP |
 | `entra_signins_por_aplicacao_30d` | sem `appDisplayName` | Login sem nome do aplicativo |
