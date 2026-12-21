@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text, true
+from sqlalchemy import delete, exists, func, select, text, true
 from sqlalchemy.orm import Session, defer
 
 from app.banco.tabelas_ativos import (
@@ -521,20 +521,34 @@ def vencer(sessao: Session, agora: datetime | None = None) -> None:
     """
     agora = agora or datetime.now(UTC)
     limite = agora - VALIDADE_DA_SIMULACAO
-    vencidas = select(ImportacaoDaVarredura.id).where(
-        ImportacaoDaVarredura.tipo == BRUTA,
-        ImportacaoDaVarredura.situacao == "simulada",
-        ImportacaoDaVarredura.simulada_em < limite,
-    )
-    sessao.execute(
-        delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
-    )
+    # A trava é a mesma de `aplicar`: a importação que está sendo aplicada fica de fora, e o
+    # resultado dela não some entre um lote e outro.
+    vencidas = sessao.scalars(
+        select(ImportacaoDaVarredura.id)
+        .where(
+            ImportacaoDaVarredura.tipo == BRUTA,
+            ImportacaoDaVarredura.situacao == "simulada",
+            ImportacaoDaVarredura.simulada_em < limite,
+            exists().where(ResultadoDaImportacao.importacao_id == ImportacaoDaVarredura.id),
+        )
+        .with_for_update(skip_locked=True)
+    ).all()
+    if vencidas:
+        sessao.execute(
+            delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
+        )
+    # Só a parada de fato (nenhum arquivo com parte nova no prazo) entra no lote: a importação
+    # ativa nunca toma o lugar dela.
     recebendo = sessao.scalars(
         select(ImportacaoDaVarredura)
         .where(
             ImportacaoDaVarredura.tipo == BRUTA,
             ImportacaoDaVarredura.situacao == RECEBENDO,
             ImportacaoDaVarredura.simulada_em < limite,
+            ~exists().where(
+                ArquivoDaImportacao.importacao_id == ImportacaoDaVarredura.id,
+                ArquivoDaImportacao.atualizado_em >= limite,
+            ),
         )
         .order_by(ImportacaoDaVarredura.simulada_em)
         .limit(PARADAS_POR_VEZ)
@@ -682,7 +696,6 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         Conflito: já aplicada, ainda recebendo, ou falhou.
         RegraViolada: simulação com mais de 24 horas.
     """
-    vencer(sessao, datetime.now(UTC))
     registro = tela.abrir_para_aplicar(sessao, iid, None, bruta=True)
     grupos = sessao.scalars(
         select(ResultadoDaImportacao.grupo)

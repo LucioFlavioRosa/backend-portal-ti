@@ -12,7 +12,7 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.api import limpeza_periodica, sessao_antes_do_corpo
 from app.banco.tabelas_ativos import (
@@ -589,6 +589,52 @@ def test_ca453_nome_com_inicio_de_formula_nao_vira_formula_no_relatorio(cliente,
     assert len(linhas) == 4
     for linha in linhas:
         assert linha[0][:1] not in ("=", "+", "-", "@", "\t", "\r"), linha[0]
+
+
+def test_a5_a_importacao_ativa_nao_toma_o_lugar_da_parada_na_limpeza(cliente, csrf, sessao,
+                                                                      monkeypatch,
+                                                                      partes_pequenas):
+    # Uma só por vez: a mais antiga está ativa (parte nova agora), a outra parou há 25 h.
+    monkeypatch.setattr(casos, "PARADAS_POR_VEZ", 1)
+    conteudo = _jobs(*[_linha(str(i)) for i in range(4)])
+    ativa = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    parada = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    agora = datetime.now(UTC)
+    sessao.get(ImportacaoDaVarredura, ativa["id"]).simulada_em = agora - timedelta(hours=30)
+    sessao.get(ImportacaoDaVarredura, parada["id"]).simulada_em = agora - timedelta(hours=26)
+    sessao.get(ArquivoDaImportacao, parada["arquivos"][0]["id"]).atualizado_em = (
+        agora - timedelta(hours=25))
+    sessao.flush()
+    casos.vencer(sessao)
+    sessao.expire_all()
+    assert sessao.get(ImportacaoDaVarredura, parada["id"]).situacao == "falhou"
+    assert sessao.get(ImportacaoDaVarredura, ativa["id"]).situacao == "recebendo"
+
+
+def test_a5_a_limpeza_trava_a_importacao_antes_de_apagar_o_resultado(cliente, csrf, sessao,
+                                                                      com_leitor):
+    # A mesma trava de `aplicar`: a importação sendo aplicada não perde o resultado no meio.
+    conteudo = _jobs(_linha("a"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
+    sessao.get(ImportacaoDaVarredura, imp["id"]).simulada_em = (
+        datetime.now(UTC) - timedelta(hours=25))
+    sessao.flush()
+    comandos = []
+    conexao = sessao.connection()
+    ouvir = lambda *a: comandos.append(" ".join(a[2].split()).lower())  # noqa: E731
+    event.listen(conexao, "before_cursor_execute", ouvir)
+    try:
+        casos.vencer(sessao)
+    finally:
+        event.remove(conexao, "before_cursor_execute", ouvir)
+    trava = next(i for i, c in enumerate(comandos)
+                 if c.startswith("select importacao_da_varredura.id")
+                 and "for update skip locked" in c)
+    apaga = next(i for i, c in enumerate(comandos) if c.startswith("delete from resultado_da"))
+    assert trava < apaga
+    assert sessao.scalars(select(ResultadoDaImportacao).where(
+        ResultadoDaImportacao.importacao_id == imp["id"])).all() == []
 
 
 def test_a5_a_limpeza_roda_sozinha_numa_transacao_propria(monkeypatch):

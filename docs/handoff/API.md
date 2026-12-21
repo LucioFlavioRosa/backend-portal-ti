@@ -511,8 +511,9 @@ sem a evidência; o CSV traz todas.
 
 REGRAS §15.8. Prefixo `/api/importacoes-da-varredura/brutas`, só `importa_varredura`. O histórico, a
 leitura e o relatório de sempre também servem à bruta (`tipo: "bruta"`; o relatório é uma linha por
-arquivo, só números). A rota antiga de aplicar (com arquivo) não aplica a bruta (422 ou 404). O histórico, a
-consulta e a aplicação fecham antes a bruta parada há 24 horas e apagam o resultado vencido.
+arquivo, só números). A rota antiga de aplicar (com arquivo) não aplica a bruta (422 ou 404). O histórico e a
+consulta fecham antes a bruta parada há 24 horas e apagam o resultado vencido; uma limpeza roda
+também a cada 5 minutos dentro do app.
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
