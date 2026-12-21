@@ -26,22 +26,36 @@ AMBIENTES = ("prd", "qas", "dev")
 MAX_LINHAS = 50_000
 MAIOR_INTEIRO = 2_147_483_647
 _ROTULO_DA_FONTE = {"databricks": "do Databricks", "azure": "da Azure"}
+#: O objeto, o singular e o plural como a tela escreve, separados por `|`.
+_NOMES_DOS_OBJETOS = """
+catalogo | catálogo | catálogos
+schema | schema | schemas
+tabela | tabela | tabelas
+view | view | views
+job | job | jobs
+pipeline | pipeline | pipelines
+conexao | conexão | conexões
+volume | volume | volumes
+web_app | web app | web apps
+vm | VM | VMs
+banco | banco | bancos
+aks | cluster AKS | clusters AKS
+storage | conta de armazenamento | contas de armazenamento
+recurso | outro recurso | outros recursos
+"""
 _PLURAL = {
-    "catalogo": ("catálogo", "catálogos"),
-    "schema": ("schema", "schemas"),
-    "tabela": ("tabela", "tabelas"),
-    "view": ("view", "views"),
-    "job": ("job", "jobs"),
-    "pipeline": ("pipeline", "pipelines"),
-    "conexao": ("conexão", "conexões"),
-    "volume": ("volume", "volumes"),
-    "web_app": ("web app", "web apps"),
-    "vm": ("VM", "VMs"),
-    "banco": ("banco", "bancos"),
-    "aks": ("cluster AKS", "clusters AKS"),
-    "storage": ("conta de armazenamento", "contas de armazenamento"),
-    "recurso": ("outro recurso", "outros recursos"),
+    objeto: (singular, plural)
+    for objeto, singular, plural in (
+        (parte.strip() for parte in linha.split("|"))
+        for linha in _NOMES_DOS_OBJETOS.strip().splitlines()
+    )
 }
+
+
+def _quantos(n: int, objeto: str, escrito: str) -> str:
+    """"1 tabela", "3 tabelas": o número já escrito e o nome do objeto no singular ou plural."""
+    singular, plural = _PLURAL[objeto]
+    return f"{escrito} {singular if n == 1 else plural}"
 
 
 class Sentido(StrEnum):
@@ -70,8 +84,7 @@ def contar_recursos(c: Mapping[str, int]) -> str:
     for objeto in OBJETOS_DA_AZURE:
         n = c.get(objeto, 0)
         if n:
-            singular, plural = _PLURAL[objeto]
-            partes.append(f"{numero(n)} {singular if n == 1 else plural}")
+            partes.append(_quantos(n, objeto, numero(n)))
     return ", ".join(partes)
 
 
@@ -213,8 +226,7 @@ def texto_do_evento(coletado_em: date, c: Mapping[str, int], fonte: str = "datab
     for objeto in ordem:
         n = c.get(objeto, 0)
         if n or objeto in ("schema", "tabela"):
-            singular, plural = _PLURAL[objeto]
-            partes.append(f"{n} {singular if n == 1 else plural}")
+            partes.append(_quantos(n, objeto, str(n)))
     return f"Detalhes {rotulo} atualizados (coleta de {quando}: {', '.join(partes)})"
 
 

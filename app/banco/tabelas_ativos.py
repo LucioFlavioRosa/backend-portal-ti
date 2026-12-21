@@ -49,6 +49,11 @@ def _texto() -> Mapped:
     return mapped_column(Text)
 
 
+def _inteiro() -> Mapped:
+    """Mapeia uma coluna de inteiro (contagem, número, quantidade)."""
+    return mapped_column(Integer)
+
+
 def _quando_fez(*, nullable: bool = False) -> Mapped:
     """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
     if nullable:
@@ -696,7 +701,7 @@ class DetalheDaVarredura(Tabela):
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id", nullable=False)
     outro_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
     fonte: Mapped[str] = mapped_column(Text)
     coletado_em: Mapped[date] = mapped_column(Date)
@@ -706,11 +711,11 @@ class DetalheDaVarredura(Tabela):
     nome: Mapped[str] = mapped_column(Text)
     ambiente: Mapped[str | None] = mapped_column(Text)
     atualizado_ou_executado_em: Mapped[date | None] = mapped_column(Date)
-    execucoes_90d: Mapped[int | None] = mapped_column(Integer)
+    execucoes_90d: Mapped[int | None] = _inteiro()
     ultimo_resultado: Mapped[str | None] = mapped_column(Text)
-    acessos_90d: Mapped[int | None] = mapped_column(Integer)
-    pessoas_90d: Mapped[int | None] = mapped_column(Integer)
-    servicos_90d: Mapped[int | None] = mapped_column(Integer)
+    acessos_90d: Mapped[int | None] = _inteiro()
+    pessoas_90d: Mapped[int | None] = _inteiro()
+    servicos_90d: Mapped[int | None] = _inteiro()
     detalhe: Mapped[str | None] = mapped_column(Text)
     importado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
