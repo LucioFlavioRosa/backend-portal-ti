@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -32,15 +32,25 @@ from app.dominio.leitores.illumio import (
 from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado, Sugestao, rotulo_da_fonte
 
-if TYPE_CHECKING:
-    # Só o tipo: a importação bruta importa este módulo para registrar os aplicadores.
-    from app.casos_de_uso.importar_varredura_bruta import Resultado as LinhaDaArea
+
+class LinhaDaArea(Protocol):
+    """O que o aplicador lê de uma linha da área do resultado (a importação bruta a entrega).
+
+    Só a forma: a importação bruta importa este módulo para registrar os aplicadores, e o
+    import de volta faria um ciclo.
+    """
+
+    ativo_id: UUID
+    outro_ativo_id: UUID | None
+    coletado_em: date
+    contagens: Mapping[str, int | str]
+
 
 _log = logging.getLogger(__name__)
 
 
 def aplicar_ligacoes(
-    sessao: Session, resultados: Sequence[LinhaDaArea], _usuario: UsuarioAtual
+    sessao: Session, resultados: Iterable[LinhaDaArea], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Sugere a ligação entre dois ativos que o Illumio viu conversar (tráfego, conexão, fluxo).
 
@@ -113,7 +123,7 @@ def aplicar_ligacoes(
 
 
 def aplicar_uso(
-    sessao: Session, resultados: Sequence[LinhaDaArea], _usuario: UsuarioAtual
+    sessao: Session, resultados: Iterable[LinhaDaArea], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Grava o uso em 90 dias da fonte Illumio em cada ativo casado (atividade, tráfego, sim/não).
 
