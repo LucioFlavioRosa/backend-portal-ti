@@ -28,6 +28,7 @@ from app.banco.tabelas_ativos import (
 )
 from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.aplicar_trafego_do_illumio import aplicar_ligacoes, aplicar_uso
+from app.dominio.erros import RegraViolada
 from app.dominio.identificadores import normalizar
 from tests import apoio_de_ativos as apoio
 from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
@@ -295,3 +296,25 @@ def test_ca469_acessos_com_teto_do_banco(sessao, ativos):
     )
     assert aplicar_uso(sessao, [linha], None) == {"uso_sugerida": 1}
     assert sessao.get(UsoPorFonte, (erp["id"], "illumio")).acessos == 2**63 - 1
+
+
+def test_falha_de_uma_origem_volta_so_ela_e_o_log_nao_traz_valor(
+    sessao, ativos, monkeypatch, caplog
+):
+    erp, bi, _, _ = ativos
+
+    def recusa(*_a, **_k):
+        raise RegraViolada("SEGREDO-DA-LINHA")
+
+    monkeypatch.setattr(sv, "sugerir_dependencia", recusa)
+    linha = SimpleNamespace(
+        ativo_id=erp["id"],
+        outro_ativo_id=bi["id"],
+        coletado_em=date(2026, 12, 10),
+        contagens={"fluxos": 10, "ultima": "2026-12-09"},
+    )
+    with caplog.at_level(logging.DEBUG):
+        assert aplicar_ligacoes(sessao, [linha], None) == {"ligacoes_com_erro": 1}
+    assert "SEGREDO-DA-LINHA" not in caplog.text
+    assert "RegraViolada" in caplog.text
+    assert _ligacoes(sessao, erp["id"]) == []
