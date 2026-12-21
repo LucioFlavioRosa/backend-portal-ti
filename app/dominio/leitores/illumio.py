@@ -53,6 +53,12 @@ PRIMEIRA = "First Detected"
 ULTIMA = "Last Detected"
 BYTES_ENTRADA = "Bytes In"
 BYTES_SAIDA = "Bytes Out"
+#: Lidas só para comparar com a aplicação da mesma ponta, nunca guardadas: o rótulo igual ao
+#: nome da máquina não é aplicação.
+_MAQUINA = {
+    ORIGEM: ("Source Name", "Source Hostname"),
+    DESTINO: ("Destination Name", "Destination Hostname"),
+}
 #: O mesmo teto do formato do identificador `illumio_rotulo_app` (migration 0030).
 TAMANHO_DO_ROTULO = 255
 #: O uso em 90 dias conta a partir da data da coleta, inclusive o 90º dia antes dela.
@@ -61,6 +67,10 @@ DIAS_DO_USO = 90
 PORTAS_NA_EVIDENCIA = 3
 _PREFIXO_PORTA = "porta:"
 _FLUXOS, _VOLUME, _ULTIMA, _PRIMEIRA = "fluxos", "volume", "ultima", "primeira_invertida"
+#: Linhas do uso sem a última detecção: com elas, "sem atividade" não se prova.
+_SEM_ULTIMA = "sem_ultima"
+#: O teto do `bigint` dos acessos: a soma de muitas linhas não estoura o banco.
+MAIOR_ACESSO = 2**63 - 1
 #: Só protocolos conhecidos: texto livre na coluna poderia ser um nome de máquina.
 _PROTOCOLO_POR_NUMERO = {
     "1": "ICMP",
@@ -190,6 +200,16 @@ def _rotulo(valor: str | None, ponta: str) -> str | None:
 _INTEIRO = re.compile(r"\d{1,18}|\d{1,3}(,\d{3}){1,5}")
 
 
+def _aplicacao(campos: Mapping[str, str | None], coluna: str, ponta: str) -> str | None:
+    """O rótulo da ponta, ou nulo quando ele é só o nome da máquina da mesma ponta."""
+    rotulo = _rotulo(campos.get(coluna), ponta)
+    if rotulo is None:
+        return None
+    maquinas = {(campos.get(c) or "").strip().lower() for c in _MAQUINA[coluna]}
+    curtos = {m.split(".", 1)[0] for m in maquinas}
+    return None if rotulo.lower() in (maquinas | curtos) - {""} else rotulo
+
+
 def _inteiro(valor: str | None) -> int | None:
     texto = (valor or "").strip()
     return int(texto.replace(",", "")) if _INTEIRO.fullmatch(texto) else None
@@ -253,8 +273,8 @@ def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
         # Data ilegível não entra no período nem no uso: a outra sozinha poderia dar "sem uso".
         primeira = ultima = None
     return Fluxo(
-        origem=_rotulo(campos.get(ORIGEM), "origem"),
-        destino=_rotulo(campos.get(DESTINO), "destino"),
+        origem=_aplicacao(campos, ORIGEM, "origem"),
+        destino=_aplicacao(campos, DESTINO, "destino"),
         porta=_porta(campos.get(PORTA)),
         protocolo=_protocolo(campos.get(PROTOCOLO)),
         fluxos=fluxos,
@@ -309,10 +329,15 @@ def dados_da_ligacao(f: Fluxo) -> dict[str, Valor]:
 
 
 def dados_do_uso(f: Fluxo) -> dict[str, Valor]:
-    """Monta o que a linha soma no uso de cada aplicação (atividade, fluxos, acessos, detecção)."""
-    dados: dict[str, Valor] = {_FLUXOS: f.fluxos}
-    if f.ultima is not None:
-        dados[_ULTIMA] = f.ultima.isoformat()
+    """Monta o que a linha soma no uso de cada aplicação (atividade, fluxos, acessos, detecção).
+
+    Sem a última detecção, a primeira prova tráfego naquela data (vale para o "sim"), e a linha
+    conta em `sem_ultima`, que impede o "não".
+    """
+    vista = f.ultima or f.primeira
+    dados: dict[str, Valor] = {_FLUXOS: f.fluxos, _SEM_ULTIMA: int(f.ultima is None)}
+    if vista is not None:
+        dados[_ULTIMA] = vista.isoformat()
     return dados
 
 
@@ -458,6 +483,21 @@ def evidencia(t: Trafego) -> str:
     if t.primeira and t.ultima:
         partes.append(f"{t.primeira:%d/%m/%Y} a {t.ultima:%d/%m/%Y}")
     return "; ".join(partes)
+
+
+def atividade_do_uso(dados: Mapping[str, Valor], coletado_em: date) -> bool | None:
+    """Diz o uso em 90 dias de um ativo pelo que a área somou (atividade, sim, não, sem dado).
+
+    Args:
+        dados: o que `dados_do_uso` montou, somado pela área para o ativo.
+    Returns:
+        Verdadeiro com tráfego visto nos 90 dias; falso só se toda linha trouxe a última
+        detecção e a maior é mais velha; nulo quando o arquivo não prova nem uma coisa nem outra.
+    """
+    ativa = com_atividade_90d(_data_iso(dados.get(_ULTIMA)), coletado_em)
+    if ativa is False and _numero(dados.get(_SEM_ULTIMA)):
+        return None
+    return ativa
 
 
 def com_atividade_90d(ultima: date | None, coletado_em: date) -> bool | None:

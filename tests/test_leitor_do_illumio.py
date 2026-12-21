@@ -158,12 +158,52 @@ def test_data_nao_reconhecida_conta_e_deixa_a_linha_sem_periodo(coluna, bruto):
     assert "ultima" not in _achados(linha, il.GRUPO_USO)[0].dados
 
 
-def test_so_a_primeira_deteccao_nao_vira_a_ultima():
+def test_so_a_primeira_deteccao_prova_o_sim_mas_nao_o_nao():
     # A primeira sozinha não diz até quando houve tráfego: não se presume a última.
     linha = _linha(**{"Last Detected": ""})
     f = il.ler_linha(linha)
     assert (f.primeira, f.ultima, f.data_reconhecida) == (date(2026, 10, 1), None, True)
-    assert "ultima" not in _achados(linha, il.GRUPO_USO)[0].dados
+    dados = _achados(linha, il.GRUPO_USO)[0].dados
+    assert (dados["ultima"], dados["sem_ultima"]) == ("2026-10-01", 1)
+    assert il.atividade_do_uso(dados, COLETA) is True
+    velha = _achados(_linha(**{"First Detected": "2026-06-01", "Last Detected": ""}), il.GRUPO_USO)
+    assert il.atividade_do_uso(velha[0].dados, COLETA) is None
+
+
+@pytest.mark.parametrize(
+    ("linhas", "esperado"),
+    [
+        ([{}], True),
+        ([{"Last Detected": "2026-09-10", "First Detected": "2026-09-01"}], False),
+        # Uma linha antiga completa e uma recente só com a primeira: houve tráfego recente.
+        (
+            [
+                {"Last Detected": "2026-09-10", "First Detected": "2026-09-01"},
+                {"Last Detected": "", "First Detected": "2026-12-01"},
+            ],
+            True,
+        ),
+        # Antiga completa e antiga só com a primeira: o "não" não se prova.
+        (
+            [
+                {"Last Detected": "2026-09-10", "First Detected": "2026-09-01"},
+                {"Last Detected": "", "First Detected": "2026-08-01"},
+            ],
+            None,
+        ),
+        ([{"Last Detected": "", "First Detected": ""}], None),
+    ],
+)
+def test_ca469_atividade_pelo_que_a_area_somou(linhas, esperado):
+    dados = [a.dados for x in linhas for a in _achados(_linha(**x), il.GRUPO_USO)[:1]]
+    assert il.atividade_do_uso(reduce(somar_dados, dados, {}), COLETA) is esperado
+
+
+def test_aplicacao_igual_ao_nome_da_maquina_nao_e_aplicacao():
+    f = il.ler_linha(_linha(**{"Source Application": "SRV-ERP-01"}))
+    assert f.origem is None
+    f = il.ler_linha(_linha(**{"Destination Application": "srv-bi-02"}))
+    assert f.destino is None
 
 
 def test_periodo_invertido_e_data_nao_reconhecida():

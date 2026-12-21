@@ -285,3 +285,13 @@ def test_ca469_sem_ultima_deteccao_o_uso_nao_e_gravado(cliente, csrf, sessao, at
     aplicada = _aplicar(cliente, csrf, _enviar(cliente, csrf, [(NOME, sem_data)])["id"])
     assert aplicada["aplicacao"]["por_grupo"]["uso_illumio"] == {"uso_sem_data": 2}
     assert sessao.get(UsoPorFonte, (erp["id"], "illumio")) is None
+
+
+def test_ca469_acessos_com_teto_do_banco(sessao, ativos):
+    erp, _, _, _ = ativos
+    dados = {"fluxos": 2**70, "ultima": "2026-12-09", "sem_ultima": 0}
+    linha = SimpleNamespace(
+        ativo_id=erp["id"], outro_ativo_id=None, coletado_em=date(2026, 12, 10), contagens=dados
+    )
+    assert aplicar_uso(sessao, [linha], None) == {"uso_sugerida": 1}
+    assert sessao.get(UsoPorFonte, (erp["id"], "illumio")).acessos == 2**63 - 1

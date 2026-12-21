@@ -22,7 +22,13 @@ from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.importacao_da_varredura import motivo_da_evidencia
-from app.dominio.leitores.illumio import FONTE, Trafego, com_atividade_90d, evidencia
+from app.dominio.leitores.illumio import (
+    FONTE,
+    MAIOR_ACESSO,
+    Trafego,
+    atividade_do_uso,
+    evidencia,
+)
 from app.dominio.uso import UsoDaFonte
 from app.dominio.varredura import Resultado, Sugestao, rotulo_da_fonte
 
@@ -111,8 +117,9 @@ def aplicar_uso(
 ) -> Mapping[str, int]:
     """Grava o uso em 90 dias da fonte Illumio em cada ativo casado (atividade, tráfego, sim/não).
 
-    "Sim" se a última detecção é de até 90 dias antes da coleta, "não" se é mais velha; sem data
-    de detecção nada é gravado. A combinação com as outras fontes é a do uso por fonte.
+    "Sim" se o tráfego foi visto até 90 dias antes da coleta, "não" se toda linha trouxe a última
+    detecção e a maior é mais velha; sem prova de uma coisa nem de outra, nada é gravado. A
+    combinação com as outras fontes é a do uso por fonte.
 
     Args:
         resultados: as linhas do grupo `uso_illumio` da área, uma por ativo casado.
@@ -123,8 +130,7 @@ def aplicar_uso(
     """
     total: Counter[str] = Counter()
     for r in resultados:
-        t = Trafego.dos_dados(r.contagens)
-        ativa = com_atividade_90d(t.ultima, r.coletado_em)
+        ativa = atividade_do_uso(r.contagens, r.coletado_em)
         if ativa is None:
             total["uso_sem_data"] += 1
             continue
@@ -139,7 +145,7 @@ def aplicar_uso(
                 UsoDaFonte(
                     fonte=FONTE,
                     com_atividade_90d=ativa,
-                    acessos=t.fluxos,
+                    acessos=min(Trafego.dos_dados(r.contagens).fluxos, MAIOR_ACESSO),
                     coletado_em=r.coletado_em,
                 ),
             )
