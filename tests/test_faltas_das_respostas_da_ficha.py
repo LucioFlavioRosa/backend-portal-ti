@@ -23,6 +23,7 @@ from tests.test_camada_1 import _cache_limpo, cliente, sessao  # noqa: F401
 from tests.test_registro_unico import _dono_comum
 
 COMPONENTE = {"campo": "nao", "dentro": "nao", "uso": "b"}
+REGUA_DESENVOLVIDA = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
 NAO_SE_APLICA_AO_COMPONENTE = "Esta pergunta não se aplica a este ativo: componente técnico."
 FORA_DAS_OPCOES = "Escolha uma das opções da pergunta."
 
@@ -238,24 +239,63 @@ def _corpo_previsto(sessao, natureza: str) -> dict:  # noqa: F811
         return apoio.corpo_do_registro(
             _sessao=sessao, respostas_do_registro=COMPONENTE, hospedagens=["saas"]
         )
-    regua = {"campo": "nao", "dentro": "nao", "uso": "e", "quem": "ti"}
     return apoio.corpo_do_registro(
-        _sessao=sessao, respostas_do_registro=regua, produto={"produto": "sim"}
+        _sessao=sessao, respostas_do_registro=REGUA_DESENVOLVIDA, produto={"produto": "sim"}
     )
+
+
+def _confere_a_previsao(sessao, dados, *, como_pendencia: bool = False):  # noqa: F811
+    """Prevê, registra e compara com o que o ativo gravado lê; devolve o contexto previsto."""
+    ctx, fonte = contexto_do_registro_novo(sessao, dados, como_pendencia=como_pendencia)
+    ficha = registrar_completo(sessao, dados, _autor(sessao), como_pendencia=como_pendencia)
+
+    a = sessao.get(Ativo, ficha.id)
+    # Profundidade e criticidade ficam fora da previsão: nenhuma regra da resposta as lê.
+    assert ctx == replace(contexto_lido(sessao, a), profundidade=None, criticidade=None)
+    assert fonte == fonte_dos_derivados(sessao, a)
+    return ctx
 
 
 @pytest.mark.parametrize("natureza", ["modulo", "dados", "componente", "desenvolvida"])
 def test_ca4_contexto_previsto_e_o_do_ativo_gravado(sessao, natureza):  # noqa: F811
-    autor = _autor(sessao)
     dados = RegistroDeAtivo.model_validate(_corpo_previsto(sessao, natureza))
 
-    ctx, fonte = contexto_do_registro_novo(sessao, dados)
-    ficha = registrar_completo(sessao, dados, autor)
+    ctx = _confere_a_previsao(sessao, dados)
 
-    a = sessao.get(Ativo, ficha.id)
-    assert a.natureza == natureza
-    # Profundidade e criticidade ficam fora da previsão: nenhuma regra da resposta as lê.
-    assert ctx == replace(contexto_lido(sessao, a), profundidade=None, criticidade=None)
-    assert fonte == fonte_dos_derivados(sessao, a)
+    assert ctx.natureza == natureza
     if natureza in ("modulo", "dados"):
         assert ctx.herda_de and ctx.hospedagens == ("azure",)
+
+
+@pytest.mark.parametrize(
+    ("ajustes", "esperado"),
+    [
+        # A natureza informada vale no lugar da das respostas.
+        (
+            {
+                "respostas_do_registro": REGUA_DESENVOLVIDA,
+                "natureza_declarada": "produto_mercado",
+                "natureza_que_vale": "informado",
+            },
+            {"natureza": "produto_mercado"},
+        ),
+        ({"modelo_gestao": "ns"}, {"gestao": None}),
+        ({"hospedagens": [], "campos_nao_sei": ["onde_roda"]}, {"hospedagens": ("confirmar",)}),
+    ],
+)
+def test_ca4_contexto_previsto_com_escolha_e_nao_sei(sessao, ajustes, esperado):  # noqa: F811
+    dados = RegistroDeAtivo.model_validate(apoio.corpo_do_registro(_sessao=sessao, **ajustes))
+
+    ctx = _confere_a_previsao(sessao, dados)
+
+    assert {k: getattr(ctx, k) for k in esperado} == esperado
+
+
+def test_ca4_contexto_previsto_pela_planilha_com_a_proposta_do_saas(sessao):  # noqa: F811
+    """Sem onde roda, o produto de mercado gerido pelo fornecedor nasce com a proposta SaaS."""
+    corpo = apoio.corpo_do_registro(_sessao=sessao, hospedagens=[], modelo_gestao="fornecedor")
+    dados = RegistroDeAtivo.model_validate(corpo)
+
+    ctx = _confere_a_previsao(sessao, dados, como_pendencia=True)
+
+    assert ctx.hospedagens == ("saas",)

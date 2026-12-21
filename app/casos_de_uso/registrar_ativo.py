@@ -301,7 +301,7 @@ def escolha_no_registro_novo(sessao: Session, dados: RegistroDeAtivo) -> Escolha
 def natureza_escolhida_no_registro(
     sessao: Session, dados: RegistroDeAtivo, *, como_pendencia: bool
 ) -> tuple[EscolhaDaNatureza, Classificacao | None]:
-    """Dá a escolha da natureza do registro novo e a natureza informada, se ela vale (qual vale).
+    """Dá a escolha da natureza do registro novo e a informada que vale (qual vale, tipo, escolha).
 
     Args:
         como_pendencia: o registro pela planilha, que não pergunta: vale a natureza das

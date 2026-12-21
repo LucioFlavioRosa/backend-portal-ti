@@ -131,8 +131,10 @@ def registrar_completo(
                 valor=r.valor, nao_sei=r.nao_sei, complemento=r.complemento, versao=0
             )
             gravar_resposta(sessao, a, r.pergunta_id, resposta, autor)
-            # Depois de gravar: o valor que não existe no catálogo fica com a frase de
-            # PUT /respostas (CA-204); o savepoint desfaz a gravação recusada aqui.
+            # Segunda barreira: `faltas_dos_valores` já recusa a opção fora do registro antes
+            # de gravar; se um caminho pular a conferência, o savepoint desfaz a gravação.
+            # Depois de gravar, o valor fora do catálogo fica com a frase de PUT /respostas
+            # (CA-204).
             conferir_opcao_do_registro(r.pergunta_id, valor)
         documentar_no_registro(sessao, a.id, link, autor)
         if dados.ligacoes or dados.sem_dados:
