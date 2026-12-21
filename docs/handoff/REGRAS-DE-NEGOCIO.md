@@ -1609,8 +1609,9 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
    A limpeza roda sozinha a cada 5 minutos enquanto o app está no ar. O cabeçalho guardado
    não traz o nome de coluna que o portal não lê, e a coluna lida repetida recusa o arquivo.
 - **Só número para o que não casa:** o relatório traz, por arquivo, as linhas lidas, as casadas, as
-  por nome parecido, as compartilhadas, as sem correspondência e as rejeitadas. Nenhum valor de
-  linha sem par vai para o relatório, o resumo ou o banco.
+  por nome parecido, as compartilhadas, as sem correspondência, as rejeitadas e as **ignoradas**
+  (§15.12), estas também por motivo. Nenhum valor de linha sem par vai para o relatório, o resumo
+  ou o banco.
 - **O resultado já casado fica guardado** só o que cada ativo recebe, sem o arquivo, sem linha sem
   par e sem dado pessoal (texto com e-mail ou IP descarta o achado), até aplicar ou por 24 horas
   depois do fim da leitura. **Aplicar é um clique**, uma vez, dentro desse prazo e uma aplicação por
@@ -1664,8 +1665,9 @@ Databricks não a traz.
 Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azure_tag_aplicacao`,
 `azure_grupo_de_recursos`, `entra_app_id`) ou pelo nome parecido (sugestão, §15.2). Nunca lidos:
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
-assinatura. Nenhum ativo é criado. Nome de recurso ou grupo de recursos com ponto (host) recusa a
-linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
+assinatura. Nenhum ativo é criado. Nome de recurso com ponto (host) recusa a linha, menos o do
+recurso auxiliar, que é ignorado (§15.12); grupo de recursos com ponto vale, menos o que tem cara de
+domínio (fim `.com`, `.net`, `.br`, `.local`…) ou IP, que recusa a linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
 guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
 também: data diferente é recusada ao criar a importação.
@@ -1696,8 +1698,9 @@ também: data diferente é recusada ao criar a importação.
   `entra_service_principals` da mesma importação (nome de dois ativos não casa);
   `entra_sp_ultima_atividade` traz o último login pelo `appId`. A ficha mostra sucesso, falha,
   período, último login e a data da coleta; vários aplicativos do ativo somam, e vale o último
-  login mais recente. Contagem que não veio fica sem informação (não vira zero); período fora de
-  1 a 90 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova
+  login mais recente. Contagem que não veio fica sem informação (não vira zero); o período vale
+  escrito como `D30`, `30`, `30 dias` ou por extenso ("últimos 30 dias", com um número só); fora
+  de 1 a 90 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova
   substitui a anterior inteira (a mais velha não muda nada) e a troca fica na trilha. **Pessoas distintas: sem informação** (decisão do dono, Q4).
   Nada de pessoa é lido.
 - **Uso em 90 dias (CA-466),** pela regra de §15.3: o Entra diz **sim** com login com sucesso
@@ -1741,6 +1744,27 @@ FQDN, contas e tenants nunca são lidos para gravar** nem vão para log.
   dígitos), aplicação com e-mail, IP, nome de máquina com domínio ou usuário de domínio
   (`DOMINIO\usuario`) no texto, rótulo acima de 255 caracteres. O salvo de novo pelo Excel e o
   arquivo repetido são da importação bruta (§15.8).
+
+### 15.12 Linha ignorada e linha rejeitada nas varreduras brutas
+
+A linha **rejeitada** está errada ou não pode ser lida; a **ignorada** está certa, mas não diz nada
+sobre um sistema, e o portal a descarta de propósito. Nenhuma das duas muda as fichas; o resumo e
+o relatório contam a ignorada à parte (`ignoradas`), por motivo, numa frase fixa do portal e sem
+valor da linha (CA-475):
+
+| Arquivo | Linha ignorada | Motivo |
+|---|---|---|
+| `dbx_linhagem_tabelas_90d` | as duas pontas são arquivo no storage (`PATH`, ou vazia sem tipo), sem tabela | Arquivo no storage, sem tabela |
+| `az_dados_movimentos` | atividade `ExecutePipeline` sem `alvo` (pipeline chamando pipeline) | Pipeline chamando pipeline, sem destino |
+| `az_recursos_todos` e os de recurso | tipo auxiliar (placa de rede, DNS privado, extensão de VM ou do Arc, snapshot, chave SSH, versão de imagem) com ponto no nome | Recurso auxiliar da Azure |
+| `az_appinsights_dependencias_30d` | o `alvo` é só endereço IP (v4 ou v6, com ou sem porta) | Destino só com IP |
+| `entra_signins_por_aplicacao_30d` | sem `appDisplayName` | Login sem nome do aplicativo |
+
+A linha ignorada precisa ter o resto certo: sem a fábrica, sem a origem da dependência ou com tipo
+de tabela nas pontas da linhagem, ela continua rejeitada. Também passam a ser lidas: nome de tabela
+do Databricks com acento (símbolo e espaço seguem recusados, CA-472), número do Databricks escrito
+como decimal zero ("12.0" vale 12; "12.5" não, CA-473), o período do Entra por extenso (CA-471) e
+o grupo de recursos com ponto (CA-474).
 
 ## 16. Inventário de Agentes de IA
 

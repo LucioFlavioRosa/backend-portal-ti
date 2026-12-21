@@ -230,6 +230,28 @@ class RecursoLido:
         return f"{chave}|{self.tipo_arm or ''}" if self.objeto in _VARIOS_TIPOS else chave
 
 
+def _nome_do_recurso(nome: str | None, tipo_arm: str) -> str:
+    """O `name` conferido: com ponto é host (FQDN) e recusa, ou ignora, se o tipo é auxiliar."""
+    if "." in (nome or "") and tipo_arm in _TIPOS_AUXILIARES:
+        raise LinhaIgnorada(RECURSO_AUXILIAR)
+    nome = nome_valido(nome, "name")
+    if "." in nome:
+        raise RegraViolada("O `name` parece um host: o recurso não é lido.")
+    return nome
+
+
+def _grupo_de_recursos(grupo: str | None) -> str:
+    """O `resourceGroup` conferido: com ponto vale ("rg.vendas.prd"), com cara de host não."""
+    if (
+        not grupo
+        or not _GRUPO.fullmatch(grupo)
+        or parece_dominio(grupo)
+        or motivo_de_contato(grupo)
+    ):
+        raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
+    return grupo
+
+
 def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     """Lê uma linha de recurso (recursos todos, web apps, VMs, bancos, AKS, storage).
 
@@ -241,21 +263,8 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
     tipo_arm = (texto(campos, "type") or "").lower()
-    if "." in (texto(campos, "name") or "") and tipo_arm in _TIPOS_AUXILIARES:
-        raise LinhaIgnorada(RECURSO_AUXILIAR)
-    nome = nome_valido(texto(campos, "name"), "name")
-    if "." in nome:
-        # Nome com ponto é host ou domínio (FQDN): não é guardado.
-        raise RegraViolada("O `name` parece um host: o recurso não é lido.")
-    grupo = texto(campos, "resourceGroup")
-    # Grupo com ponto vale ("rg.vendas.prd"); com cara de host (TLD no fim, IP), não é guardado.
-    if (
-        not grupo
-        or not _GRUPO.fullmatch(grupo)
-        or parece_dominio(grupo)
-        or motivo_de_contato(grupo)
-    ):
-        raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
+    nome = _nome_do_recurso(texto(campos, "name"), tipo_arm)
+    grupo = _grupo_de_recursos(texto(campos, "resourceGroup"))
     regiao = (texto(campos, "location") or "").lower()
     if arquivo == "az_recursos_todos":
         objeto = objeto_do_tipo(tipo_arm)

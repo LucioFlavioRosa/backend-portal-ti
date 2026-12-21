@@ -537,8 +537,10 @@ também a cada 5 minutos dentro do app.
 | POST | `/api/importacoes-da-varredura/brutas/{iid}/aplicacao` | `importa_varredura` | sem corpo: aplica o resultado guardado (um clique). 409 já aplicada, ainda recebendo ou falhou; 422 simulação de mais de 24 horas. Devolve `ImportacaoBrutaSaida` com `aplicacao.por_grupo` |
 
 Na bruta, `simulacao` traz `por_arquivo: [{nome, fonte, tipo, situacao, linhas, casadas,
-por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, outras, com_leitor,
-repetido_de, motivo}]`; `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
+por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, ignoradas,
+ignoradas_por_motivo, outras, com_leitor, repetido_de, motivo}]` e `linhas_ignoradas` (a soma das
+`ignoradas`; `por_resultado` não as conta). `ignoradas_por_motivo` é `{frase fixa: quantas}` (REGRAS
+§15.12); o relatório CSV traz a coluna `ignoradas` logo depois de `rejeitadas`. `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
 importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
 
 Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta
