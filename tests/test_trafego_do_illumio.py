@@ -161,6 +161,8 @@ def test_ca467_nenhum_ip_host_ou_usuario_no_banco_no_resumo_no_relatorio_ou_no_l
     ).all()
     assert area_do_resultado
     aplicada = _aplicar(cliente, csrf, simulada["id"])
+    relatorio = cliente.get(f"/api/importacoes-da-varredura/{aplicada['id']}/relatorio")
+    assert relatorio.status_code == 200
     deps = [*_ligacoes(sessao, erp["id"]), *_ligacoes(sessao, bi["id"])]
     eventos = sessao.scalars(
         select(AtivoEvento.texto).where(AtivoEvento.ativo_id.in_([erp["id"], bi["id"]]))
@@ -170,7 +172,7 @@ def test_ca467_nenhum_ip_host_ou_usuario_no_banco_no_resumo_no_relatorio_ou_no_l
             json.dumps(simulada),
             json.dumps(aplicada),
             str(area_do_resultado),
-            cliente.get(f"/api/importacoes-da-varredura/{aplicada['id']}/relatorio").text,
+            relatorio.text,
             json.dumps(sessao.get(ImportacaoDaVarredura, aplicada["id"]).resumo_da_simulacao),
             " ".join(str(d.varredura_evidencia) for d in deps),
             " ".join(eventos),
@@ -260,3 +262,26 @@ def test_ativo_que_saiu_entre_simular_e_aplicar_e_contado(sessao, ativos):
     )
     assert aplicar_ligacoes(sessao, [linha], None) == {"ativo_ausente": 1}
     assert aplicar_uso(sessao, [linha], None) == {"ativo_ausente": 1}
+
+
+def test_ca467_coleta_mais_nova_substitui_a_evidencia(cliente, csrf, sessao, ativos):
+    erp, _, app_erp, app_bi = ativos
+    _aplicar(cliente, csrf, _enviar(cliente, csrf, [(NOME, _trafego(app_erp, app_bi))])["id"])
+    nova = _arquivo(_linha(app_erp, app_bi, Port="5432", **{"Last Detected": "2026-12-19"}))
+    aplicada = _aplicar(
+        cliente, csrf, _enviar(cliente, csrf, [(NOME, nova)], coletado_em="2026-12-20")["id"]
+    )
+    assert aplicada["aplicacao"]["por_grupo"]["ligacao_illumio"] == {
+        "ligacoes_substituiu_varredura_anterior": 1
+    }
+    (ida,) = _ligacoes(sessao, erp["id"])
+    assert ida.varredura_em == date(2026, 12, 20)
+    assert ida.varredura_evidencia.startswith("5432/TCP; 10 fluxos")
+
+
+def test_ca469_sem_ultima_deteccao_o_uso_nao_e_gravado(cliente, csrf, sessao, ativos):
+    erp, _, app_erp, app_bi = ativos
+    sem_data = _arquivo(_linha(app_erp, app_bi, **{"First Detected": "", "Last Detected": ""}))
+    aplicada = _aplicar(cliente, csrf, _enviar(cliente, csrf, [(NOME, sem_data)])["id"])
+    assert aplicada["aplicacao"]["por_grupo"]["uso_illumio"] == {"uso_sem_data": 2}
+    assert sessao.get(UsoPorFonte, (erp["id"], "illumio")) is None

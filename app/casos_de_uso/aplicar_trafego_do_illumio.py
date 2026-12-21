@@ -43,6 +43,9 @@ def aplicar_ligacoes(
     01/10/2026 a 10/12/2026". A descartada não volta; a já declarada fica `igual`. Os dois
     rótulos que casam com o mesmo ativo não viram ligação.
 
+    Args:
+        resultados: as linhas do grupo `ligacao_illumio` da área, uma por par de ativos.
+
     Returns:
         Contagens para o resumo: `ligacoes_<resultado>`, `mesmo_ativo`, `ativo_ausente` (a ponta
         saiu do inventário entre simular e aplicar) e `ligacoes_com_erro`.
@@ -62,9 +65,9 @@ def aplicar_ligacoes(
         ):
             total["ativo_ausente"] += 1
             continue
-        texto = evidencia(Trafego.dos_dados(r.contagens))
         transacao = sessao.begin_nested()
         try:
+            texto = evidencia(Trafego.dos_dados(r.contagens))
             resultado = sv.sugerir_dependencia(
                 sessao,
                 origem,
@@ -80,9 +83,10 @@ def aplicar_ligacoes(
                 ),
             )
             transacao.commit()
-        except Exception:  # noqa: BLE001 - uma ligação com erro não para as outras
+        except Exception as erro:  # noqa: BLE001 - uma ligação com erro não para as outras
             transacao.rollback()
-            _log.exception("Falha ao sugerir a ligação do Illumio")
+            # Só a classe: a mensagem do banco pode trazer parâmetros, e o log não guarda valor.
+            _log.error("Falha ao sugerir a ligação do Illumio (%s)", type(erro).__name__)
             total["ligacoes_com_erro"] += 1
             continue
         total[f"ligacoes_{resultado.value}"] += 1
@@ -109,6 +113,9 @@ def aplicar_uso(
 
     "Sim" se a última detecção é de até 90 dias antes da coleta, "não" se é mais velha; sem data
     de detecção nada é gravado. A combinação com as outras fontes é a do uso por fonte.
+
+    Args:
+        resultados: as linhas do grupo `uso_illumio` da área, uma por ativo casado.
 
     Returns:
         Contagens para o resumo: `uso_<resultado>`, `uso_sem_data`, `ativo_ausente` e
@@ -137,9 +144,9 @@ def aplicar_uso(
                 ),
             )
             transacao.commit()
-        except Exception:  # noqa: BLE001 - um ativo com erro não para os outros
+        except Exception as erro:  # noqa: BLE001 - um ativo com erro não para os outros
             transacao.rollback()
-            _log.exception("Falha ao gravar o uso do Illumio de um ativo")
+            _log.error("Falha ao gravar o uso do Illumio de um ativo (%s)", type(erro).__name__)
             total["uso_com_erro"] += 1
             continue
         total[f"uso_{resultado.value}"] += 1

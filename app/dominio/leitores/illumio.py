@@ -61,9 +61,88 @@ DIAS_DO_USO = 90
 PORTAS_NA_EVIDENCIA = 3
 _PREFIXO_PORTA = "porta:"
 _FLUXOS, _VOLUME, _ULTIMA, _PRIMEIRA = "fluxos", "volume", "ultima", "primeira_invertida"
-_PROTOCOLO_POR_NUMERO = {"1": "ICMP", "6": "TCP", "17": "UDP", "58": "ICMPV6"}
-_PROTOCOLO = re.compile(r"[A-Z0-9-]{1,12}")
-_DATA_AMERICANA = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})\b")
+#: Só protocolos conhecidos: texto livre na coluna poderia ser um nome de máquina.
+_PROTOCOLO_POR_NUMERO = {
+    "1": "ICMP",
+    "6": "TCP",
+    "17": "UDP",
+    "47": "GRE",
+    "50": "ESP",
+    "51": "AH",
+    "58": "ICMPV6",
+    "132": "SCTP",
+}
+_PROTOCOLOS = frozenset(_PROTOCOLO_POR_NUMERO.values())
+#: As portas de serviço citadas pelo número; as outras viram faixa, para o par ter poucas chaves
+#: na área do resultado mesmo quando o Illumio vê uma varredura de portas.
+PORTAS_DE_SERVICO = frozenset(
+    {
+        20,
+        21,
+        22,
+        23,
+        25,
+        53,
+        67,
+        68,
+        80,
+        88,
+        110,
+        123,
+        135,
+        137,
+        138,
+        139,
+        143,
+        161,
+        389,
+        443,
+        445,
+        465,
+        514,
+        587,
+        636,
+        993,
+        995,
+        1433,
+        1434,
+        1521,
+        1883,
+        2049,
+        3268,
+        3269,
+        3306,
+        3389,
+        5432,
+        5671,
+        5672,
+        5985,
+        5986,
+        6379,
+        8000,
+        8080,
+        8081,
+        8443,
+        8883,
+        9000,
+        9042,
+        9092,
+        9200,
+        9300,
+        9443,
+        10000,
+        11211,
+        27017,
+        50000,
+    }
+)
+_FAIXAS_DE_PORTA = ((1023, "0-1023"), (49151, "1024-49151"), (65535, "49152-65535"))
+#: Mês/dia/ano, com a hora opcional da tela em inglês ("12/9/2026, 10:15:00 PM").
+_DATA_AMERICANA = re.compile(
+    r"(\d{1,2})/(\d{1,2})/(\d{4})(,?\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?)?", re.IGNORECASE
+)
+#: Nome de máquina com domínio (FQDN) ou usuário de domínio (`DOMINIO\usuario`).
+_FQDN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 _INVERSAO = 99_999_999
 
 
@@ -99,11 +178,16 @@ def _rotulo(valor: str | None, ponta: str) -> str | None:
         raise RegraViolada(
             f"A aplicação de {ponta} traz um e-mail ou endereço IP: a linha não foi lida."
         )
+    if "\\" in texto or _FQDN.fullmatch(texto):
+        raise RegraViolada(
+            f"A aplicação de {ponta} parece um nome de máquina ou de usuário: a linha não foi lida."
+        )
     return texto
 
 
 #: Inteiro sem sinal, com ou sem vírgula de milhar. Ponto não é aceito: `1.234` seria mil ou um.
-_INTEIRO = re.compile(r"\d+|\d{1,3}(,\d{3})+")
+#: Até 18 dígitos: cabe no `bigint` e não chega ao teto de conversão do Python.
+_INTEIRO = re.compile(r"\d{1,18}|\d{1,3}(,\d{3}){1,5}")
 
 
 def _inteiro(valor: str | None) -> int | None:
@@ -119,7 +203,7 @@ def _porta(valor: str | None) -> int | None:
 def _protocolo(valor: str | None) -> str | None:
     texto = (valor or "").strip().upper()
     texto = _PROTOCOLO_POR_NUMERO.get(texto, texto)
-    return texto if _PROTOCOLO.fullmatch(texto) else None
+    return texto if texto in _PROTOCOLOS else None
 
 
 def _data(valor: str | None) -> date | None:
@@ -131,8 +215,8 @@ def _data(valor: str | None) -> date | None:
         return datetime.fromisoformat(texto).date()
     except ValueError:
         pass
-    if m := _DATA_AMERICANA.match(texto):
-        mes, dia, ano = (int(x) for x in m.groups())
+    if m := _DATA_AMERICANA.fullmatch(texto):
+        mes, dia, ano = (int(x) for x in m.groups()[:3])
         try:
             return date(ano, mes, dia)
         except ValueError:
@@ -163,6 +247,8 @@ def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
         d is not None or not (b or "").strip()
         for d, b in zip((primeira, ultima), brutas, strict=True)
     )
+    if primeira and ultima and primeira > ultima:
+        reconhecida = False
     if not reconhecida:
         # Data ilegível não entra no período nem no uso: a outra sozinha poderia dar "sem uso".
         primeira = ultima = None
@@ -174,8 +260,9 @@ def ler_linha(campos: Mapping[str, str | None]) -> Fluxo:
         fluxos=fluxos,
         volume=(_inteiro(campos.get(BYTES_ENTRADA)) or 0)
         + (_inteiro(campos.get(BYTES_SAIDA)) or 0),
-        primeira=primeira or ultima,
-        ultima=ultima or primeira,
+        # Sem a última detecção não se presume nada: a primeira não diz até quando houve tráfego.
+        primeira=primeira,
+        ultima=ultima,
         data_reconhecida=reconhecida,
     )
 
@@ -193,8 +280,16 @@ def _desinverter(texto: str) -> date | None:
         return None
 
 
+def _porta_agrupada(porta: int | None) -> str | None:
+    if porta is None:
+        return None
+    if porta in PORTAS_DE_SERVICO:
+        return str(porta)
+    return next(faixa for teto, faixa in _FAIXAS_DE_PORTA if porta <= teto)
+
+
 def _porta_no_texto(porta: int | None, protocolo: str | None) -> str:
-    return "/".join(str(x) for x in (porta, protocolo) if x is not None)
+    return "/".join(x for x in (_porta_agrupada(porta), protocolo) if x is not None)
 
 
 def dados_da_ligacao(f: Fluxo) -> dict[str, Valor]:
@@ -317,8 +412,12 @@ def _contagem(n: int) -> str:
     """Acima de 1 milhão abrevia: com ponto de milhar, `1.100.200.250` seria lido como IP."""
     if n < 1_000_000:
         return _milhar(n)
-    inteiro, decimal = divmod(round(n / 100_000), 10)
-    return f"{_milhar(inteiro)},{decimal} mi"
+    # A escala que deixa a parte inteira abaixo de mil: no máximo três grupos de dígitos.
+    escala, nome = next(
+        (e, x) for e, x in ((10**12, "tri"), (10**9, "bi"), (10**6, "mi")) if n >= e
+    )
+    inteiro, decimal = divmod(n * 10 // escala, 10)
+    return f"{_milhar(inteiro)},{decimal} {nome}"
 
 
 def _volume_no_texto(n: int) -> str:

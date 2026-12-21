@@ -4,6 +4,7 @@ CA-467 (ligação com porta, protocolo, fluxos, volume e período; nada de IP, h
 CA-469 (uso em 90 dias). Linhas sintéticas, com dado pessoal em todo campo que não se lê.
 """
 
+from collections import Counter
 from datetime import date
 from functools import reduce
 
@@ -134,10 +135,13 @@ def test_ca467_nenhum_achado_leva_ip_host_ou_usuario():
         ("12/9/2026, 10:15:00 PM", date(2026, 12, 9)),
         ("12/09/2026 22:15:00", date(2026, 12, 9)),
         ("1/2/2026", date(2026, 1, 2)),
+        ("12/9/2026 10:15 am", date(2026, 12, 9)),
+        ("12/09/2026 lixo", None),
     ],
 )
 def test_datas_do_illumio(bruto, esperado):
-    assert il.ler_linha(_linha(**{"Last Detected": bruto})).ultima == esperado
+    linha = _linha(**{"First Detected": "", "Last Detected": bruto})
+    assert il.ler_linha(linha).ultima == esperado
 
 
 @pytest.mark.parametrize(
@@ -154,6 +158,20 @@ def test_data_nao_reconhecida_conta_e_deixa_a_linha_sem_periodo(coluna, bruto):
     assert "ultima" not in _achados(linha, il.GRUPO_USO)[0].dados
 
 
+def test_so_a_primeira_deteccao_nao_vira_a_ultima():
+    # A primeira sozinha não diz até quando houve tráfego: não se presume a última.
+    linha = _linha(**{"Last Detected": ""})
+    f = il.ler_linha(linha)
+    assert (f.primeira, f.ultima, f.data_reconhecida) == (date(2026, 10, 1), None, True)
+    assert "ultima" not in _achados(linha, il.GRUPO_USO)[0].dados
+
+
+def test_periodo_invertido_e_data_nao_reconhecida():
+    linha = _linha(**{"First Detected": "2026-12-09", "Last Detected": "2026-10-01"})
+    f = il.ler_linha(linha)
+    assert (f.primeira, f.ultima, f.data_reconhecida) == (None, None, False)
+
+
 def test_sem_data_nenhuma_nao_e_data_nao_reconhecida():
     linha = _linha(**{"First Detected": "", "Last Detected": ""})
     f = il.ler_linha(linha)
@@ -162,7 +180,17 @@ def test_sem_data_nenhuma_nao_e_data_nao_reconhecida():
 
 
 @pytest.mark.parametrize(
-    ("bruto", "esperado"), [("6", "TCP"), ("17", "UDP"), ("1", "ICMP"), ("tcp", "TCP"), ("", None)]
+    ("bruto", "esperado"),
+    [
+        ("6", "TCP"),
+        ("17", "UDP"),
+        ("1", "ICMP"),
+        ("tcp", "TCP"),
+        ("", None),
+        # Texto livre fora da lista nunca passa: poderia ser um nome de máquina.
+        ("SRV-ERP-01", None),
+        ("99", None),
+    ],
 )
 def test_protocolo_pelo_nome(bruto, esperado):
     assert il.ler_linha(_linha(Protocol=bruto)).protocolo == esperado
@@ -190,6 +218,10 @@ def test_volume_sem_numero_conta_zero():
         {"Source Application": "APP de maria.silva@aegea.com.br"},
         {"Destination Application": "10.20.30.40"},
         {"Source Application": "A" * 256},
+        {"Source Application": "srv-erp-01.aegea.local"},
+        {"Destination Application": "AEGEA\\joao.souza"},
+        {"Num Flows": "9" * 19},
+        {"Num Flows": "9" * 5000},
     ],
 )
 def test_linha_rejeitada_sem_devolver_o_valor(campos):
@@ -268,10 +300,41 @@ def test_ca467_evidencia_com_porta_protocolo_fluxos_volume_e_periodo():
     assert motivo_da_evidencia(texto) is None
 
 
-def test_evidencia_com_muitas_portas_resume_e_cabe():
-    linhas = [_linha(Port=str(p), **{"Num Flows": str(100 - p)}) for p in range(1, 60)]
-    texto = il.evidencia(_somado(*linhas))
-    assert texto.startswith("1/TCP, 2/TCP, 3/TCP e mais 56 portas; ")
+def test_porta_de_servico_pelo_numero_e_as_outras_por_faixa():
+    t = _somado(
+        _linha(Port="1433"),
+        _linha(Port="4444"),
+        _linha(Port="51515", Protocol="UDP"),
+        _linha(Port="7"),
+    )
+    assert t.portas == {
+        "1433/TCP": 10,
+        "1024-49151/TCP": 10,
+        "49152-65535/UDP": 10,
+        "0-1023/TCP": 10,
+    }
+
+
+def test_varredura_de_portas_tem_poucas_chaves_e_a_evidencia_cabe():
+    linhas = [_linha(Port=str(p), **{"Num Flows": "1"}) for p in range(1, 65536, 13)]
+    t = _somado(*linhas)
+    assert len(t.portas) <= len(il.PORTAS_DE_SERVICO) + 3
+    texto = il.evidencia(t)
+    assert texto.startswith("1024-49151/TCP, 49152-65535/TCP, 0-1023/TCP e mais ")
+    assert len(texto) <= 200
+    assert motivo_da_evidencia(texto) is None
+
+
+def test_evidencia_no_pior_caso_cabe_e_nao_parece_ip():
+    maior = "9" * 18
+    t = il.Trafego(
+        fluxos=int(maior),
+        volume=int(maior),
+        primeira=date(2026, 1, 1),
+        ultima=date(2026, 12, 31),
+        portas=Counter({f"{p}/ICMPV6": 1 for p in ("0-1023", "1024-49151", "49152-65535")}),
+    )
+    texto = il.evidencia(t)
     assert len(texto) <= 200
     assert motivo_da_evidencia(texto) is None
 
@@ -280,7 +343,7 @@ def test_evidencia_com_numero_grande_nao_parece_ip():
     # 1.100.200.250 fluxos com ponto de milhar seria lido como IP e a evidência, recusada.
     t = _somado(_linha(**{"Num Flows": "1100200250", "Bytes In": "0", "Bytes Out": "0"}))
     texto = il.evidencia(t)
-    assert "1.100,2 mi fluxos" in texto
+    assert "1,1 bi fluxos" in texto
     assert motivo_da_evidencia(texto) is None
 
 
