@@ -173,7 +173,7 @@ def _falta_da_resposta(  # noqa: PLR0913
         return [Falta(campo=r.pergunta_id, detalhe=str(erro))]
     except (NaoAutorizado, NaoEncontrado) as erro:
         if not acesso_como_falta:
-            return []
+            raise
         return [Falta(campo=r.pergunta_id, detalhe=erro.publica(externo=autor.externo))]
     return []
 
@@ -194,10 +194,13 @@ def faltas_das_respostas_da_ficha(
     Args:
         como_pendencia: o registro pela planilha, que não pergunta qual natureza vale.
         acesso_como_falta: a pergunta restrita e a que não existe viram falta, com a frase do
-            403 e do 404 (pré-checagem). Sem isso ficam para a gravação, que responde 403 e
-            404 (CA-208).
+            403 e do 404 (pré-checagem). Sem isso, a recusa sobe antes de qualquer falta
+            (envio, CA-208).
     Returns:
         Uma falta por resposta recusada, com o id da pergunta no campo.
+    Raises:
+        NaoAutorizado: pergunta restrita, sem `acesso_como_falta`.
+        NaoEncontrado: pergunta que não existe no catálogo, sem `acesso_como_falta`.
     """
     if not dados.respostas_da_ficha:
         return []
@@ -229,6 +232,8 @@ def faltas_dos_valores(
     Args:
         como_pendencia: o registro pela planilha, que não pergunta qual natureza vale.
         acesso_como_falta: ver `faltas_das_respostas_da_ficha`.
+    Raises:
+        NaoAutorizado, NaoEncontrado: ver `faltas_das_respostas_da_ficha`.
     """
     faltas = _falta_de(lambda: conferir_owner_de_quem_registra(sessao, dados, autor))
     for campo_do_id in RESPONSAVEL_INFORMADO:
@@ -260,6 +265,8 @@ def faltas_do_corpo(
     Raises:
         RegraViolada: blocos da ficha inválidos, marca "Não sei" recusada, ou resposta da
             régua fora da lista.
+        NaoAutorizado: pergunta restrita, sem `acesso_como_falta`.
+        NaoEncontrado: pergunta que não existe no catálogo, sem `acesso_como_falta`.
     """
     conferir_blocos_da_ficha(uuid4(), dados)
     c, r, _pai = classificacao_prevista(sessao, dados.respostas_do_registro)

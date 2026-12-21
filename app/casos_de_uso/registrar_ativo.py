@@ -882,26 +882,23 @@ def contexto_do_registro_novo(
     Returns:
         O contexto e a fonte dos derivados que conferem as respostas da ficha.
     Raises:
-        RegraViolada: o que o registro recusa antes das respostas (régua fora da lista, tipo
-            informado sem o que ele pede, ferramenta fora de uso, marca "Não sei" inválida).
+        RegraViolada: o que o registro recusa antes das respostas (régua fora da lista ou
+            incompleta, gestão ou produto digital sem resposta, tipo informado sem o que ele
+            pede, ferramenta fora de uso, marca "Não sei" inválida).
     """
     _escolha, escolhida = natureza_escolhida_no_registro(
         sessao, dados, como_pendencia=como_pendencia
     )
-    c, r, pai = classificacao_prevista(sessao, dados.respostas_do_registro)
-    if escolhida is not None:
-        c, pai = escolhida, principal_da_escolhida(sessao, escolhida)
-    calc = montar_a_classificacao(
+    calc = calcular_classificacao(
         sessao,
-        c,
-        r,
+        dados.respostas_do_registro,
+        dados.produto,
+        dados.modelo_gestao,
         None,
-        pai=pai,
-        produto=dados.produto,
-        modelo_gestao=dados.modelo_gestao,
-        profundidade=None,
-        camada=None,
+        aceita_gestao_nao_sei=True,
+        escolhida=escolhida,
     )
+    c, r = calc.c, calc.respostas_lidas
     plataforma = _plataforma(sessao, dados, c.natureza, r.quem)
     nao_sei = marcas_do_corpo(dados, natureza=c.natureza, escolhida=escolhida)
     onde_roda = tuple(

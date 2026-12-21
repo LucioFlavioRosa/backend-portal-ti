@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_ativos import Ativo, Resposta
 from app.casos_de_uso import provisionar_usuario
 from app.casos_de_uso.ler_ficha import contexto_lido, fonte_dos_derivados
 from app.casos_de_uso.registrar_ativo import contexto_do_registro_novo
@@ -109,6 +109,14 @@ def test_ca1_cada_resposta_recusada_e_uma_falta(cliente, sessao):  # noqa: F811
             None,
         ),
         ({"pergunta_id": "o3", "valor": "março"}, "Informe o mês no formato aaaa-mm."),
+        (
+            {"pergunta_id": "i10", "valor": "Sim", "complemento": "Wiki"},
+            "Esta pergunta não tem complemento: responda só Sim ou Não.",
+        ),
+        (
+            {"pergunta_id": "o1", "valor": "x"},
+            "Esta pergunta saiu da ficha e não recebe mais respostas.",
+        ),
     ],
 )
 def test_ca3_opcao_recusada_falta_na_pre_checagem_e_no_envio(
@@ -197,6 +205,40 @@ def test_ca3_pergunta_que_nao_existe_falta_na_previa_e_o_envio_segue_404(
     assert _ativos(sessao) == antes
 
 
+@pytest.mark.usefixtures("catalogo_antes_da_0042")
+def test_ca3_restrita_com_outra_resposta_recusada_o_envio_segue_403(cliente, sessao):  # noqa: F811
+    """A recusa de acesso vem antes das faltas no envio (CA-208); a prévia lista as duas."""
+    dono = _dono_comum(cliente, sessao)
+    respostas = [
+        {"pergunta_id": "d4", "valor": "x"},
+        {"pergunta_id": "o2", "valor": "Opção que não existe"},
+    ]
+    corpo = {**apoio.corpo_do_registro(respostas_da_ficha=respostas), "owner_id": None}
+    antes = _ativos(sessao)
+
+    previa, envio = _previa_e_envio(cliente, dono, corpo)
+
+    assert [f["campo"] for f in previa.json()["faltas"]] == ["d4", "o2"], previa.text
+    assert envio.status_code == 403, envio.text
+    assert _ativos(sessao) == antes
+
+
+def test_ca3_principal_que_nao_e_id_falta_na_regua_sem_erro(cliente, sessao):  # noqa: F811
+    """A régua com principal malformado falta pela régua; as respostas esperam por ela."""
+    csrf = apoio.entra_com_papel(cliente, sessao)
+    regua = {"campo": "nao", "dentro": "sim", "pai": "nao-e-um-id", "quemDentro": "mesmo"}
+    corpo = apoio.corpo_do_registro(
+        respostas_do_registro=regua,
+        respostas_da_ficha=[{"pergunta_id": "o2", "valor": SUPORTE_INTERNO}],
+    )
+
+    previa, envio = _previa_e_envio(cliente, csrf, corpo)
+
+    assert previa.status_code == 200, previa.text
+    assert "respostas_do_registro" in [f["campo"] for f in previa.json()["faltas"]]
+    assert envio.status_code == 422, envio.text
+
+
 def test_ca5_componente_com_as_perguntas_que_valem_passa_e_grava(cliente, sessao):  # noqa: F811
     csrf = apoio.entra_com_papel(cliente, sessao)
     corpo = _componente(
@@ -212,6 +254,10 @@ def test_ca5_componente_com_as_perguntas_que_valem_passa_e_grava(cliente, sessao
     assert previa.json()["faltas"] == [], previa.text
     assert envio.status_code == 201, envio.text
     assert envio.json()["classificacao"]["natureza"] == "componente"
+    gravadas = sessao.execute(
+        select(Resposta.pergunta_id, Resposta.valor).where(Resposta.ativo_id == envio.json()["id"])
+    ).all()
+    assert set(gravadas) >= {("o2", SUPORTE_INTERNO), ("i10", "Sim")}
 
 
 # -- CA-4: o contexto previsto é o que o ativo gravado lê ---------------------------------
