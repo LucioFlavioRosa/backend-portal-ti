@@ -671,9 +671,10 @@ def _ativos_com_resultado(sessao: Session, iid: UUID) -> int:
 def _resumo_do_arquivo(a: ArquivoDaImportacao) -> ResumoDoArquivo:
     contas = dict(a.contagens or {})
     fixas = {k: int(contas.pop(k, 0)) for k in leitura.CONTAGENS}
+    outras, por_motivo = leitura.separar_ignoradas(contas)
     return ResumoDoArquivo(
         nome=a.nome, fonte=a.fonte, tipo=a.tipo, situacao=a.situacao, linhas=a.linhas,
-        outras={k: int(v) for k, v in contas.items()},
+        outras=outras, ignoradas=sum(por_motivo.values()), ignoradas_por_motivo=por_motivo,
         com_leitor=(a.tipo or "") in leitura.LEITORES,
         repetido_de=a.repetido_de, motivo=a.motivo, **fixas,
     )
@@ -686,14 +687,16 @@ def _resumo(arquivos: list[ArquivoDaImportacao], ativos: int = 0) -> ResumoDaRod
         por_resultado=totais,
         ativos=ativos,
         linhas_rejeitadas=totais[leitura.REJEITADAS],
+        linhas_ignoradas=sum(p.ignoradas for p in por_arquivo),
         itens=[],
         total_de_itens=0,
         por_arquivo=por_arquivo,
     )
 
 
+#: `ignoradas` logo depois de `rejeitadas`, a última das contagens de sempre.
 _COLUNAS_DO_RELATORIO = ("nome", "fonte", "tipo", "situacao", "linhas", *leitura.CONTAGENS,
-                         "repetido_de", "motivo")
+                         "ignoradas", "repetido_de", "motivo")
 
 
 def _relatorio(resumo: ResumoDaRodada) -> bytes:

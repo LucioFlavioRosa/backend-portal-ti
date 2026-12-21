@@ -18,6 +18,7 @@ from app.dominio.leitor_de_varredura import (
     Achado,
     Contagem,
     Identificador,
+    LinhaIgnorada,
     Ponta,
     Valor,
 )
@@ -37,6 +38,8 @@ from app.dominio.uso import MAIOR_CONTAGEM
 
 FONTE = "entra"
 PERIODO_PADRAO = 30
+#: O motivo da linha de login ignorada (frase fixa do relatório).
+LOGIN_SEM_APLICATIVO = "Login sem nome do aplicativo"
 
 _GUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -136,9 +139,12 @@ def ler_logins(campos: Mapping[str, str]) -> LoginsLidos:
     """Lê uma linha do `entra_signins_por_aplicacao_30d` (logins com sucesso e com falha).
 
     Raises:
-        RegraViolada: sem o nome do aplicativo, sem as duas contagens, contagem que não é
+        LinhaIgnorada: sem o nome do aplicativo (não há a quem dar o login).
+        RegraViolada: nome com e-mail ou IP, sem as duas contagens, contagem que não é
             inteira ou período fora do formato.
     """
+    if texto(campos, "appDisplayName") is None:
+        raise LinhaIgnorada(LOGIN_SEM_APLICATIVO)
     sucesso = contagem(campos, "signInsComSucesso")
     falha = contagem(campos, "signInsComFalha")
     if sucesso is None and falha is None:

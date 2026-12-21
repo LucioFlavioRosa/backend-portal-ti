@@ -10,7 +10,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
 from app.dominio.erros import RegraViolada
-from app.dominio.leitor_de_varredura import REJEITADA, Achado, Contagem
+from app.dominio.leitor_de_varredura import (
+    REJEITADA,
+    Achado,
+    Contagem,
+    LinhaIgnorada,
+    ignorada,
+)
 
 Achados = Callable[[Mapping[str, str]], Iterable[Achado | Contagem]]
 
@@ -31,8 +37,13 @@ class LeitorPorLinha:
     depois_de: frozenset[str] = frozenset()
 
     def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        """Os achados da linha (leitura, resultado); a que não serve vira rejeitada."""
+        """Os achados da linha (leitura, resultado); a que não serve vira rejeitada.
+
+        A que o leitor descarta de propósito (`LinhaIgnorada`) vira ignorada, com o motivo.
+        """
         try:
             return list(self.achados(linha))
+        except LinhaIgnorada as pulo:
+            return [ignorada(pulo.motivo)]
         except RegraViolada:
             return [REJEITADA]

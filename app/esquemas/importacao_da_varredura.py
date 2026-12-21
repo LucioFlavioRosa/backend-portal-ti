@@ -41,6 +41,10 @@ class ResumoDoArquivo(BaseModel):
     compartilhadas: int = 0
     sem_correspondencia: int = 0
     rejeitadas: int = 0
+    #: Linhas que o portal descarta de propósito; não somam em `rejeitadas`.
+    ignoradas: int = 0
+    #: As ignoradas por motivo (frase fixa do portal, sem valor da linha).
+    ignoradas_por_motivo: dict[str, int] = {}
     #: Contagens próprias do leitor (pessoa, ponta sem ativo…), por nome.
     outras: dict[str, int] = {}
     #: Falso enquanto o portal não lê este tipo: só contou as linhas.
@@ -57,6 +61,8 @@ class ResumoDaRodada(BaseModel):
     por_alvo: dict[str, dict[str, int]] = {}
     ativos: int
     linhas_rejeitadas: int
+    #: Só na bruta: a soma das `ignoradas` dos arquivos.
+    linhas_ignoradas: int = 0
     #: Só em detalhes: objetos dos ativos gravados ou previstos.
     objetos: int | None = None
     itens: list[ItemDoRelatorio]

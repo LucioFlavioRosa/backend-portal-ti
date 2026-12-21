@@ -431,6 +431,36 @@ def test_linha_com_colunas_de_menos_conta_como_rejeitada(cliente, csrf):
     assert resumo["linhas_rejeitadas"] == 1
 
 
+SIGNINS = '"appDisplayName";"signInsComSucesso";"signInsComFalha";"percentualSucesso";"periodo"'
+
+
+def test_ca475_linha_ignorada_conta_a_parte_com_o_motivo_no_resumo_e_no_relatorio(cliente,
+                                                                                  csrf):
+    conteudo = "\r\n".join([
+        "﻿" + SIGNINS,
+        '"Portal Vendas";"10";"1";"90";"últimos 30 dias"',
+        '"";"3";"0";"100";"últimos 30 dias"',
+        '" ";"4";"0";"100";"últimos 30 dias"',
+        '"Portal Vendas";"x";"y";"0";"últimos 30 dias"',
+    ]).encode() + b"\r\n"
+    imp = _criar(cliente, csrf, _entrada("entra_signins_por_aplicacao_30d.csv", conteudo)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
+    resumo = cliente.get(f"{URL}/{imp['id']}").json()["simulacao"]
+    arquivo = resumo["por_arquivo"][0]
+    assert (arquivo["linhas"], arquivo["rejeitadas"], arquivo["ignoradas"]) == (4, 1, 2)
+    assert arquivo["ignoradas_por_motivo"] == {"Login sem nome do aplicativo": 2}
+    assert not any(k.startswith("ignorada") for k in arquivo["outras"])
+    assert (resumo["linhas_ignoradas"], resumo["linhas_rejeitadas"]) == (2, 1)
+    assert "ignoradas" not in resumo["por_resultado"]
+
+    relatorio = cliente.get(f"/api/importacoes-da-varredura/{imp['id']}/relatorio").content
+    cabecalho, linha = list(csv.reader(io.StringIO(relatorio.decode("utf-8-sig")),
+                                       delimiter=";"))[:2]
+    i = cabecalho.index("rejeitadas")
+    assert cabecalho[i + 1] == "ignoradas"
+    assert (linha[i], linha[i + 1]) == ("1", "2")
+
+
 # -- o encaixe dos leitores, a área do resultado e o relatório: CA-453 ------------------------
 
 

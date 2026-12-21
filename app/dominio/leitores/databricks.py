@@ -32,6 +32,7 @@ from app.dominio.leitor_de_varredura import (
     Identificador,
     Ponta,
     Valor,
+    ignorada,
 )
 from app.dominio.leitores.campos_da_linha import SUFIXOS_DE_DOMINIO, sem_casa_decimal_zero
 
@@ -45,6 +46,8 @@ USO_DO_APLICATIVO = "tabela_do_aplicativo"
 PESSOA = "uso_de_pessoa"
 SEM_SENTIDO = "acao_sem_sentido"
 EXECUCAO_SEM_APLICATIVO = "execucao_sem_aplicativo"
+#: O motivo da linhagem ignorada (frase fixa do relatório).
+ARQUIVO_NO_STORAGE = "Arquivo no storage, sem tabela"
 
 #: Ações do `dbx_uso_tabelas_90d` com sentido conhecido (lista fechada, sem caixa, A3). Outra
 #: ação conta como uso sem sentido: o acesso vale para o uso, mas não diz se leu ou escreveu.
@@ -306,6 +309,21 @@ def _id_valido(objeto: str, ident: str) -> bool:
     return bool((_ID_DO_JOB if objeto == "job" else _ID_DO_PIPELINE).match(ident))
 
 
+def _so_storage(linha: Mapping[str, str]) -> bool:
+    """Diz se as duas pontas da linhagem são arquivo no storage, sem tabela (caminho, PATH).
+
+    Cada ponta é `PATH` ou vem vazia sem tipo de tabela; ao menos uma traz o caminho.
+    """
+    pontas = []
+    for lado in ("origem", "destino"):
+        tipo = (linha.get(f"{lado}Tipo") or "").strip().upper()
+        vazia = not (linha.get(lado) or "").strip()
+        if not (tipo == "PATH" or (vazia and not tipo)):
+            return False
+        pontas.append(tipo)
+    return "PATH" in pontas or bool((linha.get("origemCaminho") or "").strip())
+
+
 class LeitorDeLinhagem:
     """`dbx_linhagem_tabelas_90d`: a origem é lida e o destino escrito pela entidade.
 
@@ -319,6 +337,8 @@ class LeitorDeLinhagem:
 
     def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
         """Uma linha de linhagem vira as tabelas, a entidade e, entre schemas, a ligação."""
+        if _so_storage(linha):
+            return [ignorada(ARQUIVO_NO_STORAGE)]
         origem = _tabela(linha.get("origem"))
         destino = _tabela(linha.get("destino"))
         eventos = _inteiro(linha.get("qtdEventos"), obrigatorio=True)

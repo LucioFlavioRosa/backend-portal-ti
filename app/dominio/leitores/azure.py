@@ -28,6 +28,7 @@ from app.dominio.leitor_de_varredura import (
     Achado,
     Contagem,
     Identificador,
+    LinhaIgnorada,
     Ponta,
     Valor,
 )
@@ -116,6 +117,23 @@ _NOMES_DO_ALVO = 20
 #: Consumidores nomeados de uma entidade, no máximo.
 _CONSUMIDORES = 200
 
+
+#: Tipos ARM que só servem a outro recurso e trazem ponto no nome (versão, FQDN, extensão).
+_TIPOS_AUXILIARES = frozenset(
+    {
+        "microsoft.network/networkinterfaces",
+        "microsoft.network/privatednszones",
+        "microsoft.compute/virtualmachines/extensions",
+        "microsoft.compute/snapshots",
+        "microsoft.hybridcompute/machines/extensions",
+        "microsoft.compute/sshpublickeys",
+        "microsoft.compute/galleries/images/versions",
+    }
+)
+#: Os motivos das linhas ignoradas (frases fixas do relatório).
+RECURSO_AUXILIAR = "Recurso auxiliar da Azure"
+PIPELINE_SEM_DESTINO = "Pipeline chamando pipeline, sem destino"
+DESTINO_SO_IP = "Destino só com IP"
 
 #: Objetos que juntam vários tipos ARM: o tipo entra na chave do recurso.
 _VARIOS_TIPOS = frozenset({"banco", "recurso"})
@@ -216,10 +234,15 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     """Lê uma linha de recurso (recursos todos, web apps, VMs, bancos, AKS, storage).
 
     Raises:
+        LinhaIgnorada: recurso auxiliar (placa de rede, DNS privado, extensão, snapshot, chave
+            SSH, versão de imagem) com ponto no nome: não é sistema.
         RegraViolada: sem nome ou grupo, grupo fora do formato da Azure, ou nome com e-mail/IP.
     """
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
+    tipo_arm = (texto(campos, "type") or "").lower()
+    if "." in (texto(campos, "name") or "") and tipo_arm in _TIPOS_AUXILIARES:
+        raise LinhaIgnorada(RECURSO_AUXILIAR)
     nome = nome_valido(texto(campos, "name"), "name")
     if "." in nome:
         # Nome com ponto é host ou domínio (FQDN): não é guardado.
@@ -233,7 +256,6 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         or motivo_de_contato(grupo)
     ):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
-    tipo_arm = (texto(campos, "type") or "").lower()
     regiao = (texto(campos, "location") or "").lower()
     if arquivo == "az_recursos_todos":
         objeto = objeto_do_tipo(tipo_arm)
@@ -268,12 +290,10 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
     recurso e fica de fora. Nada disso é guardado.
     """
     nomes: dict[str, None] = {}
-    for pedaco in re.split(r"[\s|;,]+", (alvo or "").strip().lower()):
-        host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", pedaco)
-        host = re.split(r"[/?#\\]", host, maxsplit=1)[0].rsplit("@", 1)[-1]
+    for host in _hosts(alvo):
         if host.startswith("[") or host.count(":") > 1:
             continue
-        host = host.split(":", 1)[0].strip(".")
+        host = _sem_porta(host)
         if not host or _e_ip(host):
             continue
         primeiro = host.split(".", 1)[0]
@@ -284,6 +304,30 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
             # Cortar escolheria os primeiros: um ativo dos de fora ficaria sem conflito.
             raise RegraViolada(f"O `alvo` tem mais de {_NOMES_DO_ALVO} nomes.")
     return tuple(nomes)
+
+
+def _hosts(alvo: str | None) -> list[str]:
+    """Os hosts do alvo, ainda com a porta (sem esquema, caminho nem usuário), em minúsculas."""
+    hosts = []
+    for pedaco in re.split(r"[\s|;,]+", (alvo or "").strip().lower()):
+        host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", pedaco)
+        hosts.append(re.split(r"[/?#\\]", host, maxsplit=1)[0].rsplit("@", 1)[-1])
+    return [h for h in hosts if h]
+
+
+def _sem_porta(host: str) -> str:
+    """O host sem a porta: `[::1]:443` vira `::1`; IPv6 sem colchetes fica como está."""
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    if host.count(":") > 1:
+        return host
+    return host.split(":", 1)[0].strip(".")
+
+
+def _so_enderecos_ip(alvo: str | None) -> bool:
+    """Diz se o alvo só tem endereço IP (v4 ou v6), sem nenhum nome de host (destino, IP)."""
+    hosts = [_sem_porta(h) for h in _hosts(alvo)]
+    return bool(hosts) and all(_e_ip(h) for h in hosts)
 
 
 def _e_ip(host: str) -> bool:
@@ -331,6 +375,10 @@ def _orientar(arquivo: str, quem: PontaLida, alvo: PontaLida, sentido: str | Non
     raise RegraViolada("O `sentido` não é leitura nem escrita.")
 
 
+def _executa_pipeline(campos: Mapping[str, str]) -> bool:
+    return (texto(campos, "tipoAtividade") or "").lower() == "executepipeline"
+
+
 def _ler_mensageria(campos: Mapping[str, str]) -> list[LigacaoLida]:
     """O namespace envia a cada consumidor nomeado (o `$Default` não é sistema)."""
     namespace = PontaLida(_recurso(texto(campos, "namespace")))
@@ -358,6 +406,8 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
     sem ela, da ordem origem → alvo.
 
     Raises:
+        LinhaIgnorada: pipeline chamando pipeline sem alvo, ou dependência do App Insights
+            cujo destino é só IP: com a origem, não há sistema do outro lado.
         RegraViolada: falta uma das pontas, ou a contagem não é um inteiro.
     """
     if arquivo == "az_appinsights_dependencias_30d":
@@ -365,6 +415,8 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
             recursos=_recurso(texto(campos, "origem")) + _recurso(texto(campos, "componente"))
         )
         destino = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
+        if destino.vazia and not origem.vazia and _so_enderecos_ip(texto(campos, "alvo")):
+            raise LinhaIgnorada(DESTINO_SO_IP)
         chamadas = contagem(campos, "chamadas")
         if chamadas is None:
             raise RegraViolada("A linha veio sem `chamadas`.")
@@ -374,6 +426,8 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
     elif arquivo == "az_dados_movimentos":
         fabrica = PontaLida(recursos=_recurso(texto(campos, "fabrica")))
         alvo = PontaLida(recursos=nomes_do_alvo(texto(campos, "alvo")))
+        if alvo.vazia and not fabrica.vazia and _executa_pipeline(campos):
+            raise LinhaIgnorada(PIPELINE_SEM_DESTINO)
         ligacoes = [_orientar(arquivo, fabrica, alvo, texto(campos, "sentido"))]
     elif arquivo == "az_logicapps_conectores":
         fluxo = PontaLida(_recurso(texto(campos, "fluxo")))
