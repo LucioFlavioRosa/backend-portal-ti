@@ -1,0 +1,194 @@
+"""O encaixe dos leitores de plataforma na importação bruta (leitor, achado, casador).
+
+Regra pura. Um leitor transforma uma linha do arquivo em achados (o que um ativo recebe) e
+contagens (o que só vira número no relatório). O fluxo das partes casa cada ponta com um ativo
+pelo `Casador` e guarda só o que casou. Um tipo de arquivo novo entra com o seu leitor em
+`LEITORES`, sem mexer no fluxo.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Literal, NamedTuple, Protocol
+from uuid import UUID
+
+from app.dominio.importacao_da_varredura import motivo_de_contato
+
+#: Texto mais longo que isso não é contagem nem marca: o achado é descartado.
+TEXTO_MAXIMO = 200
+#: Os tamanhos que a área do resultado aceita (0061).
+GRUPO_MAXIMO, CHAVE_MAXIMA = 60, 500
+
+#: As contagens que todo arquivo tem no relatório.
+CASADAS = "casadas"
+POR_NOME_PARECIDO = "por_nome_parecido"
+COMPARTILHADAS = "compartilhadas"
+SEM_CORRESPONDENCIA = "sem_correspondencia"
+REJEITADAS = "rejeitadas"
+CONTAGENS = (CASADAS, POR_NOME_PARECIDO, COMPARTILHADAS, SEM_CORRESPONDENCIA, REJEITADAS)
+
+#: Um valor de `dados`: número soma; texto fica o maior (data ISO = a mais nova).
+Valor = int | str
+
+
+@dataclass(frozen=True)
+class Identificador:
+    """Um identificador técnico do ativo (nome técnico, chave, código na plataforma).
+
+    O tipo é o da tabela 0030; o valor, como veio no arquivo.
+    """
+
+    tipo: str
+    valor: str
+
+
+@dataclass(frozen=True)
+class Ponta:
+    """Como achar o ativo de uma ponta do achado (identificadores, nome de sistema).
+
+    Args:
+        identificadores: qualquer um deles igual a um identificador cadastrado casa.
+        nome: nome de sistema para o nome parecido; nunca nome de pessoa.
+    """
+
+    identificadores: tuple[Identificador, ...]
+    nome: str | None = None
+
+
+@dataclass(frozen=True)
+class Achado:
+    """O que uma linha diz sobre um ativo ou um par de ativos (resultado, evidência, ligação).
+
+    Args:
+        grupo: quem aplica: a chave do aplicador do caso de uso (ex. `detalhe_databricks`).
+        chave: o que o ativo recebe dentro do grupo (ex. `tabela:cat.sch.t:leitura`).
+        ponta: o ativo que recebe.
+        outra_ponta: a outra ponta de uma ligação; as duas precisam casar.
+        dados: contagens e marcas sem dado pessoal; número soma, texto fica o maior.
+    """
+
+    grupo: str
+    chave: str
+    ponta: Ponta
+    outra_ponta: Ponta | None = None
+    dados: Mapping[str, Valor] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Contagem:
+    """O que só vira número no relatório (contador, total, quantidade sem valor guardado).
+
+    Ex.: pessoa, ponta sem ativo, ação desconhecida.
+    """
+
+    nome: str
+    quantas: int = 1
+
+
+#: A linha não serve: conta em "rejeitadas".
+REJEITADA = Contagem(REJEITADAS)
+
+
+class Leitor(Protocol):
+    """Lê as linhas de um tipo de arquivo (leitor, interpretar, extrair achados).
+
+    Atributos: `tipo` (o do catálogo de `arquivo_bruto`) e `grupos` (os grupos dos achados que
+    ele produz; cada um precisa de aplicador).
+    """
+
+    tipo: str
+    grupos: frozenset[str]
+
+    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
+        """Transforma uma linha (coluna → valor) em achados e contagens."""
+        ...
+
+
+#: tipo do arquivo → leitor. O tipo sem leitor só tem as linhas contadas.
+LEITORES: dict[str, Leitor] = {}
+
+Como = Literal["identificador", "nome_parecido", "compartilhado", "sem_correspondencia"]
+
+
+class Casamento(NamedTuple):
+    """A que ativo uma ponta casou, e como (identificador, nome parecido, nenhum)."""
+
+    ativo_id: UUID | None
+    como: Como
+
+
+class Casador(Protocol):
+    """Casa uma ponta com um ativo cadastrado (casamento, correspondência, achar o ativo)."""
+
+    def casar(self, ponta: Ponta) -> Casamento:
+        """Diz o ativo da ponta e como casou."""
+        ...
+
+
+#: Do pior para o melhor: a contagem do achado é a da sua pior ponta.
+_ORDEM: tuple[Como, ...] = ("sem_correspondencia", "compartilhado", "nome_parecido",
+                            "identificador")
+_CONTAGEM_DO_CASAMENTO = {
+    "identificador": CASADAS,
+    "nome_parecido": POR_NOME_PARECIDO,
+    "compartilhado": COMPARTILHADAS,
+    "sem_correspondencia": SEM_CORRESPONDENCIA,
+}
+
+
+def contagem_do_achado(casamentos: Iterable[Casamento]) -> str:
+    """Diz em que contagem o achado entra pelos casamentos das pontas (casadas, sem par).
+
+    Só `casadas` (todas as pontas por identificador) guarda resultado: por nome parecido os
+    dados não entram antes de alguém confirmar o identificador.
+    """
+    pior = min((c.como for c in casamentos), key=_ORDEM.index)
+    return _CONTAGEM_DO_CASAMENTO[pior]
+
+
+def dados_aceitos(dados: Mapping[str, Valor]) -> bool:
+    """Diz se os dados do achado podem ir para a área do resultado (pessoal, e-mail, IP).
+
+    Texto com e-mail ou IP, ou mais longo que 200 caracteres, descarta o achado inteiro.
+    """
+    for chave, valor in dados.items():
+        textos = (chave, valor) if isinstance(valor, str) else (chave,)
+        for texto in textos:
+            if len(texto) > TEXTO_MAXIMO or motivo_de_contato(texto):
+                return False
+    return True
+
+
+def achado_aceito(achado: Achado) -> bool:
+    """Diz se o achado pode ir para a área do resultado (tamanho, e-mail, IP, dado pessoal).
+
+    Confere o grupo, a chave e os dados: texto com e-mail ou IP, ou longo demais, descarta.
+    """
+    if not 1 <= len(achado.grupo) <= GRUPO_MAXIMO or not 1 <= len(achado.chave) <= CHAVE_MAXIMA:
+        return False
+    if motivo_de_contato(achado.chave):
+        return False
+    return dados_aceitos(achado.dados)
+
+def somar_dados(atual: Mapping[str, Valor], novo: Mapping[str, Valor]) -> dict[str, Valor]:
+    """Junta os dados de dois achados da mesma chave (somar contagens, data mais nova).
+
+    Número soma; texto fica o maior (numa data ISO, a mais nova).
+    """
+    junto: dict[str, Valor] = dict(atual)
+    for chave, valor in novo.items():
+        antes = junto.get(chave)
+        if antes is None:
+            junto[chave] = valor
+        elif isinstance(antes, int) and isinstance(valor, int):
+            junto[chave] = antes + valor
+        else:
+            junto[chave] = max(str(antes), str(valor))
+    return junto
+
+
+def contagens_vazias() -> Counter[str]:
+    """Dá as contagens de um arquivo zeradas, com as cinco de sempre (casadas…rejeitadas)."""
+    return Counter(dict.fromkeys(CONTAGENS, 0))

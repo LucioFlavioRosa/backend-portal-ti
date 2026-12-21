@@ -1346,7 +1346,36 @@ por migration.
 - **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55); o descarte da dependência
   vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também
   é descartar. Histórico: "Sugestão da varredura descartada".
-- **Confirmar todas:** todas as sugestões pendentes do ativo numa operação.
+- **Confirmar todas:** todas as sugestões pendentes do ativo numa operação, menos as de
+  identificador (abaixo), que se decidem uma a uma.
+
+**Sugestão de identificador técnico (varreduras brutas, 1B).** A linha da varredura casa com o
+ativo pelo **identificador técnico igual** (tipo e valor normalizado; §15.1), na hora. O
+identificador que aponta para mais de um ativo não casa, nem a linha cujos identificadores
+levam a ativos diferentes: a linha conta como "compartilhada". Sem identificador, o **nome de
+sistema** da linha (aplicativo do Entra, catálogo ou schema do Databricks, tag ou grupo da
+Azure, aplicação do Illumio; nunca nome de pessoa, e nome com `@` é recusado) é comparado com o
+nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os desativados:
+
+- o ativo **mais parecido** recebe só uma **sugestão de identificador** ("A varredura do Entra
+  ID achou o aplicativo “X”, parecido com este ativo. É ele?"); empate no primeiro lugar, ou
+  nenhum parecido, é só contagem no relatório;
+- **nenhum dado da linha entra** no ativo antes da confirmação: confirmada, ela vira
+  identificador técnico, e os dados daquele nome entram na **próxima aplicação** de uma
+  importação (decisão do dono, Q3, 20/12/2026);
+- a sugestão é gravada ao aplicar a importação, nunca na simulação, e a linha é casada de novo
+  na aplicação (o ativo desativado, ou o identificador que foi para outro ativo, não sugere:
+  conta como obsoleta); uma por (ativo, tipo, valor), a coleta mais nova atualiza a data e
+  troca o id, e quem decidia olhando a anterior recebe 422 "Atualize a ficha"; o que já é
+  identificador do ativo não vira sugestão; a sugestão que já é identificador de outro ativo
+  casa por ele;
+- **quem vê e decide:** quem edita o ativo (Owner do ativo ou superusuário), como os
+  identificadores (§15.1). Para os outros a ficha não traz a chave `sugestoes_de_identificador`;
+- **confirmar** grava o identificador (autor = quem confirmou) e o evento "Identificador
+  técnico adicionado (Entra ID)", sem o valor; **descartar** grava `sugestao_descartada` (alvo
+  `identificador`, valor `tipo:valor normalizado`) e "Sugestão da varredura descartada": não
+  volta a este ativo. Os dois mudam a `versao` do ativo. A tabela da sugestão não tem gatilho
+  de auditoria, pela mesma razão de §15.1.
 
 ### 15.3 Uso medido (V3)
 
@@ -1370,6 +1399,28 @@ usam" e "Acessos nos últimos 30 dias" (opcionais). A data e a origem aparecem c
 - **Histórico:** a medição anterior entra na trilha (`ativo_auditoria`), com antes e depois.
 - Gravar o uso não muda a `versao` do ativo nem o selo (P60). A `o5` (licenças) continua como
   está; o número medido aparece ao lado dela só como referência.
+
+**Uso por fonte e "usado nos últimos 90 dias" (varreduras brutas, 1B).** Cada fonte da
+varredura grava o que mediu no ativo casado por identificador (`uso_por_fonte`: atividade nos
+90 dias antes da coleta, a contagem da fonte, a data da coleta); a coleta mais nova da mesma
+fonte substitui a anterior, a mais velha não muda nada, a anterior fica na trilha. A ficha
+mostra **"Usado nos últimos 90 dias"** para quem lê:
+
+- **Sim** se qualquer fonte mostra atividade;
+- **Não** só quando o ativo é coberto (tem identificador técnico da plataforma: `entra_app_id`
+  → Entra; `azure_*` → Azure; `databricks_*` → Databricks; `illumio_rotulo_app` → Illumio) e
+  **todas** as fontes que cobrem têm coleta sem atividade;
+- **Sem informação** nos demais casos: nenhuma fonte cobre, ou alguma que cobre ainda não tem
+  coleta. A fonte de janela de 30 dias só grava "com atividade": 30 dias não provam 90.
+
+Com Sim ou Não, a combinação regrava a medição acima com origem `varredura`, marcada como
+**combinada** (Sim: a fonte mais recente que mostrou atividade e a data dela; Não: a coleta
+mais velha das que cobrem, porque só até ali todas concordam; acessos e pessoas vazios). A
+medição combinada é regravada sempre que a combinação muda, mesmo por coleta mais velha de
+outra fonte; a declarada só cede à combinação mais nova que ela, e a do CSV do conciliador à
+da mesma data ou mais nova. Com Sem informação, a medição não muda. A combinação roda de novo
+quando entra ou sai um identificador técnico do ativo (muda quem cobre). Gravar a coleta trava
+o ativo, como a ficha: duas importações, ou a importação e a pessoa, não se cruzam.
 
 ### 15.4 Importador da varredura (V4)
 
@@ -1402,8 +1453,10 @@ tabelas e views, jobs, pipelines, conexões e volumes, com a data da coleta. **S
 entra em completude, pendência, divergência, selo nem Avaliação. A fonte da verdade continua sendo
 a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
 
-- **Entrada:** só pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
-  <csv> [--aplicar]`, separado do importador do V4. Não há rota de escrita.
+- **Entrada:** pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
+  <csv> [--aplicar]`, separado do importador do V4, ou pela coleta bruta do Databricks (§15.9),
+  que também traz o `sentido` de cada objeto (`leitura`, `escrita`, `leitura_e_escrita`; vazio no
+  CSV do comando). Não há rota de escrita.
 - **Uma coleta por (ativo, fonte):** a mais nova apaga a anterior inteira e insere, na mesma
   transação; a mais antiga é ignorada (`ignorado_mais_antigo`); a mesma de novo é `igual` e não
   escreve nada. Mesma data com outro conteúdo substitui (P69). Duas datas para o mesmo ativo no
@@ -1437,6 +1490,8 @@ importador de sugestões (§15.4) ou para o de detalhes (§15.5); a tela não mu
 - **Dois passos:** subir sempre **simula** (nada muda nas fichas) e guarda o resultado no histórico.
   **Aplicar** é outro clique, com o arquivo de novo: precisa ser o mesmo (SHA-256), simulado há até
   24 horas e ainda não aplicado. O arquivo não fica guardado no portal; só o relatório.
+  A importação bruta (§15.8) é a exceção decidida pelo dono em 20/12/2026: guarda o resultado já
+  casado, e aplicar é um clique, sem reenviar o arquivo.
 - **O resultado da aplicação vale**, e fica ao lado do da simulação: se o portal mudou entre um e
   outro, os dois podem diferir.
 - **Uma aplicação por vez** (trava no banco). Na tela, a aplicação é uma transação só, com cada
@@ -1520,6 +1575,89 @@ e só então aplicar o mesmo arquivo, uma vez, em até 24 horas, um de cada vez.
   (`celula_de_planilha`), e a leitura tira o apóstrofo. Fórmula da planilha vale pelo último valor
   calculado. Os cabeçalhos das abas Ativos e Listas vão sempre como texto. O valor exportado que
   volta igual não muda nada. Limites: 10 MB e 2000 linhas de dados.
+
+### 15.8 Importação bruta da varredura (1A)
+
+Decisões do dono de 20/12/2026 (Q1 e Q2). Quem tem `importa_varredura` sobe pela aba Varreduras os
+arquivos da coleta **como vieram** do Databricks, da Azure, do Entra e do Illumio: a pasta inteira
+ou vários arquivos viram **uma importação**. Nenhum ativo novo é criado; só os já cadastrados
+recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava dado de plataforma.
+
+- **O tipo sai do cabeçalho.** Separador `;` (com BOM e aspas) ou `,`. Vale o tipo de mais colunas
+  entre os que cabem; dois de mesmas colunas desempatam pelo começo do nome do arquivo
+  (`az_recursos_todos` e `az_recursos_sem_tag_de_aplicacao`). O arquivo conhecido que a importação
+  não usa (`dbx_colunas`, `az_custo_por_recurso_30d`…) é **não usado** e não se envia; o
+  desconhecido e o do Illumio regravado pelo Excel (a linha inteira numa célula) são **recusados**
+  com a frase do que fazer. Sem nenhum arquivo usado, a importação não é criada.
+- **Data da coleta:** todo arquivo usado tem a sua, ou a da importação. Sem nenhuma, a tela
+  pergunta: o portal não a inventa. Data no futuro é recusada.
+- **Em partes de 8 MiB**, em ordem, cada uma com o seu SHA-256. A identidade do arquivo é o SHA-256
+  dos hashes das partes, declarado ao criar e conferido no fim ("o arquivo mudou durante o envio").
+  A parte repetida com o mesmo hash não muda nada (retomada depois de uma queda); fora de ordem ou
+  com outro conteúdo é recusada com a parte esperada. Só quem criou a importação envia as partes.
+  Limites: 2 GiB por arquivo, 100 arquivos por importação, linha de até 1 MiB.
+- **Leitura em fluxo:** cada parte é lida quando chega, sem juntar o arquivo. A linha cortada entre
+  duas partes (dentro de aspas, ou no meio de um caractere) é lida uma vez, com a parte seguinte:
+  só esse pedaço de linha fica guardado enquanto o envio anda, e se apaga quando o arquivo termina,
+  falha ou para.
+- **Repetição:** o mesmo arquivo duas vezes na mesma importação é avisado ("repetido de …") e lido
+  uma vez só. O arquivo que já entrou numa importação aplicada é avisado e lido de novo (para que
+  uma sugestão de identificador confirmada depois leve os dados ao ativo, Q3).
+- **Defeito do conteúdo** (não é UTF-8, aspas sem fechar, célula grande demais, cabeçalho diferente
+  do que a tela leu, linha longa demais) faz o arquivo e a importação **falharem**, com o motivo:
+  nada se aplica, e o resultado guardado se apaga. Envio parado por mais de 24 horas também falha.
+   A limpeza roda sozinha a cada 5 minutos enquanto o app está no ar. O cabeçalho guardado
+   não traz o nome de coluna que o portal não lê, e a coluna lida repetida recusa o arquivo.
+- **Só número para o que não casa:** o relatório traz, por arquivo, as linhas lidas, as casadas, as
+  por nome parecido, as compartilhadas, as sem correspondência e as rejeitadas. Nenhum valor de
+  linha sem par vai para o relatório, o resumo ou o banco.
+- **O resultado já casado fica guardado** só o que cada ativo recebe, sem o arquivo, sem linha sem
+  par e sem dado pessoal (texto com e-mail ou IP descarta o achado), até aplicar ou por 24 horas
+  depois do fim da leitura. **Aplicar é um clique**, uma vez, dentro desse prazo e uma aplicação por
+  vez (a trava de §15.6); depois o resultado guardado se apaga. O histórico (resumo e relatório)
+  fica.
+
+### 15.9 Coleta bruta do Databricks (etapa 2)
+
+Os cinco arquivos do Databricks que a importação bruta (§15.8) usa: `dbx_tabelas`, `dbx_jobs`,
+`dbx_pipelines`, `dbx_uso_tabelas_90d` e `dbx_linhagem_tabelas_90d` (este passa de 1 GB e é lido em
+fluxo como os outros). A data da coleta é a do nome da pasta (`AAAAMMDD-HHMM`): o manifesto do
+Databricks não a traz.
+
+- **Casamento:** o schema casa pelo `databricks_schema` (`catalogo.schema`) ou pelo
+  `databricks_catalogo` do ativo, e o nome do schema pode sugerir identificador (nome parecido,
+  §15.2). O GUID em `usuario` ou `executaComo` é um aplicativo e casa pelo `entra_app_id` (A4). A
+  pessoa nunca casa: vira só contagem ("uso de pessoa", "execução sem aplicativo").
+- **Detalhes (§15.5), com o sentido:** cada ativo casado recebe o schema, as tabelas e views, os jobs
+  e os pipelines que tocam os schemas dele, com acessos, pessoas e aplicativos distintos em 90 dias,
+  execuções, última execução e resultado. O **sentido** (`leitura`, `escrita`,
+  `leitura_e_escrita`) vem da linhagem (origem é leitura, destino é escrita) e da ação do uso por
+  lista fechada, sem caixa: `SELECT`/`READ` leem; `INSERT`/`UPDATE`/`MERGE`/`DELETE`/`WRITE`/`CREATE`
+  escrevem; outra ação conta o acesso e não dá sentido (A3). Pessoas e aplicativos distintos são o
+  maior número numa mesma ação, porque não se guarda quem. A coleta nova troca a anterior inteira de
+  (ativo, databricks), como no CSV do conciliador, que segue aceito sem a coluna `sentido`.
+- **Outra ponta (A2):** com exatamente um ativo não desativado chamado "Databricks", os detalhes
+  apontam para ele; sem ele, ficam sem a outra ponta e o resumo conta "ligações sem o ativo
+  Databricks".
+- **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
+  `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
+  tabelas, M eventos em 90 dias", contando as tabelas de origem e de destino), uma por par. A
+  descartada não volta; a declarada fica `igual`. A ponta sem ativo só conta. A coleta mais velha
+  que a dos detalhes já gravados da origem não sugere nada.
+- **Uso em 90 dias:** cada ativo coberto (com schema na coleta) ganha o uso da fonte `databricks`
+  (§15.3): com acesso, execução ou evento de linhagem é "sim"; sem nenhum, "não". O número é o de
+  acessos às tabelas mais as execuções dos jobs, cada um contado uma vez por ativo (o evento de
+  linhagem só diz que houve uso). O ativo só de aplicativo ganha o "sim" quando executa ou acessa;
+  sem atividade, nada (a fonte não o cobre). A coleta mais velha não mexe no uso.
+- **Nunca lidos:** o usuário de pessoa, `ultimoUsuario`, `criadoPor`, `owner`, `atualizadoPor`,
+  `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. A ação entra só pela
+  lista fechada (a de fora vira `outra`). O id do job é número e o do pipeline é GUID; o resultado
+  só entre os estados do Databricks Jobs. Nome de job ou pipeline com e-mail, IP, caminho, URL,
+  `@`, `servidor:porta` ou nome de domínio fica de fora e o objeto aparece como "job <id>". Quantidade vazia, com sinal, decimal ou
+  acima de 2.147.483.647 recusa a linha; data fora do ISO 8601 fica vazia.
+- **Limite do job:** o job que chega a um schema só pela linhagem leva o nome e as execuções do
+  `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
+  (a linha sem ativo não fica guardada, Q1).
 
 ## 16. Inventário de Agentes de IA
 

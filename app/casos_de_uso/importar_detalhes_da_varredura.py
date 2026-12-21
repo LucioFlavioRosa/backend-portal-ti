@@ -67,6 +67,7 @@ _CAMPOS_COMPARADOS = (
     "servicos_90d",
     "detalhe",
     "coletado_em",
+    "sentido",
 )
 
 
@@ -206,10 +207,27 @@ def _novo(x: LinhaDeDetalhe) -> DetalheDaVarredura:
     )
 
 
-def _aplicar_ativo(
-    sessao: Session, ativo_id: UUID, fonte: str, linhas: list[LinhaDeDetalhe], *, gravar: bool
+def gravar_coleta(
+    sessao: Session,
+    ativo_id: UUID,
+    fonte: str,
+    nova_em: date,
+    novos: list[DetalheDaVarredura],
+    *,
+    gravar: bool,
 ) -> tuple[Resultado, str]:
-    """Simulando (`gravar=False`), só lê e compara: nada de trava, DELETE, INSERT nem evento."""
+    """Troca a coleta de detalhes do ativo pela nova (substituir, gravar, fotografia).
+
+    A coleta mais nova apaga a anterior inteira de (ativo, fonte) e insere, com um evento; a mais
+    antiga é ignorada; a mesma de novo é `igual` e não escreve nada. Simulando (`gravar=False`),
+    só lê e compara: nada de trava, DELETE, INSERT nem evento.
+
+    Args:
+        nova_em: a data da coleta dos objetos novos.
+        novos: os objetos, ainda fora da sessão, todos de `ativo_id` e `fonte`.
+    Returns:
+        O resultado e, quando ignorada, o motivo.
+    """
     if gravar:
         sessao.get(Ativo, ativo_id, with_for_update=True)
     gravados = list(
@@ -220,8 +238,6 @@ def _aplicar_ativo(
         )
     )
     gravada_em = max((d.coletado_em for d in gravados), default=None)
-    nova_em = linhas[0].lido.coletado_em
-    novos = [_novo(x) for x in linhas]
     igual = sorted(map(_tupla, gravados), key=repr) == sorted(map(_tupla, novos), key=repr)
     resultado = decidir(gravada_em, nova_em, igual=igual)
     if resultado is Resultado.IGNORADO:
@@ -238,11 +254,20 @@ def _aplicar_ativo(
             AtivoEvento(
                 ativo_id=ativo_id,
                 tipo=TIPO_DO_EVENTO,
-                texto=texto_do_evento(nova_em, contagens(x.lido.objeto for x in linhas), fonte),
+                texto=texto_do_evento(nova_em, contagens(d.objeto for d in novos), fonte),
             )
         )
         sessao.flush()
     return resultado, ""
+
+
+def _aplicar_ativo(
+    sessao: Session, ativo_id: UUID, fonte: str, linhas: list[LinhaDeDetalhe], *, gravar: bool
+) -> tuple[Resultado, str]:
+    nova_em = linhas[0].lido.coletado_em
+    return gravar_coleta(
+        sessao, ativo_id, fonte, nova_em, [_novo(x) for x in linhas], gravar=gravar
+    )
 
 
 def importar(

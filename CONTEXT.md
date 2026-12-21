@@ -55,22 +55,52 @@ ligação e não conta nos indicadores. Se diverge do que uma pessoa disse, não
 divergência.
 _Evite_: resposta automática, detectado, sugestão da IA
 
+**Sugestão de identificador**:
+Um identificador técnico que a varredura propõe para o ativo de nome mais parecido com o nome de
+sistema de uma linha que não casou por identificador ("achou o aplicativo X, parecido com este
+ativo. É ele?"). Só quem edita o ativo a vê; confirmada, vira identificador técnico e os dados
+daquele nome entram na próxima aplicação; descartada, não volta.
+_Evite_: casamento automático, ativo provável, match
+
+**Casamento**:
+Achar o ativo cadastrado de uma linha da varredura: pelo identificador técnico igual (na hora),
+ou pelo nome parecido (só sugestão de identificador). Identificador de vários ativos, empate no
+nome e linha sem par viram só contagem. Nenhum ativo é criado.
+_Evite_: match, vínculo, conciliação (é o trabalho fora do portal)
+
 **Detalhes da varredura**:
 A fotografia, com data, dos objetos que a varredura encontrou numa ligação do ativo: catálogos,
 schemas, tabelas, views, jobs, pipelines, conexões e volumes. Só leitura e só a coleta mais
 recente; não é resposta nem sugestão, e a fonte da verdade continua sendo a ferramenta.
 _Evite_: inventário do Databricks, metadados (sozinho)
 
+**Sentido** (do objeto da varredura):
+Se o ativo lê, escreve ou lê e escreve aquele objeto, pelo que a linhagem e a ação de acesso do
+Databricks mostram. Ação fora da lista conta o acesso e não dá sentido.
+_Evite_: direção, fluxo (é o da ligação de dados)
+
 **Importação da varredura**:
 Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, com o histórico e os
 relatórios guardados. Usa os mesmos importadores dos comandos.
 _Evite_: upload (sozinho), carga
 
+**Importação bruta**:
+Os arquivos de uma coleta (Databricks, Azure, Entra, Illumio) subidos pela tela como vieram, em
+partes, numa importação só. O portal lê parte a parte e guarda só o **resultado já casado** (o que
+cada ativo cadastrado recebe) até aplicar ou por 24 horas.
+_Evite_: upload grande, carga bruta
 **Uso medido**:
 Quanto o ativo é usado de fato: se está sem uso há mais de 90 dias, quantas pessoas usam e quantos
 acessos teve no mês, sempre com a data da medição e de onde veio (uma pessoa ou uma varredura).
 Informação de apoio: a medição mais recente vale e não entra na completude.
 _Evite_: licenças (é a `o5`), usuários ativos (sem a data)
+
+**Uso por fonte**:
+O que cada fonte da varredura mediu no ativo: se houve atividade nos 90 dias antes da coleta, a
+contagem dela e a data. Combinadas, dizem se o ativo foi **usado nos últimos 90 dias**: sim se
+alguma mostra atividade, não só quando todas as que cobrem o ativo não mostram nada, e sem
+informação nos demais casos.
+_Evite_: uso real, telemetria
 
 ## A classificação
 
