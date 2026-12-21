@@ -9,7 +9,7 @@ Nenhum ativo é criado e nenhuma resposta de gente é sobrescrita.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from typing import Protocol
 from uuid import UUID
@@ -160,7 +160,7 @@ def aplicar_login(
 
 
 def aplicar_grupo_de_recursos(
-    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+    sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
     """Aplicador do grupo `recurso_azure`: detalhes e onde roda, um ativo por vez."""
     por_ativo: dict[UUID, list[_Resultado]] = defaultdict(list)
@@ -188,7 +188,7 @@ def aplicar_grupo_de_recursos(
 
 
 def aplicar_grupo_de_ligacoes(
-    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+    sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
     """Aplicador do grupo `ligacao_azure`: uma ligação a confirmar por par de ativos."""
     total: Counter = Counter()
@@ -235,7 +235,7 @@ def _chamadas_no_mesmo_ativo(sessao: Session, importacao_id: UUID | None) -> dic
 
 
 def aplicar_grupo_de_uso(
-    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+    sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
     """Aplicador do grupo `uso_azure`: chamadas em 30 dias só dizem "sim" (CA-466).
 
@@ -246,12 +246,13 @@ def aplicar_grupo_de_uso(
     total: Counter = Counter()
     chamadas: dict[UUID, int] = defaultdict(int)
     linha: dict[UUID, _Resultado] = {}
+    importacao_id: UUID | None = None
     for r in resultados:
+        importacao_id = r.importacao_id
         n = r.contagens.get("chamadas")
         if isinstance(n, int):
             chamadas[r.ativo_id] += n
             linha[r.ativo_id] = r
-    importacao_id = next((r.importacao_id for r in resultados), None)
     for ativo_id, n in _chamadas_no_mesmo_ativo(sessao, importacao_id).items():
         if ativo_id in chamadas:
             chamadas[ativo_id] -= n
@@ -263,7 +264,7 @@ def aplicar_grupo_de_uso(
 
 
 def aplicar_grupo_de_login(
-    sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+    sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
     """Aplicador do grupo `login_entra`: o login do ativo e o uso do Entra em 90 dias.
 
@@ -292,10 +293,10 @@ def aplicar_grupo_de_login(
 
 
 def aplicar_grupo_de_aplicativos(
-    _sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
+    _sessao: Session, resultados: Iterable[_Resultado], _autor: object = None
 ) -> dict[str, int]:
     """Aplicador do grupo `app_entra`: o índice da coleta não grava nada na ficha."""
-    return {"aplicativos_casados": len(resultados)}
+    return {"aplicativos_casados": sum(1 for _ in resultados)}
 
 
 #: grupo → aplicador, para a lista da importação bruta (`APLICADORES`).

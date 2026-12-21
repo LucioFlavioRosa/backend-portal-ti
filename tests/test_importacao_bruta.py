@@ -5,15 +5,16 @@ Arquivos sintéticos só: nenhum dado de varredura real entra no repositório.
 
 # ruff: noqa: F401, F811
 
+import asyncio
 import csv
 import io
 import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
-from app.api import sessao_antes_do_corpo
+from app.api import limpeza_periodica, sessao_antes_do_corpo
 from app.banco.tabelas_ativos import (
     ArquivoDaImportacao,
     ImportacaoDaVarredura,
@@ -183,6 +184,42 @@ def test_cem_cabecalhos_no_maximo_cabem_no_corpo_do_pedido(cliente, csrf):
     assert r.json()["detalhe"] == casos.NENHUM_PARA_ENVIAR
 
 
+def test_o_teto_do_cabecalho_e_em_bytes(cliente, csrf):
+    largo = "ç" * (regra.CABECALHO_MAXIMO // 2 + 1)
+    r = _criar(cliente, csrf, {**_entrada("dbx_jobs.csv", _jobs(_linha("1"))), "cabecalho": largo})
+    assert r.status_code == 422
+
+
+def test_cabecalho_com_caractere_nulo_nao_chega_ao_banco(cliente, csrf):
+    entrada = {**_entrada("dbx_jobs.csv", _jobs(_linha("1"))), "cabecalho": JOBS + ";a\u0000b"}
+    r = _criar(cliente, csrf, entrada)
+    assert 400 <= r.status_code < 500
+
+
+def test_s4_a_data_da_importacao_no_futuro_e_recusada(cliente, csrf):
+    amanha = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+    r = _criar(cliente, csrf, _entrada("dbx_jobs.csv", _jobs(_linha("1")),
+                                       coletado_em="2026-11-01"), coletado_em=amanha)
+    assert r.status_code == 422 and "futuro" in r.json()["detalhe"]
+
+
+def test_ca453_coluna_a_mais_no_cabecalho_nao_fica_guardada(cliente, csrf, sessao):
+    # O nome de uma coluna desconhecida pode ser um dado pessoal: guarda-se só a posição.
+    conteudo = (JOBS + ";fulano@exemplo.com\r\n" + _linha("1") + ";x\r\n").encode()
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    aid = imp["arquivos"][0]["id"]
+    assert "fulano" not in " ".join(sessao.get(ArquivoDaImportacao, aid).colunas)
+    assert _enviar_tudo(cliente, csrf, imp["id"], aid, conteudo)["situacao"] == "lido"
+
+
+def test_nome_longo_da_importacao_guarda_o_sufixo(cliente, csrf):
+    nome = "a" * 251 + ".csv"
+    imp = _criar(cliente, csrf, _entrada(nome, _jobs(_linha("1"))),
+                 _entrada("dbx_jobs.csv", _jobs(_linha("2")))).json()
+    assert imp["nome_do_arquivo"].endswith(" e mais 1")
+    assert len(imp["nome_do_arquivo"]) <= 255
+
+
 def test_nome_e_tamanho_da_importacao_contam_so_os_arquivos_enviados(cliente, csrf):
     jobs = _jobs(_linha("1"))
     colunas = (COLUNAS + "\r\nc;s;t;x;1;int;true;\r\n").encode()
@@ -210,6 +247,15 @@ def test_ca449_arquivo_maior_que_10_mb_sobe_em_partes_de_8_mib(cliente, csrf):
     assert ultima["situacao"] == "lido"
     assert ultima["situacao_da_importacao"] == "simulada"
     assert ultima["linhas"] == conteudo.count(b"\n") - 1
+
+
+def test_ca449_parte_sem_octet_stream_e_415(cliente, csrf):
+    jobs = _jobs(_linha("1"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", jobs)).json()
+    r = cliente.put(f"{URL}/{imp['id']}/arquivos/{imp['arquivos'][0]['id']}/partes/1",
+                    content=jobs, headers={**csrf, "Content-Type": "text/csv",
+                                           "X-Parte-Sha256": regra.hash_da_parte(jobs)})
+    assert r.status_code == 415
 
 
 def test_ca449_parte_acima_de_8_mib_e_413(cliente, csrf):
@@ -425,8 +471,9 @@ def com_leitor(monkeypatch, cliente, csrf, area):
     aplicados = []
 
     def aplicador(_sessao, resultados, _usuario):
-        aplicados.extend(resultados)
-        return {"gravados": len(resultados)}
+        lote = list(resultados)
+        aplicados.extend(lote)
+        return {"gravados": len(lote)}
 
     monkeypatch.setitem(casos.APLICADORES, "teste", aplicador)
     return ativo, aplicados
@@ -506,6 +553,121 @@ def test_ca453_relatorio_por_arquivo_so_com_numeros(cliente, csrf):
     assert item["tipo"] == "bruta" and item["nome_do_arquivo"] == "dbx_jobs.csv"
 
 
+def test_ca453_o_aplicador_recebe_o_grupo_inteiro_lido_em_lotes(cliente, csrf, monkeypatch,
+                                                               com_leitor):
+    _ativo_, aplicados = com_leitor
+    monkeypatch.setattr(casos, "LOTE_DA_APLICACAO", 1)
+    conteudo = _jobs(_linha("a", job="carga"), _linha("a", job="outra"), _linha("a", job="mais"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
+    r = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf)
+    assert r.json()["aplicacao"]["por_grupo"] == {"teste": {"gravados": 3}}
+    assert sorted(x.chave for x in aplicados) == ["job:carga", "job:mais", "job:outra"]
+
+
+def test_ca453_a_mesma_chave_de_fontes_diferentes_nao_se_soma(cliente, csrf, sessao, com_leitor):
+    ativo, _ = com_leitor
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", _jobs(_linha("1")))).json()
+    area = casos.AreaDoResultado(sessao, imp["id"])
+    for fonte in ("databricks", "azure", "azure"):
+        area.somar(ativo["id"], "teste", "k", {"n": 1}, fonte=fonte, coletado_em=date(2026, 11, 1))
+    area.gravar()
+    linhas = sessao.scalars(select(ResultadoDaImportacao).where(
+        ResultadoDaImportacao.importacao_id == imp["id"])).all()
+    assert sorted((x.fonte, x.contagens["n"]) for x in linhas) == [("azure", 2), ("databricks", 1)]
+
+
+def test_ca453_nome_com_inicio_de_formula_nao_vira_formula_no_relatorio(cliente, csrf):
+    arquivos = [_entrada(nome, _jobs(_linha(str(i))))
+                for i, nome in enumerate(["=1+1.csv", "+soma.csv", "@x.csv", "- -x.csv"])]
+    imp = _criar(cliente, csrf, *arquivos).json()
+    for a, entrada in zip(imp["arquivos"], arquivos, strict=True):
+        conteudo = _jobs(_linha(str(arquivos.index(entrada))))
+        _enviar_tudo(cliente, csrf, imp["id"], a["id"], conteudo)
+    r = cliente.get(f"/api/importacoes-da-varredura/{imp['id']}/relatorio")
+    linhas = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))[1:]
+    assert len(linhas) == 4
+    for linha in linhas:
+        assert linha[0][:1] not in ("=", "+", "-", "@", "\t", "\r"), linha[0]
+
+
+def test_a5_a_importacao_ativa_nao_toma_o_lugar_da_parada_na_limpeza(cliente, csrf, sessao,
+                                                                      monkeypatch,
+                                                                      partes_pequenas):
+    # Uma só por vez: a mais antiga está ativa (parte nova agora), a outra parou há 25 h.
+    monkeypatch.setattr(casos, "PARADAS_POR_VEZ", 1)
+    conteudo = _jobs(*[_linha(str(i)) for i in range(4)])
+    ativa = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    parada = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    agora = datetime.now(UTC)
+    sessao.get(ImportacaoDaVarredura, ativa["id"]).simulada_em = agora - timedelta(hours=30)
+    sessao.get(ImportacaoDaVarredura, parada["id"]).simulada_em = agora - timedelta(hours=26)
+    sessao.get(ArquivoDaImportacao, parada["arquivos"][0]["id"]).atualizado_em = (
+        agora - timedelta(hours=25))
+    sessao.flush()
+    casos.vencer(sessao)
+    sessao.expire_all()
+    assert sessao.get(ImportacaoDaVarredura, parada["id"]).situacao == "falhou"
+    assert sessao.get(ImportacaoDaVarredura, ativa["id"]).situacao == "recebendo"
+
+
+def test_a5_a_limpeza_trava_a_importacao_antes_de_apagar_o_resultado(cliente, csrf, sessao,
+                                                                      com_leitor):
+    # A mesma trava de `aplicar`: a importação sendo aplicada não perde o resultado no meio.
+    conteudo = _jobs(_linha("a"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", conteudo)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], conteudo)
+    sessao.get(ImportacaoDaVarredura, imp["id"]).simulada_em = (
+        datetime.now(UTC) - timedelta(hours=25))
+    sessao.flush()
+    comandos = []
+    conexao = sessao.connection()
+    ouvir = lambda *a: comandos.append(" ".join(a[2].split()).lower())  # noqa: E731
+    event.listen(conexao, "before_cursor_execute", ouvir)
+    try:
+        casos.vencer(sessao)
+    finally:
+        event.remove(conexao, "before_cursor_execute", ouvir)
+    trava = next(i for i, c in enumerate(comandos)
+                 if c.startswith("select importacao_da_varredura.id")
+                 and "for update skip locked" in c)
+    apaga = next(i for i, c in enumerate(comandos) if c.startswith("delete from resultado_da"))
+    assert trava < apaga
+    assert sessao.scalars(select(ResultadoDaImportacao).where(
+        ResultadoDaImportacao.importacao_id == imp["id"])).all() == []
+
+
+def test_a5_a_limpeza_roda_sozinha_numa_transacao_propria(monkeypatch):
+    chamadas = []
+
+    class _Sessao:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            chamadas.append("fechou")
+
+        def commit(self):
+            chamadas.append("gravou")
+
+    def vencer(_sessao):
+        chamadas.append("venceu")
+        if chamadas.count("venceu") == 1:
+            raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(casos, "vencer", vencer)
+
+    async def rodar():
+        tarefa = asyncio.create_task(limpeza_periodica.limpar_sempre(_Sessao, 0))
+        while "gravou" not in chamadas:
+            await asyncio.sleep(0.01)
+        tarefa.cancel()
+
+    asyncio.run(asyncio.wait_for(rodar(), timeout=5))
+    # A primeira volta falhou e não gravou; a segunda roda de novo e grava.
+    assert chamadas[:5] == ["venceu", "fechou", "venceu", "gravou", "fechou"]
+
+
 # -- aplicar --------------------------------------------------------------------------------
 
 
@@ -576,6 +738,22 @@ def test_ca455_parte_de_importacao_de_outra_pessoa_e_403(cliente, csrf, sessao):
     assert r.json()["detalhe"] == casos.SO_QUEM_CRIOU
     # Consultar, quem importa consulta.
     assert cliente.get(f"{URL}/{imp['id']}").status_code == 200
+
+
+def test_ca455_criar_e_aplicar_sem_token_anti_csrf_sao_recusados(cliente, csrf):
+    jobs = _jobs(_linha("1"))
+    assert _criar(cliente, {}, _entrada("dbx_jobs.csv", jobs)).status_code == 403
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", jobs)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], jobs)
+    assert cliente.post(f"{URL}/{imp['id']}/aplicacao").status_code == 403
+
+
+def test_ca455_outra_pessoa_que_importa_aplica(cliente, csrf, sessao):
+    jobs = _jobs(_linha("1"))
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", jobs)).json()
+    _enviar_tudo(cliente, csrf, imp["id"], imp["arquivos"][0]["id"], jobs)
+    outra = apoio.entra_com_papel(cliente, sessao, "superusuario")
+    assert cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=outra).status_code == 200
 
 
 def test_arquivo_de_outra_importacao_e_404(cliente, csrf):

@@ -16,8 +16,9 @@ alter table importacao_da_varredura
   add constraint importacao_da_varredura_situacao_check
   check (situacao in ('recebendo', 'simulada', 'aplicada', 'falhou'));
 
--- A soma dos arquivos de uma pasta passa de 2 GiB.
+-- A soma dos arquivos de uma pasta passa de 2 GiB, e a das linhas pode passar de 2 bilhões.
 alter table importacao_da_varredura alter column tamanho type bigint;
+alter table importacao_da_varredura alter column linhas type bigint;
 
 create table arquivo_da_importacao (
   id uuid primary key default gen_random_uuid(),
@@ -64,7 +65,7 @@ create table resultado_da_importacao (
   coletado_em date not null,
   contagens jsonb not null default '{}' check (jsonb_typeof(contagens) = 'object'),
   constraint resultado_da_importacao_unico
-    unique nulls not distinct (importacao_id, ativo_id, grupo, chave, outro_ativo_id)
+    unique nulls not distinct (importacao_id, ativo_id, grupo, chave, outro_ativo_id, fonte)
 );
 
 -- Área de trabalho, não histórico: apagada ao aplicar ou ao vencer (24 h).

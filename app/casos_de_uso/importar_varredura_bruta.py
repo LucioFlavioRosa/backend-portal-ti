@@ -12,14 +12,14 @@ from __future__ import annotations
 import csv
 import io
 import json
-from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, text, true
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, exists, func, select, text, true
+from sqlalchemy.orm import Session, defer
 
 from app.banco.tabelas_ativos import (
     ArquivoDaImportacao,
@@ -55,6 +55,7 @@ from app.dominio.leitores.azure import LEITORES_DA_AZURE
 from app.dominio.leitores.entra import LEITORES_DO_ENTRA
 from app.esquemas.importacao_bruta import (
     AplicadoAntes,
+    ArquivoEntrada,
     ArquivoSaida,
     ImportacaoBrutaEntrada,
     ImportacaoBrutaSaida,
@@ -101,8 +102,14 @@ class Resultado:
     importacao_id: UUID | None = None
 
 
-#: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
-Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
+#: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo. O grupo
+#: inteiro chega numa chamada só, lido do banco em lotes ao percorrer: percorra uma vez.
+Aplicador = Callable[[Session, Iterable[Resultado], UsuarioAtual], Mapping[str, int]]
+
+#: Linhas da área do resultado lidas por vez ao aplicar.
+LOTE_DA_APLICACAO = 2000
+#: Importações paradas fechadas por vez na limpeza.
+PARADAS_POR_VEZ = 20
 
 #: grupo → aplicador. Cada etapa acrescenta o seu; todo grupo que um leitor produz precisa do seu.
 APLICADORES: dict[str, Aplicador] = {
@@ -148,16 +155,16 @@ class AreaDoResultado:
             dados: números somam; texto fica o maior.
             outro_ativo_id: a outra ponta, numa ligação.
         """
-        k = (ativo_id, grupo, chave, outro_ativo_id)
+        k = (ativo_id, grupo, chave, outro_ativo_id, fonte)
         atual = self._lote.get(k)
         if atual is None:
-            self._lote[k] = {"fonte": fonte, "coletado_em": coletado_em, "dados": dict(dados)}
+            self._lote[k] = {"coletado_em": coletado_em, "dados": dict(dados)}
             return
         atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
         atual["dados"] = leitura.somar_dados(atual["dados"], dados)
 
     def gravar(self) -> None:
-        """Grava o lote na tabela, somando com o que outra parte já gravou."""
+        """Grava o lote na área (salvar, persistir), somando com o que outra parte gravou."""
         if not self._lote:
             return
         lote = [
@@ -166,11 +173,11 @@ class AreaDoResultado:
                 "grupo": g,
                 "chave": c,
                 "outro_ativo_id": str(o) if o else None,
-                "fonte": v["fonte"],
+                "fonte": f,
                 "coletado_em": v["coletado_em"].isoformat(),
                 "contagens": v["dados"],
             }
-            for (a, g, c, o), v in self._lote.items()
+            for (a, g, c, o, f), v in self._lote.items()
         ]
         self._sessao.execute(_SOMAR, {"iid": self._importacao_id, "lote": json.dumps(lote)})
         self._lote.clear()
@@ -248,6 +255,60 @@ def _aplicados_antes(
     return {s: AplicadoAntes(nome=n, aplicada_em=em) for s, n, em in sessao.execute(consulta)}
 
 
+def _classificar(
+    i: int, a: ArquivoEntrada, coletado_em: date | None, vistos: dict[str, str]
+) -> dict:
+    # Diz se o arquivo é enviado: recusado, não usado, repetido no pedido, ou aguardando.
+    nome = _nome(a.nome)
+    r = regra.reconhecer(a.nome, a.cabecalho)
+    linha = dict(
+        posicao=i + 1, nome=nome, tamanho=a.tamanho, sha256=a.sha256,
+        partes=regra.numero_de_partes(a.tamanho), motivo=r.motivo,
+        tipo=r.tipo.tipo if r.tipo else None, fonte=r.tipo.fonte if r.tipo else None,
+    )
+    if r.tipo is None:
+        linha["situacao"] = RECUSADO
+    elif not r.tipo.usado:
+        linha["situacao"] = NAO_USADO
+    elif a.sha256 in vistos:
+        linha.update(situacao=REPETIDO, repetido_de=vistos[a.sha256])
+    else:
+        vistos[a.sha256] = nome
+        linha.update(
+            situacao=AGUARDANDO, coletado_em=a.coletado_em or coletado_em,
+            separador=r.separador, colunas=regra.colunas_guardadas(r.colunas, r.tipo.tipo),
+        )
+    return linha
+
+
+def _falta_de_data(campo: str, de: str, data: date | None, hoje: date) -> Falta | None:
+    # A data da coleta não se inventa nem fica no futuro.
+    if data is None:
+        return Falta(campo, f"Diga a data da coleta{de}.")
+    if data > hoje:
+        return Falta(campo, f"A data da coleta{de} está no futuro.")
+    return None
+
+
+def _faltas_de_data(linhas: list[dict], da_importacao: date | None, hoje: date) -> list[Falta]:
+    # A da importação vale para quem não traz a sua; no futuro, recusa mesmo sem uso.
+    faltas = [_falta_de_data("coletado_em", "", da_importacao, hoje)] if da_importacao else []
+    faltas += [
+        _falta_de_data(f"arquivos.{i}.coletado_em", f" de {x['nome']}", x["coletado_em"], hoje)
+        for i, x in enumerate(linhas)
+        if x["situacao"] == AGUARDANDO
+    ]
+    return [f for f in faltas if f is not None]
+
+
+def _nome_da_importacao(nomes: list[str]) -> str:
+    # "X e mais N": o sufixo cabe nos 255 caracteres mesmo com o primeiro nome longo.
+    if len(nomes) == 1:
+        return nomes[0]
+    sufixo = f" e mais {len(nomes) - 1}"
+    return nomes[0][: 255 - len(sufixo)] + sufixo
+
+
 def criar(
     sessao: Session, entrada: ImportacaoBrutaEntrada, usuario: UsuarioAtual
 ) -> ImportacaoBrutaSaida:
@@ -261,36 +322,11 @@ def criar(
     """
     agora = datetime.now(UTC)
     vencer(sessao, agora)
-    linhas: list[dict] = []
     vistos: dict[str, str] = {}
-    faltas: list[Falta] = []
-    for i, a in enumerate(entrada.arquivos):
-        nome = _nome(a.nome)
-        r = regra.reconhecer(a.nome, a.cabecalho)
-        linha = dict(
-            posicao=i + 1, nome=nome, tamanho=a.tamanho, sha256=a.sha256,
-            partes=regra.numero_de_partes(a.tamanho), motivo=r.motivo,
-            tipo=r.tipo.tipo if r.tipo else None, fonte=r.tipo.fonte if r.tipo else None,
-        )
-        if r.tipo is None:
-            linha["situacao"] = RECUSADO
-        elif not r.tipo.usado:
-            linha["situacao"] = NAO_USADO
-        elif a.sha256 in vistos:
-            linha.update(situacao=REPETIDO, repetido_de=vistos[a.sha256])
-        else:
-            vistos[a.sha256] = nome
-            coletado_em = a.coletado_em or entrada.coletado_em
-            campo = f"arquivos.{i}.coletado_em"
-            if coletado_em is None:
-                faltas.append(Falta(campo, f"Diga a data da coleta de {nome}."))
-            elif coletado_em > agora.date():
-                faltas.append(Falta(campo, f"A data da coleta de {nome} está no futuro."))
-            linha.update(
-                situacao=AGUARDANDO, coletado_em=coletado_em, separador=r.separador,
-                colunas=list(r.colunas),
-            )
-        linhas.append(linha)
+    linhas = [
+        _classificar(i, a, entrada.coletado_em, vistos) for i, a in enumerate(entrada.arquivos)
+    ]
+    faltas = _faltas_de_data(linhas, entrada.coletado_em, agora.date())
     faltas += _coletas_misturadas(linhas)
     if faltas:
         raise RegraViolada.das_faltas(faltas)
@@ -305,12 +341,9 @@ def criar(
         )
 
     usados = [x for x in linhas if x["situacao"] == AGUARDANDO]
-    nome = usados[0]["nome"]
-    if len(usados) > 1:
-        nome = f"{nome} e mais {len(usados) - 1}"
     registro = ImportacaoDaVarredura(
         tipo=BRUTA,
-        nome_do_arquivo=nome[:255],
+        nome_do_arquivo=_nome_da_importacao([x["nome"] for x in usados]),
         sha256=regra.hash_do_arquivo([x["sha256"] for x in linhas]),
         tamanho=sum(x["tamanho"] for x in usados),
         linhas=0,
@@ -449,15 +482,16 @@ def _ler_parte(
         arquivo.resto, conteudo, separador=arquivo.separador,
         inicio=not arquivo.cabecalho_lido, ultima=ultima,
     )
-    registros = pedaco.registros
-    if not arquivo.cabecalho_lido and registros:
-        regra.conferir_cabecalho(registros[0], arquivo.colunas)
-        arquivo.cabecalho_lido = True
-        registros = registros[1:]
-    if ultima and not arquivo.cabecalho_lido:
-        raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
     if ultima and regra.hash_do_arquivo(arquivo.hashes_das_partes) != arquivo.sha256:
         raise regra.ArquivoComDefeito(ARQUIVO_MUDOU)
+    registros = iter(pedaco)
+    if not arquivo.cabecalho_lido:
+        primeiro = next(registros, None)
+        if primeiro is not None:
+            regra.conferir_cabecalho(primeiro, arquivo.colunas, arquivo.tipo)
+            arquivo.cabecalho_lido = True
+        elif ultima:
+            raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
 
     area = AreaDoResultado(sessao, registro.id)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
@@ -470,7 +504,7 @@ def _ler_parte(
 
 
 def _ler_registros(
-    registros: list[list[str]],
+    registros: Iterator[list[str]],
     arquivo: ArquivoDaImportacao,
     casador: Casador,
     area: AreaDoResultado,
@@ -478,7 +512,9 @@ def _ler_registros(
 ) -> int:
     colunas = arquivo.colunas
     leitor = leitura.LEITORES.get(arquivo.tipo or "")
+    lidos = 0
     for registro in registros:
+        lidos += 1
         if len(registro) != len(colunas):
             contas[leitura.REJEITADAS] += 1
             continue
@@ -489,7 +525,7 @@ def _ler_registros(
                 contas[item.nome] += item.quantas
             else:
                 _somar_achado(item, arquivo, casador, area, contas)
-    return len(registros)
+    return lidos
 
 
 def _somar_achado(
@@ -527,6 +563,8 @@ def _arquivos(sessao: Session, iid: UUID) -> list[ArquivoDaImportacao]:
         select(ArquivoDaImportacao)
         .where(ArquivoDaImportacao.importacao_id == iid)
         .order_by(ArquivoDaImportacao.posicao)
+        # O resto (até 1 MiB por arquivo) só se carrega no arquivo que recebe a parte.
+        .options(defer(ArquivoDaImportacao.resto))
     )
     return list(sessao.scalars(consulta))
 
@@ -576,20 +614,38 @@ def vencer(sessao: Session, agora: datetime | None = None) -> None:
     """
     agora = agora or datetime.now(UTC)
     limite = agora - VALIDADE_DA_SIMULACAO
-    vencidas = select(ImportacaoDaVarredura.id).where(
-        ImportacaoDaVarredura.tipo == BRUTA,
-        ImportacaoDaVarredura.situacao == "simulada",
-        ImportacaoDaVarredura.simulada_em < limite,
-    )
-    sessao.execute(
-        delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
-    )
+    # A trava é a mesma de `aplicar`: a importação que está sendo aplicada fica de fora, e o
+    # resultado dela não some entre um lote e outro.
+    vencidas = sessao.scalars(
+        select(ImportacaoDaVarredura.id)
+        .where(
+            ImportacaoDaVarredura.tipo == BRUTA,
+            ImportacaoDaVarredura.situacao == "simulada",
+            ImportacaoDaVarredura.simulada_em < limite,
+            exists().where(ResultadoDaImportacao.importacao_id == ImportacaoDaVarredura.id),
+        )
+        .with_for_update(skip_locked=True)
+    ).all()
+    if vencidas:
+        sessao.execute(
+            delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
+        )
+    # Só a parada de fato (nenhum arquivo com parte nova no prazo) entra no lote: a importação
+    # ativa nunca toma o lugar dela.
     recebendo = sessao.scalars(
-        select(ImportacaoDaVarredura).where(
+        select(ImportacaoDaVarredura)
+        .where(
             ImportacaoDaVarredura.tipo == BRUTA,
             ImportacaoDaVarredura.situacao == RECEBENDO,
             ImportacaoDaVarredura.simulada_em < limite,
-        ).with_for_update(skip_locked=True)
+            ~exists().where(
+                ArquivoDaImportacao.importacao_id == ImportacaoDaVarredura.id,
+                ArquivoDaImportacao.atualizado_em >= limite,
+            ),
+        )
+        .order_by(ImportacaoDaVarredura.simulada_em)
+        .limit(PARADAS_POR_VEZ)
+        .with_for_update(skip_locked=True)
     ).all()
     for registro in recebendo:
         arquivos = _arquivos(sessao, registro.id)
@@ -701,33 +757,48 @@ def consultar(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
     return ler(sessao, iid)
 
 
+def _resultados(sessao: Session, iid: UUID, grupo: str) -> Iterator[Resultado]:
+    # Lotes pela chave primária, em colunas (não em objetos do ORM): a memória fica no lote.
+    t = ResultadoDaImportacao
+    ultimo: UUID | None = None
+    while True:
+        consulta = (
+            select(t.id, t.ativo_id, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
+                   t.contagens, t.importacao_id)
+            .where(t.importacao_id == iid, t.grupo == grupo)
+            .order_by(t.id)
+            .limit(LOTE_DA_APLICACAO)
+        )
+        if ultimo is not None:
+            consulta = consulta.where(t.id > ultimo)
+        lote = sessao.execute(consulta).all()
+        for linha in lote:
+            yield Resultado(*linha[1:])
+        if len(lote) < LOTE_DA_APLICACAO:
+            return
+        ultimo = lote[-1].id
+
+
 def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrutaSaida:
     """Aplica o resultado guardado da simulação, sem reenviar o arquivo (um clique).
 
-    Cada grupo vai inteiro para o seu aplicador; depois a área do resultado se apaga.
+    Cada grupo vai inteiro para o seu aplicador, lido em lotes; depois a área se apaga.
 
     Raises:
         NaoEncontrado: não existe ou não é bruta.
         Conflito: já aplicada, ainda recebendo, ou falhou.
         RegraViolada: simulação com mais de 24 horas.
     """
-    vencer(sessao, datetime.now(UTC))
     registro = tela.abrir_para_aplicar(sessao, iid, None, bruta=True)
-    linhas = sessao.scalars(
-        select(ResultadoDaImportacao)
+    grupos = sessao.scalars(
+        select(ResultadoDaImportacao.grupo)
         .where(ResultadoDaImportacao.importacao_id == iid)
-        .order_by(ResultadoDaImportacao.grupo, ResultadoDaImportacao.ativo_id)
+        .distinct()
+        .order_by(ResultadoDaImportacao.grupo)
     ).all()
-    por_grupo: dict[str, list[Resultado]] = defaultdict(list)
-    for x in linhas:
-        por_grupo[x.grupo].append(
-            Resultado(
-                x.ativo_id, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em, x.contagens, iid
-            )
-        )
     gravado = {
-        grupo: dict(APLICADORES[grupo](sessao, resultados, usuario))
-        for grupo, resultados in por_grupo.items()
+        grupo: dict(APLICADORES[grupo](sessao, _resultados(sessao, iid, grupo), usuario))
+        for grupo in grupos
     }
     resumo = ResumoDaRodada.model_validate(registro.resumo_da_simulacao)
     resumo.por_grupo = gravado
