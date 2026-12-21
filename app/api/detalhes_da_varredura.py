@@ -19,8 +19,9 @@ rotas = APIRouter(prefix="/api/ativos", tags=["detalhes da varredura"])
 QuemLe = Annotated[UsuarioAtual, Depends(exigir_bandeira("le_inventario"))]
 Fonte = Annotated[str, Query()]
 Texto = Annotated[str | None, Query(max_length=200)]
-#: Pode repetir: `ambiente=prd&ambiente=qas`, `objeto=tabela&objeto=view`.
+#: Pode repetir: `ambiente=prd&ambiente=qas`, `objeto=tabela&objeto=view`, `sentido=leitura`.
 Ambientes = Annotated[list[str] | None, Query()]
+Sentidos = Annotated[list[str] | None, Query()]
 
 
 @rotas.get("/{id}/detalhes-da-varredura")
@@ -43,6 +44,7 @@ def objetos(  # noqa: PLR0913
     q: Texto = None,
     ordem: str = "nome",
     pagina: Pagina = 1,
+    sentido: Sentidos = None,
 ) -> PaginaDeObjetos:
     return detalhes.objetos(
         sessao,
@@ -55,6 +57,7 @@ def objetos(  # noqa: PLR0913
         q=q,
         ordem=ordem,
         pagina=pagina,
+        sentidos=sentido,
     )
 
 
@@ -70,6 +73,7 @@ def objetos_em_csv(  # noqa: PLR0913
     ambiente: Ambientes = None,
     q: Texto = None,
     ordem: str = "nome",
+    sentido: Sentidos = None,
 ) -> Response:
     conteudo = detalhes.objetos_em_csv(
         sessao,
@@ -81,6 +85,7 @@ def objetos_em_csv(  # noqa: PLR0913
         ambientes=ambiente,
         q=q,
         ordem=ordem,
+        sentidos=sentido,
     )
     return Response(
         content=conteudo,

@@ -27,6 +27,7 @@ from app.banco.tabelas_ativos import (
     ResultadoDaImportacao,
 )
 from app.casos_de_uso import importar_pela_tela as tela
+from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes, aplicar_ligacoes
 from app.casos_de_uso.aplicar_varredura_azure_entra import APLICADORES_DA_AZURE_E_DO_ENTRA
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
@@ -49,6 +50,7 @@ from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
+from app.dominio.leitores import databricks
 from app.dominio.leitores.azure import LEITORES_DA_AZURE
 from app.dominio.leitores.entra import LEITORES_DO_ENTRA
 from app.esquemas.importacao_bruta import (
@@ -102,11 +104,16 @@ class Resultado:
 #: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
 Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
 
-#: grupo → aplicador. Todo grupo que um leitor produz precisa do seu.
+#: grupo → aplicador. Cada etapa acrescenta o seu; todo grupo que um leitor produz precisa do seu.
 APLICADORES: dict[str, Aplicador] = {
     GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
+    databricks.GRUPO_DETALHES: aplicar_detalhes,
+    databricks.GRUPO_LIGACOES: aplicar_ligacoes,
     **APLICADORES_DA_AZURE_E_DO_ENTRA,
 }
+
+#: tipo → leitor: cada etapa registra os seus aqui, ao lado do aplicador dos grupos deles.
+leitura.LEITORES.update({x.tipo: x for x in databricks.LEITORES_DO_DATABRICKS})
 leitura.LEITORES.update(LEITORES_DA_AZURE | LEITORES_DO_ENTRA)
 
 
@@ -169,8 +176,9 @@ class AreaDoResultado:
         self._lote.clear()
 
 
-#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. A soma só lê
-#: número: o agregado roda em todas as linhas, mesmo quando o `case` escolhe o texto.
+#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. O `sum` só vê os
+#: números: o Postgres calcula o agregado mesmo no ramo do texto (data na mesma chave em duas
+#: partes ou dois arquivos).
 _SOMAR = text(
     """
     insert into resultado_da_importacao
@@ -185,9 +193,8 @@ _SOMAR = text(
       contagens = coalesce((
         select jsonb_object_agg(k, v) from (
           select k, case
-            when bool_and(jsonb_typeof(v) = 'number')
-              then to_jsonb(sum(case when jsonb_typeof(v) = 'number'
-                                     then (v #>> '{}')::numeric end))
+            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum(
+              case when jsonb_typeof(v) = 'number' then (v #>> '{}')::numeric end))
             else to_jsonb(max(v #>> '{}')) end as v
           from (select * from jsonb_each(resultado_da_importacao.contagens)
                 union all select * from jsonb_each(excluded.contagens)) as y(k, v)

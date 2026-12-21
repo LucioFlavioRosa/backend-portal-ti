@@ -488,12 +488,15 @@ inválidas não param o arquivo, saem `rejeitada` no relatório.
 
 ## Detalhes da varredura (D1)
 
-REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_varredura`.
+REGRAS §15.5. Só leitura; os dados entram pelo comando `importar_detalhes_da_varredura` ou pela
+coleta bruta do Databricks (§15.9). Cada objeto traz `sentido` (`leitura`, `escrita`,
+`leitura_e_escrita` ou `null`); `?sentido=` filtra pelo valor exato e pode repetir (outro → 422);
+o CSV ganha a coluna `sentido` no fim.
 
 | Método | Rota | Quem | Comportamento |
 |---|---|---|---|
 | GET | `/api/ativos/{id}/detalhes-da-varredura?fonte=databricks` | `le_inventario` | `{coletado_em, ligacoes: [{ligacao, outro: {id, nome}, contagens: {catalogo, schema, tabela, view, job, pipeline, conexao, volume}, ultima_atualizacao}]}`; as ligações em que o ativo é qualquer ponta, e `ligacoes: []` sem detalhes |
-| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos?fonte=&ligacao=&objeto=&schema=&ambiente=&q=&ordem=&pagina=` | `le_inventario` | `{itens, total, pagina}`, 100 por página. `ambiente` e `objeto` podem repetir (o schema aberto pede `objeto=tabela&objeto=view`); `ordem` ∈ `nome`, `acessos`, `atualizado`, `execucoes` (outra → 422); `q` busca no nome sem acento nem caixa. Cada item traz `dado_pessoal` e `storage`, lidos do `detalhe` |
+| GET | `/api/ativos/{id}/detalhes-da-varredura/objetos?fonte=&ligacao=&objeto=&schema=&ambiente=&sentido=&q=&ordem=&pagina=` | `le_inventario` | `{itens, total, pagina}`, 100 por página. `ambiente` e `objeto` podem repetir (o schema aberto pede `objeto=tabela&objeto=view`); `ordem` ∈ `nome`, `acessos`, `atualizado`, `execucoes` (outra → 422); `q` busca no nome sem acento nem caixa. Cada item traz `dado_pessoal` e `storage`, lidos do `detalhe` |
 | GET | `/api/ativos/{id}/detalhes-da-varredura/objetos.csv?…` | `le_inventario` | os mesmos filtros, sem página, em CSV `;` UTF-8 com BOM, fórmula como texto |
 
 Com `fonte=azure` (etapa 3): a ligação é o grupo de recursos, `contagens: {web_app, vm, banco, aks, storage, recurso}`, `objeto` ∈ esses, o `detalhe` é "Região X · tipo ARM" e o CSV se chama `detalhes-azure.csv`. Outra fonte, ou objeto de outra fonte, é 422.
@@ -536,6 +539,13 @@ Na bruta, `simulacao` traz `por_arquivo: [{nome, fonte, tipo, situacao, linhas, 
 por_nome_parecido, compartilhadas, sem_correspondencia, rejeitadas, outras, com_leitor,
 repetido_de, motivo}]`; `itens` vem vazio (nenhum valor de linha vai para a tela). `situacao` da
 importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
+
+Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta
+`uso_de_pessoa`, `acao_sem_sentido` e `execucao_sem_aplicativo`. `aplicacao.por_grupo` traz
+`detalhe_databricks` (`detalhes_gravado`, `detalhes_igual`, `detalhes_ignorado_mais_antigo`,
+`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`, `ativos_que_sumiram`) e
+`ligacao_databricks` (`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`,
+`ligacoes_ja_descartada`, `ligacoes_coleta_mais_antiga`, `ligacoes_sem_ativo`, `ligacoes_com_erro`).
 
 ## Planilha de ativos (.xlsx)
 

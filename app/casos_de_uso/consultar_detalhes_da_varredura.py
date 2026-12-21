@@ -18,6 +18,7 @@ from app.banco.tabelas_ativos import Ativo, DetalheDaVarredura
 from app.dominio.busca_por_palavras import palavras
 from app.dominio.detalhes_da_varredura import (
     OBJETOS_POR_FONTE,
+    SENTIDOS,
     contagens,
     dado_pessoal,
     storage,
@@ -121,10 +122,13 @@ def _consulta(
     ambientes: list[str] | None,
     q: str | None,
     ordem: str,
+    sentidos: list[str] | None = None,
 ):  # noqa: ANN202, PLR0913
     validos = OBJETOS_POR_FONTE[_fonte(fonte)]
     if objetos and set(objetos) - set(validos):
         raise RegraViolada(f"O `objeto` é um destes: {', '.join(validos)}.")
+    if sentidos and set(sentidos) - set(SENTIDOS):
+        raise RegraViolada(f"O `sentido` é um destes: {', '.join(SENTIDOS)}.")
     if ordem not in ORDENS:
         raise RegraViolada("Ordene por nome, acessos, atualizado ou execucoes.")
     consulta = select(_D).where(_do_ativo(ativo_id), _D.fonte == _fonte(fonte))
@@ -138,6 +142,8 @@ def _consulta(
     if ambientes:
         # Job, pipeline e conexão vêm sem ambiente: o filtro não os esconde (P71).
         consulta = consulta.where(or_(_D.ambiente.in_(ambientes), _D.ambiente.is_(None)))
+    if sentidos:
+        consulta = consulta.where(_D.sentido.in_(sentidos))
     if termos := palavras(q or ""):
         consulta = consulta.where(contem_todas([_D.nome], termos))
     coluna = {
@@ -166,6 +172,7 @@ def _saida(d: DetalheDaVarredura) -> ObjetoDosDetalhes:
         detalhe=d.detalhe,
         dado_pessoal=dado_pessoal(d.detalhe),
         storage=storage(d.detalhe),
+        sentido=d.sentido,
     )
 
 
@@ -181,9 +188,10 @@ def objetos(  # noqa: PLR0913
     q: str | None = None,
     ordem: str = "nome",
     pagina: int = 1,
+    sentidos: list[str] | None = None,
 ) -> PaginaDeObjetos:
     _existe(sessao, ativo_id)
-    consulta = _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem)
+    consulta = _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem, sentidos)
     total = sessao.scalar(select(func.count()).select_from(consulta.order_by(None).subquery()))
     itens = sessao.scalars(consulta.offset((pagina - 1) * POR_PAGINA).limit(POR_PAGINA))
     return PaginaDeObjetos(itens=[_saida(d) for d in itens], total=total or 0, pagina=pagina)
@@ -207,6 +215,7 @@ COLUNAS_DO_CSV = (
     "pessoas_90d",
     "servicos_90d",
     "detalhe",
+    "sentido",
 )
 
 
@@ -221,6 +230,7 @@ def objetos_em_csv(  # noqa: PLR0913
     ambientes: list[str] | None = None,
     q: str | None = None,
     ordem: str = "nome",
+    sentidos: list[str] | None = None,
 ) -> bytes:
     """Os mesmos filtros, sem página. `;` e UTF-8 com BOM; fórmula sai como texto."""
     _existe(sessao, ativo_id)
@@ -228,7 +238,7 @@ def objetos_em_csv(  # noqa: PLR0913
     escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
     escritor.writerow(COLUNAS_DO_CSV)
     for d in sessao.scalars(
-        _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem)
+        _consulta(ativo_id, fonte, ligacao, objetos, schema, ambientes, q, ordem, sentidos)
     ):
         escritor.writerow([_celula(getattr(d, c)) for c in COLUNAS_DO_CSV])
     return saida.getvalue().encode("utf-8-sig")

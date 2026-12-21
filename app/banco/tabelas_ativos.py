@@ -711,6 +711,8 @@ class DetalheDaVarredura(Tabela):
     importado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    #: leitura, escrita ou leitura_e_escrita na coleta; nulo quando não se sabe (CSV antigo).
+    sentido: Mapped[str | None] = mapped_column(Text)
 
 
 class ImportacaoDaVarredura(Tabela):

@@ -67,6 +67,7 @@ _CAMPOS_COMPARADOS = (
     "servicos_90d",
     "detalhe",
     "coletado_em",
+    "sentido",
 )
 
 

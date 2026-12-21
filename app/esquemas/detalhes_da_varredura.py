@@ -58,6 +58,8 @@ class ObjetoDosDetalhes(BaseModel):
     #: Do `detalhe`: a tabela com tag de dado pessoal leva o selo; o volume mostra o storage.
     dado_pessoal: bool
     storage: str | None
+    #: leitura, escrita ou leitura_e_escrita na coleta; nulo quando não se sabe.
+    sentido: str | None = None
 
 
 class PaginaDeObjetos(BaseModel):

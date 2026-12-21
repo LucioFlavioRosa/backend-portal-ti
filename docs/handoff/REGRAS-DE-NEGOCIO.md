@@ -1453,8 +1453,10 @@ tabelas e views, jobs, pipelines, conexões e volumes, com a data da coleta. **S
 entra em completude, pendência, divergência, selo nem Avaliação. A fonte da verdade continua sendo
 a ferramenta (o Unity Catalog, no Databricks). Fonte aceita: `databricks`.
 
-- **Entrada:** só pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
-  <csv> [--aplicar]`, separado do importador do V4. Não há rota de escrita.
+- **Entrada:** pelo comando `python -m app.comandos.importar_detalhes_da_varredura --arquivo
+  <csv> [--aplicar]`, separado do importador do V4, ou pela coleta bruta do Databricks (§15.9),
+  que também traz o `sentido` de cada objeto (`leitura`, `escrita`, `leitura_e_escrita`; vazio no
+  CSV do comando). Não há rota de escrita.
 - **Uma coleta por (ativo, fonte):** a mais nova apaga a anterior inteira e insere, na mesma
   transação; a mais antiga é ignorada (`ignorado_mais_antigo`); a mesma de novo é `igual` e não
   escreve nada. Mesma data com outro conteúdo substitui (P69). Duas datas para o mesmo ativo no
@@ -1613,14 +1615,55 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
   vez (a trava de §15.6); depois o resultado guardado se apaga. O histórico (resumo e relatório)
   fica.
 
+### 15.9 Coleta bruta do Databricks (etapa 2)
+
+Os cinco arquivos do Databricks que a importação bruta (§15.8) usa: `dbx_tabelas`, `dbx_jobs`,
+`dbx_pipelines`, `dbx_uso_tabelas_90d` e `dbx_linhagem_tabelas_90d` (este passa de 1 GB e é lido em
+fluxo como os outros). A data da coleta é a do nome da pasta (`AAAAMMDD-HHMM`): o manifesto do
+Databricks não a traz.
+
+- **Casamento:** o schema casa pelo `databricks_schema` (`catalogo.schema`) ou pelo
+  `databricks_catalogo` do ativo, e o nome do schema pode sugerir identificador (nome parecido,
+  §15.2). O GUID em `usuario` ou `executaComo` é um aplicativo e casa pelo `entra_app_id` (A4). A
+  pessoa nunca casa: vira só contagem ("uso de pessoa", "execução sem aplicativo").
+- **Detalhes (§15.5), com o sentido:** cada ativo casado recebe o schema, as tabelas e views, os jobs
+  e os pipelines que tocam os schemas dele, com acessos, pessoas e aplicativos distintos em 90 dias,
+  execuções, última execução e resultado. O **sentido** (`leitura`, `escrita`,
+  `leitura_e_escrita`) vem da linhagem (origem é leitura, destino é escrita) e da ação do uso por
+  lista fechada, sem caixa: `SELECT`/`READ` leem; `INSERT`/`UPDATE`/`MERGE`/`DELETE`/`WRITE`/`CREATE`
+  escrevem; outra ação conta o acesso e não dá sentido (A3). Pessoas e aplicativos distintos são o
+  maior número numa mesma ação, porque não se guarda quem. A coleta nova troca a anterior inteira de
+  (ativo, databricks), como no CSV do conciliador, que segue aceito sem a coluna `sentido`.
+- **Outra ponta (A2):** com exatamente um ativo não desativado chamado "Databricks", os detalhes
+  apontam para ele; sem ele, ficam sem a outra ponta e o resumo conta "ligações sem o ativo
+  Databricks".
+- **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
+  `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
+  tabelas, M eventos em 90 dias", contando as tabelas de origem e de destino), uma por par. A
+  descartada não volta; a declarada fica `igual`. A ponta sem ativo só conta. A coleta mais velha
+  que a dos detalhes já gravados da origem não sugere nada.
+- **Uso em 90 dias:** cada ativo coberto (com schema na coleta) ganha o uso da fonte `databricks`
+  (§15.3): com acesso, execução ou evento de linhagem é "sim"; sem nenhum, "não". O número é o de
+  acessos às tabelas mais as execuções dos jobs, cada um contado uma vez por ativo (o evento de
+  linhagem só diz que houve uso). O ativo só de aplicativo ganha o "sim" quando executa ou acessa;
+  sem atividade, nada (a fonte não o cobre). A coleta mais velha não mexe no uso.
+- **Nunca lidos:** o usuário de pessoa, `ultimoUsuario`, `criadoPor`, `owner`, `atualizadoPor`,
+  `origemCaminho`, `storageLocation`, `comentario`, `descricao` e `tags`. A ação entra só pela
+  lista fechada (a de fora vira `outra`). O id do job é número e o do pipeline é GUID; o resultado
+  só entre os estados do Databricks Jobs. Nome de job ou pipeline com e-mail, IP, caminho, URL,
+  `@`, `servidor:porta` ou nome de domínio fica de fora e o objeto aparece como "job <id>". Quantidade vazia, com sinal, decimal ou
+  acima de 2.147.483.647 recusa a linha; data fora do ISO 8601 fica vazia.
+- **Limite do job:** o job que chega a um schema só pela linhagem leva o nome e as execuções do
+  `dbx_jobs` quando o aplicativo que o executa casou com algum ativo; senão aparece como "job <id>"
+  (a linha sem ativo não fica guardada, Q1).
+
 ### 15.10 Azure e Entra ID nas varreduras brutas (etapa 3)
 
 Lidos pela importação bruta (§15.8); casam pelo identificador técnico (`azure_tag_aplicacao`,
 `azure_grupo_de_recursos`, `entra_app_id`) ou pelo nome parecido (sugestão, §15.2). Nunca lidos:
 `tagDono`, host, FQDN, `endpoint`, `nomeComputador`, IP, e-mail, `owners`, o `id` do recurso e a
 assinatura. Nenhum ativo é criado. Nome de recurso ou grupo de recursos com ponto (host) recusa a
-linha; região
-e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
+linha; região e tipo ARM fora do formato da Azure ficam de fora; a tag de aplicação só serve para casar e não é
 guardada; o nome do aplicativo do Entra fica na importação só como resumo (hash), nunca em texto.
 Os arquivos da Azure de uma importação são de **uma coleta só** (a mesma data), e os do Entra ID
 também: data diferente é recusada ao criar a importação.
@@ -1635,11 +1678,11 @@ também: data diferente é recusada ao criar a importação.
   divergência.
 - **Envia e recebe (CA-464).** `az_appinsights_dependencias_30d` (origem → alvo),
   `az_dados_movimentos` e `az_logicapps_conectores` (pelo `sentido`: leitura, o alvo envia;
-  escrita ou execução, recebe; outro valor recusa a linha) e `az_mensageria` (o namespace envia a cada
-  consumidor nomeado, até 200). A ponta casa **só pelo nome do recurso que a mesma importação já
+  escrita ou execução, recebe; outro valor recusa a linha) e `az_mensageria` (o namespace envia
+  a cada consumidor nomeado, até 200). A ponta casa **só pelo nome do recurso que a mesma importação já
   casou**: nem tag, nem grupo, nem nome parecido; endereço IP nunca é nome de recurso, e nomes que
-  casam em ativos diferentes não escolhem um (compartilhado). Só as duas pontas casadas, em ativos diferentes, viram uma **ligação de
-  dados a confirmar** (`varredura:azure`), uma por par, com a evidência "App Insights: 1.234
+  casam em ativos diferentes não escolhem um (compartilhado). Só as duas pontas casadas, em
+  ativos diferentes, viram uma **ligação de dados a confirmar** (`varredura:azure`), uma por par, com a evidência "App Insights: 1.234
   chamadas, 5 falhas em 30 dias; Data Factory: 3 atividades". Ponta sem ativo é só contagem; a
   ligação descartada não volta.
 - **Ordem dos arquivos.** As ligações só são lidas depois dos arquivos de recurso da mesma
@@ -1652,8 +1695,8 @@ também: data diferente é recusada ao criar a importação.
   `entra_sp_ultima_atividade` traz o último login pelo `appId`. A ficha mostra sucesso, falha,
   período, último login e a data da coleta; vários aplicativos do ativo somam, e vale o último
   login mais recente. Contagem que não veio fica sem informação (não vira zero); período fora de
-  1 a 90 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova substitui a anterior inteira (a mais velha não muda
-  nada) e a troca fica na trilha. **Pessoas distintas: sem informação** (decisão do dono, Q4).
+  1 a 90 dias recusa a linha; último login depois da data da coleta não vale. A coleta mais nova
+  substitui a anterior inteira (a mais velha não muda nada) e a troca fica na trilha. **Pessoas distintas: sem informação** (decisão do dono, Q4).
   Nada de pessoa é lido.
 - **Uso em 90 dias (CA-466),** pela regra de §15.3: o Entra diz **sim** com login com sucesso
   num período de até 90 dias ou último login até 90 dias antes da coleta, e **não** só pelo

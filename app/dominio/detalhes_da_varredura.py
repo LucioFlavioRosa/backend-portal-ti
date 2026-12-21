@@ -24,7 +24,7 @@ OBJETOS_DA_AZURE = ("web_app", "vm", "banco", "aks", "storage", "recurso")
 OBJETOS_POR_FONTE = {"databricks": OBJETOS, "azure": OBJETOS_DA_AZURE}
 AMBIENTES = ("prd", "qas", "dev")
 MAX_LINHAS = 50_000
-_MAIOR_INTEIRO = 2_147_483_647
+MAIOR_INTEIRO = 2_147_483_647
 _ROTULO_DA_FONTE = {"databricks": "do Databricks", "azure": "da Azure"}
 _PLURAL = {
     "catalogo": ("catálogo", "catálogos"),
@@ -44,6 +44,20 @@ _PLURAL_DA_AZURE = {
     "storage": ("conta de armazenamento", "contas de armazenamento"),
     "recurso": ("outro recurso", "outros recursos"),
 }
+
+
+class Sentido(StrEnum):
+    """Como o objeto foi usado na coleta (leitura, escrita, uso, direção do acesso).
+
+    Nulo quando não se sabe: o CSV do conciliador não traz.
+    """
+
+    LEITURA = "leitura"
+    ESCRITA = "escrita"
+    LEITURA_E_ESCRITA = "leitura_e_escrita"
+
+
+SENTIDOS = tuple(s.value for s in Sentido)
 _STORAGE = re.compile(r"storage\s+(\S+)")
 
 
@@ -113,8 +127,8 @@ def _inteiro(texto: str, campo: str) -> int | None:
     if not texto:
         return None
     # `isdigit` aceita `²`, que o `int` recusa: só algarismos ASCII.
-    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > _MAIOR_INTEIRO:
-        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {_MAIOR_INTEIRO}.")
+    if not re.fullmatch(r"[0-9]+", texto) or int(texto) > MAIOR_INTEIRO:
+        raise RegraViolada(f"`{campo}` é um inteiro de 0 a {MAIOR_INTEIRO}.")
     return int(texto)
 
 
