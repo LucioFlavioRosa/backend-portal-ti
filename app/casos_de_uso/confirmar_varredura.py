@@ -136,18 +136,17 @@ def _tecnologia(sessao: Session, a: Ativo, ref: str) -> AtivoTecnologia:
 def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoDeIdentificador:
     """Relida com o ativo já travado: a importação e outra aba travam o mesmo ativo antes."""
     try:
-        s = sessao.scalar(
-            select(SugestaoDeIdentificador)
-            .where(
-                SugestaoDeIdentificador.id == UUID(ref), SugestaoDeIdentificador.ativo_id == a.id
-            )
-            .execution_options(populate_existing=True)
-        )
+        sugestao_id = UUID(ref)
     except ValueError:
-        s = None
-    if s is None:
+        raise RegraViolada(SUGESTAO_DE_IDENTIFICADOR_MUDOU) from None
+    pendente = sessao.scalar(
+        select(SugestaoDeIdentificador)
+        .where(SugestaoDeIdentificador.id == sugestao_id, SugestaoDeIdentificador.ativo_id == a.id)
+        .execution_options(populate_existing=True)
+    )
+    if pendente is None:
         raise RegraViolada(SUGESTAO_DE_IDENTIFICADOR_MUDOU)
-    return s
+    return pendente
 
 
 def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:

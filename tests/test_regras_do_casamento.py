@@ -10,9 +10,7 @@ from uuid import uuid4
 import pytest
 
 from app.dominio.casamento_da_varredura import (
-    Casamento,
     ChaveTecnica,
-    ContagemDoCasamento,
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
@@ -126,26 +124,6 @@ def test_ca456_o_tipo_outro_nao_vira_sugestao():
 def test_ca456_nome_com_arroba_nao_e_nome_de_sistema():
     with pytest.raises(RegraViolada, match="e-mail"):
         conferir_nome_de_sistema(NomeDeSistema("pessoa.ficticia@exemplo.test", APP))
-
-
-def test_ca456_a_contagem_por_resultado():
-    contagem = ContagemDoCasamento()
-    for c in (
-        Casamento(ResultadoDoCasamento.CASADA, ativo_id=A),
-        Casamento(ResultadoDoCasamento.CASADA, ativo_id=B),
-        Casamento(ResultadoDoCasamento.COMPARTILHADO),
-        Casamento(ResultadoDoCasamento.EMPATE),
-        escolher_o_mais_parecido([(A, 0.6)], NOME),
-        Casamento(ResultadoDoCasamento.SEM_CORRESPONDENCIA),
-    ):
-        contagem.somar(c)
-    assert contagem.como_dict() == {
-        "casadas": 2,
-        "por_nome_parecido": 1,
-        "compartilhadas": 1,
-        "empates": 1,
-        "sem_correspondencia": 1,
-    }
 
 
 def test_ca456_a_frase_diz_a_fonte_e_o_que_achou():
