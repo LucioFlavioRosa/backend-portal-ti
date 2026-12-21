@@ -19,6 +19,7 @@ from app.casos_de_uso.consultar_identificadores import (
     tipos_do_dominio,
 )
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
+from app.casos_de_uso.medir_uso import recombinar
 from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import (
@@ -78,6 +79,9 @@ def gravar_identificador(
             por=autor_id,
         )
     )
+    sessao.flush()
+    # A plataforma do tipo passa a cobrir o ativo: o uso em 90 dias pode mudar.
+    recombinar(sessao, ativo_id)
     return novo
 
 
@@ -135,3 +139,4 @@ def remover(sessao: Session, ativo_id: UUID, iid: UUID, autor: UsuarioAtual) -> 
         )
     )
     sessao.flush()
+    recombinar(sessao, a.id)

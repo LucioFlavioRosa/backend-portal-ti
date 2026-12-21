@@ -1,4 +1,4 @@
-"""Casamento da linha da varredura bruta com o ativo cadastrado (etapa 1B). Sem banco.
+"""Casamento da linha da varredura bruta com o ativo cadastrado. Sem banco.
 
 Identificador técnico igual casa na hora; o que aponta para mais de um ativo não casa. Sem
 identificador, o nome de sistema parecido com o nome de um ativo só gera uma sugestão de
@@ -9,7 +9,7 @@ confirmar. Nome de pessoa nunca entra aqui. Nenhum ativo é criado.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from uuid import UUID
@@ -42,6 +42,10 @@ SO_PLATAFORMA = (
     "A sugestão por nome parecido só vale para identificador de plataforma, não para o tipo Outro."
 )
 SEM_NOME = "A linha precisa trazer o nome do sistema para a comparação por nome parecido."
+NOME_DE_CONTA = (
+    "O nome parecido compara só nome de sistema. Tire o e-mail ou a conta de pessoa da coluna "
+    "do nome."
+)
 
 
 class ResultadoDoCasamento(StrEnum):
@@ -59,12 +63,15 @@ class ChaveTecnica:
     """Um identificador técnico como a varredura o traz (tipo e valor, appId, catálogo, rótulo).
 
     Args:
-        tipo: código de `tipo_de_identificador`.
+        tipo: código de `tipo_de_identificador`; guardado sem espaços nas pontas e em minúsculas.
         valor: como veio no arquivo; a comparação é pelo valor normalizado.
     """
 
     tipo: str
     valor: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tipo", self.tipo.strip().lower())
 
     @property
     def normalizada(self) -> tuple[str, str]:
@@ -129,30 +136,36 @@ def casar_por_identificador(
 ) -> Casamento | None:
     """Casa a linha pelo identificador técnico igual (tipo e valor normalizado, appId, schema).
 
+    Todas as chaves que existem no índice contam, em qualquer ordem: só casa quando todas
+    apontam para o mesmo ativo.
+
     Args:
         indice: (tipo, valor normalizado) → os ativos com aquele identificador.
-        chaves: em ordem de preferência; a primeira que existe no índice decide.
+        chaves: os identificadores da linha.
     Returns:
-        Casada, compartilhado (mais de um ativo), ou None quando nenhuma chave existe.
+        Casada; compartilhado quando as chaves achadas levam a mais de um ativo (uma chave de
+        vários ativos, ou chaves de ativos diferentes); None quando nenhuma chave existe.
     """
+    ativos: set[UUID] = set()
     for chave in chaves:
-        ativos = indice.get(chave.normalizada)
-        if not ativos:
-            continue
-        if len(ativos) > 1:
-            return Casamento(ResultadoDoCasamento.COMPARTILHADO)
-        return Casamento(ResultadoDoCasamento.CASADA, ativo_id=next(iter(ativos)))
-    return None
+        ativos |= indice.get(chave.normalizada, frozenset())
+    if not ativos:
+        return None
+    if len(ativos) > 1:
+        return Casamento(ResultadoDoCasamento.COMPARTILHADO)
+    return Casamento(ResultadoDoCasamento.CASADA, ativo_id=next(iter(ativos)))
 
 
 def conferir_nome_de_sistema(nome: NomeDeSistema) -> None:
-    """Recusa o nome vazio e a sugestão de tipo que não é de plataforma (Outro).
+    """Recusa o nome vazio, o com `@` (e-mail, conta) e a sugestão de tipo que não é de plataforma.
 
     Raises:
         RegraViolada: o leitor conta a linha como rejeitada.
     """
     if not nome.texto.strip():
         raise RegraViolada(SEM_NOME)
+    if "@" in nome.texto:
+        raise RegraViolada(NOME_DE_CONTA)
     if nome.sugere.tipo == TIPO_OUTRO or nome.sugere.tipo not in FONTE_DO_TIPO:
         raise RegraViolada(SO_PLATAFORMA)
 
@@ -180,32 +193,6 @@ def escolher_o_mais_parecido(
         sugestao=nome.sugere,
         nome_na_varredura=nome.texto.strip(),
     )
-
-
-@dataclass
-class ContagemDoCasamento:
-    """Quantas linhas de um arquivo deram em cada resultado (relatório, só números)."""
-
-    casadas: int = 0
-    por_nome_parecido: int = 0
-    compartilhadas: int = 0
-    empates: int = 0
-    sem_correspondencia: int = 0
-
-    def somar(self, c: Casamento) -> None:
-        """Conta a linha no resultado do casamento dela."""
-        campo = {
-            ResultadoDoCasamento.CASADA: "casadas",
-            ResultadoDoCasamento.POR_NOME_PARECIDO: "por_nome_parecido",
-            ResultadoDoCasamento.COMPARTILHADO: "compartilhadas",
-            ResultadoDoCasamento.EMPATE: "empates",
-            ResultadoDoCasamento.SEM_CORRESPONDENCIA: "sem_correspondencia",
-        }[c.resultado]
-        setattr(self, campo, getattr(self, campo) + 1)
-
-    def como_dict(self) -> dict[str, int]:
-        """As contagens com os nomes do relatório da importação."""
-        return asdict(self)
 
 
 def fontes_dos_tipos(tipos: Iterable[str]) -> frozenset[str]:
