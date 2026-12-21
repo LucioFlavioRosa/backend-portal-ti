@@ -193,11 +193,12 @@ class _IdentificadorTecnico:
     """As colunas comuns ao identificador técnico gravado e ao sugerido (tipo, valor, ativo)."""
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
+    # A nulidade vem da anotação: `Mapped[uuid.UUID]` é `not null`.
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
     tipo: Mapped[str] = mapped_column(Text, ForeignKey("tipo_de_identificador.codigo"))
-    valor: Mapped[str] = mapped_column(Text)
-    valor_normalizado: Mapped[str] = mapped_column(Text)
-    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    valor: Mapped[str] = _texto()
+    valor_normalizado: Mapped[str] = _texto()
+    criado_em: Mapped[datetime] = _quando_fez()
 
 
 class AtivoIdentificador(_IdentificadorTecnico, Tabela):
@@ -606,9 +607,7 @@ class UsoPorFonte(Tabela):
     com_atividade_90d: Mapped[bool] = mapped_column(Boolean)
     acessos: Mapped[int | None] = mapped_column(BigInteger)
     coletado_em: Mapped[date] = mapped_column(Date)
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    atualizado_em: Mapped[datetime] = _quando_fez()
 
 
 class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
@@ -638,8 +637,8 @@ class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
         ),
     )
 
-    nome_na_varredura: Mapped[str] = mapped_column(Text)
-    fonte: Mapped[str] = mapped_column(Text)
+    nome_na_varredura: Mapped[str] = _texto()
+    fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     semelhanca: Mapped[float] = mapped_column(REAL)
 
