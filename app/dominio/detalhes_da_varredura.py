@@ -35,8 +35,6 @@ _PLURAL = {
     "pipeline": ("pipeline", "pipelines"),
     "conexao": ("conexão", "conexões"),
     "volume": ("volume", "volumes"),
-}
-_PLURAL_DA_AZURE = {
     "web_app": ("web app", "web apps"),
     "vm": ("VM", "VMs"),
     "banco": ("banco", "bancos"),
@@ -72,7 +70,7 @@ def contar_recursos(c: Mapping[str, int]) -> str:
     for objeto in OBJETOS_DA_AZURE:
         n = c.get(objeto, 0)
         if n:
-            singular, plural = _PLURAL_DA_AZURE[objeto]
+            singular, plural = _PLURAL[objeto]
             partes.append(f"{numero(n)} {singular if n == 1 else plural}")
     return ", ".join(partes)
 
