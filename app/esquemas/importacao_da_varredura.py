@@ -29,7 +29,7 @@ class ItemDoRelatorio(BaseModel):
 
 
 class ResumoDoArquivo(BaseModel):
-    """As contagens de um arquivo da importação bruta: só números, nenhum valor de linha."""
+    """Conta o que um arquivo da importação bruta rendeu (totais, relatório, só números)."""
 
     nome: str
     fonte: str | None = None

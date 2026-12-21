@@ -160,11 +160,12 @@ que o encontrou.
 | P144 | **Ligação com uma ponta sem ativo (A1).** Só contagem; não vira "ligação sem cadastro" | **provisório:** só número no relatório (`sem_correspondencia`) | Dono do produto |
 | P145 | **Ligação ativo×Databricks (A2).** Só se a plataforma Databricks estiver cadastrada como ativo; senão contagem e aviso | **provisório:** etapa 2 | Dono do produto |
 | P146 | **`acao` do Databricks → leitura/escrita (A3)** por lista fechada; e `usuario` GUID tratado como aplicativo (A4). Conferir com os valores reais em homologação | **provisório:** etapa 2 | Dono do produto |
-| P147 | **Prazo do resultado guardado (A5).** Apagado ao aplicar ou 24 h depois do fim da leitura; o histórico fica. O envio parado por 24 h falha e apaga o pedaço de linha guardado. A limpeza roda ao criar e ao consultar uma importação bruta, não por agenda | **provisório:** como descrito (1A) | back |
+| P147 | **Prazo do resultado guardado (A5).** Apagado ao aplicar ou 24 h depois do fim da leitura; o histórico fica. O envio parado por 24 h falha e apaga o pedaço de linha guardado. A limpeza roda ao criar, consultar e aplicar uma importação bruta e ao abrir o histórico, não por agenda | **provisório:** como descrito (1A) | back |
 | P148 | **Limiar do nome parecido (A6)** = o padrão do `pg_trgm` (0,3) | **provisório:** etapa 1B | Dono do produto |
 | P149 | **Arquivo de importação já aplicada (CA-454).** A 1A avisa ("aplicado antes") e lê de novo, para que a sugestão de identificador confirmada leve os dados ao ativo (Q3); o repetido na mesma importação não é enviado | **provisório:** como descrito | Dono do produto |
 | P151 | **Ordem dos arquivos da Azure e do Entra.** As ligações casam pelos recursos, e os logins pelos aplicativos, casados na mesma importação: a tela precisa enviar os arquivos de recurso e o `entra_service_principals` antes (senão 409). Alvo do App Insights que é IP ou nome curto sem recurso não casa | **provisório:** 409 e a tela ordena (par do front) | front |
 | P150 | **"Pessoas distintas" do login** não vem nos arquivos do Entra (Q4): fica "sem informação" até a varredura trazer a coluna | **decidido (Q4);** pendência da próxima varredura | Dono do produto |
+| P151 | **A parte da importação bruta entra na fila dos envios de arquivo** (`limite_de_concorrencia`), como os demais uploads: a tela manda uma parte por vez. O número de parte fora de 1 a 256 é 422 da validação, sem `proxima_parte` | **provisório:** como descrito; a tela segue `proxima_parte` da consulta | Dono do produto |
 ## Decisões técnicas
 
 | # | Pendência | Provisório | Quem decide |

@@ -1,4 +1,4 @@
-"""Importar a varredura bruta (1A): criar, receber as partes, ler em fluxo, consultar e aplicar.
+"""Importar a varredura bruta: criar, receber as partes, ler em fluxo, consultar e aplicar.
 
 Os arquivos da coleta sobem como vieram, em partes de 8 MiB. Cada parte é lida na hora (o
 arquivo nunca é juntado nem guardado): as linhas vão para o leitor do tipo
@@ -10,7 +10,6 @@ do resultado vai para o seu aplicador (`APLICADORES`).
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 from collections import Counter, defaultdict
@@ -37,6 +36,15 @@ from app.casos_de_uso.casar_com_ativos import (
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
+from app.dominio.arquivo_bruto import (
+    AGUARDANDO,
+    FALHOU,
+    LIDO,
+    NAO_USADO,
+    RECEBENDO,
+    RECUSADO,
+    REPETIDO,
+)
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
@@ -52,8 +60,8 @@ from app.esquemas.importacao_bruta import (
 )
 from app.esquemas.importacao_da_varredura import ResumoDaRodada, ResumoDoArquivo
 
-AGUARDANDO, RECEBENDO, LIDO = "aguardando", "recebendo", "lido"
-NAO_USADO, REPETIDO, RECUSADO, FALHOU = "nao_usado", "repetido", "recusado", "falhou"
+#: O tipo da importação bruta no histórico.
+BRUTA = "bruta"
 
 NENHUM_PARA_ENVIAR = (
     "Nenhum arquivo desta seleção é lido pelo portal. Escolha a pasta da coleta do Databricks, "
@@ -68,7 +76,7 @@ OUTRO_FALHOU = "A importação parou porque outro arquivo falhou."
 SO_QUEM_CRIOU = "Só quem começou a importação envia as partes dela."
 
 
-# -- o encaixe das etapas 1B a 4 --------------------------------------------------------------
+# -- o encaixe dos leitores e do casador -----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -92,7 +100,7 @@ class Resultado:
 #: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo.
 Aplicador = Callable[[Session, Sequence[Resultado], UsuarioAtual], Mapping[str, int]]
 
-#: grupo → aplicador. Cada etapa acrescenta o seu; a 1A não tem nenhum.
+#: grupo → aplicador. Todo grupo que um leitor produz precisa do seu.
 APLICADORES: dict[str, Aplicador] = {
     GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
     **APLICADORES_DA_AZURE_E_DO_ENTRA,
@@ -207,7 +215,7 @@ def fabricar_casador(
 
 def _nome(nome: str) -> str:
     # O traço no começo é o único início de fórmula que o `nome_limpo` deixa passar.
-    return nome_limpo(nome).lstrip("-") or "arquivo.csv"
+    return nome_limpo(nome).lstrip("- ") or "arquivo.csv"
 
 
 def _aplicados_antes(
@@ -288,17 +296,17 @@ def criar(
 
     usados = [x for x in linhas if x["situacao"] == AGUARDANDO]
     nome = usados[0]["nome"]
-    if len(linhas) > 1:
-        nome = f"{nome} e mais {len(linhas) - 1}"
+    if len(usados) > 1:
+        nome = f"{nome} e mais {len(usados) - 1}"
     registro = ImportacaoDaVarredura(
-        tipo="bruta",
+        tipo=BRUTA,
         nome_do_arquivo=nome[:255],
-        sha256=hashlib.sha256("".join(x["sha256"] for x in linhas).encode("ascii")).hexdigest(),
-        tamanho=sum(x["tamanho"] for x in linhas),
+        sha256=regra.hash_do_arquivo([x["sha256"] for x in linhas]),
+        tamanho=sum(x["tamanho"] for x in usados),
         linhas=0,
         situacao=RECEBENDO,
         resumo_da_simulacao=_resumo([]).model_dump(mode="json"),
-        relatorio_da_simulacao=b"",
+        relatorio_da_simulacao=_relatorio(_resumo([])),
         simulada_por=usuario.id,
         simulada_em=agora,
     )
@@ -336,7 +344,7 @@ def receber_parte(
         RegraViolada, Conflito: os de `arquivo_bruto.conferir_parte`.
     """
     registro = sessao.get(ImportacaoDaVarredura, iid, with_for_update=True)
-    if registro is None or registro.tipo != "bruta":
+    if registro is None or registro.tipo != BRUTA:
         raise NaoEncontrado("Importação não encontrada.")
     if registro.simulada_por != usuario.id:
         raise NaoAutorizado(SO_QUEM_CRIOU, sobre_o_pedido=True)
@@ -527,15 +535,17 @@ def _fechar(
     sessao.flush()
 
 
-def vencer(sessao: Session, agora: datetime) -> None:
+def vencer(sessao: Session, agora: datetime | None = None) -> None:
     """Apaga o resultado guardado vencido e fecha o envio parado (24 h, prazo, limpeza).
 
     A simulação de mais de 24 h perde o resultado guardado (não se aplica mais); a importação
-    sem parte nova há mais de 24 h vira `falhou` e o pedaço de linha guardado se apaga.
+    sem parte nova há mais de 24 h vira `falhou` e o pedaço de linha guardado se apaga. Roda
+    também antes do histórico, para nada ficar guardado só porque ninguém voltou à importação.
     """
+    agora = agora or datetime.now(UTC)
     limite = agora - VALIDADE_DA_SIMULACAO
     vencidas = select(ImportacaoDaVarredura.id).where(
-        ImportacaoDaVarredura.tipo == "bruta",
+        ImportacaoDaVarredura.tipo == BRUTA,
         ImportacaoDaVarredura.situacao == "simulada",
         ImportacaoDaVarredura.simulada_em < limite,
     )
@@ -544,7 +554,7 @@ def vencer(sessao: Session, agora: datetime) -> None:
     )
     recebendo = sessao.scalars(
         select(ImportacaoDaVarredura).where(
-            ImportacaoDaVarredura.tipo == "bruta",
+            ImportacaoDaVarredura.tipo == BRUTA,
             ImportacaoDaVarredura.situacao == RECEBENDO,
             ImportacaoDaVarredura.simulada_em < limite,
         ).with_for_update(skip_locked=True)
@@ -613,14 +623,15 @@ def _relatorio(resumo: ResumoDaRodada) -> bytes:
 
 def _arquivo_saida(a: ArquivoDaImportacao, antes: dict[str, AplicadoAntes]) -> ArquivoSaida:
     recebidas = len(a.hashes_das_partes)
-    envia = a.situacao in regra.RECEBE_PARTE
     return ArquivoSaida(
         id=a.id, nome=a.nome, tamanho=a.tamanho, tipo=a.tipo, fonte=a.fonte,
-        usado=a.situacao not in (NAO_USADO, REPETIDO, RECUSADO), situacao=a.situacao,
+        usado=a.situacao not in regra.NAO_ENVIADO, situacao=a.situacao,
         motivo=a.motivo, repetido_de=a.repetido_de,
         aplicado_antes=antes.get(a.sha256) if a.situacao not in (NAO_USADO, RECUSADO) else None,
         coletado_em=a.coletado_em, partes=a.partes, recebidas=recebidas,
-        proxima_parte=recebidas + 1 if envia and recebidas < a.partes else None,
+        proxima_parte=regra.proxima_parte(
+            a.situacao in regra.RECEBE_PARTE, a.tamanho, recebidas
+        ),
         linhas=a.linhas,
     )
 
@@ -642,7 +653,7 @@ def ler(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
         NaoEncontrado: não existe ou não é bruta.
     """
     registro = sessao.get(ImportacaoDaVarredura, iid)
-    if registro is None or registro.tipo != "bruta":
+    if registro is None or registro.tipo != BRUTA:
         raise NaoEncontrado("Importação não encontrada.")
     arquivos = _arquivos(sessao, iid)
     antes = _aplicados_antes(sessao, {a.sha256 for a in arquivos}, exceto=iid)
@@ -668,7 +679,8 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         Conflito: já aplicada, ainda recebendo, ou falhou.
         RegraViolada: simulação com mais de 24 horas.
     """
-    registro = tela.abrir_para_aplicar(sessao, iid, None)
+    vencer(sessao, datetime.now(UTC))
+    registro = tela.abrir_para_aplicar(sessao, iid, None, bruta=True)
     linhas = sessao.scalars(
         select(ResultadoDaImportacao)
         .where(ResultadoDaImportacao.importacao_id == iid)

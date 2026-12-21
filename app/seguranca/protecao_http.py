@@ -134,6 +134,11 @@ class CabecalhosDeSegurancaMiddleware:
         await self.app(scope, receive, enviar)
 
 
+#: A parte da importação bruta da varredura: octet-stream de até 8 MiB, sem multipart.
+_PARTE_DA_IMPORTACAO_BRUTA = re.compile(
+    r"^/api/importacoes-da-varredura/brutas/[^/]+/arquivos/[^/]+/partes/[^/]+$"
+)
+
 #: A ROTA DO ARQUIVO FICA DE FORA DO TETO GLOBAL.
 #:
 #: O teto de 1 MB protege as rotas de formulario, onde corpo grande so pode ser
@@ -168,9 +173,6 @@ class CabecalhosDeSegurancaMiddleware:
 #: preenchidas no modelo completo passam de 1 MiB (medido) — acima do teto
 #: generico de 1 MB. O teto dela e o de `blob.exigir_tamanho_aceito`, chamado
 #: em `app/api/importacoes.py::subir` logo apos ler o arquivo.
-_PARTE_DA_IMPORTACAO_BRUTA = re.compile(
-    r"^/api/importacoes-da-varredura/brutas/[^/]+/arquivos/[^/]+/partes/[^/]+$"
-)
 _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/ativos/[^/]+/evidencias$"),
     # A versão da documentação por arquivo é uma evidência da i10: o mesmo teto.
@@ -183,7 +185,7 @@ _CAMINHOS_DE_UPLOAD: tuple[re.Pattern[str], ...] = (
     # Envio do Inventário de Agentes de IA (IA-3): o export do Base360 tem 19 MB. O teto dele
     # é `inventario_ia_tamanho_maximo` (50 MB), conferido na rota.
     re.compile(r"^/api/inventario-ia/importacoes$"),
-    # Parte da importação bruta da varredura (1A): 8 MiB em octet-stream. O teto dela é
+    # Parte da importação bruta da varredura: 8 MiB em octet-stream. O teto dela é
     # `TETO_DA_PARTE`, e a rota recusa com a frase o que passar de 8 MiB.
     _PARTE_DA_IMPORTACAO_BRUTA,
 )
