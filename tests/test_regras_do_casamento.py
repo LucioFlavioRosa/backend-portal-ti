@@ -26,11 +26,8 @@ from app.dominio.uso import (
     Medicao,
     SituacaoDoUso,
     UsoDaFonte,
-    conferir_da_fonte,
-    grava_a_coleta,
     medicao_combinada,
     situacao_do_uso,
-    vale_a_coleta,
     vale_a_combinada,
 )
 
@@ -199,16 +196,6 @@ def test_ca458_a_medicao_combinada_marca_a_origem_e_a_fonte():
     assert medicao_combinada([_f("databricks", False)], {"databricks", "entra"}) is None
 
 
-def test_ca458_coleta_mais_nova_da_mesma_fonte_substitui():
-    velha, nova = _f("entra", True, QUATRO_NOV), _f("entra", False, NOVE_DEZ)
-    assert vale_a_coleta(None, velha)
-    assert vale_a_coleta(velha, nova)
-    assert not vale_a_coleta(nova, velha)
-    assert not vale_a_coleta(nova, nova)
-    # a janela não é gravada: a mesma coleta curta de novo é igual à lida do banco
-    assert not vale_a_coleta(_f("azure", True, NOVE_DEZ, 0), _curta("azure", True, NOVE_DEZ))
-
-
 def test_ca458_declarada_mais_nova_que_a_coleta_nao_muda():
     declarada = Medicao(10, 5, False, NOVE_DEZ, "declarada")
     da_coleta = Medicao(None, None, True, QUATRO_NOV, "varredura", "entra")
@@ -231,23 +218,6 @@ def test_ca458_a_declarada_entre_as_coletas_nao_cede_ao_nao():
         [_f("entra", False, NOVE_DEZ), _f("azure", False, QUATRO_NOV)], {"entra", "azure"}
     )
     assert not vale_a_combinada(declarada, nao)
-
-
-def test_ca458_a_coleta_da_fonte_e_conferida():
-    hoje = date(2026, 12, 20)
-    with pytest.raises(RegraViolada, match="fonte"):
-        conferir_da_fonte(_f("aws", True), hoje)
-    with pytest.raises(RegraViolada, match="futuro"):
-        conferir_da_fonte(_f("entra", True, date(2026, 12, 21)), hoje)
-    with pytest.raises(RegraViolada, match="negativ"):
-        conferir_da_fonte(_f("entra", True, acessos=-1), hoje)
-    conferir_da_fonte(_f("entra", True, acessos=0), hoje)
-
-
-def test_ca458_a_janela_de_30_dias_so_grava_com_atividade():
-    assert grava_a_coleta(UsoDaFonte("azure", True, 1, NOVE_DEZ, janela_de_30_dias=True))
-    assert not grava_a_coleta(UsoDaFonte("azure", False, 0, NOVE_DEZ, janela_de_30_dias=True))
-    assert grava_a_coleta(_f("entra", False))
 
 
 def test_ca458_a_combinacao_corrige_o_que_ela_mesma_gravou():

@@ -5,13 +5,14 @@ Não mexe na `versao` do ativo nem no selo: é informação de apoio, com versã
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.banco.autoria import marcar_autor_na_sessao
-from app.banco.tabelas_ativos import Ativo, UsoDoAtivo, UsoPorFonte
+from app.banco.tabelas_ativos import Ativo, UsoDoAtivo
 from app.casos_de_uso import consultar_uso
 from app.casos_de_uso.consultar_uso import medicao_de
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, montar_ficha
@@ -21,12 +22,8 @@ from app.dominio.politica import exigir_edicao_da_ficha
 from app.dominio.relogio import Relogio, RelogioDoSistema
 from app.dominio.uso import (
     Medicao,
-    UsoDaFonte,
     conferir,
-    conferir_da_fonte,
-    grava_a_coleta,
     medicao_combinada,
-    vale_a_coleta,
     vale_a_combinada,
     vale_a_nova,
 )
@@ -41,25 +38,12 @@ USO_DESATUALIZADO = (
 
 
 def _gravar(sessao: Session, a: Ativo, atual: UsoDoAtivo | None, m: Medicao, autor: UUID | None):
+    # As colunas de `uso_do_ativo` têm os nomes dos campos da medição.
     if atual is None:
-        sessao.add(
-            UsoDoAtivo(
-                ativo_id=a.id,
-                pessoas_que_usam=m.pessoas_que_usam,
-                acessos_30d=m.acessos_30d,
-                sem_uso_90d=m.sem_uso_90d,
-                medido_em=m.medido_em,
-                origem=m.origem,
-                fonte=m.fonte,
-                combinada=m.combinada,
-                versao=1,
-                atualizado_por=autor,
-            )
-        )
+        sessao.add(UsoDoAtivo(ativo_id=a.id, versao=1, atualizado_por=autor, **asdict(m)))
     else:
-        atual.pessoas_que_usam, atual.acessos_30d = m.pessoas_que_usam, m.acessos_30d
-        atual.sem_uso_90d, atual.medido_em = m.sem_uso_90d, m.medido_em
-        atual.origem, atual.fonte, atual.combinada = m.origem, m.fonte, m.combinada
+        for coluna, valor in asdict(m).items():
+            setattr(atual, coluna, valor)
         atual.atualizado_por, atual.atualizado_em = autor, datetime.now(UTC)
         atual.versao += 1
     sessao.flush()
@@ -93,62 +77,12 @@ def gravar(
     return montar_ficha(sessao, a, autor)
 
 
-def registrar_uso_da_fonte(
-    sessao: Session,
-    ativo_id: UUID,
-    u: UsoDaFonte,
-    *,
-    importacao_id: UUID | None = None,
-    relogio: Relogio = _SISTEMA,
-) -> Resultado:
-    """Grava o uso em 90 dias que uma fonte mediu no ativo e recombina o uso (por fonte).
-
-    Só para a linha casada por identificador. A coleta mais nova da fonte substitui a gravada;
-    a mais velha não muda nada; a de janela de 30 dias sem atividade não grava. Depois, a
-    combinação das fontes regrava o uso do ativo com origem `varredura`, sem tocar a medição
-    declarada mais nova que ela.
-
-    Trava o ativo antes de ler: duas importações, ou a importação e a ficha, gravando o uso do
-    mesmo ativo esperam uma pela outra e cada uma combina o que a outra gravou.
-
-    Returns:
-        Sugerida (primeira coleta da fonte), substituiu ou igual.
-    Raises:
-        RegraViolada: fonte fora da lista, contagem negativa ou coleta no futuro.
-    """
-    conferir_da_fonte(u, relogio.hoje())
-    if not grava_a_coleta(u):
-        return Resultado.IGUAL
-    buscar_ativo(sessao, ativo_id, trava=True)
-    linha = sessao.get(UsoPorFonte, (ativo_id, u.fonte), populate_existing=True)
-    atual = consultar_uso.uso_da_fonte(linha)
-    if not vale_a_coleta(atual, u):
-        return Resultado.IGUAL
-    if linha is None:
-        sessao.add(
-            UsoPorFonte(
-                ativo_id=ativo_id,
-                fonte=u.fonte,
-                com_atividade_90d=u.com_atividade_90d,
-                acessos=u.acessos,
-                coletado_em=u.coletado_em,
-                importacao_id=importacao_id,
-            )
-        )
-    else:
-        linha.com_atividade_90d, linha.acessos = u.com_atividade_90d, u.acessos
-        linha.coletado_em, linha.importacao_id = u.coletado_em, importacao_id
-        linha.atualizado_em = datetime.now(UTC)
-    sessao.flush()
-    recombinar(sessao, ativo_id)
-    return Resultado.SUGERIDA if linha is None else Resultado.SUBSTITUIU
-
-
 def recombinar(sessao: Session, ativo_id: UUID) -> None:
     """Regrava o uso do ativo pela combinação das fontes (recalcular, cobertura mudou).
 
-    Roda depois de gravar uma coleta e quando os identificadores do ativo mudam (as fontes que
-    o cobrem). Sem informação, a medição gravada fica como está. Quem chama já travou o ativo.
+    Roda depois de gravar uma coleta no uso por fonte e quando os identificadores do ativo mudam
+    (as fontes que o cobrem). Sem informação, a medição gravada fica como está. Quem chama já
+    travou o ativo.
     """
     por_fonte = consultar_uso.por_fonte(sessao, ativo_id)
     nova = medicao_combinada(por_fonte, consultar_uso.fontes_que_cobrem(sessao, ativo_id))
