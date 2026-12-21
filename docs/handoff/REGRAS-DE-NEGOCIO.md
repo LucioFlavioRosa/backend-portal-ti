@@ -1606,6 +1606,8 @@ recebem dado, nas etapas 2 a 4. Na 1A o portal recebe, lê e conta; não grava d
 - **Defeito do conteúdo** (não é UTF-8, aspas sem fechar, célula grande demais, cabeçalho diferente
   do que a tela leu, linha longa demais) faz o arquivo e a importação **falharem**, com o motivo:
   nada se aplica, e o resultado guardado se apaga. Envio parado por mais de 24 horas também falha.
+   A limpeza roda sozinha a cada 5 minutos enquanto o app está no ar. O cabeçalho guardado
+   não traz o nome de coluna que o portal não lê, e a coluna lida repetida recusa o arquivo.
 - **Só número para o que não casa:** o relatório traz, por arquivo, as linhas lidas, as casadas, as
   por nome parecido, as compartilhadas, as sem correspondência e as rejeitadas. Nenhum valor de
   linha sem par vai para o relatório, o resumo ou o banco.

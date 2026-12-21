@@ -39,6 +39,16 @@ def _chave(destino: str, **kwargs) -> Mapped[uuid.UUID | None]:  # noqa: ANN003
     return mapped_column(PG_UUID(as_uuid=True), ForeignKey(destino), **kwargs)
 
 
+def _lista_de_texto() -> Mapped[list[str]]:
+    """Mapeia uma lista de textos (array, vetor, text[]); nasce vazia."""
+    return mapped_column(ARRAY(Text), default=list, server_default=text("'{}'"))
+
+
+def _texto() -> Mapped:
+    """Mapeia uma coluna de texto (text, string, frase)."""
+    return mapped_column(Text)
+
+
 def _quando_fez(*, nullable: bool = False) -> Mapped:
     """Mapeia o momento da ação (data, hora, quando); obrigatório, nasce com o `now()` do banco."""
     if nullable:
@@ -109,9 +119,7 @@ class Ativo(Tabela):
     acesso_outro_canal: Mapped[str | None] = mapped_column(Text)
     tecnologias_texto: Mapped[str | None] = mapped_column(Text)
     #: Os campos do registro em que a pessoa respondeu "Não sei" (`dominio.nao_sei`).
-    campos_nao_sei: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), default=list, server_default=text("'{}'")
-    )
+    campos_nao_sei: Mapped[list[str]] = _lista_de_texto()
     versao: Mapped[int] = mapped_column(Integer, default=1)
     criado_por: Mapped[uuid.UUID | None] = _chave("usuario.id")
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -678,7 +686,7 @@ class ImportacaoDaVarredura(Tabela):
     nome_do_arquivo: Mapped[str] = mapped_column(Text)
     sha256: Mapped[str] = mapped_column(Text)
     tamanho: Mapped[int] = mapped_column(BigInteger)
-    linhas: Mapped[int] = mapped_column(Integer)
+    linhas: Mapped[int] = mapped_column(BigInteger)
     situacao: Mapped[str] = mapped_column(Text, server_default="simulada")
     resumo_da_simulacao: Mapped[dict] = mapped_column(JSONB)
     relatorio_da_simulacao: Mapped[bytes] = mapped_column(LargeBinary)
@@ -704,41 +712,38 @@ class ArquivoDaImportacao(Tabela):
     __tablename__ = "arquivo_da_importacao"
     __table_args__ = (
         UniqueConstraint("importacao_id", "posicao", name="arquivo_da_importacao_posicao_unica"),
+        CheckConstraint(
+            "cardinality(hashes_das_partes) <= partes",
+            name="arquivo_da_importacao_partes_recebidas",
+        ),
+        Index("arquivo_da_importacao_por_sha256", "sha256"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
-    importacao_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("importacao_da_varredura.id")
-    )
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
     posicao: Mapped[int] = mapped_column(SmallInteger)
-    nome: Mapped[str] = mapped_column(Text)
+    nome: Mapped[str] = _texto()
     tamanho: Mapped[int] = mapped_column(BigInteger)
-    sha256: Mapped[str] = mapped_column(Text)
-    tipo: Mapped[str | None] = mapped_column(Text)
-    fonte: Mapped[str | None] = mapped_column(Text)
+    sha256: Mapped[str] = _texto()
+    tipo: Mapped[str | None] = _texto()
+    fonte: Mapped[str | None] = _texto()
     coletado_em: Mapped[date | None] = mapped_column(Date)
-    situacao: Mapped[str] = mapped_column(Text)
-    motivo: Mapped[str | None] = mapped_column(Text)
-    repetido_de: Mapped[str | None] = mapped_column(Text)
-    separador: Mapped[str | None] = mapped_column(Text)
-    colunas: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), default=list, server_default=text("'{}'")
-    )
+    situacao: Mapped[str] = _texto()
+    motivo: Mapped[str | None] = _texto()
+    repetido_de: Mapped[str | None] = _texto()
+    separador: Mapped[str | None] = _texto()
+    colunas: Mapped[list[str]] = _lista_de_texto()
     cabecalho_lido: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
     partes: Mapped[int] = mapped_column(SmallInteger)
-    hashes_das_partes: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), default=list, server_default=text("'{}'")
-    )
+    hashes_das_partes: Mapped[list[str]] = _lista_de_texto()
     linhas: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
     resto: Mapped[bytes] = mapped_column(
         LargeBinary, default=b"", server_default=text("''::bytea")
     )
-    atualizado_em: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    atualizado_em: Mapped[datetime] = _quando_fez()
 
 
 class ResultadoDaImportacao(Tabela):
@@ -750,19 +755,17 @@ class ResultadoDaImportacao(Tabela):
     __tablename__ = "resultado_da_importacao"
     __table_args__ = (
         UniqueConstraint(
-            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id",
+            "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id", "fonte",
             name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
         ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
-    importacao_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("importacao_da_varredura.id")
-    )
-    ativo_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("ativo.id"))
-    grupo: Mapped[str] = mapped_column(Text)
-    chave: Mapped[str] = mapped_column(Text)
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
+    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    grupo: Mapped[str] = _texto()
+    chave: Mapped[str] = _texto()
     outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
-    fonte: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))

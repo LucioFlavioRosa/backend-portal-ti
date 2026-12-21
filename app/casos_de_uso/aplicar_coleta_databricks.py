@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from datetime import date
 from uuid import UUID
@@ -120,7 +120,7 @@ def _gravar_ativo(
 
 
 def aplicar_detalhes(
-    sessao: Session, resultados: Sequence[LinhaDoResultado], _usuario: UsuarioAtual
+    sessao: Session, resultados: Iterable[LinhaDoResultado], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Grava os detalhes e o uso em 90 dias de cada ativo casado (aplicar, gravar, Databricks).
 
@@ -136,7 +136,9 @@ def aplicar_detalhes(
     """
     plataforma = ativo_da_plataforma(sessao)
     total: Counter[str] = Counter()
-    for c in montar_detalhes(resultados):
+    # A montagem passa duas vezes (o que vale para todos, e cada ativo): a área vem em lotes,
+    # então fica na memória uma vez — já agregada por ativo e objeto, só com o que casou.
+    for c in montar_detalhes(list(resultados)):
         ativo = sessao.get(Ativo, c.ativo_id)
         if ativo is None:
             total["ativos_que_sumiram"] += 1
@@ -193,7 +195,7 @@ def _sugerir_do_ativo(
 
 
 def aplicar_ligacoes(
-    sessao: Session, resultados: Sequence[LinhaDoResultado], _usuario: UsuarioAtual
+    sessao: Session, resultados: Iterable[LinhaDoResultado], _usuario: UsuarioAtual
 ) -> Mapping[str, int]:
     """Sugere uma dependência `dados` a confirmar por par de ativos (ligação, fluxo, linhagem).
 
@@ -207,7 +209,7 @@ def aplicar_ligacoes(
     """
     total: Counter[str] = Counter()
     por_origem: dict[UUID, list[LigacaoEntreAtivos]] = defaultdict(list)
-    for lig in montar_ligacoes(resultados):
+    for lig in montar_ligacoes(list(resultados)):
         if sessao.get(Ativo, lig.origem_id) is None or sessao.get(Ativo, lig.destino_id) is None:
             total["ligacoes_sem_ativo"] += 1
             continue

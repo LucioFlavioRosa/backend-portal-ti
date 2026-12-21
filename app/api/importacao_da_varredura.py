@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from app.api.importacao_por_arquivo import QuemImporta, rotas_da_importacao
 from app.banco.sessao import SessaoDoPedido
-from app.casos_de_uso import importar_pela_tela
+from app.casos_de_uso import importar_pela_tela, importar_varredura_bruta
 from app.esquemas.importacao_da_varredura import ImportacaoResumo, ImportacaoSaida
 
 rotas = APIRouter(prefix="/api/importacoes-da-varredura", tags=["importação da varredura"])
@@ -20,6 +20,7 @@ rotas_da_importacao(
     resumo=ImportacaoResumo,
     simulacao="",
     historico="",
+    antes_de_listar=importar_varredura_bruta.vencer,
 )
 
 

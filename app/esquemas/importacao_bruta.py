@@ -1,4 +1,4 @@
-"""Importação bruta da varredura (1A): criar, enviar as partes, consultar e aplicar."""
+"""Importação bruta da varredura: criar, enviar as partes, consultar e aplicar."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.dominio import arquivo_bruto as regra
 from app.esquemas.importacao_da_varredura import ImportacaoSaida
@@ -18,20 +18,34 @@ SituacaoDoArquivo = Literal[
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
+def _cabe_em_bytes(cabecalho: str) -> str:
+    # O teto é em bytes, e não em caracteres: cem cabeçalhos cabem no corpo de 1 MB.
+    if len(cabecalho.encode("utf-8")) > regra.CABECALHO_MAXIMO:
+        raise ValueError(
+            f"A primeira linha passa de {regra.CABECALHO_MAXIMO // 1024} KB. Confira se o "
+            "arquivo é um CSV da coleta."
+        )
+    return cabecalho
+
+
 class ArquivoEntrada(BaseModel):
-    """Um arquivo escolhido na tela: o que a tela leu dele, sem o conteúdo."""
+    """Descreve um arquivo escolhido na tela (seleção, metadados), sem o conteúdo."""
 
     nome: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     tamanho: Annotated[int, Field(ge=1, le=regra.TAMANHO_MAXIMO)]
     #: A primeira linha do arquivo, sem a quebra de linha.
-    cabecalho: Annotated[str, StringConstraints(max_length=regra.CABECALHO_MAXIMO)]
+    cabecalho: Annotated[
+        str,
+        StringConstraints(min_length=1, max_length=regra.CABECALHO_MAXIMO),
+        AfterValidator(_cabe_em_bytes),
+    ]
     #: SHA-256 dos hashes das partes (`arquivo_bruto.hash_do_arquivo`).
     sha256: Sha256
     coletado_em: date | None = None
 
 
 class ImportacaoBrutaEntrada(BaseModel):
-    """Os arquivos de uma coleta (a pasta ou vários arquivos) que viram uma importação."""
+    """Pede uma importação bruta (criar, começar o envio) com os arquivos de uma coleta."""
 
     arquivos: Annotated[
         list[ArquivoEntrada], Field(min_length=1, max_length=regra.ARQUIVOS_POR_IMPORTACAO)
@@ -41,14 +55,14 @@ class ImportacaoBrutaEntrada(BaseModel):
 
 
 class AplicadoAntes(BaseModel):
-    """O mesmo arquivo já entrou numa importação bruta aplicada."""
+    """Avisa que o mesmo arquivo já entrou numa importação aplicada (repetição, já aplicado)."""
 
     nome: str
     aplicada_em: datetime
 
 
 class ArquivoSaida(BaseModel):
-    """Um arquivo da importação bruta e o andamento do envio (partes, retomada)."""
+    """Mostra um arquivo da importação bruta e o andamento do envio (partes, retomada)."""
 
     id: UUID
     nome: str
@@ -70,12 +84,12 @@ class ArquivoSaida(BaseModel):
 
 
 class ParteSaida(ArquivoSaida):
-    """O arquivo depois de uma parte, com a situação da importação."""
+    """Responde a uma parte (recibo, andamento) com o arquivo e a situação da importação."""
 
     situacao_da_importacao: Literal["recebendo", "simulada", "aplicada", "falhou"]
 
 
 class ImportacaoBrutaSaida(ImportacaoSaida):
-    """A importação bruta: a de sempre, mais os arquivos e o andamento de cada um."""
+    """Mostra a importação bruta (andamento, resultado) com cada arquivo e o seu envio."""
 
     arquivos: list[ArquivoSaida]
