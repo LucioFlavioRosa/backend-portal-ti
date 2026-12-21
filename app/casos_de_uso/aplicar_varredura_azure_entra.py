@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Protocol
 from uuid import UUID
@@ -266,21 +265,29 @@ def aplicar_grupo_de_uso(
 def aplicar_grupo_de_login(
     sessao: Session, resultados: Sequence[_Resultado], _autor: object = None
 ) -> dict[str, int]:
-    """Aplicador do grupo `login_entra`: o login do ativo e o uso do Entra em 90 dias."""
+    """Aplicador do grupo `login_entra`: o login do ativo e o uso do Entra em 90 dias.
+
+    As linhas vêm uma por aplicativo; os do mesmo ativo se juntam (`login_dos_aplicativos`).
+    Os arquivos do Entra de uma importação são da mesma coleta: a data é uma só.
+    """
     total: Counter = Counter()
+    por_ativo: dict[UUID, list[_Resultado]] = defaultdict(list)
     for r in resultados:
-        login = entra.login_dos_dados(r.contagens)
-        if login.ultimo_login and login.ultimo_login > r.coletado_em:
-            # Login depois da coleta é dado errado: não vale como último login.
-            login = replace(login, ultimo_login=None)
-        resultado = aplicar_login(sessao, r.ativo_id, login, r.coletado_em, r.importacao_id)
+        por_ativo[r.ativo_id].append(r)
+    for ativo_id, linhas in por_ativo.items():
+        coletado_em = max(r.coletado_em for r in linhas)
+        login = entra.login_dos_aplicativos(
+            [r.contagens for r in linhas if r.coletado_em == coletado_em], coletado_em
+        )
+        importacao_id = linhas[0].importacao_id
+        resultado = aplicar_login(sessao, ativo_id, login, coletado_em, importacao_id)
         total[f"login_{resultado}"] += 1
         if resultado is ResultadoDosDetalhes.IGNORADO:
             continue
-        sim = login.com_atividade_90d(r.coletado_em)
+        sim = login.com_atividade_90d(coletado_em)
         if sim is not None:
-            uso = UsoDaFonte(entra.FONTE, sim, login.sucesso, r.coletado_em)
-            _uso(sessao, r.ativo_id, uso, total, r.importacao_id)
+            uso = UsoDaFonte(entra.FONTE, sim, login.sucesso, coletado_em)
+            _uso(sessao, ativo_id, uso, total, importacao_id)
     return dict(total)
 
 

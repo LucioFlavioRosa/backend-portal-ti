@@ -15,12 +15,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import ResultadoDaImportacao
+from app.dominio.erros import RegraViolada
 from app.dominio.leitor_de_varredura import Casador, Casamento, Ponta
 from app.dominio.leitores.azure import GRUPO_RECURSO, RECURSO_DA_COLETA
 from app.dominio.leitores.entra import APP_DA_COLETA, GRUPO_APP
 from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice
 
 TIPOS_DA_COLETA = frozenset({RECURSO_DA_COLETA, APP_DA_COLETA})
+#: Nomes casados numa importação, no máximo: o índice fica na memória durante a parte.
+MAIOR_INDICE = 200_000
 
 
 def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
@@ -28,6 +31,8 @@ def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
 
     Returns:
         O índice nome → ativos (recurso da Azure pelo nome, aplicativo pelo nome normalizado).
+    Raises:
+        RegraViolada: a importação casou mais de `MAIOR_INDICE` recursos e aplicativos.
     """
     indice = IndiceDaColeta()
     linhas = sessao.execute(
@@ -40,7 +45,12 @@ def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
             ResultadoDaImportacao.importacao_id == importacao_id,
             ResultadoDaImportacao.grupo.in_((GRUPO_RECURSO, GRUPO_APP)),
         )
-    )
+        .limit(MAIOR_INDICE + 1)
+    ).all()
+    if len(linhas) > MAIOR_INDICE:
+        raise RegraViolada(
+            f"A importação casou mais de {MAIOR_INDICE} recursos e aplicativos: divida a pasta."
+        )
     for ativo_id, grupo, chave, nome in linhas:
         if grupo == GRUPO_APP:
             indice.guardar_app(chave, str(ativo_id))

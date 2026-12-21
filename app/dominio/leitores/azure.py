@@ -101,13 +101,23 @@ _GRUPO = re.compile(r"[-\w._()]{1,90}")
 _SEPARADOR_DE_CONSUMIDORES = re.compile(r"[|,;]")
 #: Leitura: o dado vem do alvo. As outras (escrita, execução, verbos HTTP de escrita) vão para ele.
 _SENTIDOS_DE_LEITURA = ("leitura", "get", "recebe", "read")
-_SENTIDOS_DE_ESCRITA = ("escrita", "post", "put", "patch", "delete", "envia", "write", "grava")
+_SENTIDOS_DE_ESCRITA = (
+    "escrita", "post", "put", "patch", "delete", "envia", "write", "grava",
+    "execucao", "executa", "execute", "run", "invoke",
+)
 _REGIAO = re.compile(r"[a-z0-9]{1,60}")
-_TIPO_ARM = re.compile(r"[a-z0-9.]{1,100}(/[a-z0-9.-]{1,100}){1,4}")
-#: Nomes que um alvo pode ser, no máximo; mais que isso não é um alvo, é uma lista.
+#: provedor.namespace/tipo[/subtipo]: começa por letra (nada de IP ou caminho).
+_TIPO_ARM = re.compile(
+    r"[a-z][a-z0-9]{0,49}(\.[a-z][a-z0-9]{0,49}){1,3}(/[a-z][a-z0-9-]{0,99}){1,4}"
+)
+#: Nomes que um alvo pode ser, no máximo; mais que isso não é um alvo, é uma lista (recusada).
 _NOMES_DO_ALVO = 20
 #: Consumidores nomeados de uma entidade, no máximo.
 _CONSUMIDORES = 200
+
+
+#: Objetos que juntam vários tipos ARM: o tipo entra na chave do recurso.
+_VARIOS_TIPOS = frozenset({"banco", "recurso"})
 
 
 def ambiente(valor: str | None) -> str | None:
@@ -194,11 +204,11 @@ class RecursoLido:
         """A chave do recurso na área do resultado (objeto, grupo, nome, tipo do outro recurso).
 
         O mesmo recurso em dois arquivos da pasta (todos os recursos e o do tipo) é um só, e os
-        dados se completam. O `recurso` sem objeto próprio leva o tipo ARM na chave: dois
-        recursos de tipos diferentes com o mesmo nome no grupo não se fundem.
+        dados se completam. O objeto de vários tipos ARM (banco, outro recurso) leva o tipo na
+        chave: dois recursos de tipos diferentes com o mesmo nome no grupo não se fundem.
         """
         chave = f"{self.objeto}|{self.grupo.lower()}|{self.nome.lower()}"
-        return f"{chave}|{self.tipo_arm or ''}" if self.objeto == "recurso" else chave
+        return f"{chave}|{self.tipo_arm or ''}" if self.objeto in _VARIOS_TIPOS else chave
 
 
 def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
@@ -210,12 +220,11 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
     if arquivo not in ARQUIVOS_DE_RECURSO:
         raise RegraViolada("Este arquivo não traz recursos da Azure.")
     nome = nome_valido(texto(campos, "name"), "name")
-    # Nome com ponto é um host (FQDN): fica só o primeiro pedaço, que é o nome do recurso.
-    nome = nome.split(".", 1)[0]
-    if not nome:
-        raise RegraViolada("O `name` não é um nome de recurso.")
+    if "." in nome:
+        # Nome com ponto é host ou domínio (FQDN): não é guardado.
+        raise RegraViolada("O `name` parece um host: o recurso não é lido.")
     grupo = texto(campos, "resourceGroup")
-    if not grupo or not _GRUPO.fullmatch(grupo):
+    if not grupo or not _GRUPO.fullmatch(grupo) or motivo_de_contato(grupo):
         raise RegraViolada("O `resourceGroup` está vazio ou fora do formato da Azure.")
     tipo_arm = (texto(campos, "type") or "").lower()
     regiao = (texto(campos, "location") or "").lower()
@@ -264,9 +273,10 @@ def nomes_do_alvo(alvo: str | None) -> tuple[str, ...]:
         nomes[host] = None
         if not primeiro.isdigit():
             nomes[primeiro] = None
-        if len(nomes) >= _NOMES_DO_ALVO:
-            break
-    return tuple(nomes)[:_NOMES_DO_ALVO]
+        if len(nomes) > _NOMES_DO_ALVO:
+            # Cortar escolheria os primeiros: um ativo dos de fora ficaria sem conflito.
+            raise RegraViolada(f"O `alvo` tem mais de {_NOMES_DO_ALVO} nomes.")
+    return tuple(nomes)
 
 
 def _e_ip(host: str) -> bool:
@@ -352,7 +362,7 @@ def ler_ligacoes(arquivo: str, campos: Mapping[str, str]) -> list[LigacaoLida]:
         if chamadas is None:
             raise RegraViolada("A linha veio sem `chamadas`.")
         ligacoes = [
-            LigacaoLida(arquivo, origem, destino, chamadas, contagem(campos, "falhas") or 0)
+            LigacaoLida(arquivo, origem, destino, chamadas, contagem(campos, "falhas"))
         ]
     elif arquivo == "az_dados_movimentos":
         fabrica = PontaLida(recursos=_recurso(texto(campos, "fabrica")))
@@ -457,7 +467,9 @@ def dados_da_ligacao(lig: LigacaoLida) -> dict[str, Valor]:
     """As contagens da ligação por arquivo (linhas, chamadas, falhas): números somam."""
     dados: dict[str, Valor] = {_CONTAGEM_DO_ARQUIVO[lig.arquivo]: 1}
     if lig.arquivo == "az_appinsights_dependencias_30d":
-        dados |= {"chamadas": lig.chamadas or 0, "falhas": lig.falhas or 0}
+        dados["chamadas"] = lig.chamadas or 0
+        if lig.falhas is not None:
+            dados["falhas"] = lig.falhas
     return dados
 
 
@@ -473,10 +485,10 @@ def evidencia_da_ligacao(dados: Mapping[str, Valor]) -> str:
         if not n:
             continue
         if unidade is None:
-            chamadas, falhas = _inteiro(dados.get("chamadas")), _inteiro(dados.get("falhas"))
-            partes.append(
-                f"{rotulo}: {numero(chamadas)} chamadas, {numero(falhas)} falhas em 30 dias"
-            )
+            texto_ = f"{rotulo}: {numero(_inteiro(dados.get('chamadas')))} chamadas"
+            if isinstance(dados.get("falhas"), int):
+                texto_ += f", {numero(_inteiro(dados.get('falhas')))} falhas"
+            partes.append(f"{texto_} em 30 dias")
         else:
             partes.append(f"{rotulo}: {numero(n)} {unidade[0] if n == 1 else unidade[1]}")
     return "; ".join(partes)[:TAMANHO_DA_EVIDENCIA]

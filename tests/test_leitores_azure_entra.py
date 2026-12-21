@@ -416,7 +416,8 @@ def test_ca465_o_aplicativo_casa_pelo_app_id_e_guarda_so_o_resumo_do_nome():
 
 def test_ca465_logins_pelo_nome_do_aplicativo_e_ultimo_login_pelo_app_id():
     portal, _ = achados("entra_signins_por_aplicacao_30d", SIGNINS)
-    assert (portal.grupo, portal.chave) == ("login_entra", "entra")
+    assert portal.grupo == "login_entra"
+    assert portal.chave == "entra|" + entra.chave_do_app("Portal Comercial")
     assert portal.ponta == Ponta(
         (Identificador("app_da_coleta", entra.chave_do_app("Portal Comercial")),)
     )
@@ -571,9 +572,29 @@ def test_ca463_o_tipo_arm_completo_decide_o_objeto(tipo, objeto):
     assert azure.objeto_do_tipo(tipo) == objeto
 
 
-def test_ca463_nome_com_host_fica_so_com_o_primeiro_pedaco():
-    campos = {**linhas(RECURSOS)[0], "name": "srv-app.interno.local"}
-    assert azure.ler_recurso("az_recursos_todos", campos).nome == "srv-app"
+@pytest.mark.parametrize(
+    ("campo", "valor"), [("name", "srv-app.interno.local"), ("resourceGroup", "10.1.2.3")]
+)
+def test_ca463_nome_com_host_ou_grupo_com_ip_recusa_a_linha(campo, valor):
+    campos = {**linhas(RECURSOS)[0], campo: valor}
+    with pytest.raises(RegraViolada) as erro:
+        azure.ler_recurso("az_recursos_todos", campos)
+    assert valor not in str(erro.value)
+
+
+def test_ca463_tipo_arm_que_nao_comeca_por_provedor_fica_de_fora():
+    campos = {**linhas(RECURSOS)[0], "type": "10.1.2.3/recurso"}
+    assert azure.ler_recurso("az_recursos_todos", campos).tipo_arm is None
+
+
+def test_ca463_bancos_de_tipos_diferentes_nao_se_fundem():
+    base = linhas(RECURSOS)[0]
+    a, b = (
+        azure.ler_recurso("az_recursos_todos", {**base, "type": t})
+        for t in ("Microsoft.Sql/servers/databases", "Microsoft.DBforPostgreSQL/servers")
+    )
+    assert a.objeto == b.objeto == "banco"
+    assert a.chave_da_area() != b.chave_da_area()
 
 
 def test_ca463_regiao_e_tipo_fora_do_formato_ficam_de_fora():
@@ -596,9 +617,25 @@ def test_ca464_endereco_ip_nao_vira_nome_de_recurso(alvo):
     assert azure.nomes_do_alvo(alvo) == ()
 
 
-def test_ca464_alvo_com_muitos_pedacos_e_limitado():
+def test_ca464_alvo_com_nomes_demais_recusa_a_linha_em_vez_de_cortar():
     alvo = " | ".join(f"srv{i}" for i in range(500))
-    assert len(azure.nomes_do_alvo(alvo)) == 20
+    with pytest.raises(RegraViolada):
+        azure.nomes_do_alvo(alvo)
+
+
+@pytest.mark.parametrize("sentido", ["execucao", "Execução", "run"])
+def test_ca464_sentido_de_execucao_vai_para_o_alvo(sentido):
+    campos = {**linhas(MOVIMENTOS)[0], "sentido": sentido}
+    (lig,) = azure.ler_ligacoes("az_dados_movimentos", campos)
+    assert lig.origem.recursos == ("adf-dados",)
+
+
+def test_ca464_app_insights_sem_falhas_nao_inventa_zero():
+    campos = {**linhas(APPINSIGHTS)[0], "falhas": ""}
+    (lig,) = azure.ler_ligacoes("az_appinsights_dependencias_30d", campos)
+    dados = azure.dados_da_ligacao(lig)
+    assert "falhas" not in dados
+    assert azure.evidencia_da_ligacao(dados) == "App Insights: 1.234 chamadas em 30 dias"
 
 
 def test_ca464_sentido_desconhecido_e_recusado():
@@ -618,7 +655,7 @@ def test_ca464_app_insights_sem_chamadas_e_recusado():
         azure.ler_ligacoes("az_appinsights_dependencias_30d", campos)
 
 
-@pytest.mark.parametrize("valor", ["D999", "-30", "abc120", "0"])
+@pytest.mark.parametrize("valor", ["D999", "-30", "abc120", "0", "D180"])
 def test_ca465_periodo_fora_do_formato_e_recusado(valor):
     with pytest.raises(RegraViolada):
         entra.periodo_em_dias(valor)
@@ -664,3 +701,19 @@ def test_ca463_recursos_sem_objeto_proprio_e_tipos_diferentes_nao_se_fundem():
     b = azure.ler_recurso("az_recursos_todos", {**base, "type": "Microsoft.Insights/c/d"})
     assert a.objeto == b.objeto == "recurso"
     assert a.chave_da_area() != b.chave_da_area()
+
+
+def test_ca465_aplicativos_do_ativo_se_juntam_sem_login_depois_da_coleta():
+    login = entra.login_dos_aplicativos(
+        [
+            {"sucesso": 5, "periodo_dias": "030"},
+            {"sucesso": 0, "falha": 2, "periodo_dias": "007"},
+            {"ultimo_login": "2026-12-01"},
+            {"ultimo_login": "2027-01-01"},
+        ],
+        COLETA,
+    )
+    assert login == LoginDaColeta(
+        periodo_dias=30, sucesso=5, falha=2, ultimo_login=date(2026, 12, 1)
+    )
+    assert login.com_atividade_90d(COLETA) is True

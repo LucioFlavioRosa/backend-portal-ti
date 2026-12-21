@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -32,7 +32,7 @@ from app.dominio.leitores.campos_da_linha import (
     verdadeiro,
 )
 from app.dominio.leitores.por_linha import LeitorPorLinha
-from app.dominio.login import LoginDaColeta
+from app.dominio.login import DIAS_DO_USO, LoginDaColeta
 from app.dominio.uso import MAIOR_CONTAGEM
 
 FONTE = "entra"
@@ -103,16 +103,16 @@ _PERIODO = re.compile(r"(?:d|p)?\s*(\d{1,3})\s*(?:d|dias?|days?)?")
 def periodo_em_dias(valor: str | None) -> int:
     """Os dias do período do relatório (janela, intervalo, prazo: "D30", "30", "30 dias").
 
-    Vazio é 30.
+    Vazio é 30. Até 90 dias: o login com sucesso no período diz "sim" ao uso em 90 dias.
 
     Raises:
-        RegraViolada: outro formato, ou fora de 1 a 366 dias.
+        RegraViolada: outro formato, ou fora de 1 a 90 dias.
     """
     if not (valor or "").strip():
         return PERIODO_PADRAO
     m = _PERIODO.fullmatch(valor.strip().lower())
-    if not m or not 1 <= int(m[1]) <= 366:
-        raise RegraViolada("O `periodo` precisa ser de 1 a 366 dias (ex.: D30).")
+    if not m or not 1 <= int(m[1]) <= DIAS_DO_USO:
+        raise RegraViolada(f"O `periodo` precisa ser de 1 a {DIAS_DO_USO} dias (ex.: D30).")
     return int(m[1])
 
 
@@ -166,7 +166,8 @@ def ler_ultima_atividade(campos: Mapping[str, str]) -> UltimaAtividadeLida:
 #: Os aplicativos casados pelo `appId`: o índice da coleta para os logins por nome (a chave
 #: é o resumo do nome, `chave_do_app`).
 GRUPO_APP = "app_entra"
-#: O login do ativo: contagens e último login; a mesma chave junta os aplicativos dele.
+#: O login do ativo: contagens e último login, uma linha por aplicativo (`entra|<app>`); o
+#: aplicador junta os aplicativos de cada ativo.
 GRUPO_LOGIN = "login_entra"
 CHAVE_LOGIN = "entra"
 #: Identificador que só existe na importação: o nome de um aplicativo que já casou nela.
@@ -190,6 +191,29 @@ def dados_dos_logins(lidos: LoginsLidos) -> dict[str, Valor]:
 def _limitada(n: Valor | None) -> int | None:
     # A soma de vários aplicativos pode passar do que a coluna guarda: fica no teto.
     return min(n, MAIOR_CONTAGEM) if isinstance(n, int) else None
+
+
+def login_dos_aplicativos(
+    dados: Sequence[Mapping[str, Valor]], coletado_em: date
+) -> LoginDaColeta:
+    """O login do ativo (somado, juntado, consolidado) das linhas dos aplicativos dele.
+
+    Sucesso e falha somam (sem nenhuma, ficam sem informação); o período é o maior; o último
+    login é o mais recente que não passa da data da coleta (o depois dela é dado errado).
+    """
+    logins = [login_dos_dados(d) for d in dados]
+
+    def _soma(campo: str) -> int | None:
+        ns = [getattr(x, campo) for x in logins if getattr(x, campo) is not None]
+        return min(sum(ns), MAIOR_CONTAGEM) if ns else None
+
+    datas = [x.ultimo_login for x in logins if x.ultimo_login and x.ultimo_login <= coletado_em]
+    return LoginDaColeta(
+        periodo_dias=max(x.periodo_dias for x in logins),
+        sucesso=_soma("sucesso"),
+        falha=_soma("falha"),
+        ultimo_login=max(datas, default=None),
+    )
 
 
 def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
@@ -221,7 +245,8 @@ def achados_dos_logins(linha: Mapping[str, str]) -> list[Achado | Contagem]:
     """Os achados dos logins (resultado, sign-ins, linha lida), pelo nome do aplicativo."""
     lidos = ler_logins(linha)
     ponta = Ponta((Identificador(APP_DA_COLETA, lidos.nome_do_app),))
-    return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados_dos_logins(lidos))]
+    chave = f"{CHAVE_LOGIN}|{lidos.nome_do_app}"
+    return [Achado(GRUPO_LOGIN, chave, ponta, None, dados_dos_logins(lidos))]
 
 
 def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Contagem]:
@@ -231,7 +256,7 @@ def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Conta
         return [Contagem(SEM_DATA_DE_LOGIN)]
     ponta = Ponta(identificadores(lida.chaves()))
     dados: dict[str, Valor] = {"ultimo_login": lida.ultimo_login.isoformat()}
-    return [Achado(GRUPO_LOGIN, CHAVE_LOGIN, ponta, None, dados)]
+    return [Achado(GRUPO_LOGIN, f"{CHAVE_LOGIN}|{lida.app_id}", ponta, None, dados)]
 
 
 #: tipo → leitor, para a lista da importação bruta (`LEITORES`). Os logins por nome são lidos
