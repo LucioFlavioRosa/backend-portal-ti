@@ -503,10 +503,13 @@ def atividade_do_uso(dados: Mapping[str, Valor], coletado_em: date) -> bool | No
 def com_atividade_90d(ultima: date | None, coletado_em: date) -> bool | None:
     """Diz se a aplicação teve tráfego nos 90 dias antes da coleta (uso, atividade, sim/não).
 
+    A detecção depois da data da coleta conta como uso: é tráfego que o Illumio registrou pelo
+    próprio relógio, e só diz que a exportação é mais nova que a data informada. Descartá-la
+    esconderia, na área que guarda a maior data, outra detecção válida do mesmo ativo.
+
     Returns:
-        Nulo sem data de detecção, ou com ela depois da coleta (data incoerente com a coleta
-        informada): o arquivo não prova nem uso nem falta de uso.
+        Nulo sem data de detecção: a linha não prova nem uso nem falta de uso.
     """
-    if ultima is None or ultima > coletado_em:
+    if ultima is None:
         return None
     return ultima >= coletado_em - timedelta(days=DIAS_DO_USO)

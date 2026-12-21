@@ -192,6 +192,14 @@ def test_so_a_primeira_deteccao_prova_o_sim_mas_nao_o_nao():
             None,
         ),
         ([{"Last Detected": "", "First Detected": ""}], None),
+        # Uma detecção depois da coleta não esconde a outra, válida, do mesmo ativo.
+        (
+            [
+                {"Last Detected": "2026-12-09", "First Detected": "2026-12-01"},
+                {"Last Detected": "2026-12-15", "First Detected": "2026-12-11"},
+            ],
+            True,
+        ),
     ],
 )
 def test_ca469_atividade_pelo_que_a_area_somou(linhas, esperado):
@@ -405,7 +413,7 @@ def test_evidencia_sem_porta_nem_data():
         (date(2026, 9, 10), False),
         (None, None),
         (date(2026, 12, 10), True),  # o dia da coleta conta
-        (date(2026, 12, 15), None),  # depois da coleta: incoerente, não prova nada
+        (date(2026, 12, 15), True),  # depois da coleta: a exportação é mais nova que a data
     ],
 )
 def test_ca469_atividade_em_90_dias_pela_ultima_deteccao(ultima, esperado):
