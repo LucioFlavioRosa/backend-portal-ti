@@ -244,6 +244,28 @@ def _data(valor: str | None) -> date | None:
     return None
 
 
+def _periodo(
+    campos: Mapping[str, str | None], hoje: date | None
+) -> tuple[date | None, date | None, bool]:
+    """A primeira e a última detecção, e se as duas se reconhecem (período, datas, validade).
+
+    Ilegível, primeira depois da última, ou depois de amanhã: nenhuma das duas vale, porque a
+    outra sozinha poderia dar "sem uso". Vazia é só vazia: a outra segue valendo.
+    """
+    brutas = (campos.get(PRIMEIRA), campos.get(ULTIMA))
+    primeira, ultima = (_data(x) for x in brutas)
+    teto = hoje + timedelta(days=1) if hoje else date.max
+    reconhecida = (
+        all(
+            d is not None or not (b or "").strip()
+            for d, b in zip((primeira, ultima), brutas, strict=True)
+        )
+        and not any(d and d > teto for d in (primeira, ultima))
+        and not (primeira and ultima and primeira > ultima)
+    )
+    return (primeira, ultima, True) if reconhecida else (None, None, False)
+
+
 def ler_linha(campos: Mapping[str, str | None], hoje: date | None = None) -> Fluxo:
     """Extrai de uma linha do TrafficData só o fluxo entre aplicações (ler, interpretar, parsear).
 
@@ -263,20 +285,7 @@ def ler_linha(campos: Mapping[str, str | None], hoje: date | None = None) -> Flu
             "Num Flows não é um número inteiro: a linha não foi lida. Exporte o TrafficData de "
             "novo pelo Illumio, sem abrir no Excel."
         )
-    brutas = (campos.get(PRIMEIRA), campos.get(ULTIMA))
-    primeira, ultima = (_data(x) for x in brutas)
-    reconhecida = all(
-        d is not None or not (b or "").strip()
-        for d, b in zip((primeira, ultima), brutas, strict=True)
-    )
-    teto = hoje + timedelta(days=1) if hoje else date.max
-    if any(d and d > teto for d in (primeira, ultima)) or (
-        primeira and ultima and primeira > ultima
-    ):
-        reconhecida = False
-    if not reconhecida:
-        # Data ilegível não entra no período nem no uso: a outra sozinha poderia dar "sem uso".
-        primeira = ultima = None
+    primeira, ultima, reconhecida = _periodo(campos, hoje)
     return Fluxo(
         origem=_aplicacao(campos, ORIGEM, "origem"),
         destino=_aplicacao(campos, DESTINO, "destino"),
