@@ -8,6 +8,7 @@ pelo `Casador` e guarda só o que casou. Um tipo de arquivo novo entra com o seu
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -74,6 +75,56 @@ class Achado:
     ponta: Ponta
     outra_ponta: Ponta | None = None
     dados: Mapping[str, Valor] = field(default_factory=dict)
+
+
+#: O grupo da área do resultado que guarda os elos da coleta, sem ativo, até aplicar.
+GRUPO_DO_GRAFO = "grafo_da_coleta"
+
+
+@dataclass(frozen=True)
+class Elo:
+    """Uma ligação entre duas chaves da coleta, sem ativo (aresta do grafo, ligação entre fontes).
+
+    Ex.: o recurso da Azure e o seu grupo de recursos; o aplicativo do Entra ID e o schema do
+    Databricks que ele usa. Só nomes de sistema e GUIDs de aplicativo, nunca pessoa. Guardado na
+    área do resultado sem ativo (`GRUPO_DO_GRAFO`) e lido na aplicação, que propaga os
+    identificadores confirmados (`grafo_da_coleta`).
+
+    Args:
+        tipo_de: o tipo de uma ponta (tipo de identificador técnico ou nó da coleta, como
+            `recurso_azure`); `valor_de`, como veio no arquivo. O mesmo para `para`.
+        nome_do_para: o nome de sistema da ponta `para` quando o valor é opaco (o nome da
+            identidade gerenciada para o `appId`).
+    """
+
+    tipo_de: str
+    valor_de: str
+    tipo_para: str
+    valor_para: str
+    nome_do_para: str | None = None
+
+    def chave(self) -> str:
+        """A chave do elo na área do resultado (JSON das pontas, guardar, serializar)."""
+        return json.dumps(
+            [self.tipo_de, self.valor_de, self.tipo_para, self.valor_para, self.nome_do_para],
+            ensure_ascii=False,
+        )
+
+    @classmethod
+    def da_chave(cls, chave: str) -> Elo | None:
+        """O elo de volta da chave guardada (ler, restaurar); chave fora do formato dá nulo."""
+        try:
+            partes = json.loads(chave)
+        except ValueError:
+            return None
+        if (
+            not isinstance(partes, list)
+            or len(partes) != 5
+            or not all(isinstance(p, str) for p in partes[:4])
+            or not isinstance(partes[4], str | None)
+        ):
+            return None
+        return cls(*partes)
 
 
 @dataclass(frozen=True)
@@ -143,8 +194,8 @@ class Leitor(Protocol):
     tipo: str
     grupos: frozenset[str]
 
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
-        """Transforma uma linha (coluna → valor) em achados e contagens."""
+    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem | Elo]:
+        """Transforma uma linha (coluna → valor) em achados, contagens e elos da coleta."""
         ...
 
 
@@ -208,11 +259,14 @@ def achado_aceito(achado: Achado) -> bool:
 
     Confere o grupo, a chave e os dados: texto com e-mail ou IP, ou longo demais, descarta.
     """
-    if not 1 <= len(achado.grupo) <= GRUPO_MAXIMO or not 1 <= len(achado.chave) <= CHAVE_MAXIMA:
-        return False
-    if motivo_de_contato(achado.chave):
+    if not 1 <= len(achado.grupo) <= GRUPO_MAXIMO or not chave_aceita(achado.chave):
         return False
     return dados_aceitos(achado.dados)
+
+
+def chave_aceita(chave: str) -> bool:
+    """Diz se a chave cabe na área do resultado (tamanho, e-mail, IP): o achado e o elo usam."""
+    return 1 <= len(chave) <= CHAVE_MAXIMA and not motivo_de_contato(chave)
 
 def somar_dados(atual: Mapping[str, Valor], novo: Mapping[str, Valor]) -> dict[str, Valor]:
     """Junta os dados de dois achados da mesma chave (somar contagens, data mais nova).

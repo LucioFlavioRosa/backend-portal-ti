@@ -20,6 +20,9 @@ from app.dominio.varredura import fonte_com_artigo
 
 #: O alvo do descarte da sugestão de identificador em `sugestao_descartada`.
 ALVO_IDENTIFICADOR = "identificador"
+#: Os motivos da sugestão de identificador (coluna `motivo`, 0065).
+NOME_PARECIDO = "nome_parecido"
+LIGACAO_ENTRE_FONTES = "ligacao_entre_fontes"
 #: A plataforma de cada tipo de identificador: a que "cobre" o ativo no uso em 90 dias.
 FONTE_DO_TIPO = {
     "azure_grupo_de_recursos": "azure",
@@ -210,11 +213,18 @@ def substitui_a_sugestao(gravada_em: date, nova_em: date) -> bool:
     return nova_em > gravada_em
 
 
-def texto_da_sugestao(tipo: str, nome_na_varredura: str, fonte: str) -> str:
-    """A pergunta da ficha: "A varredura do Entra ID achou o aplicativo “X”, parecido…"."""
+def texto_da_sugestao(
+    tipo: str, nome_na_varredura: str, fonte: str, ligacao: str | None = None
+) -> str:
+    """A pergunta da ficha: "A varredura do Entra ID achou o aplicativo “X”, parecido…".
+
+    Args:
+        ligacao: o caminho da ligação entre fontes; nulo no nome parecido. Com ele, a frase diz
+            o caminho até o que já é do ativo, em vez da semelhança.
+    """
     achou = _O_QUE_ACHOU.get(tipo, "o sistema")
+    inicio = f"A varredura {fonte_com_artigo(fonte)} achou {achou} “{nome_na_varredura}”"
+    if ligacao:
+        return f"{inicio}, {ligacao}, que já é deste ativo. É ele?"
     parecido = "parecida" if achou.startswith("a ") else "parecido"
-    return (
-        f"A varredura {fonte_com_artigo(fonte)} achou {achou} “{nome_na_varredura}”, "
-        f"{parecido} com este ativo. É ele?"
-    )
+    return f"{inicio}, {parecido} com este ativo. É ele?"

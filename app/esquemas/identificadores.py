@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -46,7 +47,8 @@ class IdentificadorCriado(IdentificadorSaida):
 
 
 class SugestaoDeIdentificadorSaida(BaseModel):
-    """Identificador parecido que a varredura achou: a ficha pergunta "É ele?" a quem edita."""
+    """Identificador que a varredura achou (nome parecido ou ligação entre fontes): a ficha
+    pergunta "É ele?" a quem edita."""
 
     #: O `ref` para confirmar ou descartar (`alvo: "identificador"`).
     id: UUID
@@ -54,12 +56,16 @@ class SugestaoDeIdentificadorSaida(BaseModel):
     rotulo: str
     #: O que vira identificador técnico ao confirmar.
     valor: str
-    #: O nome de sistema que pareceu com o do ativo (aplicativo, catálogo, rótulo).
+    #: O nome de sistema achado (aplicativo, catálogo, schema, rótulo).
     nome_na_varredura: str
     fonte: str
     coletado_em: date
-    #: 0 a 1, duas casas (`pg_trgm`).
-    semelhanca: float
+    #: Por que se sugere: o nome parecido com o do ativo, ou a ligação, nas fontes, com um
+    #: identificador já confirmado do ativo.
+    motivo: Literal["nome_parecido", "ligacao_entre_fontes"]
+    #: 0 a 1, duas casas (`pg_trgm`), no nome parecido; nulo na ligação entre fontes.
+    semelhanca: float | None
+    #: A pergunta pronta: a semelhança ou o caminho da ligação, só com nomes de sistema.
     texto: str
 
 

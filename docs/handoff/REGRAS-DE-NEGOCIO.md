@@ -1377,6 +1377,33 @@ nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os des
   volta a este ativo. Os dois mudam a `versao` do ativo. A tabela da sugestão não tem gatilho
   de auditoria, pela mesma razão de §15.1.
 
+**Sugestão pela ligação entre as fontes (casamento prévio).** Um identificador **já
+confirmado** no ativo gera, na mesma aplicação da importação, a sugestão dos outros
+identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da_coleta.py`):
+
+- **as ligações:** o recurso da Azure (`az_recursos_todos`) liga ao seu grupo de recursos e à
+  sua tag de aplicação; a identidade gerenciada (`entra_service_principals` com `tipo`
+  `ManagedIdentity`) liga ao recurso de nome igual; o aplicativo (GUID) liga aos schemas que
+  usa no `dbx_uso_tabelas_90d` e aos da linhagem quando é o `ultimoUsuario`, e aos jobs e
+  pipelines que executa (`executaComo`); o pipeline liga aos schemas da linhagem; o job liga à
+  tag de aplicação das `tags` dele (as mesmas chaves da Azure). O job da linhagem não liga: o
+  `entityId` não é o `jobId`;
+- **até dois saltos** a partir do identificador confirmado; o que já é identificador de algum
+  ativo não é sugerido nem atravessado;
+- **não propaga:** a chave que liga **mais de 5 schemas ou mais de 5 ativos**; o identificador
+  de mais de um ativo; o nome de recurso com mais de um grupo, tag ou aplicativo (nome repetido,
+  ou identidade gerenciada repetida) ou cujos vizinhos são de ativos diferentes;
+- a sugestão tem o motivo `ligacao_entre_fontes`, sem semelhança, e a pergunta diz o caminho
+  até o que já é do ativo ("A varredura do Entra ID achou o aplicativo “X”, identidade
+  gerenciada do recurso “X” da Azure, que já é deste ativo. É ele?"), só com nomes de sistema.
+  Confirmar, descartar, quem vê, uma por (ativo, tipo, valor) e "descartada não volta" são os
+  do nome parecido; a ligação vem antes do nome parecido na ficha. Nada entra no ativo antes da
+  confirmação: os dados chegam na importação seguinte, como no nome parecido;
+- **o grafo é montado ao aplicar**, com os identificadores confirmados naquele momento, e por
+  isso a ordem dos arquivos não importa. Os elos ficam na área do resultado da importação **sem
+  ativo** (só nomes de sistema e GUIDs de aplicativo; e-mail, IP e pessoa nunca) e somem com
+  ela, ao aplicar, ao falhar ou em 24 h.
+
 ### 15.3 Uso medido (V3)
 
 Três campos de apoio, com a data (`medido_em`) e a origem (`declarada` ou `varredura`, com a

@@ -652,7 +652,8 @@ class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
 
 
 class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
-    """Identificador técnico sugerido por nome parecido: espera o Owner ou o superusuário."""
+    """Identificador técnico sugerido (nome parecido ou ligação entre fontes): espera o Owner ou
+    o superusuário."""
 
     # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
     __tablename__ = "sugestao_de_identificador"
@@ -676,12 +677,31 @@ class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
         CheckConstraint(
             "semelhanca > 0 and semelhanca <= 1", name="sugestao_de_identificador_semelhanca_check"
         ),
+        CheckConstraint(
+            "motivo in ('nome_parecido', 'ligacao_entre_fontes')",
+            name="sugestao_de_identificador_motivo_check",
+        ),
+        CheckConstraint(
+            "length(trim(ligacao)) > 0", name="sugestao_de_identificador_ligacao_check"
+        ),
+        CheckConstraint(
+            "(motivo = 'nome_parecido' and semelhanca is not null and ligacao is null) "
+            "or (motivo = 'ligacao_entre_fontes' and semelhanca is null and ligacao is not null)",
+            name="sugestao_de_identificador_motivo_coerente",
+        ),
     )
 
     nome_na_varredura: Mapped[str] = _texto()
     fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
-    semelhanca: Mapped[float] = mapped_column(REAL)
+    #: Só no nome parecido: a nota do `pg_trgm` (0 a 1).
+    semelhanca: Mapped[float | None] = mapped_column(REAL)
+    #: `nome_parecido` ou `ligacao_entre_fontes` (0065).
+    motivo: Mapped[str] = mapped_column(
+        Text, default="nome_parecido", server_default=text("'nome_parecido'")
+    )
+    #: Só na ligação entre fontes: o caminho em palavras, até o que já é do ativo.
+    ligacao: Mapped[str | None] = mapped_column(Text)
 
 
 class DetalheDaVarredura(Tabela):
@@ -797,7 +817,8 @@ class ArquivoDaImportacao(Tabela):
 class ResultadoDaImportacao(Tabela):
     """O resultado já casado de uma importação bruta, até aplicar ou por 24 h (0061).
 
-    Só ativo casado entra; linha sem correspondência é só número no relatório.
+    Só ativo casado entra; linha sem correspondência é só número no relatório. A exceção são
+    os elos do grafo da coleta (0065), sem ativo: nomes de sistema que ligam as fontes.
     """
 
     __tablename__ = "resultado_da_importacao"
@@ -806,11 +827,15 @@ class ResultadoDaImportacao(Tabela):
             "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id", "fonte",
             name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
         ),
+        CheckConstraint(
+            "ativo_id is not null or grupo = 'grafo_da_coleta'",
+            name="resultado_sem_ativo_so_no_grafo",
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
-    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
     grupo: Mapped[str] = _texto()
     chave: Mapped[str] = _texto()
     outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")

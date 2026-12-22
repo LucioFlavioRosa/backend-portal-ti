@@ -3,8 +3,9 @@
 Os arquivos da coleta sobem como vieram, em partes de 8 MiB. Cada parte é lida na hora (o
 arquivo nunca é juntado nem guardado): as linhas vão para o leitor do tipo
 (`leitor_de_varredura.LEITORES`), cada ponta é casada com um ativo (`fabricar_casador`) e só o
-que casou fica na área do resultado até aplicar ou por 24 h. Aplicar é um clique: cada grupo
-do resultado vai para o seu aplicador (`APLICADORES`).
+que casou fica na área do resultado até aplicar ou por 24 h; os elos do grafo da coleta (nomes
+de sistema, sem ativo) também ficam, para a aplicação propagar os identificadores confirmados.
+Aplicar é um clique: cada grupo do resultado vai para o seu aplicador (`APLICADORES`).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from app.casos_de_uso.aplicar_varredura_azure_entra import APLICADORES_DA_AZURE_
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
+    aplicar_ligacoes_entre_fontes,
     aplicar_sugestoes_de_identificador,
 )
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
@@ -50,7 +52,7 @@ from app.dominio.arquivo_bruto import (
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
-from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Valor
+from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Elo, Valor
 from app.dominio.leitores import databricks, illumio
 from app.dominio.leitores.azure import LEITORES_DA_AZURE
 from app.dominio.leitores.entra import LEITORES_DO_ENTRA
@@ -88,13 +90,14 @@ class Resultado:
     """Uma linha da área do resultado, como o aplicador recebe (ativo, chave, contagens).
 
     Args:
+        ativo_id: o ativo que recebe; nulo só nos elos do grafo da coleta.
         chave: o que o ativo recebe, sem o grupo.
         outro_ativo_id: a outra ponta de uma ligação, ou nulo.
         contagens: números somados e marcas (texto, fica o maior).
         importacao_id: de que importação veio (rastro do que se grava, área da importação).
     """
 
-    ativo_id: UUID
+    ativo_id: UUID | None
     chave: str
     outro_ativo_id: UUID | None
     fonte: str
@@ -115,6 +118,7 @@ PARADAS_POR_VEZ = 20
 #: grupo → aplicador. Cada etapa acrescenta o seu; todo grupo que um leitor produz precisa do seu.
 APLICADORES: dict[str, Aplicador] = {
     GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
+    leitura.GRUPO_DO_GRAFO: aplicar_ligacoes_entre_fontes,
     databricks.GRUPO_DETALHES: aplicar_detalhes,
     databricks.GRUPO_LIGACOES: aplicar_ligacoes,
     **APLICADORES_DA_AZURE_E_DO_ENTRA,
@@ -142,7 +146,7 @@ class AreaDoResultado:
 
     def somar(
         self,
-        ativo_id: UUID,
+        ativo_id: UUID | None,
         grupo: str,
         chave: str,
         dados: Mapping[str, Valor],
@@ -154,6 +158,7 @@ class AreaDoResultado:
         """Soma um achado casado na área (resultado, contagem, ligação).
 
         Args:
+            ativo_id: o ativo casado; nulo só no elo do grafo da coleta.
             grupo: quem aplica (chave de `APLICADORES`).
             chave: o que o ativo recebe dentro do grupo.
             dados: números somam; texto fica o maior.
@@ -173,7 +178,7 @@ class AreaDoResultado:
             return
         lote = [
             {
-                "ativo_id": str(a),
+                "ativo_id": str(a) if a else None,
                 "grupo": g,
                 "chave": c,
                 "outro_ativo_id": str(o) if o else None,
@@ -527,9 +532,21 @@ def _ler_registros(
         for item in leitor.ler(dict(zip(colunas, registro, strict=True))):
             if isinstance(item, Contagem):
                 contas[item.nome] += item.quantas
+            elif isinstance(item, Elo):
+                _somar_elo(item, arquivo, area)
             else:
                 _somar_achado(item, arquivo, casador, area, contas)
     return lidos
+
+
+def _somar_elo(elo: Elo, arquivo: ArquivoDaImportacao, area: AreaDoResultado) -> None:
+    # O elo não é de ativo nenhum e não entra nas contagens: só a chave conferida é guardada.
+    chave = elo.chave()
+    if leitura.chave_aceita(chave):
+        area.somar(
+            None, leitura.GRUPO_DO_GRAFO, chave, {},
+            fonte=arquivo.fonte, coletado_em=arquivo.coletado_em,
+        )
 
 
 def _somar_achado(

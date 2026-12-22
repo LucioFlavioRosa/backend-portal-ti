@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 
+from app.dominio import grafo_da_coleta as grafo
 from app.dominio.busca_por_palavras import sem_acento
 from app.dominio.detalhes_da_varredura import (
     contagens,
@@ -25,8 +26,10 @@ from app.dominio.detalhes_da_varredura import (
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import TAMANHO_DA_EVIDENCIA, motivo_de_contato
 from app.dominio.leitor_de_varredura import (
+    GRUPO_DO_GRAFO,
     Achado,
     Contagem,
+    Elo,
     Identificador,
     LinhaIgnorada,
     Ponta,
@@ -54,6 +57,8 @@ ARQUIVOS_DE_RECURSO = (
     "az_aks",
     "az_storage",
 )
+#: O arquivo de recursos que dá os elos do grafo da coleta (todos os recursos, com a tag).
+ARQUIVO_DO_GRAFO = "az_recursos_todos"
 ARQUIVOS_DE_LIGACAO = (
     "az_dados_movimentos",
     "az_logicapps_conectores",
@@ -168,6 +173,19 @@ def _tag(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
     return next((tags[c] for c in chaves if c in tags), None)
 
 
+def _tag_segura(tag: str | None) -> str | None:
+    """A tag de aplicação que pode ser guardada: com e-mail, IP ou controle, nula."""
+    return None if tag and (motivo_de_contato(tag) or not tag.isprintable()) else tag
+
+
+def tag_de_aplicacao(tags: str | None) -> str | None:
+    """A tag de aplicação do JSON `tags` (aplicação, application, sistema, rótulo), sem contato.
+
+    Vale para a Azure e para os jobs do Databricks: as mesmas chaves, sem acento nem caixa.
+    """
+    return _tag_segura(_tag(_tags(tags), _TAGS_DE_APLICACAO))
+
+
 def objeto_do_tipo(tipo_arm: str | None) -> str:
     """O objeto dos detalhes (web app, VM, banco, AKS, storage) pelo tipo ARM completo."""
     return _OBJETO_DO_TIPO.get((tipo_arm or "").lower(), "recurso")
@@ -277,8 +295,7 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         tags = _tags(texto(campos, "tags"))
         tag = _tag(tags, _TAGS_DE_APLICACAO)
         amb = ambiente(_tag(tags, _TAGS_DE_AMBIENTE))
-    if tag and (motivo_de_contato(tag) or not tag.isprintable()):
-        tag = None
+    tag = _tag_segura(tag)
     return RecursoLido(
         objeto=objeto,
         nome=nome,
@@ -582,12 +599,23 @@ def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
     ]
 
 
-def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """Os achados do recurso (resultado, recurso casado, linha lida): detalhes e onde roda."""
+def elos_do_recurso(r: RecursoLido) -> list[Elo]:
+    """Os elos do recurso no grafo da coleta (ligação entre fontes): o grupo e a tag da linha."""
+    return [Elo(grafo.RECURSO, r.nome, tipo, valor) for tipo, valor in r.chaves()]
+
+
+def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
+    """Os achados do recurso (resultado, recurso casado, linha lida): detalhes e onde roda.
+
+    Do `az_recursos_todos`, também os elos do recurso com o grupo e a tag (grafo da coleta).
+    """
     r = ler_recurso(tipo, linha)
-    return [
+    achados: list[Achado | Contagem | Elo] = [
         Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None, dados_do_recurso(r))
     ]
+    if tipo == ARQUIVO_DO_GRAFO:
+        achados += elos_do_recurso(r)
+    return achados
 
 
 def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
@@ -611,7 +639,11 @@ def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | C
 #: dos arquivos de recurso da mesma importação: as pontas casam por eles.
 LEITORES_DA_AZURE = {
     **{
-        t: LeitorPorLinha(t, frozenset({GRUPO_RECURSO}), partial(achados_do_recurso, t))
+        t: LeitorPorLinha(
+            t,
+            frozenset({GRUPO_RECURSO} | ({GRUPO_DO_GRAFO} if t == ARQUIVO_DO_GRAFO else set())),
+            partial(achados_do_recurso, t),
+        )
         for t in ARQUIVOS_DE_RECURSO
     },
     **{
