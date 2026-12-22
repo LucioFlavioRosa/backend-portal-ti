@@ -5,6 +5,8 @@ arquivo nunca é juntado nem guardado): as linhas vão para o leitor do tipo
 (`leitor_de_varredura.LEITORES`), cada ponta é casada com um ativo (`fabricar_casador`) e só o
 que casou fica na área do resultado até aplicar ou por 24 h; os elos do grafo da coleta (nomes
 de sistema, sem ativo) também ficam, para a aplicação propagar os identificadores confirmados.
+O achado que só casa se uma sugestão de identificador for confirmada vai para a guarda
+(`GuardaPendente`, `dados_da_sugestao`), para entrar ao confirmar sem um novo envio.
 Aplicar é um clique: cada grupo do resultado vai para o seu aplicador (`APLICADORES`).
 """
 
@@ -19,11 +21,12 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, text, true
+from sqlalchemy import TextClause, delete, exists, func, select, text, true
 from sqlalchemy.orm import Session, defer
 
 from app.banco.tabelas_ativos import (
     ArquivoDaImportacao,
+    DadoDaSugestao,
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
 )
@@ -38,6 +41,13 @@ from app.casos_de_uso.casar_com_ativos import (
     aplicar_sugestoes_de_identificador,
 )
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
+from app.casos_de_uso.dados_da_sugestao import (
+    GRUPOS_QUE_ENTRAM,
+    PENDENTE,
+    assinatura_do_dado,
+    guardar_ao_aplicar,
+    vencer_dados_guardados,
+)
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_bruto import (
@@ -164,7 +174,9 @@ class AreaDoResultado:
             dados: números somam; texto fica o maior.
             outro_ativo_id: a outra ponta, numa ligação.
         """
-        k = (ativo_id, grupo, chave, outro_ativo_id, fonte)
+        self._juntar((ativo_id, grupo, chave, outro_ativo_id, fonte), dados, coletado_em)
+
+    def _juntar(self, k: tuple, dados: Mapping[str, Valor], coletado_em: date) -> None:
         atual = self._lote.get(k)
         if atual is None:
             self._lote[k] = {"coletado_em": coletado_em, "dados": dict(dados)}
@@ -172,29 +184,55 @@ class AreaDoResultado:
         atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
         atual["dados"] = leitura.somar_dados(atual["dados"], dados)
 
+    def _linha(self, k: tuple, v: dict) -> dict:
+        a, g, c, o, f = k[:5]
+        return {
+            "ativo_id": str(a) if a else None,
+            "grupo": g,
+            "chave": c,
+            "outro_ativo_id": str(o) if o else None,
+            "fonte": f,
+            "coletado_em": v["coletado_em"].isoformat(),
+            "contagens": v["dados"],
+        }
+
+    def _sql_de_gravar(self) -> TextClause:
+        return _SOMAR
+
     def gravar(self) -> None:
         """Grava o lote na área (salvar, persistir), somando com o que outra parte gravou."""
         if not self._lote:
             return
-        lote = [
-            {
-                "ativo_id": str(a) if a else None,
-                "grupo": g,
-                "chave": c,
-                "outro_ativo_id": str(o) if o else None,
-                "fonte": f,
-                "coletado_em": v["coletado_em"].isoformat(),
-                "contagens": v["dados"],
-            }
-            for (a, g, c, o, f), v in self._lote.items()
-        ]
-        self._sessao.execute(_SOMAR, {"iid": self._importacao_id, "lote": json.dumps(lote)})
+        lote = [self._linha(k, v) for k, v in self._lote.items()]
+        self._sessao.execute(
+            self._sql_de_gravar(), {"iid": self._importacao_id, "lote": json.dumps(lote)}
+        )
         self._lote.clear()
 
 
-#: Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. O `sum` só vê os
-#: números: o Postgres calcula o agregado mesmo no ramo do texto (data na mesma chave em duas
-#: partes ou dois arquivos).
+def _somar_contagens(tabela: str) -> str:
+    """O SQL do `on conflict` que junta as contagens gravadas e as novas (somar, maior texto).
+
+    Número soma; texto fica o maior. O `coalesce` cobre os dois lados vazios. O `sum` só vê os
+    números: o Postgres calcula o agregado mesmo no ramo do texto (data na mesma chave em duas
+    partes ou dois arquivos).
+    """
+    return f"""
+      coletado_em = greatest({tabela}.coletado_em, excluded.coletado_em),
+      contagens = coalesce((
+        select jsonb_object_agg(k, v) from (
+          select k, case
+            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum(
+              case when jsonb_typeof(v) = 'number' then (v #>> '{{}}')::numeric end))
+            else to_jsonb(max(v #>> '{{}}')) end as v
+          from (select * from jsonb_each({tabela}.contagens)
+                union all select * from jsonb_each(excluded.contagens)) as y(k, v)
+          group by k
+        ) as z
+      ), '{{}}'::jsonb)
+    """
+
+
 _SOMAR = text(
     """
     insert into resultado_da_importacao
@@ -205,19 +243,88 @@ _SOMAR = text(
       ativo_id uuid, grupo text, chave text, outro_ativo_id uuid, fonte text,
       coletado_em date, contagens jsonb)
     on conflict on constraint resultado_da_importacao_unico do update set
-      coletado_em = greatest(resultado_da_importacao.coletado_em, excluded.coletado_em),
-      contagens = coalesce((
-        select jsonb_object_agg(k, v) from (
-          select k, case
-            when bool_and(jsonb_typeof(v) = 'number') then to_jsonb(sum(
-              case when jsonb_typeof(v) = 'number' then (v #>> '{}')::numeric end))
-            else to_jsonb(max(v #>> '{}')) end as v
-          from (select * from jsonb_each(resultado_da_importacao.contagens)
-                union all select * from jsonb_each(excluded.contagens)) as y(k, v)
-          group by k
-        ) as z
-      ), '{}'::jsonb)
     """
+    + _somar_contagens("resultado_da_importacao")
+)
+
+#: Linhas pendentes guardadas por importação, no máximo (o mesmo teto do índice da coleta).
+MAIOR_GUARDA = 200_000
+#: O motivo, no relatório, do achado pendente que passou do teto e não ficou guardado.
+ALEM_DO_LIMITE = leitura.ignorada("dados de sugestão além do limite").nome
+
+
+class GuardaPendente(AreaDoResultado):
+    """A guarda do achado que espera a sugestão de identificador (envio único, ponta pendente).
+
+    Como a área, soma por chave e grava por lote; a ponta pendente vai como a lista dos seus
+    identificadores, nunca como ativo. Até `MAIOR_GUARDA` linhas por importação: passado o
+    teto, o achado não fica guardado (volta a precisar de um novo envio) e a importação segue.
+    """
+
+    def __init__(self, sessao: Session, importacao_id: UUID) -> None:
+        super().__init__(sessao, importacao_id)
+        self._ja_guardadas: int | None = None
+
+    def guardar(
+        self,
+        achado: Achado,
+        casamentos: list[leitura.Casamento],
+        *,
+        fonte: str,
+        coletado_em: date,
+    ) -> bool:
+        """Guarda o achado com a ponta pendente (sugestão, envio único, esperar a decisão).
+
+        Args:
+            casamentos: o de cada ponta, na ordem do achado (ponta, outra ponta).
+        Returns:
+            False quando o teto da importação já foi alcançado e nada foi guardado.
+        """
+        if self._ja_guardadas is None:
+            self._ja_guardadas = self._sessao.scalar(
+                select(func.count()).where(DadoDaSugestao.importacao_id == self._importacao_id)
+            ) or 0
+        if self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA:
+            return False
+        ponta, *outra = casamentos
+        k = (
+            None if ponta.pendente else ponta.ativo_id,
+            achado.grupo,
+            achado.chave,
+            None if not outra or outra[0].pendente else outra[0].ativo_id,
+            fonte,
+            ponta.pendente,
+            outra[0].pendente if outra else (),
+        )
+        self._juntar(k, achado.dados, coletado_em)
+        return True
+
+    def _linha(self, k: tuple, v: dict) -> dict:
+        linha = super()._linha(k, v)
+        linha.update(
+            chaves_da_ponta=list(k[5]),
+            chaves_da_outra=list(k[6]),
+            assinatura=assinatura_do_dado(PENDENTE, *k),
+        )
+        return linha
+
+    def _sql_de_gravar(self) -> TextClause:
+        return _GUARDAR
+
+
+_GUARDAR = text(
+    """
+    insert into dado_da_sugestao
+      (importacao_id, papel, ativo_id, outro_ativo_id, chaves_da_ponta, chaves_da_outra, grupo,
+       chave, fonte, coletado_em, contagens, assinatura)
+    select :iid, 'pendente', x.ativo_id, x.outro_ativo_id, x.chaves_da_ponta, x.chaves_da_outra,
+           x.grupo, x.chave, x.fonte, x.coletado_em, x.contagens, x.assinatura
+    from jsonb_to_recordset(cast(:lote as jsonb)) as x(
+      ativo_id uuid, outro_ativo_id uuid, chaves_da_ponta text[], chaves_da_outra text[],
+      grupo text, chave text, fonte text, coletado_em date, contagens jsonb, assinatura text)
+    on conflict on constraint dado_da_sugestao_unico do update set
+    """
+    + _somar_contagens("dado_da_sugestao")
 )
 
 
@@ -503,10 +610,12 @@ def _ler_parte(
             raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
 
     area = AreaDoResultado(sessao, registro.id)
+    guarda = GuardaPendente(sessao, registro.id)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
     casador = fabricar_casador(sessao, area, arquivo)
-    arquivo.linhas += _ler_registros(registros, arquivo, casador, area, contas)
+    arquivo.linhas += _ler_registros(registros, arquivo, casador, (area, guarda), contas)
     area.gravar()
+    guarda.gravar()
     arquivo.contagens = dict(contas)
     arquivo.resto = pedaco.resto
     arquivo.situacao = LIDO if ultima else RECEBENDO
@@ -516,7 +625,7 @@ def _ler_registros(
     registros: Iterator[list[str]],
     arquivo: ArquivoDaImportacao,
     casador: Casador,
-    area: AreaDoResultado,
+    destinos: tuple[AreaDoResultado, GuardaPendente],
     contas: Counter[str],
 ) -> int:
     colunas = arquivo.colunas
@@ -533,9 +642,9 @@ def _ler_registros(
             if isinstance(item, Contagem):
                 contas[item.nome] += item.quantas
             elif isinstance(item, Elo):
-                _somar_elo(item, arquivo, area)
+                _somar_elo(item, arquivo, destinos[0])
             else:
-                _somar_achado(item, arquivo, casador, area, contas)
+                _somar_achado(item, arquivo, casador, destinos, contas)
     return lidos
 
 
@@ -553,17 +662,24 @@ def _somar_achado(
     achado: Achado,
     arquivo: ArquivoDaImportacao,
     casador: Casador,
-    area: AreaDoResultado,
+    destinos: tuple[AreaDoResultado, GuardaPendente],
     contas: Counter[str],
 ) -> None:
+    """Soma o achado casado na área; o que espera uma sugestão vai para a guarda (envio único)."""
     if not leitura.achado_aceito(achado):
         contas[leitura.REJEITADAS] += 1
         return
+    area, guarda = destinos
     pontas = [achado.ponta] + ([achado.outra_ponta] if achado.outra_ponta else [])
     casamentos = [casador.casar(p) for p in pontas]
     conta = leitura.contagem_do_achado(casamentos)
     contas[conta] += 1
     if conta != leitura.CASADAS:
+        espera = achado.grupo in GRUPOS_QUE_ENTRAM and leitura.espera_sugestao(casamentos)
+        if espera and not guarda.guardar(
+            achado, casamentos, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
+        ):
+            contas[ALEM_DO_LIMITE] += 1
         return
     area.somar(
         casamentos[0].ativo_id,
@@ -614,6 +730,9 @@ def _fechar(
         sessao.execute(
             delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == registro.id)
         )
+        sessao.execute(
+            delete(DadoDaSugestao).where(DadoDaSugestao.importacao_id == registro.id)
+        )
     sessao.flush()
     resumo = _resumo(arquivos, ativos=_ativos_com_resultado(sessao, registro.id))
     registro.situacao = FALHOU if falhou else "simulada"
@@ -630,8 +749,9 @@ def vencer(sessao: Session, agora: datetime | None = None) -> None:
     """Apaga o resultado guardado vencido e fecha o envio parado (24 h, prazo, limpeza).
 
     A simulação de mais de 24 h perde o resultado guardado (não se aplica mais); a importação
-    sem parte nova há mais de 24 h vira `falhou` e o pedaço de linha guardado se apaga. Roda
-    também antes do histórico, para nada ficar guardado só porque ninguém voltou à importação.
+    sem parte nova há mais de 24 h vira `falhou` e o pedaço de linha guardado se apaga. Os dados
+    guardados para uma sugestão vencem em 30 dias. Roda também antes do histórico, para nada
+    ficar guardado só porque ninguém voltou à importação.
     """
     agora = agora or datetime.now(UTC)
     limite = agora - VALIDADE_DA_SIMULACAO
@@ -643,7 +763,11 @@ def vencer(sessao: Session, agora: datetime | None = None) -> None:
             ImportacaoDaVarredura.tipo == BRUTA,
             ImportacaoDaVarredura.situacao == "simulada",
             ImportacaoDaVarredura.simulada_em < limite,
-            exists().where(ResultadoDaImportacao.importacao_id == ImportacaoDaVarredura.id),
+            exists().where(ResultadoDaImportacao.importacao_id == ImportacaoDaVarredura.id)
+            | exists().where(
+                DadoDaSugestao.importacao_id == ImportacaoDaVarredura.id,
+                DadoDaSugestao.guardado_ate.is_(None),
+            ),
         )
         .with_for_update(skip_locked=True)
     ).all()
@@ -651,6 +775,7 @@ def vencer(sessao: Session, agora: datetime | None = None) -> None:
         sessao.execute(
             delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id.in_(vencidas))
         )
+    vencer_dados_guardados(sessao, agora, vencidas)
     # Só a parada de fato (nenhum arquivo com parte nova no prazo) entra no lote: a importação
     # ativa nunca toma o lugar dela.
     recebendo = sessao.scalars(
@@ -807,7 +932,8 @@ def _resultados(sessao: Session, iid: UUID, grupo: str) -> Iterator[Resultado]:
 def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrutaSaida:
     """Aplica o resultado guardado da simulação, sem reenviar o arquivo (um clique).
 
-    Cada grupo vai inteiro para o seu aplicador, lido em lotes; depois a área se apaga.
+    Cada grupo vai inteiro para o seu aplicador, lido em lotes; depois a área se apaga e, dos
+    achados que esperavam uma sugestão, fica guardado só o que tem sugestão pendente.
 
     Raises:
         NaoEncontrado: não existe ou não é bruta.
@@ -830,6 +956,7 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
     tela.guardar_aplicacao(
         registro, resumo.model_dump(mode="json"), registro.relatorio_da_simulacao, usuario
     )
+    guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
     sessao.execute(
         delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == iid)
     )

@@ -36,6 +36,7 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chaves_pendentes,
     conferir_nome_de_sistema,
     descarte_do_identificador,
     escolher_o_mais_parecido,
@@ -324,7 +325,8 @@ class CasadorDaImportacao:
 
         Returns:
             O ativo e como casou, nos nomes do envio em partes; o empate conta como sem
-            correspondência.
+            correspondência. A ponta que pode virar sugestão leva os identificadores em
+            `pendente` (envio único).
         """
         chaves = [ChaveTecnica(i.tipo, i.valor) for i in ponta.identificadores]
         nome = None
@@ -344,7 +346,7 @@ class CasadorDaImportacao:
                 fonte=self._fonte,
                 coletado_em=self._coletado_em,
             )
-        return CasamentoDaPonta(c.ativo_id, c.como)
+        return CasamentoDaPonta(c.ativo_id, c.como, chaves_pendentes(chaves, c))
 
 
 def aplicar_sugestoes_de_identificador(

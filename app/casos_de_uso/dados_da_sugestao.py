@@ -1,0 +1,198 @@
+"""Os dados da varredura guardados para uma sugestão de identificador (envio único, guarda, prazo).
+
+Na simulação, o achado cuja ponta só casa se uma sugestão for confirmada vai para a guarda
+(`GuardaPendente`, no envio em partes). Ao aplicar, fica só o que tem sugestão pendente, por
+`VALIDADE_DOS_DADOS_GUARDADOS`, mais a fotografia que o ativo sugerido já recebeu da mesma
+importação (`base`). Ao descartar a sugestão, ou quando ela some, a poda apaga o que ficou sem
+sugestão; a limpeza periódica apaga o que venceu. Confirmar faz o dado entrar
+(`entrar_dados_guardados`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import delete, select, text
+from sqlalchemy.orm import Session
+
+from app.banco.tabelas_ativos import DadoDaSugestao, ResultadoDaImportacao
+from app.dominio.arquivo_da_varredura import VALIDADE_DOS_DADOS_GUARDADOS
+from app.dominio.leitores import azure, databricks, entra, illumio
+
+#: O papel da linha guardada: o achado que espera a sugestão, ou a fotografia do ativo sugerido.
+PENDENTE, BASE = "pendente", "base"
+#: Os grupos que o aplicador grava por ativo, substituindo a coleta anterior inteira: a
+#: confirmação refaz a fotografia com a base e o que entrou, para não deixá-la parcial.
+FOTOGRAFIA = frozenset({
+    databricks.GRUPO_DETALHES, entra.GRUPO_LOGIN, azure.GRUPO_USO, illumio.GRUPO_USO
+})
+#: Os grupos que entram no ativo ao confirmar. Os recursos da Azure (detalhes e onde roda)
+#: ficam de fora por decisão do PO, e os aplicativos do Entra ID não gravam nada.
+GRUPOS_QUE_ENTRAM = FOTOGRAFIA | {
+    databricks.GRUPO_LIGACOES, azure.GRUPO_LIGACAO, illumio.GRUPO_LIGACAO
+}
+
+
+def assinatura_do_dado(papel: str, *chave: object) -> str:
+    """O resumo da linha guardada (assinatura, hash, unicidade) que soma o mesmo achado."""
+    texto = json.dumps([papel, *chave], default=str, ensure_ascii=False)
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+#: O lado pendente sem nenhuma sugestão de identificador pendente (de qualquer ativo).
+_LADO_SEM_SUGESTAO = """
+  (cardinality(d.{lado}) > 0 and not exists (
+     select 1 from sugestao_de_identificador s
+     where s.tipo || ':' || s.valor_normalizado = any(d.{lado})))
+"""
+_SEM_SUGESTAO = (
+    _LADO_SEM_SUGESTAO.format(lado="chaves_da_ponta")
+    + " or "
+    + _LADO_SEM_SUGESTAO.format(lado="chaves_da_outra")
+)
+
+#: A guarda de uma importação ainda não aplicada fica só com o que tem sugestão.
+_SO_COM_SUGESTAO = text(
+    f"""
+    delete from dado_da_sugestao d
+    where d.importacao_id = :iid and d.guardado_ate is null and ({_SEM_SUGESTAO})
+    """
+)
+
+#: A coleta mais nova da mesma fonte substitui o guardado que toca as mesmas chaves.
+_MAIS_NOVA_SUBSTITUI = text(
+    """
+    delete from dado_da_sugestao v using dado_da_sugestao n
+    where n.importacao_id = :iid and n.guardado_ate is null
+      and v.importacao_id <> :iid and v.papel = 'pendente' and v.guardado_ate is not null
+      and v.fonte = n.fonte and v.coletado_em <= n.coletado_em
+      and (v.chaves_da_ponta || v.chaves_da_outra) && (n.chaves_da_ponta || n.chaves_da_outra)
+    """
+)
+
+#: Os ativos com sugestão pendente de alguma chave guardada da importação.
+_ALVOS = text(
+    """
+    select distinct s.ativo_id from sugestao_de_identificador s
+    where s.tipo || ':' || s.valor_normalizado in (
+      select unnest(d.chaves_da_ponta || d.chaves_da_outra) from dado_da_sugestao d
+      where d.importacao_id = :iid and d.guardado_ate is null)
+    """
+)
+
+
+def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
+    """Fecha a guarda da importação aplicada (poda, prazo de 30 dias, fotografia do sugerido).
+
+    Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. Fica
+    só o achado com sugestão pendente; a coleta mais nova da mesma fonte apaga o guardado antes
+    com as mesmas chaves; as linhas casadas do ativo sugerido nos grupos de fotografia ficam
+    como `base`.
+
+    Args:
+        iid: a importação que está sendo aplicada.
+        agora: o começo do prazo.
+    """
+    sessao.execute(_SO_COM_SUGESTAO, {"iid": iid})
+    sessao.execute(_MAIS_NOVA_SUBSTITUI, {"iid": iid})
+    alvos = sessao.scalars(_ALVOS, {"iid": iid}).all()
+    ate = agora + VALIDADE_DOS_DADOS_GUARDADOS
+    sessao.execute(
+        DadoDaSugestao.__table__.update()
+        .where(DadoDaSugestao.importacao_id == iid, DadoDaSugestao.guardado_ate.is_(None))
+        .values(guardado_ate=ate)
+    )
+    if alvos:
+        _guardar_bases(sessao, iid, alvos, ate)
+    podar_dados_guardados(sessao)
+
+
+def _guardar_bases(sessao: Session, iid: UUID, alvos: Iterable[UUID], ate: datetime) -> None:
+    """Copia da área a fotografia que os ativos sugeridos já receberam (base, contexto)."""
+    t = ResultadoDaImportacao
+    linhas = sessao.execute(
+        select(t.ativo_id, t.grupo, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
+               t.contagens)
+        .where(t.importacao_id == iid, t.grupo.in_(FOTOGRAFIA), t.ativo_id.in_(list(alvos)))
+    ).all()
+    sessao.add_all(base_da_linha(iid, *x, guardado_ate=ate) for x in linhas)
+    sessao.flush()
+
+
+def base_da_linha(
+    iid: UUID,
+    ativo_id: UUID,
+    grupo: str,
+    chave: str,
+    outro_ativo_id: UUID | None,
+    fonte: str,
+    coletado_em: object,
+    contagens: dict,
+    *,
+    guardado_ate: datetime,
+) -> DadoDaSugestao:
+    """A linha `base` da fotografia de um ativo (guardar, copiar, refazer a coleta inteira)."""
+    return DadoDaSugestao(
+        importacao_id=iid,
+        papel=BASE,
+        ativo_id=ativo_id,
+        outro_ativo_id=outro_ativo_id,
+        chaves_da_ponta=[],
+        chaves_da_outra=[],
+        grupo=grupo,
+        chave=chave,
+        fonte=fonte,
+        coletado_em=coletado_em,
+        contagens=dict(contagens),
+        assinatura=assinatura_do_dado(BASE, ativo_id, grupo, chave, outro_ativo_id, fonte),
+        guardado_ate=guardado_ate,
+    )
+
+
+_PODAR_PENDENTES = text(
+    f"""
+    delete from dado_da_sugestao d
+    where d.papel = 'pendente' and d.guardado_ate is not null and ({_SEM_SUGESTAO})
+    """
+)
+_PODAR_BASES = text(
+    """
+    delete from dado_da_sugestao b
+    where b.papel = 'base' and not exists (
+      select 1 from dado_da_sugestao p
+      where p.importacao_id = b.importacao_id and p.papel = 'pendente')
+    """
+)
+
+
+def podar_dados_guardados(sessao: Session) -> None:
+    """Apaga o guardado que ficou sem sugestão pendente (poda, descarte, limpeza).
+
+    A linha pendente sai quando um lado dela não tem mais nenhuma sugestão (descartada,
+    confirmada em outro lugar ou substituída); a base sai quando a importação dela não tem mais
+    nenhuma pendente. A guarda de importação ainda não aplicada não é tocada.
+    """
+    sessao.execute(_PODAR_PENDENTES)
+    sessao.execute(_PODAR_BASES)
+
+
+def vencer_dados_guardados(sessao: Session, agora: datetime, simulacoes: Iterable[UUID]) -> None:
+    """Apaga o guardado vencido (30 dias, prazo, limpeza) e a guarda das simulações vencidas.
+
+    Args:
+        simulacoes: as importações não aplicadas que perderam a guarda (venceram ou falharam).
+    """
+    simulacoes = list(simulacoes)
+    if simulacoes:
+        sessao.execute(
+            delete(DadoDaSugestao).where(
+                DadoDaSugestao.importacao_id.in_(simulacoes),
+                DadoDaSugestao.guardado_ate.is_(None),
+            )
+        )
+    sessao.execute(delete(DadoDaSugestao).where(DadoDaSugestao.guardado_ate < agora))
+    sessao.execute(_PODAR_BASES)
