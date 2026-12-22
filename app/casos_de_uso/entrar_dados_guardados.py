@@ -169,15 +169,21 @@ def _juntar_as_bases(sessao: Session, linhas: dict[_Chave, dict]) -> None:
 
 
 def _aplicar(sessao: Session, linhas: dict[_Chave, dict], autor: UsuarioAtual) -> None:
-    """Manda cada grupo de cada importação ao seu aplicador, da coleta mais velha à mais nova."""
-    por_grupo: dict[tuple[date, UUID, str], list[Resultado]] = defaultdict(list)
+    """Manda cada grupo de cada importação ao seu aplicador numa chamada só (consolidar, aplicar).
+
+    Como na aplicação, o grupo da importação vai inteiro, com todas as datas de coleta dela: o
+    aplicador consolida por ativo e fica com a mais nova. As importações vão da coleta mais velha
+    à mais nova; dentro de uma, os grupos na ordem da aplicação.
+    """
+    por_grupo: dict[tuple[UUID, str], list[Resultado]] = defaultdict(list)
+    mais_nova: dict[UUID, date] = {}
     for (iid, ativo_id, grupo, chave, outro, fonte), v in linhas.items():
-        por_grupo[(v["coletado_em"], iid, grupo)].append(
+        por_grupo[(iid, grupo)].append(
             Resultado(ativo_id, chave, outro, fonte, v["coletado_em"], v["dados"], iid)
         )
-    ordem = sorted(por_grupo, key=lambda k: (k[0], str(k[1]), k[2]))
-    for k in ordem:
-        APLICADORES[k[2]](sessao, por_grupo[k], autor)
+        mais_nova[iid] = max(mais_nova.get(iid, v["coletado_em"]), v["coletado_em"])
+    for iid, grupo in sorted(por_grupo, key=lambda k: (mais_nova[k[0]], str(k[0]), k[1])):
+        APLICADORES[grupo](sessao, por_grupo[(iid, grupo)], autor)
 
 
 def _guardar_a_nova_base(

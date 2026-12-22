@@ -2,8 +2,8 @@
 
 Na simulação, o achado cuja ponta só casa se uma sugestão for confirmada vai para a guarda
 (`GuardaPendente`, no envio em partes). Ao aplicar, fica só o que tem sugestão pendente, por
-`VALIDADE_DOS_DADOS_GUARDADOS`, mais a fotografia que o ativo sugerido já recebeu da mesma
-importação (`base`). Ao descartar a sugestão, ou quando ela some, a poda apaga o que ficou sem
+`VALIDADE_DOS_DADOS_GUARDADOS`, mais o que cada ativo já recebeu da mesma importação nos grupos
+de fotografia com achado guardado (linhas-base, `base`). Ao descartar a sugestão, ou quando ela some, a poda apaga o que ficou sem
 sugestão; a limpeza periódica apaga o que venceu. Confirmar faz o dado entrar
 (`entrar_dados_guardados`).
 """
@@ -74,24 +74,13 @@ _MAIS_NOVA_SUBSTITUI = text(
     """
 )
 
-#: Os ativos com sugestão pendente de alguma chave guardada da importação.
-_ALVOS = text(
-    """
-    select distinct s.ativo_id from sugestao_de_identificador s
-    where s.tipo || ':' || s.valor_normalizado in (
-      select unnest(d.chaves_da_ponta || d.chaves_da_outra) from dado_da_sugestao d
-      where d.importacao_id = :iid and d.guardado_ate is null)
-    """
-)
-
-
 def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
-    """Fecha a guarda da importação aplicada (poda, prazo de 30 dias, fotografia do sugerido).
+    """Fecha a guarda da importação aplicada (poda, prazo de 30 dias, linhas-base).
 
     Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. Fica
     só o achado com sugestão pendente; a coleta mais nova da mesma fonte apaga o guardado antes
-    com as mesmas chaves; as linhas casadas do ativo sugerido nos grupos de fotografia ficam
-    como `base`.
+    com as mesmas chaves; nos grupos de fotografia com achado guardado, as linhas casadas de
+    todos os ativos ficam como `base`.
 
     Args:
         iid: a importação que está sendo aplicada.
@@ -99,25 +88,37 @@ def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
     """
     sessao.execute(_SO_COM_SUGESTAO, {"iid": iid})
     sessao.execute(_MAIS_NOVA_SUBSTITUI, {"iid": iid})
-    alvos = sessao.scalars(_ALVOS, {"iid": iid}).all()
+    grupos = sessao.scalars(
+        select(DadoDaSugestao.grupo)
+        .where(
+            DadoDaSugestao.importacao_id == iid,
+            DadoDaSugestao.guardado_ate.is_(None),
+            DadoDaSugestao.grupo.in_(FOTOGRAFIA),
+        )
+        .distinct()
+    ).all()
     ate = agora + VALIDADE_DOS_DADOS_GUARDADOS
     sessao.execute(
         DadoDaSugestao.__table__.update()
         .where(DadoDaSugestao.importacao_id == iid, DadoDaSugestao.guardado_ate.is_(None))
         .values(guardado_ate=ate)
     )
-    if alvos:
-        _guardar_bases(sessao, iid, alvos, ate)
+    if grupos:
+        _guardar_bases(sessao, iid, grupos, ate)
     podar_dados_guardados(sessao)
 
 
-def _guardar_bases(sessao: Session, iid: UUID, alvos: Iterable[UUID], ate: datetime) -> None:
-    """Copia da área a fotografia que os ativos sugeridos já receberam (base, contexto)."""
+def _guardar_bases(sessao: Session, iid: UUID, grupos: Iterable[str], ate: datetime) -> None:
+    """Copia da área o que cada ativo recebeu da importação nos grupos dados (linha-base).
+
+    Todos os ativos, não só os sugeridos: a linha guardada pode cair, ao confirmar, no ativo da
+    outra ponta ou num ativo sugerido depois, e a fotografia dele precisa estar inteira.
+    """
     t = ResultadoDaImportacao
     linhas = sessao.execute(
         select(t.ativo_id, t.grupo, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
                t.contagens)
-        .where(t.importacao_id == iid, t.grupo.in_(FOTOGRAFIA), t.ativo_id.in_(list(alvos)))
+        .where(t.importacao_id == iid, t.grupo.in_(list(grupos)), t.ativo_id.is_not(None))
     ).all()
     sessao.add_all(base_da_linha(iid, *x, guardado_ate=ate) for x in linhas)
     sessao.flush()

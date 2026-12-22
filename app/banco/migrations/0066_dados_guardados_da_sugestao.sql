@@ -6,8 +6,8 @@
 --    O lado pendente é a lista dos identificadores da ponta (`tipo:valor normalizado`), nunca um
 --    ativo. Sem prazo (`guardado_ate` nulo), some com a área: ao aplicar, ao falhar ou em 24 h.
 -- 2. Ao aplicar, fica só o que tem sugestão pendente, por 30 dias (`guardado_ate`), mais as linhas
---    já casadas do ativo sugerido nos grupos que são fotografia (`base`), para a confirmação
---    refazer a fotografia inteira. O resto apaga.
+--    já casadas de cada ativo nos grupos de fotografia com achado guardado (`base`), para a
+--    confirmação refazer a fotografia inteira do ativo que receber. O resto apaga.
 -- 3. Os dados são os da área (0061): contagens e marcas, sem dado pessoal. O arquivo nunca fica.
 --
 -- Depende da 0061 e da 0065.

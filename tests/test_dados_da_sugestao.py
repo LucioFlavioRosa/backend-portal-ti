@@ -45,9 +45,9 @@ from tests.test_casamento_entre_fontes import (
     _sugestoes,
     _uso_do_aplicativo,
 )
-from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem
+from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela
 from tests.test_coleta_databricks import _importar as _importar_databricks
-from tests.test_importacao_bruta import URL
+from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
 
 
@@ -146,6 +146,68 @@ def test_ca2_confirmar_faz_o_dado_entrar_sem_apagar_o_que_o_ativo_tinha(
     assert sum("dados guardados da varredura entraram" in e for e in eventos) == 2
     # Consumidos: nada da chave confirmada fica pendente.
     assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def _importar_em_datas(cliente, csrf, arquivos: dict[str, tuple[bytes, str]]) -> dict:
+    """Importa e aplica arquivos do Databricks, cada um com a sua data de coleta."""
+    entradas = [
+        _entrada(f"{nome}.csv", conteudo, coletado_em=quando)
+        for nome, (conteudo, quando) in arquivos.items()
+    ]
+    imp = _criar(cliente, csrf, *entradas).json()
+    for a in imp["arquivos"]:
+        _enviar_tudo(cliente, csrf, imp["id"], a["id"], arquivos[a["nome"].removesuffix(".csv")][0])
+    r = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_ca2_arquivos_de_datas_diferentes_entram_numa_fotografia_so(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(
+        sessao, ativo, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base")
+    )
+    _, uso = _uso_do_aplicativo("cat.base", "cat.alfa")
+    _importar_em_datas(cliente, csrf, {
+        "dbx_uso_tabelas_90d": (uso.encode(), "2026-11-04"),
+        "dbx_tabelas": (_arquivo("dbx_tabelas", _tabela("cat.alfa.velha")), "2026-11-01"),
+    })
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    # A importação entra inteira, como na aplicação: a data mais nova não apaga a mais velha.
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela", "cat.alfa.velha"}
+
+
+def test_ca2_confirmar_em_outro_ativo_nao_encolhe_a_fotografia_do_dono_do_aplicativo(
+    cliente, csrf, area, sessao
+):
+    dono, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base"))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa"))
+    # O dono do aplicativo recusa o schema; outro ativo o recebe por nome parecido.
+    _confirmar(cliente, csrf, dono, "cat.alfa", "descarte")
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa"))
+    assert _tabelas(sessao, dono) == {"cat.base.tabela"}
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.alfa.tabela"}
+    # A tabela que o aplicativo do dono usa entra nele sem apagar o schema que ele já tinha.
+    assert _tabelas(sessao, dono) == {"cat.base.tabela", "cat.alfa.tabela"}
+
+
+def test_ca2_a_sugestao_que_chega_depois_nao_apaga_o_que_o_ativo_ja_tinha(
+    cliente, csrf, area, sessao
+):
+    dono, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono, ("entra_app_id", APP_DADOS))
+    _identificar(sessao, outro, ("databricks_schema", "cat.dois"))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa", "cat.dois"))
+    assert _tabelas(sessao, outro) == {"cat.dois.tabela"}
+    # A mesma chave passa a ser sugerida a outro ativo depois da aplicação.
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.dois.tabela", "cat.alfa.tabela"}
 
 
 def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str) -> None:
