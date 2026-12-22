@@ -29,6 +29,7 @@ from app.banco.tabelas_ativos import (
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
+from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
 from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
@@ -330,6 +331,9 @@ def _descartar_um(
         alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
         valor = descarte_do_identificador(s.tipo, s.valor)
         sessao.delete(s)
+        sessao.flush()
+        # O dado guardado da chave sai junto, a não ser que ela esteja sugerida a outro ativo.
+        podar_dados_guardados(sessao)
     else:
         raise RegraViolada(ALVO_DESCONHECIDO)
     registrar_descarte(sessao, dono, alvo, valor, fonte, autor.id)

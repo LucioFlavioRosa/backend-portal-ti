@@ -17,7 +17,10 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.banco.tabelas_ativos import AtivoEvento, DadoDaSugestao, UsoPorFonte
+from app.casos_de_uso.casar_com_ativos import sugerir_identificador
+from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
 from tests.test_aplicar_varredura_azure_entra import (
+    COLETA,
     _da_carga,
     _ficha,
     _identificar,
@@ -124,3 +127,27 @@ def test_ca2_confirmar_faz_o_dado_entrar_sem_apagar_o_que_o_ativo_tinha(
     assert sum("dados guardados da varredura entraram" in e for e in eventos) == 2
     # Consumidos: nada da chave confirmada fica pendente.
     assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str) -> None:
+    parecido = Casamento(
+        ResultadoDoCasamento.POR_NOME_PARECIDO,
+        ativo_id=UUID(ativo["id"]),
+        semelhanca=0.7,
+        sugestao=ChaveTecnica(tipo, valor),
+        nome_na_varredura=ativo["nome"],
+    )
+    sugerir_identificador(sessao, parecido, fonte="databricks", coletado_em=COLETA)
+
+
+def test_ca3_descartar_apaga_o_guardado_salvo_se_a_chave_esta_sugerida_a_outro(
+    cliente, csrf, area, sessao
+):
+    ativo, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _confirmar(cliente, csrf, ativo, "cat.alfa", "descarte")
+    assert len(_guardados(sessao)) == 2
+    _confirmar(cliente, csrf, outro, "cat.alfa", "descarte")
+    assert _guardados(sessao) == []
