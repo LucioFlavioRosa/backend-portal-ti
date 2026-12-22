@@ -185,16 +185,27 @@ def _somar(linhas: dict[_Destino, dict], k: _Destino, d: DadoDaSugestao) -> None
 
 
 def _juntar_as_bases(sessao: Session, linhas: dict[_Destino, dict]) -> None:
-    """Junta as linhas-base dos ativos que recebem, nos grupos de fotografia."""
+    """Junta as linhas-base dos ativos que recebem, nos grupos de fotografia.
+
+    Trava antes os ativos que recebem, na ordem do id: duas confirmações de sugestões diferentes
+    podem refazer a fotografia do mesmo ativo (o dono do aplicativo), e a que lesse a base antes
+    de a outra gravar apagaria o que a outra fez entrar. A base é lida depois da trava.
+    """
     alvos = {(k.importacao_id, k.ativo_id, k.grupo) for k in linhas if k.grupo in FOTOGRAFIA}
     if not alvos:
         return
+    recebem = {ativo_id for _, ativo_id, _ in alvos}
+    sessao.execute(
+        select(Ativo.id).where(Ativo.id.in_(recebem)).order_by(Ativo.id).with_for_update()
+    )
     bases = sessao.scalars(
-        select(DadoDaSugestao).where(
+        select(DadoDaSugestao)
+        .where(
             DadoDaSugestao.papel == BASE,
             tuple_(DadoDaSugestao.importacao_id, DadoDaSugestao.ativo_id, DadoDaSugestao.grupo)
             .in_(sorted(alvos, key=str)),
         )
+        .execution_options(populate_existing=True)
     ).all()
     for b in bases:
         k = _Destino(b.importacao_id, b.ativo_id, b.grupo, b.chave, b.outro_ativo_id, b.fonte)
