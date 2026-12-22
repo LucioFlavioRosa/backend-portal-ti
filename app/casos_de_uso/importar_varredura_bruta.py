@@ -51,7 +51,7 @@ from app.casos_de_uso.dados_da_sugestao import (
     podar_dados_guardados,
     vencer_dados_guardados,
 )
-from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
+from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados, registrar_ao_aplicar
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_bruto import (
@@ -1036,7 +1036,8 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
     confirmadas = guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
     if confirmadas:
         entrada = entrar_dados_guardados(sessao, confirmadas, usuario, importacao_id=iid)
-        gravado[DADOS_GUARDADOS] = entrada._asdict()
+        gravado[DADOS_GUARDADOS] = entrada.resumo()
+        registrar_ao_aplicar(sessao, entrada, iid, usuario)
     podar_dados_guardados(sessao)
     resumo = ResumoDaRodada.model_validate(registro.resumo_da_simulacao)
     resumo.por_grupo = gravado

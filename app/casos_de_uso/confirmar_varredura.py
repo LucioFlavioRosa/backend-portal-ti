@@ -50,6 +50,7 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     registrar_descarte,
 )
 from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, chave_em_texto
+from app.dominio.dados_que_entraram import texto_das_contagens
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import conferir
@@ -118,12 +119,15 @@ def _evento_dos_dados_guardados(
     """Conta no histórico os dados guardados que entraram e os que ficaram de fora (envio único)."""
     if not (n.entraram or n.nao_entraram):
         return
-    partes = [DADOS_ENTRARAM.format(n.entraram)]
+    por_fonte = n.por_fonte()
+    contagens = texto_das_contagens(por_fonte)
+    partes = [DADOS_ENTRARAM.format(n.entraram) + (f" ({contagens})" if contagens else "")]
     if n.nao_entraram:
         partes.append(DADOS_DE_FORA.format(n.nao_entraram))
     _evento(
         sessao, a, "; ".join(partes), autor,
         alvo=ALVO_IDENTIFICADOR, dados=n.entraram, nao_entraram=n.nao_entraram,
+        por_fonte=por_fonte,
     )
 
 

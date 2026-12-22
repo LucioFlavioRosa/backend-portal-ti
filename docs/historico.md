@@ -3,6 +3,8 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-22 | varreduras, rastro | a dependência confirmada guarda `varredura_fonte` (0067) e deixa a data e a evidência; os dados guardados que entram geram evento com a fonte e as contagens por grupo, na confirmação e na aplicação da importação | a ficha e o histórico não diziam que a ligação e os dados vieram da varredura (P185); sem backfill, para o gatilho de auditoria não escrever alteração falsa em cada ficha | feat/rastro-da-varredura
+
 2026-12-22 | varreduras brutas | `Resultado`, `APLICADORES` e `somar_no_lote` saíram de `importar_varredura_bruta` para `aplicadores_da_varredura`, que a aplicação e a entrada dos dados guardados importam | a aplicação passou a chamar `entrar_dados_guardados`, que importava a aplicação: ciclo de import | fix/guarda-so-o-que-vira-sugestao
 
 2026-12-22 | varreduras brutas, envio único (revisão do #118) | a poda da guarda (no teto e ao aplicar) resolve as chaves distintas de uma vez pelo índice de (tipo, valor normalizado) e mantém também a chave já confirmada; a próxima poda da parte espera um décimo do teto em chaves novas, em vez de desligar | a chave confirmada entre as partes era apagada no teto; o `not exists` correlacionado não usava índice; desligar a poda deixava o lixo novo recusar candidatas | fix/guarda-so-o-que-vira-sugestao

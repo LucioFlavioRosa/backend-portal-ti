@@ -55,6 +55,12 @@ ligação e não conta nos indicadores. Se diverge do que uma pessoa disse, não
 divergência.
 _Evite_: resposta automática, detectado, sugestão da IA
 
+**Veio da varredura** (dependência):
+A dependência confirmada a partir de uma sugestão da varredura guarda a fonte, a data da coleta e
+a evidência que a sustentavam (fluxos, porta, última vez vista). Vale igual à digitada: se edita
+e se apaga na ficha como as outras.
+_Evite_: dependência automática, detectada
+
 **Sugestão de identificador**:
 Um identificador técnico que a varredura propõe para o ativo de nome mais parecido com o nome de
 sistema de uma linha que não casou por identificador ("achou o aplicativo X, parecido com este

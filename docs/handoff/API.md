@@ -452,7 +452,9 @@ REGRAS §15.2. "Edição" é a mesma das respostas: quem pode editar a ficha do 
 
 Na ficha: cada pergunta traz `origem` e, com `varredura`, `varredura: {fonte, em,
 evidencia}`; `paisagem.hospedagem_varredura`, `tecnologias[].varredura` e, nas ligações,
-`a_confirmar` e `varredura`. Bloco novo `a_confirmar: {respostas, hospedagem, tecnologias,
+`a_confirmar` e `varredura`; a ligação já confirmada que veio da varredura traz
+`veio_da_varredura: {fonte, em, evidencia}` (a fonte, a data da coleta e as contagens da
+sugestão confirmada, P185), `null` na digitada, na de resposta e na a confirmar. Bloco novo `a_confirmar: {respostas, hospedagem, tecnologias,
 dependencias, total}`. A divergência `varredura-<pergunta>` ou `varredura-hospedagem` corrige
 pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/resolucao`.
 `GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
@@ -467,8 +469,9 @@ ligação; `texto` é a pergunta pronta (na ligação, o caminho até o identifi
 `dados_guardados` (inteiro, aditivo) diz quantos dados da varredura estão guardados à espera da
 sugestão (envio único, REGRAS §15.2): confirmada, eles entram no ativo na hora, sem um novo
 envio, e o histórico ganha "N dados guardados da varredura entraram com o identificador
-confirmado" (mais "; M não entraram (...)" quando algum ficou de fora; `dados.nao_entraram` no
-evento); descartada, eles se apagam. `0` quando nada ficou guardado. Ordem: a ligação
+confirmado (Databricks: 2 detalhes, 1 ligação)" (as contagens por fonte e grupo, também em
+`dados.por_fonte` do evento; mais "; M não entraram (...)" quando algum ficou de fora;
+`dados.nao_entraram` no evento); sem dado guardado, não há evento; descartada, eles se apagam. `0` quando nada ficou guardado. Ordem: a ligação
 primeiro, depois o nome parecido, o mais parecido primeiro. Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
 Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão pendente do ativo → 422 "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma sugestão pendente deste ativo." (a coleta mais nova troca o `id` da sugestão).
 
@@ -569,6 +572,9 @@ traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida`. Ao aplic
 Envio único (REGRAS §15.2): quando um achado guardado da importação já casa por um identificador
 confirmado entre a simulação e a aplicação, `aplicacao.por_grupo` traz também `dados_guardados`
 (`entraram`, `nao_entraram`). Sem esse caso, a chave não aparece. Campo aditivo, sem rota nova.
+Cada ativo que recebeu ganha no histórico "Dados guardados da varredura entraram ao aplicar a
+importação (Databricks: 2 detalhes)", com `dados: {importacao_id, por_fonte}`: só a fonte e as
+contagens por grupo, sem nome de tabela, host ou pessoa.
 
 ## Planilha de ativos (.xlsx)
 

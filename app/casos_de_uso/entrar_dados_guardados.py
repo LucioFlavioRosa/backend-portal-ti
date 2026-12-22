@@ -12,7 +12,7 @@ sugerida a outro ativo).
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
@@ -20,7 +20,7 @@ from uuid import UUID
 from sqlalchemy import or_, select, true, tuple_
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DadoDaSugestao
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, AtivoIdentificador, DadoDaSugestao
 from app.casos_de_uso.aplicadores_da_varredura import APLICADORES, Resultado, somar_no_lote
 from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes
 from app.casos_de_uso.casar_com_ativos import SITUACAO_FORA
@@ -36,9 +36,11 @@ from app.dominio.casamento_da_varredura import (
     casar_por_identificador,
     ler_chave_em_texto,
 )
+from app.dominio.dados_que_entraram import texto_das_contagens
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitores import databricks
 
+DADOS_ENTRARAM_AO_APLICAR = "Dados guardados da varredura entraram ao aplicar a importação ({})"
 #: Um lado da linha ainda sem dono: espera outra sugestão.
 _ESPERA = object()
 #: Um lado que nunca vai entrar (mais de um ativo, ou a ponta já casada desativada): sai.
@@ -64,10 +66,24 @@ class DadosQueEntraram(NamedTuple):
     Args:
         nao_entraram: casaram com mais de um ativo, com ativo desativado, ou o ativo deu erro
             ao gravar.
+        por_ativo: as que entraram, por ativo que recebeu → fonte → grupo (o histórico).
     """
 
     entraram: int
     nao_entraram: int
+    por_ativo: Mapping[UUID, Mapping[str, Mapping[str, int]]]
+
+    def resumo(self) -> dict[str, int]:
+        """Os dois números do relatório da aplicação (`dados_guardados`)."""
+        return {"entraram": self.entraram, "nao_entraram": self.nao_entraram}
+
+    def por_fonte(self) -> dict[str, dict[str, int]]:
+        """As que entraram em todos os ativos, por fonte → grupo (contagens do histórico)."""
+        soma: dict[str, Counter[str]] = defaultdict(Counter)
+        for fontes in self.por_ativo.values():
+            for fonte, grupos in fontes.items():
+                soma[fonte].update(grupos)
+        return {f: dict(g) for f, g in soma.items()}
 
 
 def entrar_dados_guardados(
@@ -112,7 +128,7 @@ def entrar_dados_guardados(
         .execution_options(populate_existing=True)
     ))
     if not pendentes:
-        return DadosQueEntraram(0, 0)
+        return DadosQueEntraram(0, 0, {})
     lado = _casador_dos_lados(sessao, pendentes)
     linhas: dict[_Destino, dict] = {}
     vindas: Counter[_Destino] = Counter()
@@ -140,7 +156,38 @@ def entrar_dados_guardados(
         _guardar_a_nova_base(sessao, linhas, prazo)
     podar_dados_guardados(sessao)
     com_erro = sum(n for k, n in vindas.items() if _falhou(k, falharam))
-    return DadosQueEntraram(vindas.total() - com_erro, nao_entraram + com_erro)
+    por_ativo: dict[UUID, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(dict))
+    for k, n in vindas.items():
+        if not _falhou(k, falharam):
+            grupos = por_ativo[k.ativo_id][k.fonte]
+            grupos[k.grupo] = grupos.get(k.grupo, 0) + n
+    return DadosQueEntraram(
+        vindas.total() - com_erro,
+        nao_entraram + com_erro,
+        {a: dict(fontes) for a, fontes in por_ativo.items()},
+    )
+
+
+def registrar_ao_aplicar(
+    sessao: Session, entrada: DadosQueEntraram, importacao_id: UUID, autor: UsuarioAtual
+) -> None:
+    """Conta no histórico de cada ativo que recebeu os dados guardados ao aplicar (evento).
+
+    Na confirmação, o evento é o do ativo confirmado (`confirmar_varredura`).
+
+    Args:
+        entrada: o que `entrar_dados_guardados` devolveu para esta importação.
+    """
+    sessao.add_all(
+        AtivoEvento(
+            ativo_id=ativo_id,
+            tipo="varredura",
+            texto=DADOS_ENTRARAM_AO_APLICAR.format(texto_das_contagens(fontes)),
+            dados={"importacao_id": str(importacao_id), "por_fonte": fontes},
+            por=autor.id,
+        )
+        for ativo_id, fontes in sorted(entrada.por_ativo.items(), key=lambda x: str(x[0]))
+    )
 
 
 def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noqa: ANN202

@@ -1345,7 +1345,11 @@ por migration.
 - **Confirmar:** resposta vira `declarada` com o mesmo valor; hospedagem fica confirmada;
   tecnologia vira `pessoa`; dependência sai de `a_confirmar`, com `fonte = ficha:d1` (d2, d3
   conforme o tipo) e `declarada_no_ativo` = este ativo. Gera derivados e ligações. Histórico:
-  "Confirmado (varredura Entra ID de 10/11/2026)".
+  "Confirmado (varredura Entra ID de 10/11/2026)". A dependência confirmada guarda de onde veio
+  (P185): a fonte, a data da coleta e a evidência (contagens, porta, datas; nada pessoal), e a
+  ficha mostra "Veio da varredura · Illumio · 443/TCP; 309 fluxos · visto em 09/12/2026". Ela
+  se edita e se apaga como as outras da ficha (decisão do PO, 22/12/2026); editar não apaga de
+  onde veio. A coleta nova da mesma ligação já confirmada não muda nada (`igual`).
 - **Corrigir:** é a edição normal; o valor novo grava `declarada`.
 - **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55); o descarte da dependência
   vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também
@@ -1434,7 +1438,8 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   ou o identificador gravado à mão) **entra na hora**, pelo mesmo caminho da confirmação
   abaixo (casa de novo, mesmos aplicadores, mesmas regras), e o resumo da aplicação conta em
   "dados guardados" quantos entraram e quantos não (mais de um ativo, ativo desativado ou erro
-  ao gravar). Só o da importação aplicada: o guardado de outra importação continua esperando a
+  ao gravar); cada ativo que recebeu ganha no histórico "Dados guardados da varredura entraram
+  ao aplicar a importação", com a fonte e as contagens por grupo. Só o da importação aplicada: o guardado de outra importação continua esperando a
   confirmação (P181). Junto ficam as **linhas-base**:
   o que cada ativo recebeu da mesma importação nos detalhes, login e uso em que algo ficou
   guardado, para a confirmação refazer a coleta inteira de qualquer ativo que receber (o
@@ -1459,7 +1464,8 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   entra quando a segunda for confirmada, mesmo que as duas sejam confirmadas ao mesmo tempo, e
   a ponta gravada à mão conta como confirmada (P181). A mesma chave sugerida a dois ativos fica
   com quem confirmar primeiro (assunção A3). O histórico ganha "N dados guardados da varredura
-  entraram com o identificador confirmado" e, se houver, "M não entraram" (mais de um ativo,
+  entraram com o identificador confirmado", com a fonte e as contagens por grupo ("Databricks:
+  2 detalhes, 1 ligação"; sem nome de tabela, host ou pessoa), e, se houver, "M não entraram" (mais de um ativo,
   ativo desativado ou erro ao gravar); o ativo que deu erro ao gravar tenta de novo na próxima
   confirmação nele. O
   uso da Azure que entra assim não desconta as chamadas entre recursos do mesmo ativo
