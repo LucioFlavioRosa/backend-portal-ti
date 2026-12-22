@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import TextClause, delete, exists, func, select, text, true
@@ -158,17 +159,76 @@ def somar_no_lote(
     atual["dados"] = leitura.somar_dados(atual["dados"], dados)
 
 
-class AreaDoResultado:
-    """A área do resultado já casado de uma importação (somar por chave, gravar por lote).
+class _ChaveDaArea(NamedTuple):
+    """O que soma na área do resultado: o mesmo achado para o mesmo ativo (chave do lote)."""
 
-    Junta na memória o que uma parte rendeu e grava de uma vez: a mesma chave soma os números
-    e fica com o maior texto, no lote e no banco.
+    ativo_id: UUID | None
+    grupo: str
+    chave: str
+    outro_ativo_id: UUID | None
+    fonte: str
+
+
+class _ChaveDaGuarda(NamedTuple):
+    """O que soma na guarda: o achado com os identificadores de cada ponta pendente."""
+
+    ativo_id: UUID | None
+    grupo: str
+    chave: str
+    outro_ativo_id: UUID | None
+    fonte: str
+    chaves_da_ponta: tuple[str, ...]
+    chaves_da_outra: tuple[str, ...]
+
+
+class _LoteDaImportacao:
+    """O lote em memória de uma parte da importação (somar por chave, gravar de uma vez).
+
+    A mesma chave soma os números e fica com o maior texto, no lote e no banco (`_GRAVAR` de
+    quem herda, com o `on conflict` de `_somar_contagens`).
     """
 
     def __init__(self, sessao: Session, importacao_id: UUID) -> None:
         self._sessao = sessao
         self._importacao_id = importacao_id
-        self._lote: dict[tuple, dict] = {}
+        self._lote: dict[_ChaveDaArea | _ChaveDaGuarda, dict] = {}
+
+    def _juntar(
+        self, k: _ChaveDaArea | _ChaveDaGuarda, dados: Mapping[str, Valor], coletado_em: date
+    ) -> None:
+        somar_no_lote(self._lote, k, dados, coletado_em)
+
+    def _linha(self, k: _ChaveDaArea | _ChaveDaGuarda, v: dict) -> dict:
+        return {
+            "ativo_id": str(k.ativo_id) if k.ativo_id else None,
+            "grupo": k.grupo,
+            "chave": k.chave,
+            "outro_ativo_id": str(k.outro_ativo_id) if k.outro_ativo_id else None,
+            "fonte": k.fonte,
+            "coletado_em": v["coletado_em"].isoformat(),
+            "contagens": v["dados"],
+        }
+
+    def _sql_de_gravar(self) -> TextClause:
+        raise NotImplementedError
+
+    def gravar(self) -> None:
+        """Grava o lote (salvar, persistir), somando com o que outra parte gravou."""
+        if not self._lote:
+            return
+        lote = [self._linha(k, v) for k, v in self._lote.items()]
+        self._sessao.execute(
+            self._sql_de_gravar(), {"iid": self._importacao_id, "lote": json.dumps(lote)}
+        )
+        self._lote.clear()
+
+
+class AreaDoResultado(_LoteDaImportacao):
+    """A área do resultado já casado de uma importação (somar por chave, gravar por lote).
+
+    Junta na memória o que uma parte rendeu e grava de uma vez: a mesma chave soma os números
+    e fica com o maior texto, no lote e no banco.
+    """
 
     def somar(
         self,
@@ -190,35 +250,12 @@ class AreaDoResultado:
             dados: números somam; texto fica o maior.
             outro_ativo_id: a outra ponta, numa ligação.
         """
-        self._juntar((ativo_id, grupo, chave, outro_ativo_id, fonte), dados, coletado_em)
-
-    def _juntar(self, k: tuple, dados: Mapping[str, Valor], coletado_em: date) -> None:
-        somar_no_lote(self._lote, k, dados, coletado_em)
-
-    def _linha(self, k: tuple, v: dict) -> dict:
-        a, g, c, o, f = k[:5]
-        return {
-            "ativo_id": str(a) if a else None,
-            "grupo": g,
-            "chave": c,
-            "outro_ativo_id": str(o) if o else None,
-            "fonte": f,
-            "coletado_em": v["coletado_em"].isoformat(),
-            "contagens": v["dados"],
-        }
+        self._juntar(
+            _ChaveDaArea(ativo_id, grupo, chave, outro_ativo_id, fonte), dados, coletado_em
+        )
 
     def _sql_de_gravar(self) -> TextClause:
         return _SOMAR
-
-    def gravar(self) -> None:
-        """Grava o lote na área (salvar, persistir), somando com o que outra parte gravou."""
-        if not self._lote:
-            return
-        lote = [self._linha(k, v) for k, v in self._lote.items()]
-        self._sessao.execute(
-            self._sql_de_gravar(), {"iid": self._importacao_id, "lote": json.dumps(lote)}
-        )
-        self._lote.clear()
 
 
 def _somar_contagens(tabela: str) -> str:
@@ -264,7 +301,7 @@ MAIOR_GUARDA = 200_000
 ALEM_DO_LIMITE = leitura.ignorada("dados de sugestão além do limite").nome
 
 
-class GuardaPendente(AreaDoResultado):
+class GuardaPendente(_LoteDaImportacao):
     """A guarda do achado que espera a sugestão de identificador (envio único, ponta pendente).
 
     Como a área, soma por chave e grava por lote; a ponta pendente vai como a lista dos seus
@@ -298,23 +335,23 @@ class GuardaPendente(AreaDoResultado):
         if self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA:
             return False
         ponta, *outra = casamentos
-        k = (
-            None if ponta.pendente else ponta.ativo_id,
-            achado.grupo,
-            achado.chave,
-            None if not outra or outra[0].pendente else outra[0].ativo_id,
-            fonte,
-            ponta.pendente,
-            outra[0].pendente if outra else (),
+        k = _ChaveDaGuarda(
+            ativo_id=None if ponta.pendente else ponta.ativo_id,
+            grupo=achado.grupo,
+            chave=achado.chave,
+            outro_ativo_id=None if not outra or outra[0].pendente else outra[0].ativo_id,
+            fonte=fonte,
+            chaves_da_ponta=ponta.pendente,
+            chaves_da_outra=outra[0].pendente if outra else (),
         )
         self._juntar(k, achado.dados, coletado_em)
         return True
 
-    def _linha(self, k: tuple, v: dict) -> dict:
+    def _linha(self, k: _ChaveDaGuarda, v: dict) -> dict:
         linha = super()._linha(k, v)
         linha.update(
-            chaves_da_ponta=list(k[5]),
-            chaves_da_outra=list(k[6]),
+            chaves_da_ponta=list(k.chaves_da_ponta),
+            chaves_da_outra=list(k.chaves_da_outra),
             assinatura=assinatura_do_dado(PENDENTE, *k),
         )
         return linha
