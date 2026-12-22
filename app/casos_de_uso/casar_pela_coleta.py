@@ -139,8 +139,11 @@ class CasadorPelaColeta:
                 continue
             do_nome = indice.pendentes(app=app, nome=i.valor)
             # Recursos (ou aplicativos) distintos com o nome: confirmar um não decide o outro.
-            ambiguo = ambiguo or len(do_nome) > 1
-            pendentes += do_nome
+            # Um só com chaves demais (o mesmo nome em muitos grupos) também não se guarda.
+            if len(do_nome) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in do_nome):
+                ambiguo = True
+            elif not ambiguo:
+                pendentes += do_nome
         if len(ativos) > 1:
             return Casamento(None, "compartilhado")
         if ativos:
@@ -154,8 +157,7 @@ class CasadorPelaColeta:
         # Um nome por pendente, já juntado no índice: juntar os poucos nomes da ponta é barato.
         distintos = pendentes_distintos(pendentes)
         if len(distintos) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in distintos):
-            # Nomes da ponta em recursos distintos, ou um só com chaves demais (o mesmo nome em
-            # muitos grupos): não se guarda.
+            # Nomes da ponta em recursos distintos, ou juntos com chaves demais: não se guarda.
             return Casamento(None, "compartilhado")
         if distintos:
             # A ponta espera a sugestão do recurso ou do aplicativo; no relatório conta sem
