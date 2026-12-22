@@ -1286,7 +1286,8 @@ selo nem Avaliação, e não muda a `versao` do ativo.
 - **Correção:** não há edição; remove-se e adiciona-se de novo.
 - **Envio único:** confirmar uma **sugestão** de identificador (§15.2) faz entrar na hora os
   dados da varredura guardados para ela, por até 30 dias depois da importação. Gravar o mesmo
-  identificador à mão não os puxa (P181).
+  identificador à mão não os puxa, mas conta como confirmado: a ligação guardada com essa
+  ponta entra quando a outra ponta for confirmada (P181).
 
 ### 15.2 Sugestão da varredura (V2)
 

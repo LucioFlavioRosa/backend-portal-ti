@@ -309,6 +309,28 @@ def test_ca2_a_ligacao_que_entra_com_a_confirmacao_fica_a_confirmar(
     assert d.a_confirmar and d.fonte == "varredura:databricks"
 
 
+def test_ca2_p181_a_ponta_gravada_a_mao_vale_como_confirmada_para_a_ligacao(
+    cliente, csrf, area, sessao
+):
+    vendas, fin = _da_carga(sessao), _da_carga(sessao)
+    _sugerir_por_nome(sessao, vendas, "databricks_schema", "cat.vendas")
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    # Alguém grava o identificador de uma ponta pela ficha, sem passar pela sugestão: é a
+    # palavra de uma pessoa sobre aquele identificador, como a confirmação.
+    _identificar(sessao, vendas, ("databricks_schema", "cat.vendas"))
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    [d] = sessao.scalars(
+        select(Dependencia).where(
+            Dependencia.origem_id == UUID(vendas["id"]), Dependencia.tipo == "dados"
+        )
+    ).all()
+    assert d.destino_id == UUID(fin["id"]) and d.a_confirmar
+
+
 def test_a2_passado_o_teto_a_importacao_segue_e_o_relatorio_conta(
     cliente, csrf, area, sessao, monkeypatch
 ):
