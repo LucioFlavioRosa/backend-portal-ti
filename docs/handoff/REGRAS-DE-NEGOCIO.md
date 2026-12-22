@@ -1429,14 +1429,25 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
   arquivo nunca fica;
 - **ao aplicar** a importação, fica só o que tem sugestão de identificador pendente (de
-  qualquer ativo), por **30 dias**; o resto apaga com a área. Junto ficam as **linhas-base**:
+  qualquer ativo), por **30 dias**; o resto apaga com a área. O achado cuja chave virou
+  identificador confirmado **entre a simulação e a aplicação** (a sugestão antiga confirmada,
+  ou o identificador gravado à mão) **entra na hora**, pelo mesmo caminho da confirmação
+  abaixo (casa de novo, mesmos aplicadores, mesmas regras), e o resumo da aplicação conta em
+  "dados guardados" quantos entraram e quantos não (mais de um ativo, ativo desativado ou erro
+  ao gravar). Só o da importação aplicada: o guardado de outra importação continua esperando a
+  confirmação (P181). Junto ficam as **linhas-base**:
   o que cada ativo recebeu da mesma importação nos detalhes, login e uso em que algo ficou
   guardado, para a confirmação refazer a coleta inteira de qualquer ativo que receber (o
   sugerido, o da outra ponta, ou um sugerido depois; P182). A coleta mais nova da mesma fonte
   substitui o que estava guardado à espera da mesma sugestão (a chave em comum precisa estar
-  sugerida). Até 200 mil linhas guardadas por importação: passado o teto,
-  o achado não fica guardado, a importação segue e o relatório conta "dados de sugestão além
-  do limite" (assunção A2);
+  sugerida). Até 200 mil linhas guardadas por importação. Ao chegar no teto, a simulação
+  apaga da guarda o achado que não pode virar sugestão com o que já leu (o nome parecido e o
+  que o grafo da coleta alcança, até dois saltos, a partir dos identificadores confirmados
+  naquele momento; P180), e o teto passa a contar só o resto. Fica também o achado cuja chave
+  já tem sugestão pendente ou já é identificador confirmado (confirmado durante o envio: entra
+  ao aplicar, abaixo). Se ainda assim não couber, o
+  achado não fica guardado, a importação segue e o relatório conta "dados de sugestão além
+  do limite" (assunção A2). O achado de uma chave já guardada soma nela e não gasta o teto;
 - **confirmar** a sugestão casa de novo as linhas guardadas daquela chave, como a próxima
   importação casaria, e elas **entram na hora** pelas mesmas regras da aplicação: cada
   importação vai inteira ao aplicador (todas as datas de coleta dela), a coleta mais velha que

@@ -27,12 +27,12 @@ from app.banco.tabelas_ativos import (
     ResultadoDaImportacao,
     UsoPorFonte,
 )
+from app.casos_de_uso.aplicadores_da_varredura import Resultado as LinhaDaArea
 from app.casos_de_uso.aplicar_varredura_azure_entra import (
     aplicar_grupo_de_ligacoes,
     aplicar_grupo_de_uso,
     aplicar_login,
 )
-from app.casos_de_uso.importar_varredura_bruta import Resultado as LinhaDaArea
 from app.dominio.identificadores import normalizar
 from app.dominio.login import LoginDaColeta
 from tests import apoio_de_ativos as apoio

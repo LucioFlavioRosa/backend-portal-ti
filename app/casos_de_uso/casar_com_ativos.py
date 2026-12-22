@@ -404,15 +404,9 @@ def aplicar_ligacoes_entre_fontes(
         Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada, fora do
         formato, catálogo de outro ativo).
     """
-    grafo = GrafoDaColeta()
-    for r in resultados:
-        elo = Elo.da_chave(r.chave)
-        if elo is not None:
-            grafo.ligar(elo, r.fonte, r.coletado_em)
-    donos, recebem = _donos_dos_nos(sessao, grafo.nos_sugeriveis())
     tipos = tipos_do_dominio(sessao)
     contagem: dict[str, int] = defaultdict(int)
-    for s in propagar(grafo, donos, recebem):
+    for s in ligacoes_possiveis(sessao, resultados):
         recusa = _recusa_da_ligacao(sessao, tipos, s)
         if recusa:
             contagem[recusa] += 1
@@ -428,6 +422,28 @@ def aplicar_ligacoes_entre_fontes(
         )
         contagem[str(resultado)] += 1
     return dict(contagem)
+
+
+def ligacoes_possiveis(
+    sessao: Session, resultados: Iterable[ResultadoGuardado]
+) -> list[LigacaoSugerida]:
+    """Propaga pelo grafo da coleta os identificadores confirmados agora (ligação, alcance, elos).
+
+    Monta o grafo com os elos guardados e caminha, até dois saltos, a partir dos identificadores
+    que os ativos têm confirmados neste momento. Não grava nada: o formato do tipo e o catálogo de
+    outro ativo ainda podem recusar a ligação.
+
+    Args:
+        resultados: as linhas do grupo do grafo (elo na chave, sem ativo).
+    """
+    grafo = GrafoDaColeta()
+    for r in resultados:
+        elo = Elo.da_chave(r.chave)
+        if elo is not None:
+            grafo.ligar(elo, r.fonte, r.coletado_em)
+    donos, recebem = _donos_dos_nos(sessao, grafo.nos_sugeriveis())
+    return propagar(grafo, donos, recebem)
+
 
 def _recusa_da_ligacao(
     sessao: Session, tipos: Mapping[str, TipoDeIdentificador], s: LigacaoSugerida

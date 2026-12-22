@@ -16,8 +16,7 @@ import csv
 import io
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
@@ -31,15 +30,16 @@ from app.banco.tabelas_ativos import (
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
 )
-from app.casos_de_uso import aplicar_trafego_do_illumio as illumio_na_ficha
 from app.casos_de_uso import importar_pela_tela as tela
-from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes, aplicar_ligacoes
-from app.casos_de_uso.aplicar_varredura_azure_entra import APLICADORES_DA_AZURE_E_DO_ENTRA
+from app.casos_de_uso.aplicadores_da_varredura import (
+    APLICADORES,
+    Resultado,
+    somar_no_lote,
+)
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
-    aplicar_ligacoes_entre_fontes,
-    aplicar_sugestoes_de_identificador,
+    ligacoes_possiveis,
 )
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
 from app.casos_de_uso.dados_da_sugestao import (
@@ -47,8 +47,11 @@ from app.casos_de_uso.dados_da_sugestao import (
     PENDENTE,
     assinatura_do_dado,
     guardar_ao_aplicar,
+    podar_a_guarda,
+    podar_dados_guardados,
     vencer_dados_guardados,
 )
+from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
 from app.dominio import arquivo_bruto as regra
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_bruto import (
@@ -61,6 +64,7 @@ from app.dominio.arquivo_bruto import (
     REPETIDO,
 )
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
+from app.dominio.casamento_da_varredura import chave_em_texto
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Elo, Valor
@@ -96,67 +100,19 @@ SO_QUEM_CRIOU = "Só quem começou a importação envia as partes dela."
 # -- o encaixe dos leitores e do casador -----------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Resultado:
-    """Uma linha da área do resultado, como o aplicador recebe (ativo, chave, contagens).
-
-    Args:
-        ativo_id: o ativo que recebe; nulo só nos elos do grafo da coleta.
-        chave: o que o ativo recebe, sem o grupo.
-        outro_ativo_id: a outra ponta de uma ligação, ou nulo.
-        contagens: números somados e marcas (texto, fica o maior).
-        importacao_id: de que importação veio (rastro do que se grava, área da importação).
-    """
-
-    ativo_id: UUID | None
-    chave: str
-    outro_ativo_id: UUID | None
-    fonte: str
-    coletado_em: date
-    contagens: Mapping[str, Valor]
-    importacao_id: UUID | None = None
-
-
-#: Grava nas fichas o resultado de um grupo e devolve as contagens para o resumo. O grupo
-#: inteiro chega numa chamada só, lido do banco em lotes ao percorrer: percorra uma vez.
-Aplicador = Callable[[Session, Iterable[Resultado], UsuarioAtual], Mapping[str, int]]
-
+#: No resumo da aplicação, o guardado que entrou porque a chave virou identificador confirmado
+#: entre a simulação e a aplicação (`entraram`, `nao_entraram`).
+DADOS_GUARDADOS = "dados_guardados"
 #: Linhas da área do resultado lidas por vez ao aplicar.
 LOTE_DA_APLICACAO = 2000
 #: Importações paradas fechadas por vez na limpeza.
 PARADAS_POR_VEZ = 20
 
-#: grupo → aplicador. Cada etapa acrescenta o seu; todo grupo que um leitor produz precisa do seu.
-APLICADORES: dict[str, Aplicador] = {
-    GRUPO_DA_SUGESTAO: aplicar_sugestoes_de_identificador,
-    leitura.GRUPO_DO_GRAFO: aplicar_ligacoes_entre_fontes,
-    databricks.GRUPO_DETALHES: aplicar_detalhes,
-    databricks.GRUPO_LIGACOES: aplicar_ligacoes,
-    **APLICADORES_DA_AZURE_E_DO_ENTRA,
-    illumio.GRUPO_LIGACAO: illumio_na_ficha.aplicar_ligacoes,
-    illumio.GRUPO_USO: illumio_na_ficha.aplicar_uso,
-}
-
-#: tipo → leitor: cada etapa registra os seus aqui, ao lado do aplicador dos grupos deles.
+#: tipo → leitor: cada etapa registra os seus aqui; o aplicador dos grupos deles fica em
+#: `aplicadores_da_varredura`.
 leitura.LEITORES.update({x.tipo: x for x in databricks.LEITORES_DO_DATABRICKS})
 leitura.LEITORES.update(LEITORES_DA_AZURE | LEITORES_DO_ENTRA)
 leitura.LEITORES[illumio.TIPO] = illumio.LeitorDoIllumio()
-
-
-def somar_no_lote(
-    lote: dict[tuple, dict], k: tuple, dados: Mapping[str, Valor], coletado_em: date
-) -> None:
-    """Soma o achado no lote em memória pela chave (juntar, acumular, consolidar).
-
-    Número soma e texto fica o maior (`leitura.somar_dados`); a data da coleta fica a mais nova.
-    Cada valor do lote é `{"coletado_em": date, "dados": dict}`.
-    """
-    atual = lote.get(k)
-    if atual is None:
-        lote[k] = {"coletado_em": coletado_em, "dados": dict(dados)}
-        return
-    atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
-    atual["dados"] = leitura.somar_dados(atual["dados"], dados)
 
 
 class _ChaveDaArea(NamedTuple):
@@ -305,13 +261,22 @@ class GuardaPendente(_LoteDaImportacao):
     """A guarda do achado que espera a sugestão de identificador (envio único, ponta pendente).
 
     Como a área, soma por chave e grava por lote; a ponta pendente vai como a lista dos seus
-    identificadores, nunca como ativo. Até `MAIOR_GUARDA` linhas por importação: passado o
-    teto, o achado não fica guardado (volta a precisar de um novo envio) e a importação segue.
+    identificadores, nunca como ativo. Até `MAIOR_GUARDA` linhas por importação. Ao chegar no
+    teto, a guarda apaga o achado que não pode virar sugestão com o que a importação já leu
+    (`_podar`); se ainda assim não couber, o achado não fica guardado (volta a precisar de um
+    novo envio) e a importação segue. O achado de uma chave já guardada nesta parte sempre soma.
+
+    Args:
+        area: a área da mesma parte, de onde vêm o nome parecido e os elos do grafo.
     """
 
-    def __init__(self, sessao: Session, importacao_id: UUID) -> None:
+    def __init__(self, sessao: Session, importacao_id: UUID, area: AreaDoResultado) -> None:
         super().__init__(sessao, importacao_id)
+        self._area = area
         self._ja_guardadas: int | None = None
+        self._gravadas: set[_ChaveDaGuarda] = set()
+        # Chaves novas desde a última poda desta parte; nulo enquanto ela não podou.
+        self._novas: int | None = None
 
     def guardar(
         self,
@@ -328,12 +293,6 @@ class GuardaPendente(_LoteDaImportacao):
         Returns:
             False quando o teto da importação já foi alcançado e nada foi guardado.
         """
-        if self._ja_guardadas is None:
-            self._ja_guardadas = self._sessao.scalar(
-                select(func.count()).where(DadoDaSugestao.importacao_id == self._importacao_id)
-            ) or 0
-        if self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA:
-            return False
         ponta, *outra = casamentos
         k = _ChaveDaGuarda(
             ativo_id=None if ponta.pendente else ponta.ativo_id,
@@ -344,8 +303,55 @@ class GuardaPendente(_LoteDaImportacao):
             chaves_da_ponta=ponta.pendente,
             chaves_da_outra=outra[0].pendente if outra else (),
         )
+        nova = k not in self._lote and k not in self._gravadas
+        if nova and self._cheia():
+            return False
         self._juntar(k, achado.dados, coletado_em)
+        if nova and self._novas is not None:
+            self._novas += 1
         return True
+
+    def _contar(self) -> int:
+        return self._sessao.scalar(
+            select(func.count()).where(DadoDaSugestao.importacao_id == self._importacao_id)
+        ) or 0
+
+    def _cheia(self) -> bool:
+        """Diz se a guarda chegou ao teto, depois de podar o que não vira sugestão."""
+        if self._ja_guardadas is None:
+            self._ja_guardadas = self._contar()
+        if self._ja_guardadas + len(self._lote) < MAIOR_GUARDA:
+            return False
+        if self._novas is None or self._novas >= max(1, MAIOR_GUARDA // 10):
+            self._podar()
+        return self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA
+
+    def _podar(self) -> None:
+        """Apaga da guarda o achado que não pode virar sugestão com o que já foi lido (poda).
+
+        Candidatas são as chaves do nome parecido e as que o grafo da coleta alcança a partir dos
+        identificadores confirmados agora. Depois de uma poda, a próxima da parte espera um
+        décimo do teto em chaves novas: só elas podem ter virado lixo, e podar a cada linha
+        recusada só custaria.
+        """
+        self._area.gravar()
+        self.gravar()
+        podar_a_guarda(
+            self._sessao, self._importacao_id, _candidatas(self._sessao, self._importacao_id)
+        )
+        self._ja_guardadas = self._contar()
+        self._novas = 0
+        # A chave apagada volta a passar pelo teto.
+        por_assinatura = {assinatura_do_dado(PENDENTE, *k): k for k in self._gravadas}
+        ficaram = self._sessao.scalars(
+            _AINDA_GUARDADAS, {"iid": self._importacao_id, "lista": list(por_assinatura)}
+        )
+        self._gravadas = {por_assinatura[a] for a in ficaram}
+
+    def gravar(self) -> None:
+        """Grava o lote (salvar, persistir) e lembra as chaves, que seguem somando no teto."""
+        self._gravadas.update(self._lote)
+        super().gravar()
 
     def _linha(self, k: _ChaveDaGuarda, v: dict) -> dict:
         linha = super()._linha(k, v)
@@ -358,6 +364,32 @@ class GuardaPendente(_LoteDaImportacao):
 
     def _sql_de_gravar(self) -> TextClause:
         return _GUARDAR
+
+
+_AINDA_GUARDADAS = text(
+    """
+    select assinatura from dado_da_sugestao
+    where importacao_id = :iid and assinatura = any(cast(:lista as text[]))
+    """
+)
+
+
+def _candidatas(sessao: Session, iid: UUID) -> set[str]:
+    """As chaves que a importação pode sugerir com o que já leu (nome parecido, grafo, poda).
+
+    O nome parecido já está na área; o grafo propaga a partir dos identificadores confirmados
+    agora, como a aplicação faz. O elo que só chega num arquivo lido depois não conta.
+    """
+    parecidas = {
+        chave_em_texto(*r.chave.split(":", 1))
+        for r in _resultados(sessao, iid, GRUPO_DA_SUGESTAO)
+        if ":" in r.chave
+    }
+    ligadas = {
+        chave_em_texto(s.tipo, s.valor)
+        for s in ligacoes_possiveis(sessao, _resultados(sessao, iid, leitura.GRUPO_DO_GRAFO))
+    }
+    return parecidas | ligadas
 
 
 _GUARDAR = text(
@@ -658,7 +690,7 @@ def _ler_parte(
             raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
 
     area = AreaDoResultado(sessao, registro.id)
-    guarda = GuardaPendente(sessao, registro.id)
+    guarda = GuardaPendente(sessao, registro.id, area)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
     casador = fabricar_casador(sessao, area, arquivo)
     arquivo.linhas += _ler_registros(registros, arquivo, casador, (area, guarda), contas)
@@ -981,7 +1013,9 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
     """Aplica o resultado guardado da simulação, sem reenviar o arquivo (um clique).
 
     Cada grupo vai inteiro para o seu aplicador, lido em lotes; depois a área se apaga e, dos
-    achados que esperavam uma sugestão, fica guardado só o que tem sugestão pendente.
+    achados que esperavam uma sugestão, fica guardado só o que tem sugestão pendente. O que já
+    casa por um identificador confirmado entre a simulação e a aplicação entra na hora, como na
+    confirmação, e o resumo conta em `dados_guardados`.
 
     Raises:
         NaoEncontrado: não existe ou não é bruta.
@@ -999,12 +1033,16 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         grupo: dict(APLICADORES[grupo](sessao, _resultados(sessao, iid, grupo), usuario))
         for grupo in grupos
     }
+    confirmadas = guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
+    if confirmadas:
+        entrada = entrar_dados_guardados(sessao, confirmadas, usuario, importacao_id=iid)
+        gravado[DADOS_GUARDADOS] = entrada._asdict()
+    podar_dados_guardados(sessao)
     resumo = ResumoDaRodada.model_validate(registro.resumo_da_simulacao)
     resumo.por_grupo = gravado
     tela.guardar_aplicacao(
         registro, resumo.model_dump(mode="json"), registro.relatorio_da_simulacao, usuario
     )
-    guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
     sessao.execute(
         delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == iid)
     )

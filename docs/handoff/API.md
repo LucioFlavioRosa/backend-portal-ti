@@ -566,6 +566,10 @@ traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida`. Ao aplic
 `ativo_ausente`, `uso_com_erro`), com os resultados de sempre (`sugerida`, `igual`,
 `substituiu_varredura_anterior`, `ja_descartada`). Nenhuma rota nova.
 
+Envio único (REGRAS §15.2): quando um achado guardado da importação já casa por um identificador
+confirmado entre a simulação e a aplicação, `aplicacao.por_grupo` traz também `dados_guardados`
+(`entraram`, `nao_entraram`). Sem esse caso, a chave não aparece. Campo aditivo, sem rota nova.
+
 ## Planilha de ativos (.xlsx)
 
 REGRAS §15.7. Baixar é de quem lê o inventário; subir, simular e aplicar são só de `importa_varredura`

@@ -16,12 +16,17 @@ from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, tuple_
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import DadoDaSugestao, ResultadoDaImportacao
+from app.banco.tabelas_ativos import (
+    AtivoIdentificador,
+    DadoDaSugestao,
+    ResultadoDaImportacao,
+    SugestaoDeIdentificador,
+)
 from app.dominio.arquivo_da_varredura import VALIDADE_DOS_DADOS_GUARDADOS
-from app.dominio.casamento_da_varredura import SEPARADOR_DA_CHAVE
+from app.dominio.casamento_da_varredura import SEPARADOR_DA_CHAVE, ler_chave_em_texto
 from app.dominio.leitores import azure, databricks, entra, illumio
 
 #: O papel da linha guardada: o achado que espera a sugestão, ou a fotografia do ativo sugerido.
@@ -63,13 +68,75 @@ _SEM_SUGESTAO = (
     + _LADO_SEM_SUGESTAO.format(lado="chaves_da_outra")
 )
 
-#: A guarda de uma importação ainda não aplicada fica só com o que tem sugestão.
-_SO_COM_SUGESTAO = text(
-    f"""
-    delete from dado_da_sugestao d
-    where d.importacao_id = :iid and d.guardado_ate is null and ({_SEM_SUGESTAO})
+#: As chaves distintas da guarda de uma importação ainda não aplicada.
+_CHAVES_DA_GUARDA = text(
+    """
+    select distinct k from dado_da_sugestao d,
+      unnest(d.chaves_da_ponta || d.chaves_da_outra) as k
+    where d.importacao_id = :iid and d.guardado_ate is null
     """
 )
+#: Na simulação e ao aplicar, sai da guarda o achado com um lado pendente sem nenhuma chave viva.
+_FORA_DAS_VIVAS = text(
+    """
+    delete from dado_da_sugestao d
+    where d.importacao_id = :iid and d.guardado_ate is null and (
+      (cardinality(d.chaves_da_ponta) > 0
+       and not d.chaves_da_ponta && cast(:vivas as text[]))
+      or (cardinality(d.chaves_da_outra) > 0
+          and not d.chaves_da_outra && cast(:vivas as text[])))
+    """
+)
+#: Chaves consultadas por vez nas tabelas de identificador e de sugestão.
+_CHAVES_POR_CONSULTA = 5000
+
+
+def _que_existem(
+    sessao: Session,
+    tabela: type[AtivoIdentificador] | type[SugestaoDeIdentificador],
+    nos: list[tuple[str, str]],
+) -> set[str]:
+    """As chaves que estão na tabela, pelo índice de (tipo, valor normalizado), em lotes."""
+    achadas: set[str] = set()
+    for i in range(0, len(nos), _CHAVES_POR_CONSULTA):
+        consulta = (
+            select(tabela.tipo, tabela.valor_normalizado)
+            .where(
+                tuple_(tabela.tipo, tabela.valor_normalizado).in_(
+                    nos[i : i + _CHAVES_POR_CONSULTA]
+                )
+            )
+            .distinct()
+        )
+        achadas |= {f"{t}{SEPARADOR_DA_CHAVE}{v}" for t, v in sessao.execute(consulta)}
+    return achadas
+
+
+def podar_a_guarda(
+    sessao: Session, iid: UUID, candidatas: Iterable[str] = ()
+) -> tuple[int, set[str]]:
+    """Apaga da guarda da simulação o achado que não pode virar sugestão (poda, teto, candidatas).
+
+    Uma chave está viva se é candidata, se já tem sugestão de identificador pendente (a coleta
+    nova pode atualizá-la) ou se já é identificador confirmado de algum ativo (confirmado depois
+    de a linha ser guardada: entra ao aplicar). Fica a linha em que cada lado pendente tem uma
+    chave viva. As chaves distintas da guarda são resolvidas de uma vez, pelo índice.
+
+    Args:
+        iid: a importação ainda não aplicada.
+        candidatas: as chaves (`tipo:valor normalizado`) que a importação pode sugerir.
+    Returns:
+        Quantas linhas saíram, e as chaves guardadas que já são identificador confirmado.
+    """
+    nos = sorted(
+        (c.tipo, c.valor)
+        for c in map(ler_chave_em_texto, sessao.scalars(_CHAVES_DA_GUARDA, {"iid": iid}))
+    )
+    confirmadas = _que_existem(sessao, AtivoIdentificador, nos)
+    vivas = set(candidatas) | confirmadas | _que_existem(sessao, SugestaoDeIdentificador, nos)
+    feito = sessao.execute(_FORA_DAS_VIVAS, {"iid": iid, "vivas": sorted(vivas)})
+    return feito.rowcount, confirmadas
+
 
 #: A coleta mais nova da mesma fonte substitui o guardado que espera a mesma sugestão: a chave
 #: em comum precisa estar sugerida (o catálogo de dois schemas sugeridos não basta).
@@ -86,19 +153,23 @@ _MAIS_NOVA_SUBSTITUI = text(
     """
 )
 
-def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
-    """Fecha a guarda da importação aplicada (poda, prazo de 30 dias, linhas-base).
+def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> list[str]:
+    """Fecha a guarda da importação aplicada (prazo de 30 dias, linhas-base, confirmadas).
 
     Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. Fica
-    só o achado com sugestão pendente; a coleta mais nova da mesma fonte apaga o guardado antes
-    com as mesmas chaves; nos grupos de fotografia com achado guardado, as linhas casadas de
-    todos os ativos ficam como `base`.
+    o achado com sugestão pendente e o que um identificador confirmado depois da simulação já
+    casa; a coleta mais nova da mesma fonte apaga o guardado antes com as mesmas chaves; nos
+    grupos de fotografia com achado guardado, as linhas casadas de todos os ativos ficam como
+    `base`. Quem chama faz entrar o guardado das chaves confirmadas e depois poda
+    (`podar_dados_guardados`).
 
     Args:
         iid: a importação que está sendo aplicada.
         agora: o começo do prazo.
+    Returns:
+        As chaves guardadas (`tipo:valor normalizado`) que já são identificador confirmado.
     """
-    sessao.execute(_SO_COM_SUGESTAO, {"iid": iid})
+    _, confirmadas = podar_a_guarda(sessao, iid)
     sessao.execute(_MAIS_NOVA_SUBSTITUI, {"iid": iid})
     grupos = sessao.scalars(
         select(DadoDaSugestao.grupo)
@@ -117,7 +188,7 @@ def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
     )
     if grupos:
         _guardar_bases(sessao, iid, grupos, ate)
-    podar_dados_guardados(sessao)
+    return sorted(confirmadas)
 
 
 def _guardar_bases(sessao: Session, iid: UUID, grupos: Iterable[str], ate: datetime) -> None:
