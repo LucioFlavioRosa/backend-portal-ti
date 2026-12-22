@@ -143,7 +143,7 @@ class _ChaveDaGuarda(NamedTuple):
 
 
 class _ChaveDoIndice(NamedTuple):
-    """O recurso ou aplicativo que só casa por sugestão, pelo nome (índice da guarda, P178).
+    """O recurso ou aplicativo que só casa por sugestão, pelo nome (índice, chave, entrada).
 
     Os campos de ativo e da outra ponta ficam vazios: a linha tem a forma da guarda.
     """
@@ -157,9 +157,12 @@ class _ChaveDoIndice(NamedTuple):
     chaves_da_outra: tuple[str, ...] = ()
 
 
-def _papel_e_assinatura(k: _ChaveDaGuarda | _ChaveDoIndice) -> tuple[str, str]:
-    papel = INDICE if isinstance(k, _ChaveDoIndice) else PENDENTE
-    return papel, assinatura_do_dado(papel, *k)
+def _papel(k: _ChaveDaGuarda | _ChaveDoIndice) -> str:
+    return INDICE if isinstance(k, _ChaveDoIndice) else PENDENTE
+
+
+def _assinatura(k: _ChaveDaGuarda | _ChaveDoIndice) -> str:
+    return assinatura_do_dado(_papel(k), *k)
 
 
 class _LoteDaImportacao:
@@ -175,11 +178,14 @@ class _LoteDaImportacao:
         self._lote: dict[_ChaveDaArea | _ChaveDaGuarda | _ChaveDoIndice, dict] = {}
 
     def _juntar(
-        self, k: _ChaveDaArea | _ChaveDaGuarda, dados: Mapping[str, Valor], coletado_em: date
+        self,
+        k: _ChaveDaArea | _ChaveDaGuarda | _ChaveDoIndice,
+        dados: Mapping[str, Valor],
+        coletado_em: date,
     ) -> None:
         somar_no_lote(self._lote, k, dados, coletado_em)
 
-    def _linha(self, k: _ChaveDaArea | _ChaveDaGuarda, v: dict) -> dict:
+    def _linha(self, k: _ChaveDaArea | _ChaveDaGuarda | _ChaveDoIndice, v: dict) -> dict:
         return {
             "ativo_id": str(k.ativo_id) if k.ativo_id else None,
             "grupo": k.grupo,
@@ -302,6 +308,8 @@ class GuardaPendente(_LoteDaImportacao):
         self._gravadas: set[_ChaveDaGuarda] = set()
         # Chaves novas desde a última poda desta parte; nulo enquanto ela não podou.
         self._novas: int | None = None
+        #: Quantas podas a parte fez: o casador relê o índice da guarda depois de cada uma.
+        self.podas = 0
 
     def guardar(
         self,
@@ -333,7 +341,7 @@ class GuardaPendente(_LoteDaImportacao):
     def indexar(
         self, grupo: str, nome: str, pendente: tuple[str, ...], *, fonte: str, coletado_em: date
     ) -> bool:
-        """Guarda no índice o recurso ou aplicativo que só casa por sugestão (P178, pelo nome).
+        """Guarda o recurso ou aplicativo que só casa por sugestão (indexar, índice, nome).
 
         Conta no mesmo teto e cai na mesma poda que os achados: a ligação, o uso e o login que o
         citam pelo nome ficam pendentes com os identificadores dele.
@@ -384,8 +392,9 @@ class GuardaPendente(_LoteDaImportacao):
         )
         self._ja_guardadas = self._contar()
         self._novas = 0
+        self.podas += 1
         # A chave apagada volta a passar pelo teto.
-        por_assinatura = {_papel_e_assinatura(k)[1]: k for k in self._gravadas}
+        por_assinatura = {_assinatura(k): k for k in self._gravadas}
         ficaram = self._sessao.scalars(
             _AINDA_GUARDADAS, {"iid": self._importacao_id, "lista": list(por_assinatura)}
         )
@@ -398,12 +407,11 @@ class GuardaPendente(_LoteDaImportacao):
 
     def _linha(self, k: _ChaveDaGuarda | _ChaveDoIndice, v: dict) -> dict:
         linha = super()._linha(k, v)
-        papel, assinatura = _papel_e_assinatura(k)
         linha.update(
-            papel=papel,
+            papel=_papel(k),
             chaves_da_ponta=list(k.chaves_da_ponta),
             chaves_da_outra=list(k.chaves_da_outra),
-            assinatura=assinatura,
+            assinatura=_assinatura(k),
         )
         return linha
 
@@ -455,17 +463,21 @@ _GUARDAR = text(
 
 
 def fabricar_casador(
-    sessao: Session, area: AreaDoResultado, arquivo: ArquivoDaImportacao
+    sessao: Session,
+    area: AreaDoResultado,
+    arquivo: ArquivoDaImportacao,
+    guarda: GuardaPendente,
 ) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
     Primeiro o nome que já casou na mesma importação (recurso da Azure, aplicativo do Entra
-    ID); depois o identificador técnico e o nome parecido, que guarda a sugestão na `area`.
+    ID), ou que só casa por sugestão, no índice da `guarda`; depois o identificador técnico e o
+    nome parecido, que guarda a sugestão na `area`.
     """
     interno = CasadorDaImportacao(
         sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
     )
-    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id)
+    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id, guarda)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -738,7 +750,7 @@ def _ler_parte(
     area = AreaDoResultado(sessao, registro.id)
     guarda = GuardaPendente(sessao, registro.id, area)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
-    casador = fabricar_casador(sessao, area, arquivo)
+    casador = fabricar_casador(sessao, area, arquivo, guarda)
     arquivo.linhas += _ler_registros(registros, arquivo, casador, (area, guarda), contas)
     area.gravar()
     guarda.gravar()
@@ -823,7 +835,9 @@ def _guardar(
     guarda: GuardaPendente,
     arquivo: ArquivoDaImportacao,
 ) -> bool:
-    """Guarda o achado que espera a sugestão: o que entra ao confirmar, ou o índice (P178).
+    """Guarda o achado que espera a sugestão (guardar, reter, indexar, esperar a decisão).
+
+    O que entra ao confirmar vai como pendente; o recurso e o aplicativo, como índice.
 
     O recurso da Azure e o aplicativo do Entra ID não entram no ativo: ficam só como índice,
     para a ligação, o uso e o login que os citam pelo nome. Outros grupos não ficam.

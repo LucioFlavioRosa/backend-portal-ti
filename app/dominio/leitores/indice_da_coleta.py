@@ -3,7 +3,7 @@
 Os arquivos de recursos (Azure) e de aplicativos (Entra ID) são lidos primeiro e guardam os
 nomes **que casaram**; os de ligação e de login procuram as pontas por eles. Nome que não
 casou não entra: a importação não guarda nada de linha sem correspondência. O que só casa por
-sugestão fica à parte, com os identificadores que esperam a sugestão (envio único, P178).
+sugestão fica à parte, com os identificadores que esperam a sugestão (envio único).
 """
 
 from __future__ import annotations
@@ -32,11 +32,10 @@ class IndiceDaColeta:
 
     recursos: dict[str, set[str]] = field(default_factory=dict)
     apps: dict[str, set[str]] = field(default_factory=dict)
-    #: Nome → identificadores (`tipo:valor normalizado`) do recurso ou aplicativo que só casa
-    #: por sugestão (P178): a ponta que o cita espera a sugestão, em vez de ficar sem par.
-    recursos_pendentes: dict[str, set[str]] = field(default_factory=dict)
-    apps_pendentes: dict[str, set[str]] = field(default_factory=dict)
-
+    #: Nome → os conjuntos de identificadores (`tipo:valor normalizado`) de cada recurso ou
+    #: aplicativo que só casa por sugestão: a ponta que o cita espera a sugestão.
+    recursos_pendentes: dict[str, list[frozenset[str]]] = field(default_factory=dict)
+    apps_pendentes: dict[str, list[frozenset[str]]] = field(default_factory=dict)
     def guardar_recurso(self, nome: str, ativo_id: str) -> None:
         """Guarda o recurso casado (nome, ativo) para as ligações o acharem."""
         self.recursos.setdefault(nome_comparavel(nome), set()).add(ativo_id)
@@ -63,15 +62,35 @@ class IndiceDaColeta:
         return self._procurar(self.apps, nome_do_app)
 
     def guardar_pendente(self, *, app: bool, nome: str, chaves: Iterable[str]) -> None:
-        """Guarda o recurso (ou o aplicativo) que espera a sugestão, com os identificadores dele."""
+        """Guarda o recurso ou aplicativo que espera a sugestão (pendente, índice, guardar)."""
         tabela = self.apps_pendentes if app else self.recursos_pendentes
-        tabela.setdefault(nome_comparavel(nome), set()).update(chaves)
+        tabela.setdefault(nome_comparavel(nome), []).append(frozenset(chaves))
 
-    def pendentes(self, *, app: bool, nome: str) -> frozenset[str]:
-        """Os identificadores pendentes dos recursos (ou aplicativos) com o nome; vazio se nenhum.
+    def pendentes(self, *, app: bool, nome: str) -> list[frozenset[str]]:
+        """Os identificadores de cada pendente com o nome (pendentes, procurar, chaves, sugestão).
 
-        Vários com o mesmo nome somam os identificadores: a confirmação casa por qualquer um e
-        recusa os de ativos diferentes, como a próxima importação.
+        Um conjunto por linha do índice: o mesmo recurso em dois arquivos dá dois, que se tocam
+        (`pendentes_distintos` os junta).
         """
         tabela = self.apps_pendentes if app else self.recursos_pendentes
-        return frozenset(tabela.get(nome_comparavel(nome), ()))
+        return list(tabela.get(nome_comparavel(nome), ()))
+
+
+def pendentes_distintos(conjuntos: Iterable[frozenset[str]]) -> list[frozenset[str]]:
+    """Junta os conjuntos de identificadores que se tocam (juntar, agrupar, unir, distinguir).
+
+    Dois conjuntos com um identificador em comum são o mesmo recurso ou aplicativo (o mesmo
+    recurso em dois arquivos, ou dois com a mesma sugestão); sem nada em comum, são distintos, e
+    a ponta que cita os dois não escolhe um (compartilhada), como no nome de dois ativos casados.
+
+    Returns:
+        Um conjunto por recurso ou aplicativo distinto.
+    """
+    grupos: list[set[str]] = []
+    for c in conjuntos:
+        juntos = set(c)
+        for g in [g for g in grupos if g & juntos]:
+            juntos |= g
+            grupos.remove(g)
+        grupos.append(juntos)
+    return [frozenset(g) for g in grupos]

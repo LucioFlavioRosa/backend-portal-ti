@@ -27,7 +27,7 @@ from app.dominio.leitor_de_varredura import (
 )
 from app.dominio.leitores import azure, entra
 from app.dominio.leitores.campos_da_linha import contagem, data
-from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice
+from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice, pendentes_distintos
 from app.dominio.login import LoginDaColeta
 from app.dominio.uso import MAIOR_CONTAGEM
 
@@ -511,18 +511,29 @@ def test_indice_so_casa_nome_de_um_ativo_so():
 
 def test_p178_o_indice_guarda_os_identificadores_de_quem_so_casa_por_sugestao():
     indice = IndiceDaColeta()
-    indice.guardar_pendente(app=False, nome="API-Destino", chaves=["azure_tag_aplicacao:x"])
-    indice.guardar_pendente(app=False, nome="api-destino", chaves=["azure_grupo_de_recursos:rg"])
-    indice.guardar_pendente(app=True, nome="api-destino", chaves=["entra_app_id:g"])
-    # Os recursos de mesmo nome somam; aplicativo e recurso não se misturam.
-    assert indice.pendentes(app=False, nome="api-destino") == {
-        "azure_tag_aplicacao:x", "azure_grupo_de_recursos:rg"
-    }
-    assert indice.pendentes(app=True, nome="API-DESTINO") == {"entra_app_id:g"}
-    assert indice.pendentes(app=False, nome="nada") == frozenset()
+    indice.guardar_pendente(app=False, nome="API-Destino", chaves=["tag:x", "grupo:rg"])
+    indice.guardar_pendente(app=False, nome="api-destino", chaves=["grupo:rg"])
+    indice.guardar_pendente(app=True, nome="api-destino", chaves=["app:g"])
+    # Um conjunto por linha; aplicativo e recurso não se misturam.
+    assert indice.pendentes(app=False, nome="api-destino") == [
+        frozenset({"tag:x", "grupo:rg"}), frozenset({"grupo:rg"})
+    ]
+    assert indice.pendentes(app=True, nome="API-DESTINO") == [frozenset({"app:g"})]
+    assert indice.pendentes(app=False, nome="nada") == []
     # O índice dos casados não vê os pendentes.
     assert indice.ativo_do_recurso("api-destino") == (NoIndice.NENHUM, None)
 
+
+def test_p178_pendentes_que_se_tocam_sao_um_so_e_os_outros_sao_distintos():
+    # O mesmo recurso em dois arquivos tem o grupo em comum: é um só.
+    assert pendentes_distintos([frozenset({"tag:x", "grupo:rg"}), frozenset({"grupo:rg"})]) == [
+        frozenset({"tag:x", "grupo:rg"})
+    ]
+    # Recursos de mesmo nome sem nada em comum são distintos; um terceiro pode juntá-los.
+    a, b = frozenset({"grupo:a"}), frozenset({"grupo:b"})
+    assert sorted(pendentes_distintos([a, b]), key=sorted) == [a, b]
+    assert pendentes_distintos([a, b, frozenset({"grupo:a", "grupo:b"})]) == [a | b]
+    assert pendentes_distintos([]) == []
 
 def test_ca463_ca464_ca465_a_area_nao_recebe_nenhum_dado_proibido():
     lista = [

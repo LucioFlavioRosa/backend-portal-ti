@@ -850,7 +850,7 @@ class DadoDaSugestao(Tabela):
     `pendente`: o achado com uma ponta que só casa se a sugestão for confirmada (os
     identificadores dela em `chaves_da_ponta`/`chaves_da_outra`). `base`: o que o ativo sugerido
     já recebeu da mesma importação nos grupos de fotografia, para a confirmação refazê-la inteira.
-    `indice` (0068): o recurso da Azure ou o aplicativo do Entra ID que só casa por sugestão, pelo
+    `indice`: o recurso da Azure ou o aplicativo do Entra ID que só casa por sugestão, pelo
     nome, para a ligação, o uso e o login que o citam; só na simulação, nunca dado do ativo.
     Sem prazo enquanto a importação não é aplicada; depois, 30 dias.
     """

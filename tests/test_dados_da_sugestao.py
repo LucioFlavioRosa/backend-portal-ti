@@ -647,3 +647,23 @@ def test_p178_teto_o_indice_conta_no_teto_da_guarda(cliente, csrf, area, sessao,
     assert len(_guardados(sessao, simulada["id"])) == 1
     [arquivo] = simulada["simulacao"]["por_arquivo"]
     assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 1}
+
+def test_p178_ca1_recursos_sugeridos_distintos_com_o_mesmo_nome_nao_escolhem_um(
+    cliente, csrf, area, sessao
+):
+    origem, vendas, financas = _da_carga(sessao), _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, vendas, "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, financas, "azure_tag_aplicacao", "FINANCAS", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+            ("api-destino", "rg-financas", "FINANCAS"),
+        ),
+    )
+    simulada = _simular(cliente, csrf, recursos, _dependencia("app-origem", "api-destino", 40))
+    # Como o nome de dois ativos casados: a ligação não espera nenhum dos dois.
+    assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2
+    assert not {g for g in _pendentes(sessao, simulada["id"]) if g[0] == "ligacao_azure"}

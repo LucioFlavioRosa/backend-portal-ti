@@ -1430,7 +1430,7 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   22/12/2026, P178, 0068): a ligação e o uso da Azure e o login do Entra ID que os citam pelo
   nome ficam guardados com esses identificadores, e o relatório continua a contá-los "sem
   correspondência". O nome que a importação já casou vence o mesmo nome que só casa por
-  sugestão; vários recursos pendentes com o mesmo nome somam os identificadores. O índice conta
+  sugestão; o mesmo recurso em dois arquivos é um só (identificador em comum), e recursos pendentes distintos com o mesmo nome não escolhem um (compartilhado), como o nome de dois ativos. O índice conta
   no mesmo teto e cai na mesma poda; nunca é dado do ativo e sai ao aplicar, porque as linhas
   guardadas já levam os identificadores. Os
   dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
