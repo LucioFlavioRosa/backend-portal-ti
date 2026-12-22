@@ -16,7 +16,7 @@ import csv
 import io
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
@@ -26,7 +26,6 @@ from sqlalchemy.orm import Session, defer
 
 from app.banco.tabelas_ativos import (
     ArquivoDaImportacao,
-    AtivoIdentificador,
     DadoDaSugestao,
     ImportacaoDaVarredura,
     ResultadoDaImportacao,
@@ -40,6 +39,7 @@ from app.casos_de_uso.aplicadores_da_varredura import (
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
+    donos_confirmados,
     ligacoes_possiveis,
 )
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
@@ -400,20 +400,27 @@ def _candidatas(sessao: Session, iid: UUID) -> set[str]:
         for r in _resultados(sessao, iid, GRUPO_DA_SUGESTAO)
         if ":" in r.chave
     }
-    elos = _elos_ao_redor(sessao, iid)
+    # Os donos lidos uma vez só: a vizinhança e a propagação veem os mesmos confirmados.
+    donos = donos_confirmados(sessao)
+    confirmados = {grafo.chave_do_no((d.tipo, d.valor_normalizado)) for d in donos}
+    elos: Iterable[Resultado] | None = _elos_ao_redor(sessao, iid, confirmados)
     if elos is None:
-        elos = list(_resultados(sessao, iid, leitura.GRUPO_DO_GRAFO))
-    ligadas = {chave_em_texto(s.tipo, s.valor) for s in ligacoes_possiveis(sessao, elos)}
+        elos = _resultados(sessao, iid, leitura.GRUPO_DO_GRAFO)
+    ligadas = {
+        chave_em_texto(s.tipo, s.valor) for s in ligacoes_possiveis(sessao, elos, donos)
+    }
     return parecidas | ligadas
 
 
-def _elos_ao_redor(sessao: Session, iid: UUID) -> list[Resultado] | None:
+def _elos_ao_redor(sessao: Session, iid: UUID, confirmados: set[str]) -> list[Resultado] | None:
     """Os elos da área a até dois saltos de um identificador confirmado (vizinhança, poda).
 
     A propagação só olha, de cada semente, os vizinhos dela e os vizinhos deles, e o recurso
     confere os aplicativos de mesmo nome: o resultado sobre estes elos é o do grafo inteiro. O elo
     a mais (o do aplicativo homônimo) não muda os vizinhos de nenhum nó que a propagação abre.
 
+    Args:
+        confirmados: os nós (`chave_do_no`) dos identificadores confirmados.
     Returns:
         Os elos, na ordem da área; nulo quando a importação tem elo sem nós (gravado antes da
         0069), e então só o grafo inteiro dá a resposta certa.
@@ -422,14 +429,6 @@ def _elos_ao_redor(sessao: Session, iid: UUID) -> list[Resultado] | None:
     do_grafo = (t.importacao_id == iid, t.grupo == leitura.GRUPO_DO_GRAFO)
     if sessao.scalar(select(exists().where(*do_grafo, t.nos.is_(None)))):
         return None
-    confirmados = {
-        grafo.chave_do_no(no)
-        for no in sessao.execute(
-            select(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado).where(
-                AtivoIdentificador.tipo.in_(grafo.SUGERIVEIS)
-            )
-        ).tuples()
-    }
     elos: dict[UUID, Resultado] = {}
 
     def ler(chaves: set[str]) -> set[str]:

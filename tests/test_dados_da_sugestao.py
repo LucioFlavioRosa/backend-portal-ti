@@ -14,7 +14,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import event, select, text, update
 
 from app.banco.tabelas_ativos import (
     Ativo,
@@ -542,6 +542,12 @@ def _vizinhanca() -> list[Elo]:
         Elo.do_nome(grafo.APP, _HOMONIMO_B, "Meu Recurso"),
         Elo(grafo.RECURSO, "Outro Recurso", grafo.GRUPO, "rg-dados"),
         Elo(grafo.RECURSO, "Outro Recurso", grafo.TAG, "TAG-B"),
+        # Pipeline ao lado de uma semente com mais de 5 schemas: não leva adiante.
+        *(Elo(grafo.PIPELINE, "2f2f2f2f-0000-4000-8000-000000000002", grafo.SCHEMA, s)
+          for s in ("cat.delta", *(f"cat.largo{i}" for i in range(6)))),
+        # O aplicativo de dois ativos não propaga; o do ativo desativado não recebe.
+        Elo(grafo.APP, APP_MI, grafo.SCHEMA, "cat.dos_dois"),
+        Elo(grafo.SCHEMA, "cat.desligado", grafo.APP, "3f3f3f3f-0000-4000-8000-000000000003"),
     ]
 
 
@@ -549,6 +555,12 @@ def _semear(sessao) -> None:
     _identificar(sessao, _da_carga(sessao), ("entra_app_id", APP_DADOS))
     _identificar(sessao, _da_carga(sessao), ("databricks_schema", "cat.delta"))
     _identificar(sessao, _da_carga(sessao), ("azure_grupo_de_recursos", "rg-dados"))
+    _identificar(sessao, _da_carga(sessao), ("entra_app_id", APP_MI))
+    _identificar(sessao, _da_carga(sessao), ("entra_app_id", APP_MI))
+    desligado = _da_carga(sessao)
+    _identificar(sessao, desligado, ("databricks_schema", "cat.desligado"))
+    sessao.get(Ativo, UUID(desligado["id"])).situacao = "desativado"
+    sessao.flush()
 
 
 def _ligadas_lendo_tudo(sessao, iid: UUID) -> set[str]:
@@ -563,8 +575,55 @@ def test_desempenho_ca2_as_candidatas_da_poda_sao_as_do_grafo_inteiro(cliente, c
     esperadas = _ligadas_lendo_tudo(sessao, iid)
     assert {"databricks_schema:cat.alfa", "databricks_schema:cat.eps",
             "azure_tag_aplicacao:tag-b"} <= esperadas
-    assert "azure_tag_aplicacao:tag-a" not in esperadas
+    assert not {"azure_tag_aplicacao:tag-a", "databricks_schema:cat.largo0",
+                "databricks_schema:cat.dos_dois"} & esperadas
     assert importacao_bruta._candidatas(sessao, iid) == esperadas
+
+
+def test_desempenho_a_confirmacao_no_meio_da_poda_nao_entra_pela_metade(
+    cliente, csrf, sessao, monkeypatch
+):
+    _semear(sessao)
+    iid = _area_com_elos(cliente, csrf, sessao, _vizinhanca())
+    antes = _ligadas_lendo_tudo(sessao, iid)
+    original = importacao_bruta._elos_ao_redor
+
+    def e_alguem_confirma(*args):
+        elos = original(*args)
+        # Entre a vizinhança e a propagação, o schema vizinho vira identificador confirmado.
+        _identificar(sessao, _da_carga(sessao), ("databricks_schema", "cat.alfa"))
+        return elos
+
+    monkeypatch.setattr(importacao_bruta, "_elos_ao_redor", e_alguem_confirma)
+    # A poda responde pelos confirmados que leu: a vizinhança deles está inteira.
+    assert importacao_bruta._candidatas(sessao, iid) == antes
+
+
+def test_desempenho_a_vizinhanca_e_lida_pelo_indice_dos_nos(cliente, csrf, sessao):
+    _semear(sessao)
+    iid = _area_com_elos(cliente, csrf, sessao, _vizinhanca() + _ruido(3000))
+    sessao.execute(text("analyze resultado_da_importacao"))
+    consultas: list[tuple[str, object]] = []
+
+    def guardar(_conexao, _cursor, sql, parametros, _contexto, _varios):
+        if "&&" in sql:
+            consultas.append((sql, parametros))
+
+    conexao = sessao.connection()
+    event.listen(conexao, "before_cursor_execute", guardar)
+    try:
+        importacao_bruta._candidatas(sessao, iid)
+    finally:
+        event.remove(conexao, "before_cursor_execute", guardar)
+    assert consultas
+    cursor = conexao.connection.cursor()
+    # A tabela do teste é pequena para o planejador largar a leitura sequencial; sem ela, o
+    # índice dos nós ainda precisa vencer o da importação (que leria a área inteira dela).
+    cursor.execute("set local enable_seqscan = off; set local enable_indexscan = off")
+    for sql, parametros in consultas:
+        cursor.execute("explain " + sql, parametros)
+        plano = " ".join(linha[0] for linha in cursor.fetchall())
+        assert "resultado_da_importacao_por_no" in plano, plano
 
 
 def test_desempenho_ca1_a_poda_nao_le_o_grafo_que_os_confirmados_nao_alcancam(
@@ -600,7 +659,7 @@ def test_desempenho_o_elo_gravado_antes_da_0069_faz_a_poda_ler_o_grafo_inteiro(
                ResultadoDaImportacao.chave.contains("cat.alfa"))
         .values(nos=None)
     )
-    assert importacao_bruta._elos_ao_redor(sessao, iid) is None
+    assert importacao_bruta._elos_ao_redor(sessao, iid, set()) is None
     assert importacao_bruta._candidatas(sessao, iid) == _ligadas_lendo_tudo(sessao, iid)
     assert "databricks_schema:cat.alfa" in _ligadas_lendo_tudo(sessao, iid)
     # A mesma chave gravada de novo ganha os nós, e a importação volta a ler só a vizinhança.
@@ -608,4 +667,4 @@ def test_desempenho_o_elo_gravado_antes_da_0069_faz_a_poda_ler_o_grafo_inteiro(
     for elo in _vizinhanca():
         area.somar(None, GRUPO_DO_GRAFO, elo.chave(), {}, fonte="databricks", coletado_em=COLETA)
     area.gravar()
-    assert importacao_bruta._elos_ao_redor(sessao, iid) is not None
+    assert importacao_bruta._elos_ao_redor(sessao, iid, set()) is not None

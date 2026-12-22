@@ -16,10 +16,10 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Protocol
+from typing import NamedTuple, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import ColumnElement, func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
@@ -47,6 +47,7 @@ from app.dominio.erros import RegraViolada
 from app.dominio.grafo_da_coleta import (
     CATALOGO,
     SCHEMA,
+    SUGERIVEIS,
     GrafoDaColeta,
     LigacaoSugerida,
     No,
@@ -424,8 +425,24 @@ def aplicar_ligacoes_entre_fontes(
     return dict(contagem)
 
 
+class Dono(NamedTuple):
+    """Um identificador confirmado que pode ser nó do grafo: o ativo e a situação dele."""
+
+    ativo_id: UUID
+    tipo: str
+    valor_normalizado: str
+    situacao: str
+
+
+def donos_confirmados(sessao: Session) -> list[Dono]:
+    """Os identificadores confirmados dos tipos que o grafo liga, de todos os ativos."""
+    return _ler_donos(sessao, AtivoIdentificador.tipo.in_(SUGERIVEIS))
+
+
 def ligacoes_possiveis(
-    sessao: Session, resultados: Iterable[ResultadoGuardado]
+    sessao: Session,
+    resultados: Iterable[ResultadoGuardado],
+    donos: Iterable[Dono] | None = None,
 ) -> list[LigacaoSugerida]:
     """Propaga pelo grafo da coleta os identificadores confirmados agora (ligação, alcance, elos).
 
@@ -435,14 +452,18 @@ def ligacoes_possiveis(
 
     Args:
         resultados: as linhas do grupo do grafo (elo na chave, sem ativo).
+        donos: os confirmados já lidos por quem escolheu os elos pela vizinhança deles; a
+            confirmação que chega depois não entra pela metade. Nulo: lidos agora.
     """
     grafo = GrafoDaColeta()
     for r in resultados:
         elo = Elo.da_chave(r.chave)
         if elo is not None:
             grafo.ligar(elo, r.fonte, r.coletado_em)
-    donos, recebem = _donos_dos_nos(sessao, grafo.nos_sugeriveis())
-    return propagar(grafo, donos, recebem)
+    nos = grafo.nos_sugeriveis()
+    if donos is None:
+        donos = _donos_dos_nos(sessao, nos)
+    return propagar(grafo, *_juntar_donos(donos, nos))
 
 
 def _recusa_da_ligacao(
@@ -470,15 +491,16 @@ def _recusa_da_ligacao(
     return CATALOGO_DE_OUTRO if de_outro else None
 
 
-def _donos_dos_nos(
-    sessao: Session, nos: set[No]
-) -> tuple[dict[No, frozenset[UUID]], set[UUID]]:
-    """Os ativos de cada nó do grafo pelo identificador confirmado, e os que podem receber."""
-    donos: dict[No, set[UUID]] = defaultdict(set)
-    recebem: set[UUID] = set()
+def _donos_dos_nos(sessao: Session, nos: set[No]) -> list[Dono]:
+    """Os identificadores confirmados que são nós do grafo."""
     if not nos:
-        return {}, recebem
-    for ativo_id, tipo, valor, situacao in sessao.execute(
+        return []
+    par = tuple_(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado)
+    return _ler_donos(sessao, par.in_(sorted(nos)))
+
+
+def _ler_donos(sessao: Session, filtro: ColumnElement[bool]) -> list[Dono]:
+    consulta = (
         select(
             AtivoIdentificador.ativo_id,
             AtivoIdentificador.tipo,
@@ -486,14 +508,24 @@ def _donos_dos_nos(
             Ativo.situacao,
         )
         .join(Ativo, Ativo.id == AtivoIdentificador.ativo_id)
-        .where(
-            tuple_(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado).in_(sorted(nos))
-        )
-    ):
-        donos[(tipo, valor)].add(ativo_id)
-        if situacao != SITUACAO_FORA:
-            recebem.add(ativo_id)
-    return {k: frozenset(v) for k, v in donos.items()}, recebem
+        .where(filtro)
+    )
+    return [Dono(*linha) for linha in sessao.execute(consulta)]
+
+
+def _juntar_donos(
+    donos: Iterable[Dono], nos: set[No]
+) -> tuple[dict[No, frozenset[UUID]], set[UUID]]:
+    """Os ativos de cada nó do grafo pelo identificador confirmado, e os que podem receber."""
+    por_no: dict[No, set[UUID]] = defaultdict(set)
+    recebem: set[UUID] = set()
+    for d in donos:
+        if (d.tipo, d.valor_normalizado) not in nos:
+            continue
+        por_no[(d.tipo, d.valor_normalizado)].add(d.ativo_id)
+        if d.situacao != SITUACAO_FORA:
+            recebem.add(d.ativo_id)
+    return {k: frozenset(v) for k, v in por_no.items()}, recebem
 
 
 def _casar_de_novo(sessao: Session, casador: Casador, r: ResultadoGuardado) -> Casamento | None:
