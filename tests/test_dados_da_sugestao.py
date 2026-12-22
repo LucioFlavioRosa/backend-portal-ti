@@ -700,3 +700,28 @@ def test_p178_teto_a_poda_nao_desfaz_o_nome_de_recursos_distintos(
     }
     assert len(indice) == 2
     assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2
+
+def test_p178_teto_o_segundo_recurso_de_mesmo_nome_que_chega_cheio_nao_fica_com_o_nome(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 2)
+    origem = _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "OUTRO", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-morto", "MORTO"),
+            ("api-outro", "rg-outro", "OUTRO"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+        ),
+    )
+    simulada = _simular(cliente, csrf, recursos, _dependencia("app-origem", "api-destino", 40))
+    # O teto enche antes do segundo `api-destino`: a poda não tira o primeiro para dar lugar a
+    # ele, e nada do nome fica à espera da sugestão de vendas.
+    vendas = chave_em_texto("azure_tag_aplicacao", "VENDAS")
+    guardados = _guardados(sessao, simulada["id"])
+    assert {g.chave for g in guardados if g.papel == "indice"} == {"api-destino", "api-outro"}
+    assert not [g for g in guardados if vendas in g.chaves_da_ponta + g.chaves_da_outra]

@@ -308,8 +308,6 @@ class GuardaPendente(_LoteDaImportacao):
         self._gravadas: set[_ChaveDaGuarda] = set()
         # Chaves novas desde a última poda desta parte; nulo enquanto ela não podou.
         self._novas: int | None = None
-        #: Quantas podas a parte fez: o casador relê o índice da guarda depois de cada uma.
-        self.podas = 0
 
     def guardar(
         self,
@@ -343,8 +341,9 @@ class GuardaPendente(_LoteDaImportacao):
     ) -> bool:
         """Guarda o recurso ou aplicativo que só casa por sugestão (indexar, índice, nome).
 
-        Conta no mesmo teto e cai na mesma poda que os achados: a ligação, o uso e o login que o
-        citam pelo nome ficam pendentes com os identificadores dele.
+        Conta no mesmo teto que os achados, mas a poda não o tira: sem ele, um nome de recursos
+        distintos pareceria de um só. A ligação, o uso e o login que o citam pelo nome ficam
+        pendentes com os identificadores dele.
 
         Returns:
             False quando o teto da importação já foi alcançado e nada foi guardado.
@@ -392,7 +391,6 @@ class GuardaPendente(_LoteDaImportacao):
         )
         self._ja_guardadas = self._contar()
         self._novas = 0
-        self.podas += 1
         # A chave apagada volta a passar pelo teto.
         por_assinatura = {_assinatura(k): k for k in self._gravadas}
         ficaram = self._sessao.scalars(
@@ -466,18 +464,17 @@ def fabricar_casador(
     sessao: Session,
     area: AreaDoResultado,
     arquivo: ArquivoDaImportacao,
-    guarda: GuardaPendente,
 ) -> Casador:
     """Dá o casador de uma parte (casamento com ativo, identificador, nome parecido).
 
     Primeiro o nome que já casou na mesma importação (recurso da Azure, aplicativo do Entra
-    ID), ou que só casa por sugestão, no índice da `guarda`; depois o identificador técnico e o
+    ID), ou que só casa por sugestão, no índice da guarda; depois o identificador técnico e o
     nome parecido, que guarda a sugestão na `area`.
     """
     interno = CasadorDaImportacao(
         sessao, area, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
     )
-    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id, guarda)
+    return CasadorPelaColeta(sessao, interno, arquivo.importacao_id)
 
 
 # -- criar ------------------------------------------------------------------------------------
@@ -750,7 +747,7 @@ def _ler_parte(
     area = AreaDoResultado(sessao, registro.id)
     guarda = GuardaPendente(sessao, registro.id, area)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
-    casador = fabricar_casador(sessao, area, arquivo, guarda)
+    casador = fabricar_casador(sessao, area, arquivo)
     arquivo.linhas += _ler_registros(registros, arquivo, casador, (area, guarda), contas)
     area.gravar()
     guarda.gravar()

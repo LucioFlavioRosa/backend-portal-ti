@@ -81,21 +81,16 @@ _CHAVES_DA_GUARDA = text(
     """
 )
 #: Na simulação e ao aplicar, sai da guarda o achado com um lado pendente sem nenhuma chave viva.
-#: O índice sem chave viva fica enquanto outro do mesmo nome está vivo: é ele que diz que o nome
-#: é de recursos distintos, e sem ele a ponta cairia só no vivo.
+#: O índice fica (conta no teto, mas não sai na poda): é ele que diz que um nome é de recursos
+#: distintos, e sem o do recurso sem sugestão a ponta cairia só no outro.
 _FORA_DAS_VIVAS = text(
     """
     delete from dado_da_sugestao d
-    where d.importacao_id = :iid and d.guardado_ate is null and (
+    where d.importacao_id = :iid and d.guardado_ate is null and d.papel <> 'indice' and (
       (cardinality(d.chaves_da_ponta) > 0
        and not d.chaves_da_ponta && cast(:vivas as text[]))
       or (cardinality(d.chaves_da_outra) > 0
           and not d.chaves_da_outra && cast(:vivas as text[])))
-      and not (d.papel = 'indice' and exists (
-        select 1 from dado_da_sugestao o
-        where o.importacao_id = d.importacao_id and o.papel = 'indice' and o.id <> d.id
-          and o.grupo = d.grupo and o.chave = d.chave
-          and o.chaves_da_ponta && cast(:vivas as text[])))
     """
 )
 #: Chaves consultadas por vez nas tabelas de identificador e de sugestão.

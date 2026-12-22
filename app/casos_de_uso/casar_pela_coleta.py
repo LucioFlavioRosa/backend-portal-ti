@@ -10,7 +10,6 @@ que só casa por sugestão está no índice da guarda: a ponta que o cita fica p
 
 from __future__ import annotations
 
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
@@ -99,40 +98,23 @@ def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
     return indice
 
 
-class Podas(Protocol):
-    """Quantas podas a guarda da parte já fez (poda, versão, invalidar o índice)."""
-
-    podas: int
-
-
 class CasadorPelaColeta:
     """Casa primeiro pelo nome já casado na coleta; o resto vai ao casador da importação (1B).
 
     Args:
         interno: o casador por identificador técnico e nome parecido.
         importacao_id: a importação cuja área serve de índice; lida na primeira ponta que pede.
-        guarda: a guarda da parte; depois de uma poda dela, o índice é lido de novo, para o nome
-            cujo índice saiu não guardar mais nada.
     """
 
-    def __init__(
-        self,
-        sessao: Session,
-        interno: Casador,
-        importacao_id: UUID,
-        guarda: Podas,
-    ) -> None:
+    def __init__(self, sessao: Session, interno: Casador, importacao_id: UUID) -> None:
         self._sessao = sessao
         self._interno = interno
         self._importacao_id = importacao_id
-        self._guarda = guarda
         self._indice: IndiceDaColeta | None = None
-        self._lido_na_poda = 0
 
     def _do_indice(self) -> IndiceDaColeta:
-        if self._indice is None or self._guarda.podas != self._lido_na_poda:
+        if self._indice is None:
             self._indice = carregar_indice(self._sessao, self._importacao_id)
-            self._lido_na_poda = self._guarda.podas
         return self._indice
 
     def casar(self, ponta: Ponta) -> Casamento:
@@ -140,6 +122,7 @@ class CasadorPelaColeta:
         # Todos os nomes da ponta contam: dois deles em ativos diferentes não escolhem um.
         ativos: set[str] = set()
         pendentes: list[frozenset[str]] = []
+        ambiguo = False
         for i in ponta.identificadores:
             if i.tipo not in TIPOS_DA_COLETA:
                 continue
@@ -153,8 +136,11 @@ class CasadorPelaColeta:
                 return Casamento(None, "compartilhado")
             if ativo is not None:
                 ativos.add(ativo)
-            else:
-                pendentes += indice.pendentes(app=app, nome=i.valor)
+                continue
+            do_nome = indice.pendentes(app=app, nome=i.valor)
+            # Recursos (ou aplicativos) distintos com o nome: confirmar um não decide o outro.
+            ambiguo = ambiguo or len(do_nome) > 1
+            pendentes += do_nome
         if len(ativos) > 1:
             return Casamento(None, "compartilhado")
         if ativos:
@@ -163,10 +149,13 @@ class CasadorPelaColeta:
         reais = tuple(i for i in ponta.identificadores if i.tipo not in TIPOS_DA_COLETA)
         if reais:
             return self._interno.casar(Ponta(reais, ponta.nome))
+        if ambiguo:
+            return Casamento(None, "compartilhado")
+        # Um nome por pendente, já juntado no índice: juntar os poucos nomes da ponta é barato.
         distintos = pendentes_distintos(pendentes)
         if len(distintos) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in distintos):
-            # Recursos (ou aplicativos) distintos com o nome: confirmar um não decide o outro.
-            # Um só com chaves demais (o mesmo nome em muitos grupos) também não se guarda.
+            # Nomes da ponta em recursos distintos, ou um só com chaves demais (o mesmo nome em
+            # muitos grupos): não se guarda.
             return Casamento(None, "compartilhado")
         if distintos:
             # A ponta espera a sugestão do recurso ou do aplicativo; no relatório conta sem

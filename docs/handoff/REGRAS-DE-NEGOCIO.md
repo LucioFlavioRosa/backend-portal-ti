@@ -1431,7 +1431,7 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   nome ficam guardados com esses identificadores, e o relatório continua a contá-los "sem
   correspondência". O nome que a importação já casou vence o mesmo nome que só casa por
   sugestão; o mesmo recurso em dois arquivos é um só (identificador em comum), e recursos pendentes distintos com o mesmo nome não escolhem um (compartilhado), como o nome de dois ativos. O índice conta
-  no mesmo teto e cai na mesma poda; nunca é dado do ativo e sai ao aplicar, porque as linhas
+  no mesmo teto, mas a poda não o tira: sem o do recurso sem sugestão, um nome de recursos distintos pareceria de um só; nunca é dado do ativo e sai ao aplicar, porque as linhas
   guardadas já levam os identificadores. Os
   dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
   arquivo nunca fica;
