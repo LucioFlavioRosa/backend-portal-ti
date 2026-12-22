@@ -15,6 +15,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from app.dominio.erros import RegraViolada
+from app.dominio.grafo_da_coleta import SUGERIVEIS
 from app.dominio.identificadores import TIPO_OUTRO, normalizar
 from app.dominio.varredura import fonte_com_artigo
 
@@ -242,3 +243,24 @@ def texto_da_sugestao(
         return f"{inicio}, {ligacao}, que já é deste ativo. É ele?"
     parecido = "parecida" if achou.startswith("a ") else "parecido"
     return f"{inicio}, {parecido} com este ativo. É ele?"
+
+
+def chaves_pendentes(chaves: Sequence[ChaveTecnica], c: Casamento) -> tuple[str, ...]:
+    """Os identificadores da ponta que espera uma sugestão (envio único, ponta pendente, guarda).
+
+    A ponta que não casou por identificador fica pendente quando pode virar sugestão: casou por
+    nome parecido, ou tem um identificador que o grafo da coleta liga. Todos os identificadores
+    dela contam, porque a confirmação casa de novo por qualquer um, como a próxima importação.
+
+    Args:
+        chaves: os identificadores da ponta, como o leitor os pôs.
+        c: como a ponta casou.
+    Returns:
+        `tipo:valor normalizado` de cada identificador, na ordem; vazio se a ponta não espera.
+    """
+    if c.resultado in (ResultadoDoCasamento.CASADA, ResultadoDoCasamento.COMPARTILHADO):
+        return ()
+    sugere = c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO
+    if not (sugere or any(k.tipo in SUGERIVEIS for k in chaves)):
+        return ()
+    return tuple(dict.fromkeys(descarte_do_identificador(k.tipo, k.valor) for k in chaves))

@@ -10,10 +10,12 @@ from uuid import uuid4
 import pytest
 
 from app.dominio.casamento_da_varredura import (
+    SEM_CORRESPONDENCIA,
     ChaveTecnica,
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chaves_pendentes,
     conferir_nome_de_sistema,
     descarte_do_identificador,
     escolher_o_mais_parecido,
@@ -22,6 +24,8 @@ from app.dominio.casamento_da_varredura import (
     texto_da_sugestao,
 )
 from app.dominio.erros import RegraViolada
+from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
+from app.dominio.leitor_de_varredura import espera_sugestao
 from app.dominio.uso import (
     Medicao,
     SituacaoDoUso,
@@ -276,3 +280,45 @@ def test_ca458_a_janela_de_30_dias_so_grava_com_atividade():
     assert grava_a_coleta(UsoDaFonte("azure", True, 1, NOVE_DEZ, janela_de_30_dias=True))
     assert not grava_a_coleta(UsoDaFonte("azure", False, 0, NOVE_DEZ, janela_de_30_dias=True))
     assert grava_a_coleta(_f("entra", False))
+
+
+# -- envio único: a ponta pendente (CA-1, CA-5) -----------------------------------------------
+
+
+def test_ca1_nome_parecido_deixa_a_ponta_pendente_com_todos_os_identificadores():
+    c = escolher_o_mais_parecido([(A, 0.8)], NomeDeSistema("Vendas X", CATALOGO))
+    assert chaves_pendentes([CATALOGO, SCHEMA], c) == (
+        "databricks_catalogo:vendas",
+        "databricks_schema:vendas.bronze_x",
+    )
+
+
+def test_ca1_identificador_que_o_grafo_liga_deixa_a_ponta_pendente_sem_nome_parecido():
+    assert chaves_pendentes([SCHEMA, CATALOGO], SEM_CORRESPONDENCIA) == (
+        "databricks_schema:vendas.bronze_x",
+        "databricks_catalogo:vendas",
+    )
+
+
+def test_ca5_casada_compartilhada_ou_sem_tipo_sugerivel_nao_fica_pendente():
+    casada = casar_por_identificador({SCHEMA.normalizada: frozenset({A})}, [SCHEMA])
+    compartilhada = casar_por_identificador(
+        {SCHEMA.normalizada: frozenset({A}), CATALOGO.normalizada: frozenset({B})},
+        [SCHEMA, CATALOGO],
+    )
+    rotulo = ChaveTecnica("illumio_rotulo_app", "app-x")
+    assert chaves_pendentes([SCHEMA], casada) == ()
+    assert chaves_pendentes([SCHEMA, CATALOGO], compartilhada) == ()
+    assert chaves_pendentes([rotulo], SEM_CORRESPONDENCIA) == ()
+
+
+def test_ca1_achado_espera_a_sugestao_quando_cada_ponta_casou_ou_esta_pendente():
+    casada = CasamentoDaPonta(A, "identificador")
+    pendente = CasamentoDaPonta(None, "nome_parecido", ("entra_app_id:x",))
+    sem_par = CasamentoDaPonta(None, "sem_correspondencia")
+    assert espera_sugestao([pendente])
+    assert espera_sugestao([casada, pendente])
+    assert espera_sugestao([pendente, pendente])
+    assert not espera_sugestao([casada])
+    assert not espera_sugestao([casada, sem_par])
+    assert not espera_sugestao([pendente, sem_par])
