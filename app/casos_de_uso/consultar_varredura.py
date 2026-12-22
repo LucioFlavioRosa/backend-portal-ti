@@ -48,8 +48,8 @@ def da_dependencia(d: Dependencia) -> VarreduraSaida | None:
     )
 
 
-def origem_da_dependencia(d: Dependencia) -> VarreduraSaida | None:
-    """De onde veio a dependência já confirmada (rastro, origem, fonte da varredura, P185).
+def veio_da_varredura(d: Dependencia) -> VarreduraSaida | None:
+    """Diz de onde veio a dependência já confirmada (rastro, origem, procedência).
 
     Returns:
         A fonte, a data da coleta e a evidência da sugestão confirmada; nulo na digitada, na

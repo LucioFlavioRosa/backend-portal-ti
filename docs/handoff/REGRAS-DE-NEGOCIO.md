@@ -1438,8 +1438,9 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   ou o identificador gravado à mão) **entra na hora**, pelo mesmo caminho da confirmação
   abaixo (casa de novo, mesmos aplicadores, mesmas regras), e o resumo da aplicação conta em
   "dados guardados" quantos entraram e quantos não (mais de um ativo, ativo desativado ou erro
-  ao gravar); cada ativo que recebeu ganha no histórico "Dados guardados da varredura entraram
-  ao aplicar a importação", com a fonte e as contagens por grupo. Só o da importação aplicada: o guardado de outra importação continua esperando a
+  ao gravar); cada ativo que recebeu ganha no histórico "Dados guardados da varredura levados
+  ao ativo ao aplicar a importação", com a fonte e as contagens por grupo das linhas levadas ao
+  aplicador. Só o da importação aplicada: o guardado de outra importação continua esperando a
   confirmação (P181). Junto ficam as **linhas-base**:
   o que cada ativo recebeu da mesma importação nos detalhes, login e uso em que algo ficou
   guardado, para a confirmação refazer a coleta inteira de qualquer ativo que receber (o
@@ -1465,7 +1466,8 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   a ponta gravada à mão conta como confirmada (P181). A mesma chave sugerida a dois ativos fica
   com quem confirmar primeiro (assunção A3). O histórico ganha "N dados guardados da varredura
   entraram com o identificador confirmado", com a fonte e as contagens por grupo ("Databricks:
-  2 detalhes, 1 ligação"; sem nome de tabela, host ou pessoa), e, se houver, "M não entraram" (mais de um ativo,
+  2 detalhes, 1 ligação"; sem nome de tabela, host ou pessoa; o outro ativo que recebeu por
+  essa confirmação ganha o seu evento), e, se houver, "M não entraram" (mais de um ativo,
   ativo desativado ou erro ao gravar); o ativo que deu erro ao gravar tenta de novo na próxima
   confirmação nele. O
   uso da Azure que entra assim não desconta as chamadas entre recursos do mesmo ativo

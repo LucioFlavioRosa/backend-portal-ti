@@ -30,7 +30,12 @@ from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
-from app.casos_de_uso.entrar_dados_guardados import DadosQueEntraram, entrar_dados_guardados
+from app.casos_de_uso.entrar_dados_guardados import (
+    LEVADOS_PELA_CONFIRMACAO,
+    DadosQueEntraram,
+    entrar_dados_guardados,
+    registrar_nos_que_receberam,
+)
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -129,6 +134,8 @@ def _evento_dos_dados_guardados(
         alvo=ALVO_IDENTIFICADOR, dados=n.entraram, nao_entraram=n.nao_entraram,
         por_fonte=por_fonte,
     )
+    # A linha cuja chave confirmada é a da outra ponta entra noutro ativo: ele também conta.
+    registrar_nos_que_receberam(sessao, n, autor, LEVADOS_PELA_CONFIRMACAO, exceto=a.id)
 
 
 def _resposta(sessao: Session, a: Ativo, ref: str, visiveis: frozenset[str]) -> Resposta:
@@ -258,7 +265,7 @@ def _confirmar_um(
         if d.tipo == "dados":
             d.fonte = FONTE_DA_FICHA_POR_TIPO[d.tipo]
         d.declarada_no_ativo = a.id
-        # A data e a evidência ficam com a fonte: a ficha mostra de onde ela veio (P185).
+        # A fonte, a data e a evidência dizem na ficha de onde ela veio; a edição não as apaga.
         d.varredura_fonte = fonte
         return None
     if item.alvo == ALVO_IDENTIFICADOR:

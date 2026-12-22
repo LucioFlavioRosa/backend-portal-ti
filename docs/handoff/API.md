@@ -471,7 +471,10 @@ sugestão (envio único, REGRAS §15.2): confirmada, eles entram no ativo na hor
 envio, e o histórico ganha "N dados guardados da varredura entraram com o identificador
 confirmado (Databricks: 2 detalhes, 1 ligação)" (as contagens por fonte e grupo, também em
 `dados.por_fonte` do evento; mais "; M não entraram (...)" quando algum ficou de fora;
-`dados.nao_entraram` no evento); sem dado guardado, não há evento; descartada, eles se apagam. `0` quando nada ficou guardado. Ordem: a ligação
+`dados.nao_entraram` no evento); o outro ativo que recebeu dados por essa confirmação (a outra
+ponta, o dono do aplicativo) ganha "Dados guardados da varredura levados ao ativo pela
+confirmação de um identificador em outro ativo (…)", com `dados.por_fonte`; sem dado guardado,
+não há evento; descartada, eles se apagam. `0` quando nada ficou guardado. Ordem: a ligação
 primeiro, depois o nome parecido, o mais parecido primeiro. Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
 Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão pendente do ativo → 422 "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma sugestão pendente deste ativo." (a coleta mais nova troca o `id` da sugestão).
 
@@ -572,9 +575,10 @@ traz `ponta_sem_aplicacao`, `mesma_aplicacao` e `data_nao_reconhecida`. Ao aplic
 Envio único (REGRAS §15.2): quando um achado guardado da importação já casa por um identificador
 confirmado entre a simulação e a aplicação, `aplicacao.por_grupo` traz também `dados_guardados`
 (`entraram`, `nao_entraram`). Sem esse caso, a chave não aparece. Campo aditivo, sem rota nova.
-Cada ativo que recebeu ganha no histórico "Dados guardados da varredura entraram ao aplicar a
-importação (Databricks: 2 detalhes)", com `dados: {importacao_id, por_fonte}`: só a fonte e as
-contagens por grupo, sem nome de tabela, host ou pessoa.
+Cada ativo que recebeu ganha no histórico "Dados guardados da varredura levados ao ativo ao
+aplicar a importação (Databricks: 2 detalhes)", com `dados: {importacao_id, por_fonte}`: só a
+fonte e as contagens por grupo das linhas levadas ao aplicador (que aplica as regras de sempre),
+sem nome de tabela, host ou pessoa.
 
 ## Planilha de ativos (.xlsx)
 

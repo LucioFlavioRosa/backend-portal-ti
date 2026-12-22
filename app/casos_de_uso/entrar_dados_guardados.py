@@ -40,7 +40,12 @@ from app.dominio.dados_que_entraram import texto_das_contagens
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitores import databricks
 
-DADOS_ENTRARAM_AO_APLICAR = "Dados guardados da varredura entraram ao aplicar a importação ({})"
+#: As frases do evento no ativo que recebeu; `{}` são as contagens por fonte e grupo.
+LEVADOS_AO_APLICAR = "Dados guardados da varredura levados ao ativo ao aplicar a importação ({})"
+LEVADOS_PELA_CONFIRMACAO = (
+    "Dados guardados da varredura levados ao ativo pela confirmação de um identificador em "
+    "outro ativo ({})"
+)
 #: Um lado da linha ainda sem dono: espera outra sugestão.
 _ESPERA = object()
 #: Um lado que nunca vai entrar (mais de um ativo, ou a ponta já casada desativada): sai.
@@ -64,6 +69,7 @@ class DadosQueEntraram(NamedTuple):
     """Quantas linhas guardadas entraram e quantas ficaram de fora nesta confirmação.
 
     Args:
+        entraram: as levadas ao aplicador, tirando as do ativo que deu erro ao gravar.
         nao_entraram: casaram com mais de um ativo, com ativo desativado, ou o ativo deu erro
             ao gravar.
         por_ativo: as que entraram, por ativo que recebeu → fonte → grupo (o histórico).
@@ -74,11 +80,11 @@ class DadosQueEntraram(NamedTuple):
     por_ativo: Mapping[UUID, Mapping[str, Mapping[str, int]]]
 
     def resumo(self) -> dict[str, int]:
-        """Os dois números do relatório da aplicação (`dados_guardados`)."""
+        """Dá os dois números do relatório da aplicação (resumo, totais, `dados_guardados`)."""
         return {"entraram": self.entraram, "nao_entraram": self.nao_entraram}
 
     def por_fonte(self) -> dict[str, dict[str, int]]:
-        """As que entraram em todos os ativos, por fonte → grupo (contagens do histórico)."""
+        """Soma as que entraram em todos os ativos, por fonte → grupo (contagens, total)."""
         soma: dict[str, Counter[str]] = defaultdict(Counter)
         for fontes in self.por_ativo.values():
             for fonte, grupos in fontes.items():
@@ -168,25 +174,35 @@ def entrar_dados_guardados(
     )
 
 
-def registrar_ao_aplicar(
-    sessao: Session, entrada: DadosQueEntraram, importacao_id: UUID, autor: UsuarioAtual
+def registrar_nos_que_receberam(
+    sessao: Session,
+    entrada: DadosQueEntraram,
+    autor: UsuarioAtual,
+    texto: str,
+    *,
+    exceto: UUID | None = None,
+    **dados: object,
 ) -> None:
-    """Conta no histórico de cada ativo que recebeu os dados guardados ao aplicar (evento).
+    """Conta no histórico de cada ativo que recebeu dados guardados (evento, rastro, contagens).
 
-    Na confirmação, o evento é o do ativo confirmado (`confirmar_varredura`).
+    As contagens são das linhas guardadas levadas ao aplicador; ele aplica as regras de sempre
+    (coleta mais velha não muda nada, ligação descartada não volta), como na importação.
 
     Args:
-        entrada: o que `entrar_dados_guardados` devolveu para esta importação.
+        texto: a frase do evento, com `{}` no lugar das contagens por fonte e grupo.
+        exceto: o ativo que já ganhou o seu evento (o confirmado, na confirmação).
+        dados: o que vai junto em `dados` do evento, além de `por_fonte`.
     """
     sessao.add_all(
         AtivoEvento(
             ativo_id=ativo_id,
             tipo="varredura",
-            texto=DADOS_ENTRARAM_AO_APLICAR.format(texto_das_contagens(fontes)),
-            dados={"importacao_id": str(importacao_id), "por_fonte": fontes},
+            texto=texto.format(texto_das_contagens(fontes)),
+            dados={**dados, "por_fonte": fontes},
             por=autor.id,
         )
         for ativo_id, fontes in sorted(entrada.por_ativo.items(), key=lambda x: str(x[0]))
+        if ativo_id != exceto
     )
 
 

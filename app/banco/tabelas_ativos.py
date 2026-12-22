@@ -344,7 +344,8 @@ class Dependencia(Tabela):
     a_confirmar: Mapped[bool] = mapped_column(Boolean, default=False)
     varredura_em: Mapped[date | None] = mapped_column(Date)
     varredura_evidencia: Mapped[str | None] = mapped_column(Text)
-    #: Confirmada a partir da varredura (P185): a fonte; a data e a evidência ficam (0067).
+    #: Confirmada a partir da varredura: a fonte da sugestão; com a data e a evidência acima,
+    #: diz de onde a ligação veio (0067).
     varredura_fonte: Mapped[str | None] = mapped_column(Text)
 
 
