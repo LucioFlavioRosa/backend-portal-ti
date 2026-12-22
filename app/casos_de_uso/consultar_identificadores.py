@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
 from app.banco.tabelas_vocabulario import TipoDeIdentificador
-from app.dominio.casamento_da_varredura import texto_da_sugestao
+from app.casos_de_uso.dados_da_sugestao import contar_dados_guardados
+from app.dominio.casamento_da_varredura import (
+    LIGACAO_ENTRE_FONTES,
+    chave_em_texto,
+    texto_da_sugestao,
+)
 from app.dominio.identificadores import TipoDeIdentificador as TipoDeIdentificadorDaRegra
 from app.esquemas.identificadores import (
     IdentificadorSaida,
@@ -102,8 +107,10 @@ def tipos_do_dominio(sessao: Session) -> dict[str, TipoDeIdentificadorDaRegra]:
 
 
 def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdentificadorSaida]:
-    """As sugestões de identificador por nome parecido que esperam decisão no ativo.
+    """As sugestões de identificador (nome parecido, ligação entre fontes) que esperam decisão.
 
+    A ligação entre fontes vem primeiro; depois o nome parecido, o mais parecido primeiro.
+    Cada uma diz quantos dados da varredura estão guardados à espera dela (envio único).
     Quem chama confere a edição: só o superusuário e o Owner do ativo as veem.
     """
     linhas = sessao.execute(
@@ -111,10 +118,14 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
         .join(TipoDeIdentificador, TipoDeIdentificador.codigo == SugestaoDeIdentificador.tipo)
         .where(SugestaoDeIdentificador.ativo_id == ativo_id)
         .order_by(
-            SugestaoDeIdentificador.semelhanca.desc(),
+            (SugestaoDeIdentificador.motivo == LIGACAO_ENTRE_FONTES).desc(),
+            SugestaoDeIdentificador.semelhanca.desc().nulls_last(),
             SugestaoDeIdentificador.coletado_em.desc(),
             SugestaoDeIdentificador.id,
         )
+    ).all()
+    guardados = contar_dados_guardados(
+        sessao, (chave_em_texto(s.tipo, s.valor) for s, _ in linhas)
     )
     return [
         SugestaoDeIdentificadorSaida(
@@ -125,8 +136,10 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
             nome_na_varredura=s.nome_na_varredura,
             fonte=s.fonte,
             coletado_em=s.coletado_em,
-            semelhanca=round(s.semelhanca, 2),
-            texto=texto_da_sugestao(s.tipo, s.nome_na_varredura, s.fonte),
+            motivo=s.motivo,
+            semelhanca=None if s.semelhanca is None else round(s.semelhanca, 2),
+            texto=texto_da_sugestao(s.tipo, s.nome_na_varredura, s.fonte, s.ligacao),
+            dados_guardados=guardados.get(chave_em_texto(s.tipo, s.valor), 0),
         )
         for s, rotulo in linhas
     ]

@@ -13,7 +13,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.dominio.leitor_de_varredura import REJEITADA, Achado, Contagem, somar_dados
+from app.dominio.leitor_de_varredura import (
+    GRUPO_DO_GRAFO,
+    REJEITADA,
+    Achado,
+    Contagem,
+    Elo,
+    somar_dados,
+)
 from app.dominio.leitores.databricks import (
     EXECUCAO_SEM_APLICATIVO,
     GRUPO_DETALHES,
@@ -168,6 +175,10 @@ def _area(coleta, casados: dict[tuple[str, str], UUID]):
         for x in leitor.ler(linha):
             if isinstance(x, Contagem):
                 contagens.append(x.nome)
+                continue
+            if isinstance(x, Elo):
+                # Vai ao grafo da coleta, sem ativo (`test_grafo_da_coleta`).
+                assert GRUPO_DO_GRAFO in leitor.grupos
                 continue
             assert x.grupo in leitor.grupos
             ativo = _casar(x.ponta, casados)
@@ -406,7 +417,7 @@ def test_data_so_no_formato_inteiro(texto, esperado):
 
 
 def test_resultado_fora_da_lista_e_entidade_com_nome_ficam_de_fora():
-    [job] = LeitorDeJobs().ler(_job("1", "carga", APP, resultado="FULANA_SILVA"))
+    [job, _elo] = LeitorDeJobs().ler(_job("1", "carga", APP, resultado="FULANA_SILVA"))
     assert "resultado" not in job.dados
     nomeada = LeitorDeLinhagem().ler(_linhagem("c.s.a", "c.s.b", ident="fulana_silva"))
     assert all(not x.chave.startswith("job:") for x in nomeada if isinstance(x, Achado))
@@ -426,7 +437,7 @@ def test_resultado_fora_da_lista_e_entidade_com_nome_ficam_de_fora():
     ],
 )
 def test_nome_com_caminho_ou_conta_vira_job_com_o_id(nome):
-    [job] = LeitorDeJobs().ler(_job("7", nome, APP))
+    [job, _elo] = LeitorDeJobs().ler(_job("7", nome, APP))
     assert "nome" not in job.dados and job.dados["listado"] == 1
     area, _ = _area([(LeitorDeJobs(), _job("7", nome, APP))], {("entra_app_id", APP): uuid4()})
     [c] = montar_detalhes(area[GRUPO_DETALHES])

@@ -6,11 +6,13 @@ relatório.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 
+from app.dominio.busca_por_palavras import sem_acento
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import Identificador
@@ -30,6 +32,10 @@ _MILHAR = re.compile(r"[0-9]{1,3}(\.[0-9]{3})+")
 #: Mais algarismos que isso já passa de qualquer contagem (e o `int` do Python recusa
 #: textos enormes).
 _ALGARISMOS = 12
+
+#: As chaves da tag de aplicação no JSON `tags` (sem acento, minúsculas), como o
+#: `tagAplicacao` da varredura da Azure.
+TAGS_DE_APLICACAO = ("aplicacao", "application", "app", "sistema", "applicationname")
 
 Chave = tuple[str, str]
 """(tipo de identificador técnico, valor): o que se procura em `ativo_identificador`."""
@@ -135,3 +141,40 @@ def data(campos: Mapping[str, str], coluna: str) -> date | None:
 def verdadeiro(campos: Mapping[str, str], coluna: str) -> bool:
     """Se a coluna diz sim (True, true, sim, 1); qualquer outro valor é não."""
     return (texto(campos, coluna) or "").lower() in ("true", "sim", "1", "yes", "verdadeiro")
+
+
+def tags_do_json(tags: str | None) -> dict[str, str]:
+    """Lê as tags do JSON `tags` (chave sem acento → valor de texto, rótulos, etiquetas).
+
+    JSON ilegível ou fundo demais é tag ausente, não recusa; valor com caractere de controle
+    não entra.
+    """
+    try:
+        dados = json.loads(tags or "{}")
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(dados, dict):
+        return {}
+    return {
+        sem_acento(str(k)).strip(): v.strip()
+        for k, v in dados.items()
+        if isinstance(v, str) and v.strip() and v.isprintable()
+    }
+
+
+def tag_das_chaves(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
+    """Devolve a primeira tag achada entre as chaves (rótulo, etiqueta, valor da tag)."""
+    return next((tags[c] for c in chaves if c in tags), None)
+
+
+def tag_segura(tag: str | None) -> str | None:
+    """Devolve a tag que pode ser guardada; com e-mail, IP ou controle, nulo (segura, limpa)."""
+    return None if tag and (motivo_de_contato(tag) or not tag.isprintable()) else tag
+
+
+def tag_de_aplicacao(tags: str | None) -> str | None:
+    """Lê a tag de aplicação do JSON `tags` (aplicação, application, sistema, rótulo).
+
+    As chaves são as de `TAGS_DE_APLICACAO`, sem acento nem caixa; com contato, nula.
+    """
+    return tag_segura(tag_das_chaves(tags_do_json(tags), TAGS_DE_APLICACAO))

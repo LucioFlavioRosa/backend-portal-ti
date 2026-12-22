@@ -1284,6 +1284,10 @@ selo nem Avaliação, e não muda a `versao` do ativo.
   "Identificador técnico adicionado (Entra ID)". A tabela não tem gatilho de auditoria, que
   gravaria o valor num histórico que quem só lê também vê.
 - **Correção:** não há edição; remove-se e adiciona-se de novo.
+- **Envio único:** confirmar uma **sugestão** de identificador (§15.2) faz entrar na hora os
+  dados da varredura guardados para ela, por até 30 dias depois da importação. Gravar o mesmo
+  identificador à mão não os puxa, mas conta como confirmado: a ligação guardada com essa
+  ponta entra quando a outra ponta for confirmada (P181).
 
 ### 15.2 Sugestão da varredura (V2)
 
@@ -1361,8 +1365,8 @@ nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os des
   ID achou o aplicativo “X”, parecido com este ativo. É ele?"); empate no primeiro lugar, ou
   nenhum parecido, é só contagem no relatório;
 - **nenhum dado da linha entra** no ativo antes da confirmação: confirmada, ela vira
-  identificador técnico, e os dados daquele nome entram na **próxima aplicação** de uma
-  importação (decisão do dono, Q3, 20/12/2026);
+  identificador técnico, e os dados daquela linha **entram na hora**, guardados desde a
+  importação (envio único, abaixo; decisão do dono, 21/12/2026, no lugar da Q3 de 20/12/2026);
 - a sugestão é gravada ao aplicar a importação, nunca na simulação, e a linha é casada de novo
   na aplicação (o ativo desativado, ou o identificador que foi para outro ativo, não sugere:
   conta como obsoleta); uma por (ativo, tipo, valor), a coleta mais nova atualiza a data e
@@ -1376,6 +1380,84 @@ nome dos ativos pelo índice de trigramas (`%`, limiar padrão 0,3), fora os des
   `identificador`, valor `tipo:valor normalizado`) e "Sugestão da varredura descartada": não
   volta a este ativo. Os dois mudam a `versao` do ativo. A tabela da sugestão não tem gatilho
   de auditoria, pela mesma razão de §15.1.
+
+**Sugestão pela ligação entre as fontes (casamento prévio).** Um identificador **já
+confirmado** no ativo gera, na mesma aplicação da importação, a sugestão dos outros
+identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da_coleta.py`):
+
+- **as ligações:** o recurso da Azure (`az_recursos_todos`) liga ao seu grupo de recursos e à
+  sua tag de aplicação; a identidade gerenciada (`entra_service_principals` com `tipo`
+  `ManagedIdentity`) liga ao recurso de nome igual; o aplicativo (GUID) liga aos schemas que
+  usa no `dbx_uso_tabelas_90d` e aos da linhagem quando é o `ultimoUsuario`, e aos jobs e
+  pipelines que executa (`executaComo`); o pipeline liga aos schemas da linhagem; o job liga à
+  tag de aplicação das `tags` dele (as mesmas chaves da Azure). O job da linhagem não liga: o
+  `entityId` não é o `jobId`;
+- **até dois saltos** a partir do identificador confirmado; o que já é identificador de algum
+  ativo não é sugerido nem atravessado;
+- **não propaga:** a chave que liga **mais de 5 schemas ou mais de 5 ativos**; o identificador
+  de mais de um ativo; o nome de recurso com mais de um grupo, tag ou aplicativo (nome repetido,
+  identidade gerenciada repetida, ou com o nome de outro aplicativo do Entra ID) ou cujos
+  vizinhos são de ativos diferentes; o schema no meio do caminho (dois aplicativos que leem o
+  mesmo schema não se ligam). Cada identificador confirmado caminha sozinho, e o que alcança
+  **mais de 5 de um tipo** (contando os que já têm dono: o grupo ou a tag de muitos recursos, o
+  aplicativo de muitos schemas pelos pipelines) não sugere nenhum desse tipo. O schema de um
+  catálogo que é identificador de outro ativo não é sugerido (casaria com os dois);
+- a sugestão tem o motivo `ligacao_entre_fontes`, sem semelhança, e a pergunta diz o caminho
+  até o que já é do ativo ("A varredura do Entra ID achou o aplicativo “X”, identidade
+  gerenciada do recurso “X” da Azure, que já é deste ativo. É ele?"), só com nomes de sistema.
+  Confirmar, descartar, quem vê, uma por (ativo, tipo, valor) e "descartada não volta" são os
+  do nome parecido; a ligação vem antes do nome parecido na ficha e, na mesma data de coleta,
+  toma o lugar da sugestão por nome parecido do mesmo valor. O aplicativo aparece pelo nome que
+  o `entra_service_principals` da mesma importação dá ao `appId` (sem ele, pelo GUID). Nada entra no ativo antes da
+  confirmação: os dados entram ao confirmar, como no nome parecido (envio único, abaixo);
+- **o grafo é montado ao aplicar**, com os identificadores confirmados naquele momento, e por
+  isso a ordem dos arquivos não importa. Os elos ficam na área do resultado da importação **sem
+  ativo** (só nomes de sistema e GUIDs de aplicativo; e-mail, IP e pessoa nunca) e somem com
+  ela, ao aplicar, ao falhar ou em 24 h.
+
+**Envio único: os dados da sugestão ficam guardados até a decisão** (decisão do dono,
+21/12/2026; `dado_da_sugestao`, 0066). A coleta sobe uma vez só:
+
+- **o que se guarda:** na simulação, o achado cuja ponta não casou por identificador, mas pode
+  virar sugestão de identificador (casou por nome parecido, ou tem identificador que o grafo da
+  coleta liga: tag, grupo de recursos, aplicativo, schema), desde que cada ponta tenha casado
+  ou esteja nessa espera. A ponta compartilhada, a sem nenhum identificador e a que só se acha
+  pelo nome de um recurso ou aplicativo (ligação e uso da Azure, login do Entra ID por nome)
+  continuam só como número no relatório. Só os grupos que entram no ativo: ligações a
+  confirmar, login, uso e detalhes do Databricks com leitura e escrita. **Os recursos da Azure
+  (detalhes e onde roda) não se guardam nem entram pela confirmação** (decisão do dono). Os
+  dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
+  arquivo nunca fica;
+- **ao aplicar** a importação, fica só o que tem sugestão de identificador pendente (de
+  qualquer ativo), por **30 dias**; o resto apaga com a área. Junto ficam as **linhas-base**:
+  o que cada ativo recebeu da mesma importação nos detalhes, login e uso em que algo ficou
+  guardado, para a confirmação refazer a coleta inteira de qualquer ativo que receber (o
+  sugerido, o da outra ponta, ou um sugerido depois; P182). A coleta mais nova da mesma fonte
+  substitui o que estava guardado à espera da mesma sugestão (a chave em comum precisa estar
+  sugerida). Até 200 mil linhas guardadas por importação: passado o teto,
+  o achado não fica guardado, a importação segue e o relatório conta "dados de sugestão além
+  do limite" (assunção A2);
+- **confirmar** a sugestão casa de novo as linhas guardadas daquela chave, como a próxima
+  importação casaria, e elas **entram na hora** pelas mesmas regras da aplicação: cada
+  importação vai inteira ao aplicador (todas as datas de coleta dela), a coleta mais velha que
+  a gravada não muda nada, a ligação entra **a confirmar**, a descartada não volta, nada vira
+  `declarada`. A segunda confirmação no mesmo ativo não apaga a primeira nem o que o ativo já
+  tinha. A linha que casa com mais de um ativo, ou cuja ponta já casada é de ativo
+  desativado, sai sem entrar; a que cai num ativo desativado pela chave sugerida fica, se a
+  chave ainda estiver sugerida a outro ativo. A ligação cujas duas pontas esperam sugestão
+  entra quando a segunda for confirmada, mesmo que as duas sejam confirmadas ao mesmo tempo, e
+  a ponta gravada à mão conta como confirmada (P181). A mesma chave sugerida a dois ativos fica
+  com quem confirmar primeiro (assunção A3). O histórico ganha "N dados guardados da varredura
+  entraram com o identificador confirmado" e, se houver, "M não entraram" (mais de um ativo,
+  ativo desativado ou erro ao gravar); o ativo que deu erro ao gravar tenta de novo na próxima
+  confirmação nele. O
+  uso da Azure que entra assim não desconta as chamadas entre recursos do mesmo ativo
+  (assunção A1: muda só o número, não o "sim");
+- **descartar** a sugestão apaga os dados guardados dela, a não ser que a mesma chave esteja
+  sugerida a outro ativo. A limpeza periódica apaga o que passou dos 30 dias, e a simulação
+  que falha ou vence (24 h) não deixa nada guardado;
+- a ficha diz, em cada sugestão de identificador, quantos dados estão guardados
+  (`dados_guardados`).
 
 ### 15.3 Uso medido (V3)
 

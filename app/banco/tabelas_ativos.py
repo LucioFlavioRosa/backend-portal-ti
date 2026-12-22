@@ -652,7 +652,8 @@ class LoginDoAtivo(_ColetaDoAtivoPorFonte, Tabela):
 
 
 class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
-    """Identificador técnico sugerido por nome parecido: espera o Owner ou o superusuário."""
+    """Identificador técnico sugerido (nome parecido ou ligação entre fontes): espera o Owner ou
+    o superusuário."""
 
     # Sem gatilho de auditoria (0062): o valor iria ao histórico, que quem só lê também vê.
     __tablename__ = "sugestao_de_identificador"
@@ -676,12 +677,31 @@ class SugestaoDeIdentificador(_IdentificadorTecnico, Tabela):
         CheckConstraint(
             "semelhanca > 0 and semelhanca <= 1", name="sugestao_de_identificador_semelhanca_check"
         ),
+        CheckConstraint(
+            "motivo in ('nome_parecido', 'ligacao_entre_fontes')",
+            name="sugestao_de_identificador_motivo_check",
+        ),
+        CheckConstraint(
+            "length(trim(ligacao)) > 0", name="sugestao_de_identificador_ligacao_check"
+        ),
+        CheckConstraint(
+            "(motivo = 'nome_parecido' and semelhanca is not null and ligacao is null) "
+            "or (motivo = 'ligacao_entre_fontes' and semelhanca is null and ligacao is not null)",
+            name="sugestao_de_identificador_motivo_coerente",
+        ),
     )
 
     nome_na_varredura: Mapped[str] = _texto()
     fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
-    semelhanca: Mapped[float] = mapped_column(REAL)
+    #: Só no nome parecido: a nota do `pg_trgm` (0 a 1).
+    semelhanca: Mapped[float | None] = mapped_column(REAL)
+    #: `nome_parecido` ou `ligacao_entre_fontes` (0065).
+    motivo: Mapped[str] = mapped_column(
+        Text, default="nome_parecido", server_default=text("'nome_parecido'")
+    )
+    #: Só na ligação entre fontes: o caminho em palavras, até o que já é do ativo.
+    ligacao: Mapped[str | None] = mapped_column(Text)
 
 
 class DetalheDaVarredura(Tabela):
@@ -797,7 +817,8 @@ class ArquivoDaImportacao(Tabela):
 class ResultadoDaImportacao(Tabela):
     """O resultado já casado de uma importação bruta, até aplicar ou por 24 h (0061).
 
-    Só ativo casado entra; linha sem correspondência é só número no relatório.
+    Só ativo casado entra; linha sem correspondência é só número no relatório. A exceção são
+    os elos do grafo da coleta (0065), sem ativo: nomes de sistema que ligam as fontes.
     """
 
     __tablename__ = "resultado_da_importacao"
@@ -806,14 +827,83 @@ class ResultadoDaImportacao(Tabela):
             "importacao_id", "ativo_id", "grupo", "chave", "outro_ativo_id", "fonte",
             name="resultado_da_importacao_unico", postgresql_nulls_not_distinct=True,
         ),
+        CheckConstraint(
+            "ativo_id is not null or grupo = 'grafo_da_coleta'",
+            name="resultado_sem_ativo_so_no_grafo",
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
     importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
-    ativo_id: Mapped[uuid.UUID] = _chave("ativo.id")
+    ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
     grupo: Mapped[str] = _texto()
     chave: Mapped[str] = _texto()
     outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
     fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+
+
+class DadoDaSugestao(Tabela):
+    """Os dados da varredura guardados para uma sugestão de identificador (envio único, 0066).
+
+    `pendente`: o achado com uma ponta que só casa se a sugestão for confirmada (os
+    identificadores dela em `chaves_da_ponta`/`chaves_da_outra`). `base`: o que o ativo sugerido
+    já recebeu da mesma importação nos grupos de fotografia, para a confirmação refazê-la inteira.
+    Sem prazo enquanto a importação não é aplicada; depois, 30 dias.
+    """
+
+    __tablename__ = "dado_da_sugestao"
+    __table_args__ = (
+        UniqueConstraint("importacao_id", "assinatura", name="dado_da_sugestao_unico"),
+        CheckConstraint("papel in ('pendente', 'base')", name="dado_da_sugestao_papel_check"),
+        CheckConstraint("length(grupo) between 1 and 60", name="dado_da_sugestao_grupo_check"),
+        CheckConstraint("length(chave) between 1 and 500", name="dado_da_sugestao_chave_check"),
+        CheckConstraint(
+            "fonte in ('databricks', 'azure', 'entra', 'illumio')",
+            name="dado_da_sugestao_fonte_check",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(contagens) = 'object'", name="dado_da_sugestao_contagens_check"
+        ),
+        CheckConstraint(
+            "assinatura ~ '^[0-9a-f]{64}$'", name="dado_da_sugestao_assinatura_check"
+        ),
+        CheckConstraint(
+            "(ativo_id is null) = (cardinality(chaves_da_ponta) > 0)",
+            name="dado_da_sugestao_ponta",
+        ),
+        CheckConstraint(
+            "outro_ativo_id is null or cardinality(chaves_da_outra) = 0",
+            name="dado_da_sugestao_outra",
+        ),
+        CheckConstraint(
+            "(papel = 'pendente' and (cardinality(chaves_da_ponta) > 0 "
+            "or cardinality(chaves_da_outra) > 0)) or (papel = 'base' and ativo_id is not null "
+            "and cardinality(chaves_da_ponta) = 0 and cardinality(chaves_da_outra) = 0 "
+            "and guardado_ate is not null)",
+            name="dado_da_sugestao_papel",
+        ),
+        Index("dado_da_sugestao_por_chave_da_ponta", "chaves_da_ponta", postgresql_using="gin"),
+        Index("dado_da_sugestao_por_chave_da_outra", "chaves_da_outra", postgresql_using="gin"),
+        Index(
+            "dado_da_sugestao_por_prazo",
+            "guardado_ate",
+            postgresql_where=text("guardado_ate is not null"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
+    papel: Mapped[str] = _texto()
+    ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    chaves_da_ponta: Mapped[list[str]] = _lista_de_texto()
+    chaves_da_outra: Mapped[list[str]] = _lista_de_texto()
+    grupo: Mapped[str] = _texto()
+    chave: Mapped[str] = _texto()
+    fonte: Mapped[str] = _texto()
+    coletado_em: Mapped[date] = mapped_column(Date)
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    assinatura: Mapped[str] = _texto()
+    guardado_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

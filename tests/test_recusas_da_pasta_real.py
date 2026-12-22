@@ -91,7 +91,8 @@ def test_ca472_nome_com_simbolo_segue_recusado(parte):
 def test_ca473_execucoes_com_casa_decimal_zero_valem_o_inteiro(valor, esperado):
     linha = {"jobId": "1", "job": "carga", "executaComo": APP, "execucoes90d": valor,
              "ultimaExecucao": "2026-11-03T01:00:00Z", "ultimoResultado": "SUCCESS"}
-    (job,) = LeitorDeJobs().ler(linha)
+    # O executor (aplicativo) também vira o elo do grafo da coleta.
+    job, _elo = LeitorDeJobs().ler(linha)
     assert job.dados["execucoes"] == esperado
 
 

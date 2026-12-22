@@ -10,12 +10,12 @@ recurso nem a assinatura: o `alvo` dos arquivos de ligação serve só para acha
 from __future__ import annotations
 
 import ipaddress
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 
+from app.dominio import grafo_da_coleta as grafo
 from app.dominio.busca_por_palavras import sem_acento
 from app.dominio.detalhes_da_varredura import (
     contagens,
@@ -25,20 +25,26 @@ from app.dominio.detalhes_da_varredura import (
 from app.dominio.erros import RegraViolada
 from app.dominio.importacao_da_varredura import TAMANHO_DA_EVIDENCIA, motivo_de_contato
 from app.dominio.leitor_de_varredura import (
+    GRUPO_DO_GRAFO,
     Achado,
     Contagem,
+    Elo,
     Identificador,
     LinhaIgnorada,
     Ponta,
     Valor,
 )
 from app.dominio.leitores.campos_da_linha import (
+    TAGS_DE_APLICACAO,
     Chave,
     contagem,
     identificadores,
     nome_comparavel,
     nome_valido,
     parece_dominio,
+    tag_das_chaves,
+    tag_segura,
+    tags_do_json,
     texto,
 )
 from app.dominio.leitores.por_linha import LeitorPorLinha
@@ -54,6 +60,8 @@ ARQUIVOS_DE_RECURSO = (
     "az_aks",
     "az_storage",
 )
+#: O arquivo de recursos que dá os elos do grafo da coleta (todos os recursos, com a tag).
+ARQUIVO_DO_GRAFO = "az_recursos_todos"
 ARQUIVOS_DE_LIGACAO = (
     "az_dados_movimentos",
     "az_logicapps_conectores",
@@ -89,8 +97,6 @@ _OBJETO_DO_TIPO = {
         "banco",
     ),
 }
-#: As chaves da tag no JSON `tags` (sem acento, minúsculas), como o `tagAplicacao` da varredura.
-_TAGS_DE_APLICACAO = ("aplicacao", "application", "app", "sistema", "applicationname")
 _TAGS_DE_AMBIENTE = ("ambiente", "environment", "env", "amb")
 _AMBIENTES = {
     **dict.fromkeys(("prd", "prod", "producao", "production"), "prd"),
@@ -143,29 +149,6 @@ _VARIOS_TIPOS = frozenset({"banco", "recurso"})
 def ambiente(valor: str | None) -> str | None:
     """O ambiente da tag (produção, homologação, desenvolvimento) como `prd`, `qas` ou `dev`."""
     return _AMBIENTES.get(sem_acento(valor or "").strip())
-
-
-def _tags(tags: str | None) -> dict[str, str]:
-    """As tags do JSON `tags` (chave sem acento → valor de texto, rótulos, etiquetas).
-
-    JSON ilegível ou fundo demais é tag ausente, não recusa; valor com caractere de controle
-    não entra.
-    """
-    try:
-        dados = json.loads(tags or "{}")
-    except (ValueError, RecursionError):
-        return {}
-    if not isinstance(dados, dict):
-        return {}
-    return {
-        sem_acento(str(k)).strip(): v.strip()
-        for k, v in dados.items()
-        if isinstance(v, str) and v.strip() and v.isprintable()
-    }
-
-
-def _tag(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
-    return next((tags[c] for c in chaves if c in tags), None)
 
 
 def objeto_do_tipo(tipo_arm: str | None) -> str:
@@ -274,11 +257,10 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         amb = ambiente(texto(campos, "tagAmbiente"))
     else:
         objeto = _OBJETO_DO_ARQUIVO[arquivo]
-        tags = _tags(texto(campos, "tags"))
-        tag = _tag(tags, _TAGS_DE_APLICACAO)
-        amb = ambiente(_tag(tags, _TAGS_DE_AMBIENTE))
-    if tag and (motivo_de_contato(tag) or not tag.isprintable()):
-        tag = None
+        tags = tags_do_json(texto(campos, "tags"))
+        tag = tag_das_chaves(tags, TAGS_DE_APLICACAO)
+        amb = ambiente(tag_das_chaves(tags, _TAGS_DE_AMBIENTE))
+    tag = tag_segura(tag)
     return RecursoLido(
         objeto=objeto,
         nome=nome,
@@ -582,12 +564,23 @@ def evidencia_da_hospedagem(recursos: list[RecursoLido]) -> str:
     ]
 
 
-def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """Os achados do recurso (resultado, recurso casado, linha lida): detalhes e onde roda."""
+def elos_do_recurso(r: RecursoLido) -> list[Elo]:
+    """Os elos do recurso no grafo da coleta (ligação entre fontes): o grupo e a tag da linha."""
+    return [Elo(grafo.RECURSO, r.nome, tipo, valor) for tipo, valor in r.chaves()]
+
+
+def achados_do_recurso(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
+    """Os achados do recurso (resultado, recurso casado, linha lida): detalhes e onde roda.
+
+    Do `az_recursos_todos`, também os elos do recurso com o grupo e a tag (grafo da coleta).
+    """
     r = ler_recurso(tipo, linha)
-    return [
+    achados: list[Achado | Contagem | Elo] = [
         Achado(GRUPO_RECURSO, r.chave_da_area(), ponta_do_recurso(r), None, dados_do_recurso(r))
     ]
+    if tipo == ARQUIVO_DO_GRAFO:
+        achados += elos_do_recurso(r)
+    return achados
 
 
 def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | Contagem]:
@@ -611,7 +604,11 @@ def achados_das_ligacoes(tipo: str, linha: Mapping[str, str]) -> list[Achado | C
 #: dos arquivos de recurso da mesma importação: as pontas casam por eles.
 LEITORES_DA_AZURE = {
     **{
-        t: LeitorPorLinha(t, frozenset({GRUPO_RECURSO}), partial(achados_do_recurso, t))
+        t: LeitorPorLinha(
+            t,
+            frozenset({GRUPO_RECURSO} | ({GRUPO_DO_GRAFO} if t == ARQUIVO_DO_GRAFO else set())),
+            partial(achados_do_recurso, t),
+        )
         for t in ARQUIVOS_DE_RECURSO
     },
     **{

@@ -1,0 +1,414 @@
+"""Envio único da varredura bruta, com banco: os dados da sugestão ficam guardados até a decisão.
+
+CA-1 (guarda o dado da ponta que só casa por sugestão), CA-2 (confirmar faz o dado entrar na
+hora), CA-3 (descartar apaga), CA-4 (30 dias), CA-5 (nada pessoal; sem sugestão, nada guardado;
+recurso da Azure não entra) e CA-6 (ativo desativado não recebe; a coleta mais nova substitui).
+Arquivos sintéticos com o cabeçalho dos reais; nomes, GUIDs e e-mails inventados.
+"""
+
+# ruff: noqa: F401, F811
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import select
+
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoEvento,
+    DadoDaSugestao,
+    Dependencia,
+    UsoPorFonte,
+)
+from app.casos_de_uso import aplicar_coleta_databricks
+from app.casos_de_uso import importar_varredura_bruta as importacao_bruta
+from app.casos_de_uso.casar_com_ativos import sugerir_identificador
+from app.casos_de_uso.importar_varredura_bruta import vencer
+from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
+from app.dominio.erros import RegraViolada
+from tests.test_aplicar_varredura_azure_entra import (
+    COLETA,
+    _da_carga,
+    _ficha,
+    _identificar,
+    _importar,
+    _simular,
+)
+from tests.test_casamento_com_ativos import _decidir
+from tests.test_casamento_entre_fontes import (
+    APP_DADOS,
+    APP_MI,
+    AZURE,
+    ENTRA,
+    PESSOA,
+    _sugestoes,
+    _uso_do_aplicativo,
+)
+from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela
+from tests.test_coleta_databricks import _importar as _importar_databricks
+from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
+from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
+
+
+def _guardados(sessao, iid: str | None = None) -> list[DadoDaSugestao]:
+    consulta = select(DadoDaSugestao).execution_options(populate_existing=True)
+    if iid is not None:
+        consulta = consulta.where(DadoDaSugestao.importacao_id == UUID(iid))
+    return list(sessao.scalars(consulta))
+
+
+def test_ca1_ca5_a_simulacao_guarda_a_ponta_pendente_sem_dado_pessoal(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    guardados = _guardados(sessao, simulada["id"])
+    assert {(g.papel, g.grupo, g.chave) for g in guardados} == {
+        ("pendente", "detalhe_databricks", "tabela:cat.alfa.tabela"),
+        ("pendente", "detalhe_databricks", "tabela_do_aplicativo:cat.alfa.tabela"),
+    }
+    do_schema = next(g for g in guardados if g.chave.startswith("tabela:"))
+    assert (do_schema.ativo_id, do_schema.chaves_da_ponta) == (
+        None, ["databricks_schema:cat.alfa", "databricks_catalogo:cat"]
+    )
+    do_app = next(g for g in guardados if g.chave.startswith("tabela_do_aplicativo:"))
+    assert (do_app.ativo_id, do_app.chaves_da_outra) == (
+        UUID(ativo["id"]), ["databricks_schema:cat.alfa", "databricks_catalogo:cat"]
+    )
+    assert all(g.guardado_ate is None for g in guardados)
+    texto = json.dumps([[g.chave, g.contagens, g.chaves_da_ponta] for g in guardados])
+    assert PESSOA not in texto and "@" not in texto and "fulana" not in texto
+
+
+def test_ca1_ao_aplicar_fica_30_dias_o_dado_da_sugestao(cliente, csrf, area, sessao):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    antes = datetime.now(UTC)
+    aplicada = _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    guardados = _guardados(sessao, aplicada["id"])
+    assert {g.chave for g in guardados} == {
+        "tabela:cat.alfa.tabela", "tabela_do_aplicativo:cat.alfa.tabela"
+    }
+    prazo = timedelta(days=30)
+    for g in guardados:
+        assert antes + prazo <= g.guardado_ate <= datetime.now(UTC) + prazo
+    # Contrato: a sugestão diz quantos dados entram ao confirmar.
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
+
+
+def test_ca5_sem_sugestao_nada_fica_guardado_ao_aplicar(cliente, csrf, area, sessao):
+    _da_carga(sessao)
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.zeta"))
+    assert _guardados(sessao, simulada["id"])
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    assert _guardados(sessao, simulada["id"]) == []
+
+
+def _sugestao(cliente, ativo, valor: str) -> dict:
+    return next(s for s in _sugestoes(cliente, ativo) if s["valor"] == valor)
+
+
+def _confirmar(cliente, csrf, ativo, valor: str, acao: str = "confirmacao") -> dict:
+    ref = _sugestao(cliente, ativo, valor)["id"]
+    r = _decidir(cliente, csrf, _ficha(cliente, ativo), ref, acao)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _tabelas(sessao, ativo) -> set[str]:
+    return {nome for objeto, nome in _detalhes(sessao, UUID(ativo["id"])) if objeto == "tabela"}
+
+
+def test_ca2_confirmar_faz_o_dado_entrar_sem_apagar_o_que_o_ativo_tinha(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(
+        sessao, ativo, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base")
+    )
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa", "cat.beta"))
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela"}
+    assert sessao.get(UsoPorFonte, (UUID(ativo["id"]), "databricks")) is not None
+
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela"}
+    # Uma segunda confirmação no mesmo ativo não apaga a primeira nem o que ele já tinha.
+    _confirmar(cliente, csrf, ativo, "cat.beta")
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela", "cat.beta.tabela"}
+    alfa = _detalhes(sessao, UUID(ativo["id"]))[("tabela", "cat.alfa.tabela")]
+    assert alfa.sentido == "leitura"
+    eventos = sessao.scalars(
+        select(AtivoEvento.texto).where(AtivoEvento.ativo_id == UUID(ativo["id"]))
+    ).all()
+    assert sum("dados guardados da varredura entraram" in e for e in eventos) == 2
+    # Consumidos: nada da chave confirmada fica pendente.
+    assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def _importar_em_datas(cliente, csrf, arquivos: dict[str, tuple[bytes, str]]) -> dict:
+    """Importa e aplica arquivos do Databricks, cada um com a sua data de coleta."""
+    entradas = [
+        _entrada(f"{nome}.csv", conteudo, coletado_em=quando)
+        for nome, (conteudo, quando) in arquivos.items()
+    ]
+    imp = _criar(cliente, csrf, *entradas).json()
+    for a in imp["arquivos"]:
+        _enviar_tudo(cliente, csrf, imp["id"], a["id"], arquivos[a["nome"].removesuffix(".csv")][0])
+    r = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_ca2_arquivos_de_datas_diferentes_entram_numa_fotografia_so(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(
+        sessao, ativo, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base")
+    )
+    _, uso = _uso_do_aplicativo("cat.base", "cat.alfa")
+    _importar_em_datas(cliente, csrf, {
+        "dbx_uso_tabelas_90d": (uso.encode(), "2026-11-04"),
+        "dbx_tabelas": (_arquivo("dbx_tabelas", _tabela("cat.alfa.velha")), "2026-11-01"),
+    })
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    # A importação entra inteira, como na aplicação: a data mais nova não apaga a mais velha.
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela", "cat.alfa.velha"}
+
+
+def test_ca2_confirmar_em_outro_ativo_nao_encolhe_a_fotografia_do_dono_do_aplicativo(
+    cliente, csrf, area, sessao
+):
+    dono, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base"))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa"))
+    # O dono do aplicativo recusa o schema; outro ativo o recebe por nome parecido.
+    _confirmar(cliente, csrf, dono, "cat.alfa", "descarte")
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa"))
+    assert _tabelas(sessao, dono) == {"cat.base.tabela"}
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.alfa.tabela"}
+    # A tabela que o aplicativo do dono usa entra nele sem apagar o schema que ele já tinha.
+    assert _tabelas(sessao, dono) == {"cat.base.tabela", "cat.alfa.tabela"}
+
+
+def test_ca2_a_sugestao_que_chega_depois_nao_apaga_o_que_o_ativo_ja_tinha(
+    cliente, csrf, area, sessao
+):
+    dono, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono, ("entra_app_id", APP_DADOS))
+    _identificar(sessao, outro, ("databricks_schema", "cat.dois"))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa", "cat.dois"))
+    assert _tabelas(sessao, outro) == {"cat.dois.tabela"}
+    # A mesma chave passa a ser sugerida a outro ativo depois da aplicação.
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.dois.tabela", "cat.alfa.tabela"}
+
+
+def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str) -> None:
+    parecido = Casamento(
+        ResultadoDoCasamento.POR_NOME_PARECIDO,
+        ativo_id=UUID(ativo["id"]),
+        semelhanca=0.7,
+        sugestao=ChaveTecnica(tipo, valor),
+        nome_na_varredura=ativo["nome"],
+    )
+    sugerir_identificador(sessao, parecido, fonte="databricks", coletado_em=COLETA)
+
+
+def test_ca3_descartar_apaga_o_guardado_salvo_se_a_chave_esta_sugerida_a_outro(
+    cliente, csrf, area, sessao
+):
+    ativo, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    _confirmar(cliente, csrf, ativo, "cat.alfa", "descarte")
+    assert len(_guardados(sessao)) == 2
+    _confirmar(cliente, csrf, outro, "cat.alfa", "descarte")
+    assert _guardados(sessao) == []
+
+
+def test_ca4_o_guardado_vence_em_30_dias_e_a_simulacao_em_24_horas(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    agora = datetime.now(UTC)
+    vencer(sessao, agora + timedelta(hours=25))
+    # A simulação vencida perde a guarda; a aplicada fica até os 30 dias.
+    assert _guardados(sessao, simulada["id"]) == []
+    assert len(_guardados(sessao)) == 2
+    vencer(sessao, agora + timedelta(days=30, minutes=1))
+    assert _guardados(sessao) == []
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 0
+
+
+def test_ca5_recurso_da_azure_nao_fica_guardado_para_entrar(cliente, csrf, area, sessao):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_MI))
+    aplicada = _importar(cliente, csrf, AZURE, ENTRA)
+    assert {s["valor"] for s in _sugestoes(cliente, ativo)} >= {"EXEMPLO", "rg-exemplo"}
+    # A ponta do recurso espera a tag, mas o recurso da Azure não entra no ativo (decisão do PO).
+    assert _guardados(sessao, aplicada["id"]) == []
+
+
+def test_ca6_ativo_desativado_nao_recebe(cliente, csrf, area, sessao):
+    dono_do_app, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono_do_app, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    sessao.get(Ativo, UUID(dono_do_app["id"])).situacao = "desativado"
+    sessao.flush()
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.alfa.tabela"}
+    # A tabela vista do aplicativo era do ativo desativado: não entra e sai da guarda.
+    assert _tabelas(sessao, dono_do_app) == set()
+    assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def _eventos_da_varredura(sessao, ativo) -> list[AtivoEvento]:
+    return list(sessao.scalars(
+        select(AtivoEvento).where(
+            AtivoEvento.ativo_id == UUID(ativo["id"]), AtivoEvento.tipo == "varredura"
+        )
+    ))
+
+
+def test_ca2_o_ativo_que_da_erro_ao_gravar_nao_conta_como_entrou(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+
+    def recusa(*_args, **_kwargs):
+        raise RegraViolada("dado recusado")
+
+    monkeypatch.setattr(aplicar_coleta_databricks, "_gravar_ativo", recusa)
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    assert _tabelas(sessao, ativo) == set()
+    [evento] = [
+        e for e in _eventos_da_varredura(sessao, ativo) if "dados guardados" in e.texto
+    ]
+    assert evento.texto.startswith("0 dados guardados da varredura entraram")
+    assert "2 não entraram" in evento.texto
+    assert (evento.dados["dados"], evento.dados["nao_entraram"]) == (0, 2)
+
+
+def test_ca6_a_ponta_que_cai_em_ativo_desativado_fica_para_a_outra_sugestao(
+    cliente, csrf, area, sessao
+):
+    vendas, fin, antigo = _da_carga(sessao), _da_carga(sessao), _da_carga(sessao)
+    _sugerir_por_nome(sessao, vendas, "databricks_schema", "cat.vendas")
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    # Depois da importação, o schema vira identificador de um ativo que é desativado.
+    _identificar(sessao, antigo, ("databricks_schema", "cat.vendas"))
+    sessao.get(Ativo, UUID(antigo["id"])).situacao = "desativado"
+    sessao.flush()
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    # A ligação não entra no desativado, mas fica: `cat.vendas` ainda está sugerido a Vendas.
+    [guardada] = [g for g in _guardados(sessao) if g.grupo == "ligacao_databricks"]
+    assert guardada.ativo_id is None
+    assert "databricks_schema:cat.vendas" in guardada.chaves_da_ponta
+    assert guardada.outro_ativo_id == UUID(fin["id"])
+    [evento] = [e for e in _eventos_da_varredura(sessao, fin) if "não entraram" in e.texto]
+    assert evento.dados["nao_entraram"] == 1
+
+
+def test_ca6_a_coleta_mais_nova_substitui_o_guardado_da_mesma_fonte(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    nome, conteudo = _uso_do_aplicativo("cat.alfa")
+    arquivos = {nome.removesuffix(".csv"): conteudo.encode()}
+    velha = _importar_databricks(cliente, csrf, arquivos, coletado_em="2026-12-01")
+    nova = _importar_databricks(cliente, csrf, arquivos, coletado_em="2026-12-05")
+    assert _guardados(sessao, velha["id"]) == []
+    assert len(_guardados(sessao, nova["id"])) == 2
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
+
+
+def test_ca6_a_coleta_mais_nova_de_outro_schema_nao_apaga_o_guardado(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    alfa, beta = (_uso_do_aplicativo(s)[1].encode() for s in ("cat.alfa", "cat.beta"))
+    velha = _importar_databricks(
+        cliente, csrf, {"dbx_uso_tabelas_90d": alfa}, coletado_em="2026-12-01"
+    )
+    _importar_databricks(cliente, csrf, {"dbx_uso_tabelas_90d": beta}, coletado_em="2026-12-05")
+    # Os dois schemas são do catálogo `cat`, mas só o schema foi sugerido: a coleta de
+    # `cat.beta` não substitui o que espera `cat.alfa`.
+    assert len(_guardados(sessao, velha["id"])) == 2
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
+
+
+def test_ca2_a_ligacao_que_entra_com_a_confirmacao_fica_a_confirmar(
+    cliente, csrf, area, sessao
+):
+    vendas, fin = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, vendas, ("databricks_schema", "cat.vendas"))
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    assert _sugestao(cliente, fin, "cat.fin")["dados_guardados"] > 0
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    [d] = sessao.scalars(
+        select(Dependencia).where(
+            Dependencia.origem_id == UUID(vendas["id"]), Dependencia.tipo == "dados"
+        )
+    ).all()
+    assert d.destino_id == UUID(fin["id"])
+    assert d.a_confirmar and d.fonte == "varredura:databricks"
+
+
+def test_ca2_p181_a_ponta_gravada_a_mao_vale_como_confirmada_para_a_ligacao(
+    cliente, csrf, area, sessao
+):
+    vendas, fin = _da_carga(sessao), _da_carga(sessao)
+    _sugerir_por_nome(sessao, vendas, "databricks_schema", "cat.vendas")
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    # Alguém grava o identificador de uma ponta pela ficha, sem passar pela sugestão: é a
+    # palavra de uma pessoa sobre aquele identificador, como a confirmação.
+    _identificar(sessao, vendas, ("databricks_schema", "cat.vendas"))
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    [d] = sessao.scalars(
+        select(Dependencia).where(
+            Dependencia.origem_id == UUID(vendas["id"]), Dependencia.tipo == "dados"
+        )
+    ).all()
+    assert d.destino_id == UUID(fin["id"]) and d.a_confirmar
+
+
+def test_a2_passado_o_teto_a_importacao_segue_e_o_relatorio_conta(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 1)
+    _da_carga(sessao)
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    assert simulada["situacao"] == "simulada"
+    assert len(_guardados(sessao, simulada["id"])) == 1
+    [arquivo] = simulada["simulacao"]["por_arquivo"]
+    assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 2}

@@ -458,10 +458,18 @@ pela opção `varredura` em `/divergencias/{did}/correcao` e se mantém pela `/r
 `GET /api/ativos?a_confirmar=true` filtra os ativos com sugestão pendente, e cada linha traz
 `a_confirmar` (quantas). `GET /api/inicio` traz `numeros.sugestoes_da_varredura` e o sinal `sugestoes_da_varredura` em Pendências, com a lista de ativos.
 
-Sugestão de identificador por nome parecido (varreduras brutas, 1B; REGRAS §15.2): a ficha traz
-`sugestoes_de_identificador: [{id, tipo, rotulo, valor, nome_na_varredura, fonte, coletado_em,
-semelhanca, texto}]`, mais parecida primeiro, **só para quem edita** (para os outros a chave não
-existe). Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
+Sugestão de identificador por nome parecido ou pela ligação entre as fontes (varreduras brutas,
+1B e casamento prévio; REGRAS §15.2): a ficha traz `sugestoes_de_identificador: [{id, tipo,
+rotulo, valor, nome_na_varredura, fonte, coletado_em, motivo, semelhanca, texto,
+dados_guardados}]`, **só para quem edita** (para os outros a chave não existe). `motivo` é
+`nome_parecido` ou `ligacao_entre_fontes`; `semelhanca` (0 a 1) só no nome parecido, `null` na
+ligação; `texto` é a pergunta pronta (na ligação, o caminho até o identificador já confirmado).
+`dados_guardados` (inteiro, aditivo) diz quantos dados da varredura estão guardados à espera da
+sugestão (envio único, REGRAS §15.2): confirmada, eles entram no ativo na hora, sem um novo
+envio, e o histórico ganha "N dados guardados da varredura entraram com o identificador
+confirmado" (mais "; M não entraram (...)" quando algum ficou de fora; `dados.nao_entraram` no
+evento); descartada, eles se apagam. `0` quando nada ficou guardado. Ordem: a ligação
+primeiro, depois o nome parecido, o mais parecido primeiro. Confirmar e descartar pelas rotas acima, com `alvo: "identificador"` e `ref` = `id`.
 Não entram no `a_confirmar` nem nas contagens da base. `ref` que não é sugestão pendente do ativo → 422 "Esta sugestão de identificador mudou ou já foi decidida. Atualize a ficha e escolha uma sugestão pendente deste ativo." (a coleta mais nova troca o `id` da sugestão).
 
 ## Uso medido (varreduras, V3)

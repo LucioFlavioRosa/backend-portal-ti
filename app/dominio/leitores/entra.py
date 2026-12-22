@@ -1,8 +1,8 @@
 """Ler as varreduras brutas do Entra ID: aplicativos, logins por aplicativo e último login.
 
 Regra pura, sem banco. Do `entra_service_principals` só se lê o par `appId` ↔ nome do
-aplicativo (e se é da Microsoft); dos logins, só contagens e datas. Nenhum nome de pessoa,
-e-mail ou IP existe nestes arquivos, e nenhum outro campo é lido.
+aplicativo (e se é da Microsoft e se é identidade gerenciada); dos logins, só contagens e
+datas. Nenhum nome de pessoa, e-mail ou IP existe nestes arquivos, e nenhum outro campo é lido.
 """
 
 from __future__ import annotations
@@ -13,10 +13,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from app.dominio import grafo_da_coleta as grafo
 from app.dominio.erros import RegraViolada
 from app.dominio.leitor_de_varredura import (
+    GRUPO_DO_GRAFO,
     Achado,
     Contagem,
+    Elo,
     Identificador,
     LinhaIgnorada,
     Ponta,
@@ -38,6 +41,8 @@ from app.dominio.uso import MAIOR_CONTAGEM
 
 FONTE = "entra"
 PERIODO_PADRAO = 30
+#: O `tipo` do service principal que é a identidade gerenciada de um recurso da Azure.
+IDENTIDADE_GERENCIADA = "ManagedIdentity"
 #: O motivo da linha de login ignorada (frase fixa do relatório).
 LOGIN_SEM_APLICATIVO = "Login sem nome do aplicativo"
 
@@ -58,11 +63,13 @@ def _nome(campos: Mapping[str, str], coluna: str) -> str:
 
 @dataclass(frozen=True)
 class PrincipalLido:
-    """Um aplicativo do Entra ID (service principal): o `appId`, o nome e se é da Microsoft."""
+    """Um aplicativo do Entra ID (service principal): `appId`, nome, se é da Microsoft e se é
+    identidade gerenciada (a de um recurso da Azure, que tem o nome do recurso)."""
 
     app_id: str
     nome: str
     da_microsoft: bool
+    identidade_gerenciada: bool = False
 
     @staticmethod
     def chaves_do_app(app_id: str) -> tuple[Chave, ...]:
@@ -92,6 +99,7 @@ def ler_principal(campos: Mapping[str, str]) -> PrincipalLido:
         app_id=_app_id(campos),
         nome=_nome(campos, "displayName"),
         da_microsoft=verdadeiro(campos, "publicadoPelaMicrosoft"),
+        identidade_gerenciada=texto(campos, "tipo") == IDENTIDADE_GERENCIADA,
     )
 
 
@@ -245,15 +253,25 @@ def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
     )
 
 
-def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem]:
-    """Os achados do aplicativo (resultado, app casado, linha lida): `appId` e o nome."""
+def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
+    """Os achados do aplicativo (resultado, app casado, linha lida): `appId` e o nome.
+
+    O grafo da coleta recebe o nome do `appId` e, da identidade gerenciada, o elo com o recurso
+    do mesmo nome.
+    """
     p = ler_principal(linha)
     sistema = p.nome_de_sistema()
     ponta = Ponta(
         identificadores(p.chaves()),
         nome=sistema[0] if sistema else None,
     )
-    return [Achado(GRUPO_APP, chave_do_app(p.nome), ponta)]
+    achados: list[Achado | Contagem | Elo] = [
+        Achado(GRUPO_APP, chave_do_app(p.nome), ponta),
+        Elo.do_nome(grafo.APP, p.app_id, p.nome),
+    ]
+    if p.identidade_gerenciada:
+        achados.append(Elo(grafo.RECURSO, p.nome, grafo.APP, p.app_id))
+    return achados
 
 
 def achados_dos_logins(linha: Mapping[str, str]) -> list[Achado | Contagem]:
@@ -282,7 +300,11 @@ def achados_da_ultima_atividade(linha: Mapping[str, str]) -> list[Achado | Conta
 LEITORES_DO_ENTRA = {
     leitor.tipo: leitor
     for leitor in (
-        LeitorPorLinha("entra_service_principals", frozenset({GRUPO_APP}), achados_do_aplicativo),
+        LeitorPorLinha(
+            "entra_service_principals",
+            frozenset({GRUPO_APP, GRUPO_DO_GRAFO}),
+            achados_do_aplicativo,
+        ),
         LeitorPorLinha(
             "entra_signins_por_aplicacao_30d",
             frozenset({GRUPO_LOGIN}),

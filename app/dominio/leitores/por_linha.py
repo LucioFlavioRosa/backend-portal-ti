@@ -14,11 +14,12 @@ from app.dominio.leitor_de_varredura import (
     REJEITADA,
     Achado,
     Contagem,
+    Elo,
     LinhaIgnorada,
     ignorada,
 )
 
-Achados = Callable[[Mapping[str, str]], Iterable[Achado | Contagem]]
+Achados = Callable[[Mapping[str, str]], Iterable[Achado | Contagem | Elo]]
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class LeitorPorLinha:
     achados: Achados
     depois_de: frozenset[str] = frozenset()
 
-    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem]:
+    def ler(self, linha: Mapping[str, str]) -> Iterable[Achado | Contagem | Elo]:
         """Os achados da linha (leitura, resultado); a que não serve vira rejeitada.
 
         A que o leitor descarta de propósito (`LinhaIgnorada`) vira ignorada, com o motivo.

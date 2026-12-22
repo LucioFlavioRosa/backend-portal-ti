@@ -4,18 +4,22 @@ O envio em partes chama, por parte, o `CasadorDaImportacao`: um `Casador`, que
 lê os identificadores técnicos uma vez e consulta o nome parecido pelo índice `ativo_nome_trgm`
 (operador `%`, limiar padrão do `pg_trgm`). Só a linha casada por identificador grava dado no
 ativo; a casada por nome parecido gera, ao aplicar, uma sugestão de identificador no ativo mais
-parecido, e os dados dela só entram na aplicação seguinte à confirmação. Nenhum ativo é criado.
+parecido, e os dados dela ficam guardados até a confirmação (`dados_da_sugestao`). Nenhum ativo
+é criado.
+Ao aplicar, o grafo da coleta também sugere, pela ligação entre as fontes, os identificadores
+ligados a um já confirmado (`aplicar_ligacoes_entre_fontes`).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
@@ -24,6 +28,8 @@ from app.casos_de_uso.ler_ficha import buscar_ativo
 from app.casos_de_uso.sugestoes_da_varredura import foi_descartada
 from app.dominio.casamento_da_varredura import (
     ALVO_IDENTIFICADOR,
+    LIGACAO_ENTRE_FONTES,
+    NOME_PARECIDO,
     SEM_CORRESPONDENCIA,
     SO_PLATAFORMA,
     Casamento,
@@ -31,20 +37,29 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chave_em_texto,
+    chaves_pendentes,
     conferir_nome_de_sistema,
-    descarte_do_identificador,
     escolher_o_mais_parecido,
     substitui_a_sugestao,
 )
 from app.dominio.erros import RegraViolada
+from app.dominio.grafo_da_coleta import (
+    CATALOGO,
+    SCHEMA,
+    GrafoDaColeta,
+    LigacaoSugerida,
+    No,
+    propagar,
+)
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar
 from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
-from app.dominio.leitor_de_varredura import Ponta
+from app.dominio.leitor_de_varredura import Elo, Ponta
 from app.dominio.varredura import Resultado, conferir_fonte
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
-_SITUACAO_FORA = "desativado"
+SITUACAO_FORA = "desativado"
 #: Bastam dois: o primeiro e quem empata com ele.
 _CANDIDATOS = 2
 SO_NOME_PARECIDO = (
@@ -120,7 +135,7 @@ class Casador:
                 (ativo_id, float(n))
                 for ativo_id, n in sessao.execute(
                     select(Ativo.id, nota)
-                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != _SITUACAO_FORA)
+                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != SITUACAO_FORA)
                     .order_by(nota.desc(), Ativo.id)
                     .limit(_CANDIDATOS)
                 )
@@ -153,19 +168,58 @@ def sugerir_identificador(
     """
     if c.resultado is not ResultadoDoCasamento.POR_NOME_PARECIDO:
         raise RegraViolada(SO_NOME_PARECIDO)
+    return _gravar_sugestao(
+        sessao,
+        c.ativo_id,
+        c.sugestao,
+        c.nome_na_varredura,
+        _Motivo(semelhanca=c.semelhanca),
+        fonte=fonte,
+        coletado_em=coletado_em,
+    )
+
+
+@dataclass(frozen=True)
+class _Motivo:
+    """Por que se sugere: a semelhança do nome parecido ou o caminho da ligação entre fontes."""
+
+    semelhanca: float | None = None
+    ligacao: str | None = None
+
+    @property
+    def codigo(self) -> str:
+        return LIGACAO_ENTRE_FONTES if self.ligacao else NOME_PARECIDO
+
+
+def _gravar_sugestao(
+    sessao: Session,
+    ativo_id: UUID,
+    chave: ChaveTecnica,
+    nome_na_varredura: str,
+    motivo: _Motivo,
+    *,
+    fonte: str,
+    coletado_em: date,
+) -> Resultado:
+    """Grava ou atualiza a sugestão do ativo; o descartado e o já identificador não voltam.
+
+    Uma por (ativo, tipo, valor), qualquer que seja o motivo: a coleta mais nova troca o motivo,
+    os dados e o `id` (na mesma data, a ligação entre fontes troca o nome parecido). Trava o
+    ativo antes de conferir, como a confirmação e o descarte.
+    """
     conferir_fonte(fonte)
-    buscar_ativo(sessao, c.ativo_id, trava=True)
-    tipo, valor = c.sugestao.tipo, c.sugestao.valor.strip()
+    buscar_ativo(sessao, ativo_id, trava=True)
+    tipo, valor = chave.tipo, chave.valor.strip()
     normalizado = normalizar(valor)
-    descarte = descarte_do_identificador(tipo, valor)
-    if foi_descartada(sessao, c.ativo_id, ALVO_IDENTIFICADOR, descarte):
+    descarte = chave_em_texto(tipo, valor)
+    if foi_descartada(sessao, ativo_id, ALVO_IDENTIFICADOR, descarte):
         return Resultado.JA_DESCARTADA
-    if ja_tem(sessao, c.ativo_id, tipo, normalizado):
+    if ja_tem(sessao, ativo_id, tipo, normalizado):
         return Resultado.IGUAL
     atual = sessao.scalar(
         select(SugestaoDeIdentificador)
         .where(
-            SugestaoDeIdentificador.ativo_id == c.ativo_id,
+            SugestaoDeIdentificador.ativo_id == ativo_id,
             SugestaoDeIdentificador.tipo == tipo,
             SugestaoDeIdentificador.valor_normalizado == normalizado,
         )
@@ -174,26 +228,33 @@ def sugerir_identificador(
     if atual is None:
         sessao.add(
             SugestaoDeIdentificador(
-                ativo_id=c.ativo_id,
+                ativo_id=ativo_id,
                 tipo=tipo,
                 valor=valor,
                 valor_normalizado=normalizado,
-                nome_na_varredura=c.nome_na_varredura,
+                nome_na_varredura=nome_na_varredura,
                 fonte=fonte,
                 coletado_em=coletado_em,
-                semelhanca=c.semelhanca,
+                semelhanca=motivo.semelhanca,
+                motivo=motivo.codigo,
+                ligacao=motivo.ligacao,
             )
         )
         sessao.flush()
         return Resultado.SUGERIDA
-    if not substitui_a_sugestao(atual.coletado_em, coletado_em):
+    if not substitui_a_sugestao(atual.coletado_em, coletado_em, atual.motivo, motivo.codigo):
         return Resultado.IGUAL
     atual.nome_na_varredura, atual.fonte, atual.coletado_em = (
-        c.nome_na_varredura,
+        nome_na_varredura,
         fonte,
         coletado_em,
     )
-    atual.semelhanca, atual.id = c.semelhanca, uuid4()
+    atual.semelhanca, atual.motivo, atual.ligacao = (
+        motivo.semelhanca,
+        motivo.codigo,
+        motivo.ligacao,
+    )
+    atual.id = uuid4()
     sessao.flush()
     return Resultado.SUBSTITUIU
 
@@ -225,9 +286,12 @@ class AreaDoResultado(Protocol):
 
 
 class ResultadoGuardado(Protocol):
-    """O que o aplicador lê de uma linha da área do resultado (ativo, chave, nome, coleta)."""
+    """O que o aplicador lê de uma linha da área do resultado (ativo, chave, nome, coleta).
 
-    ativo_id: UUID
+    O ativo é nulo só no elo do grafo da coleta.
+    """
+
+    ativo_id: UUID | None
     chave: str
     fonte: str
     coletado_em: date
@@ -262,7 +326,8 @@ class CasadorDaImportacao:
 
         Returns:
             O ativo e como casou, nos nomes do envio em partes; o empate conta como sem
-            correspondência.
+            correspondência. A ponta que pode virar sugestão leva os identificadores em
+            `pendente` (envio único).
         """
         chaves = [ChaveTecnica(i.tipo, i.valor) for i in ponta.identificadores]
         nome = None
@@ -282,7 +347,7 @@ class CasadorDaImportacao:
                 fonte=self._fonte,
                 coletado_em=self._coletado_em,
             )
-        return CasamentoDaPonta(c.ativo_id, c.como)
+        return CasamentoDaPonta(c.ativo_id, c.como, chaves_pendentes(chaves, c))
 
 
 def aplicar_sugestoes_de_identificador(
@@ -312,8 +377,107 @@ def aplicar_sugestoes_de_identificador(
         contagem[str(resultado)] += 1
     return dict(contagem)
 
+
 #: A sugestão guardada na simulação que não vale mais na aplicação.
 OBSOLETA = "obsoleta"
+#: O valor que o grafo ligou e que o formato do tipo de identificador recusa.
+FORA_DO_FORMATO = "fora_do_formato"
+#: O schema que o grafo ligou e cujo catálogo é identificador de outro ativo.
+CATALOGO_DE_OUTRO = "catalogo_de_outro_ativo"
+
+
+def aplicar_ligacoes_entre_fontes(
+    sessao: Session, resultados: Iterable[ResultadoGuardado], _autor: UsuarioAtual
+) -> dict[str, int]:
+    """Sugere os identificadores que as fontes ligam a um já confirmado (aplicador do grafo).
+
+    Monta o grafo da coleta com os elos guardados na importação e propaga, a partir dos
+    identificadores confirmados agora (na aplicação, não na simulação), até dois saltos
+    (`grafo_da_coleta`). Cada ligação vira uma sugestão a confirmar com o motivo
+    `ligacao_entre_fontes`; nada entra no ativo sem uma pessoa confirmar. O ativo desativado
+    não recebe, e o que já é identificador de algum ativo não é sugerido.
+
+    Args:
+        resultados: as linhas do grupo do grafo (elo na chave, sem ativo).
+        _autor: quem aplica; a sugestão não tem autor (ninguém a deu ainda).
+    Returns:
+        Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada, fora do
+        formato, catálogo de outro ativo).
+    """
+    grafo = GrafoDaColeta()
+    for r in resultados:
+        elo = Elo.da_chave(r.chave)
+        if elo is not None:
+            grafo.ligar(elo, r.fonte, r.coletado_em)
+    donos, recebem = _donos_dos_nos(sessao, grafo.nos_sugeriveis())
+    tipos = tipos_do_dominio(sessao)
+    contagem: dict[str, int] = defaultdict(int)
+    for s in propagar(grafo, donos, recebem):
+        recusa = _recusa_da_ligacao(sessao, tipos, s)
+        if recusa:
+            contagem[recusa] += 1
+            continue
+        resultado = _gravar_sugestao(
+            sessao,
+            s.ativo_id,
+            ChaveTecnica(s.tipo, s.valor),
+            s.nome_na_varredura,
+            _Motivo(ligacao=s.ligacao),
+            fonte=s.fonte,
+            coletado_em=s.coletado_em,
+        )
+        contagem[str(resultado)] += 1
+    return dict(contagem)
+
+def _recusa_da_ligacao(
+    sessao: Session, tipos: Mapping[str, TipoDeIdentificador], s: LigacaoSugerida
+) -> str | None:
+    """Diz por que a ligação não vira sugestão (recusa, formato, catálogo); nulo se vira.
+
+    O schema de um catálogo que é identificador de outro ativo casaria com os dois ativos.
+    """
+    try:
+        conferir(tipos[s.tipo], s.valor, None)
+    except (KeyError, RegraViolada):
+        return FORA_DO_FORMATO
+    if s.tipo != SCHEMA:
+        return None
+    de_outro = sessao.scalar(
+        select(AtivoIdentificador.ativo_id)
+        .where(
+            AtivoIdentificador.tipo == CATALOGO,
+            AtivoIdentificador.valor_normalizado == normalizar(s.valor.split(".", 1)[0]),
+            AtivoIdentificador.ativo_id != s.ativo_id,
+        )
+        .limit(1)
+    )
+    return CATALOGO_DE_OUTRO if de_outro else None
+
+
+def _donos_dos_nos(
+    sessao: Session, nos: set[No]
+) -> tuple[dict[No, frozenset[UUID]], set[UUID]]:
+    """Os ativos de cada nó do grafo pelo identificador confirmado, e os que podem receber."""
+    donos: dict[No, set[UUID]] = defaultdict(set)
+    recebem: set[UUID] = set()
+    if not nos:
+        return {}, recebem
+    for ativo_id, tipo, valor, situacao in sessao.execute(
+        select(
+            AtivoIdentificador.ativo_id,
+            AtivoIdentificador.tipo,
+            AtivoIdentificador.valor_normalizado,
+            Ativo.situacao,
+        )
+        .join(Ativo, Ativo.id == AtivoIdentificador.ativo_id)
+        .where(
+            tuple_(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado).in_(sorted(nos))
+        )
+    ):
+        donos[(tipo, valor)].add(ativo_id)
+        if situacao != SITUACAO_FORA:
+            recebem.add(ativo_id)
+    return {k: frozenset(v) for k, v in donos.items()}, recebem
 
 
 def _casar_de_novo(sessao: Session, casador: Casador, r: ResultadoGuardado) -> Casamento | None:

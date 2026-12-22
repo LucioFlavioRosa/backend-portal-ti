@@ -7,9 +7,14 @@ casado pelo `entra_app_id`). A área do resultado soma os achados por ativo e ch
 (`montar_detalhes`, `montar_ligacoes`) junta a coleta inteira na aplicação, inclusive o nome do
 job que só o `dbx_jobs` traz.
 
-Dado pessoal nunca sai daqui: de `usuario` que é pessoa sai só a contagem; `ultimoUsuario`,
-`criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario`, `descricao`, `tags` e
-`executaComo` de pessoa nem são lidos; de `origemCaminho` só se vê se veio, sem guardar o caminho.
+Os elos do grafo da coleta (`grafo_da_coleta`) ligam o aplicativo aos schemas que ele usa e
+aos jobs e pipelines que executa, o pipeline aos schemas da linhagem e o job à tag de aplicação.
+
+Dado pessoal nunca sai daqui: de `usuario` que é pessoa sai só a contagem; `ultimoUsuario` e
+`executaComo` só valem quando são GUID de aplicativo (pessoa é descartada sem guardar);
+`criadoPor`, `owner`, `atualizadoPor`, `storageLocation`, `comentario` e `descricao` nem são
+lidos; das `tags` do job, só a tag de aplicação; de `origemCaminho` só se vê se veio, sem
+guardar o caminho.
 """
 
 from __future__ import annotations
@@ -22,19 +27,26 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
+from app.dominio import grafo_da_coleta as grafo
 from app.dominio.arquivo_bruto import DATABRICKS
 from app.dominio.detalhes_da_varredura import MAIOR_INTEIRO, Sentido
 from app.dominio.importacao_da_varredura import motivo_de_contato
 from app.dominio.leitor_de_varredura import (
+    GRUPO_DO_GRAFO,
     REJEITADA,
     Achado,
     Contagem,
+    Elo,
     Identificador,
     Ponta,
     Valor,
     ignorada,
 )
-from app.dominio.leitores.campos_da_linha import sem_casa_decimal_zero, texto
+from app.dominio.leitores.campos_da_linha import (
+    sem_casa_decimal_zero,
+    tag_de_aplicacao,
+    texto,
+)
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -180,6 +192,19 @@ def ponta_do_schema(schema: str) -> Ponta:
     )
 
 
+def elos_do_schema(tipo: str, valor: str, schema: str) -> list[Elo]:
+    """O elo de uma chave da coleta com o schema (grafo, ligação entre fontes, aplicativo).
+
+    Schema fora do formato do identificador técnico não liga nada: lista vazia.
+
+    Args:
+        tipo: o nó que liga (`entra_app_id`, `pipeline_databricks`); `valor`, o id dele.
+    """
+    if not ponta_do_schema(schema).identificadores:
+        return []
+    return [Elo(tipo, valor, grafo.SCHEMA, schema)]
+
+
 def ponta_do_aplicativo(app_id: str) -> Ponta:
     """A ponta de um aplicativo: casa pelo `entra_app_id`; sem nome (o arquivo não traz)."""
     return Ponta(identificadores=(Identificador("entra_app_id", app_id),))
@@ -220,6 +245,10 @@ class _LeitorDosDetalhes:
     grupos = frozenset({GRUPO_DETALHES})
 
 
+#: Os grupos do leitor que também liga chaves no grafo da coleta (uso, execuções).
+_DETALHES_E_GRAFO = frozenset({GRUPO_DETALHES, GRUPO_DO_GRAFO})
+
+
 class LeitorDeTabelas(_LeitorDosDetalhes):
     """`dbx_tabelas`: cada tabela ou view no schema dela, com a data do metadado."""
 
@@ -253,9 +282,13 @@ class LeitorDeUso(_LeitorDosDetalhes):
     """
 
     tipo = "dbx_uso_tabelas_90d"
+    grupos = _DETALHES_E_GRAFO
 
-    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-        """Uma linha de uso vira o acesso na tabela e, se o usuário é aplicativo, nele também."""
+    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
+        """Uma linha de uso vira o acesso na tabela e, se o usuário é aplicativo, nele também.
+
+        O aplicativo também liga ao schema no grafo da coleta.
+        """
         nome = _tabela(linha.get("tabela"))
         acessos = _inteiro(linha.get("qtdAcessos"), obrigatorio=True)
         if nome is None or acessos is None:
@@ -274,10 +307,11 @@ class LeitorDeUso(_LeitorDosDetalhes):
         quem = {}
         if usuario:
             quem = {f"{'servicos' if app else 'pessoas'}_{_acao(acao)}": 1}
-        saida: list[Achado | Contagem] = [
+        saida: list[Achado | Contagem | Elo] = [
             _detalhe(f"tabela:{nome}", ponta_do_schema(_schema(nome)), **marcas, **quem)
         ]
         if app:
+            saida += elos_do_schema(grafo.APP, app, _schema(nome))
             # Chave própria: se o aplicativo e o schema forem do mesmo ativo, não soma duas vezes.
             # O schema é a outra ponta: a tabela só fica guardada se o schema também casou.
             saida.append(
@@ -334,19 +368,35 @@ def _linhagem_sem_uso(linha: Mapping[str, str], eventos: int | None) -> Contagem
     return REJEITADA
 
 
+def _elos_da_linhagem(entidade: str | None, linha: Mapping[str, str], schema: str) -> list[Elo]:
+    """Os elos do schema na linhagem: o pipeline e o `ultimoUsuario` que é aplicativo (GUID).
+
+    O `ultimoUsuario` que é pessoa é descartado aqui, sem guardar.
+    """
+    elos: list[Elo] = []
+    if entidade and entidade.startswith("pipeline:"):
+        elos += elos_do_schema(grafo.PIPELINE, entidade.split(":", 1)[1], schema)
+    ator = (linha.get("ultimoUsuario") or "").strip().lower()
+    if e_aplicativo(ator):
+        elos += elos_do_schema(grafo.APP, ator, schema)
+    return elos
+
+
 class LeitorDeLinhagem:
     """`dbx_linhagem_tabelas_90d`: a origem é lida e o destino escrito pela entidade.
 
     O job ou pipeline do `entityId` entra no schema de cada ponta (leitura na origem, escrita no
     destino); origem e destino em schemas diferentes viram a ligação entre os dois schemas.
-    `ultimoUsuario` (pessoa) não é lido; de `origemCaminho` (storage) só conta se veio, para
+    No grafo da coleta, o pipeline e o `ultimoUsuario` que é aplicativo (GUID) ligam aos schemas;
+    o job não liga (o `entityId` do job na linhagem não é o `jobId`). `ultimoUsuario` que é
+    pessoa é descartado sem guardar; de `origemCaminho` (storage) só conta se veio, para
     ignorar a linha só de arquivo, e o caminho não é guardado.
     """
 
     tipo = "dbx_linhagem_tabelas_90d"
-    grupos = frozenset({GRUPO_DETALHES, GRUPO_LIGACOES})
+    grupos = frozenset({GRUPO_DETALHES, GRUPO_LIGACOES, GRUPO_DO_GRAFO})
 
-    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
+    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
         """Uma linha de linhagem vira as tabelas, a entidade e, entre schemas, a ligação."""
         origem = _tabela(linha.get("origem"))
         destino = _tabela(linha.get("destino"))
@@ -355,7 +405,7 @@ class LeitorDeLinhagem:
             return [_linhagem_sem_uso(linha, eventos)]
         ultimo = _data(linha.get("ultimoEvento"))
         entidade = _entidade(linha)
-        saida: list[Achado | Contagem] = []
+        saida: list[Achado | Contagem | Elo] = []
         for nome, marca in ((origem, "leitura"), (destino, "escrita")):
             if nome is None:
                 continue
@@ -364,6 +414,7 @@ class LeitorDeLinhagem:
             saida.append(_detalhe(f"tabela:{nome}", ponta, **dados))
             if entidade:
                 saida.append(_detalhe(entidade, ponta, **dados))
+            saida += _elos_da_linhagem(entidade, linha, _schema(nome))
         if origem and destino and _schema(origem) != _schema(destino):
             saida.append(
                 Achado(
@@ -382,10 +433,16 @@ class _LeitorDeExecucoes(_LeitorDosDetalhes):
 
     Executado por pessoa, o job não tem a quem ir por esta linha (só contagem): ele chega ao
     schema pela linhagem, e o nome vem desta linha na montagem, se algum aplicativo casou.
-    O arquivo e as colunas seguem o objeto: `dbx_jobs`, `jobId`, `job`.
+    No grafo da coleta, o aplicativo que executa liga ao job ou pipeline. O arquivo e as colunas
+    seguem o objeto: `dbx_jobs`, `jobId`, `job`.
     """
 
     objeto = ""
+    grupos = _DETALHES_E_GRAFO
+    #: O tipo do nó do objeto no grafo da coleta.
+    no_do_grafo = ""
+    #: Se a tag de aplicação das `tags` liga o objeto (só a do job; nenhuma outra chave é lida).
+    le_a_tag = False
 
     @property
     def tipo(self) -> str:
@@ -395,15 +452,19 @@ class _LeitorDeExecucoes(_LeitorDosDetalhes):
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         raise NotImplementedError
 
-    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem]:
-        """Uma linha vira o job (ou pipeline) no aplicativo que o executa."""
+    def ler(self, linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
+        """Uma linha vira o job (ou pipeline) no aplicativo que o executa, e os elos dele."""
         ident = (linha.get(f"{self.objeto}Id") or "").strip().lower()
         dados = self._dados(linha)
         if not _id_valido(self.objeto, ident) or dados is None:
             return [REJEITADA]
+        tag = tag_de_aplicacao(linha.get("tags")) if self.le_a_tag else None
+        elos: list[Achado | Contagem | Elo] = (
+            [Elo(self.no_do_grafo, ident, grafo.TAG, tag)] if tag else []
+        )
         executa = (linha.get("executaComo") or "").strip().lower()
         if not e_aplicativo(executa):
-            return [Contagem(EXECUCAO_SEM_APLICATIVO)]
+            return [Contagem(EXECUCAO_SEM_APLICATIVO), *elos]
         # Nome inseguro fica de fora; a marca `listado` diz que a linha veio deste arquivo.
         nome = _nome(linha.get(self.objeto))
         return [
@@ -413,7 +474,9 @@ class _LeitorDeExecucoes(_LeitorDosDetalhes):
                 listado=1,
                 nome=nome,
                 **dados,
-            )
+            ),
+            Elo(grafo.APP, executa, self.no_do_grafo, ident),
+            *elos,
         ]
 
 
@@ -421,6 +484,8 @@ class LeitorDeJobs(_LeitorDeExecucoes):
     """`dbx_jobs`: execuções em 90 dias, a última e o resultado dela."""
 
     objeto = "job"
+    no_do_grafo = grafo.JOB
+    le_a_tag = True
 
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         execucoes = _inteiro(linha.get("execucoes90d"))
@@ -438,6 +503,7 @@ class LeitorDePipelines(_LeitorDeExecucoes):
     """`dbx_pipelines`: o pipeline e a data da última atualização."""
 
     objeto = "pipeline"
+    no_do_grafo = grafo.PIPELINE
 
     def _dados(self, linha: Mapping[str, str]) -> dict[str, Valor | None] | None:
         return {"executado_em": _data(linha.get("atualizadoEm"))}

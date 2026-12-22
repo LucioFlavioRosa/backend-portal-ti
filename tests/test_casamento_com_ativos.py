@@ -269,6 +269,8 @@ def test_ca457_a_ficha_mostra_a_sugestao_a_quem_edita(cliente, sessao):
         "É ele?"
     )
     assert 0 < s["semelhanca"] <= 1
+    # CA-4 (casamento prévio entre fontes): o nome parecido segue igual, com o motivo dito.
+    assert s["motivo"] == "nome_parecido"
     apoio.entra(cliente, apoio.owner(sessao, a["id"]))
     assert len(_ficha(cliente, a["id"])["sugestoes_de_identificador"]) == 1
 
