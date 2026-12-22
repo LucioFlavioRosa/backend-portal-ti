@@ -130,7 +130,8 @@ def vizinhos_que_propagam(perto: set[str], confirmados: set[str]) -> set[str]:
     """Os nós ao lado das sementes cujos elos a propagação também lê (segundo salto).
 
     `perto` são os nós dos elos que tocam um confirmado. O schema do meio não leva adiante
-    (`_da_semente`), e o nome de aplicativo não é nó.
+    (`_da_semente`), e o nome de aplicativo não é nó. Vale para `SALTOS` = 2: com mais saltos,
+    a vizinhança lida precisa de outra volta.
     """
     return {
         n for n in perto - confirmados if _tipo_da_chave(n) not in (SCHEMA, NOME_DE_APP)

@@ -576,7 +576,8 @@ def test_desempenho_ca2_as_candidatas_da_poda_sao_as_do_grafo_inteiro(cliente, c
     assert {"databricks_schema:cat.alfa", "databricks_schema:cat.eps",
             "azure_tag_aplicacao:tag-b"} <= esperadas
     assert not {"azure_tag_aplicacao:tag-a", "databricks_schema:cat.largo0",
-                "databricks_schema:cat.dos_dois"} & esperadas
+                "databricks_schema:cat.dos_dois",
+                "entra_app_id:3f3f3f3f-0000-4000-8000-000000000003"} & esperadas
     assert importacao_bruta._candidatas(sessao, iid) == esperadas
 
 

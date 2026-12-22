@@ -319,3 +319,5 @@ def test_desempenho_a_vizinhanca_abre_so_o_no_que_a_propagacao_abre():
         "pipeline_databricks:p1", "recurso_azure:meu recurso"
     }
     assert g.homonimos_a_conferir(perto) == {"nome_de_app:meu recurso"}
+    # A vizinhanca le dois saltos: outro numero de saltos pede outra leitura.
+    assert g.SALTOS == 2
