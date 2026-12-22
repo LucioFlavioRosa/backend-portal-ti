@@ -667,3 +667,36 @@ def test_p178_ca1_recursos_sugeridos_distintos_com_o_mesmo_nome_nao_escolhem_um(
     # Como o nome de dois ativos casados: a ligação não espera nenhum dos dois.
     assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2
     assert not {g for g in _pendentes(sessao, simulada["id"]) if g[0] == "ligacao_azure"}
+
+def test_p178_teto_a_poda_nao_desfaz_o_nome_de_recursos_distintos(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 3)
+    origem = _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "OUTRO", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+            ("api-destino", "rg-morto", "MORTO"),
+            ("api-outro", "rg-outro", "OUTRO"),
+        ),
+    )
+    _, primeira = _dependencia("app-origem", "api-outro", 5)
+    _, segunda = _dependencia("app-origem", "api-destino", 40)
+    dependencias = (
+        "az_appinsights_dependencias_30d.csv", primeira + segunda.split("\r\n", 1)[1]
+    )
+    simulada = _simular(cliente, csrf, recursos, dependencias)
+    # A primeira linha enche o teto e poda; o índice de `api-destino` sem sugestão fica, e a
+    # segunda linha continua sem escolher entre os dois recursos.
+    indice = {
+        tuple(g.chaves_da_ponta)
+        for g in _guardados(sessao, simulada["id"])
+        if g.papel == "indice" and g.chave == "api-destino"
+    }
+    assert len(indice) == 2
+    assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2

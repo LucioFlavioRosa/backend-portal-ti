@@ -514,10 +514,10 @@ def test_p178_o_indice_guarda_os_identificadores_de_quem_so_casa_por_sugestao():
     indice.guardar_pendente(app=False, nome="API-Destino", chaves=["tag:x", "grupo:rg"])
     indice.guardar_pendente(app=False, nome="api-destino", chaves=["grupo:rg"])
     indice.guardar_pendente(app=True, nome="api-destino", chaves=["app:g"])
-    # Um conjunto por linha; aplicativo e recurso não se misturam.
-    assert indice.pendentes(app=False, nome="api-destino") == [
-        frozenset({"tag:x", "grupo:rg"}), frozenset({"grupo:rg"})
-    ]
+    # O mesmo recurso em duas linhas é um só; aplicativo e recurso não se misturam.
+    assert indice.pendentes(app=False, nome="api-destino") == [frozenset({"tag:x", "grupo:rg"})]
+    indice.guardar_pendente(app=False, nome="api-destino", chaves=["grupo:outro"])
+    assert len(indice.pendentes(app=False, nome="api-destino")) == 2
     assert indice.pendentes(app=True, nome="API-DESTINO") == [frozenset({"app:g"})]
     assert indice.pendentes(app=False, nome="nada") == []
     # O índice dos casados não vê os pendentes.

@@ -21,6 +21,7 @@ from app.casos_de_uso.dados_da_sugestao import INDICE
 from app.dominio.erros import RegraViolada
 from app.dominio.leitor_de_varredura import Casador, Casamento, Ponta, Valor
 from app.dominio.leitores.azure import GRUPO_RECURSO, RECURSO_DA_COLETA
+from app.dominio.leitores.campos_da_linha import nome_comparavel
 from app.dominio.leitores.entra import APP_DA_COLETA, GRUPO_APP
 from app.dominio.leitores.indice_da_coleta import (
     IndiceDaColeta,
@@ -33,16 +34,23 @@ TIPOS_DA_COLETA = frozenset({RECURSO_DA_COLETA, APP_DA_COLETA})
 GRUPOS_DO_INDICE = frozenset({GRUPO_RECURSO, GRUPO_APP})
 #: Nomes casados numa importação, no máximo: o índice fica na memória durante a parte.
 MAIOR_INDICE = 200_000
+#: Identificadores pendentes de uma ponta pelo nome, no máximo: cada linha guardada os repete.
+MAIS_CHAVES_NA_PONTA = 20
 
 
 def nome_no_indice(grupo: str, chave: str, nome: Valor | None) -> str | None:
     """O nome que acha o recurso ou o aplicativo no índice (procura, busca, chave, nome).
 
-    O recurso, pelo nome dele; o aplicativo, pela chave do achado (o resumo do nome).
+    O recurso, pelo nome dele, comparável (sem caixa, espaços juntados); o aplicativo, pela
+    chave do achado (o resumo do nome).
+
+    Args:
+        grupo: o grupo do achado (recurso da Azure ou aplicativo do Entra ID).
+        chave: a chave do achado na área; `nome`, o nome do recurso nos dados dele.
     """
     if grupo == GRUPO_APP:
         return chave
-    return str(nome) if nome else None
+    return nome_comparavel(str(nome)) if nome else None
 
 
 def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
@@ -156,8 +164,9 @@ class CasadorPelaColeta:
         if reais:
             return self._interno.casar(Ponta(reais, ponta.nome))
         distintos = pendentes_distintos(pendentes)
-        if len(distintos) > 1:
+        if len(distintos) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in distintos):
             # Recursos (ou aplicativos) distintos com o nome: confirmar um não decide o outro.
+            # Um só com chaves demais (o mesmo nome em muitos grupos) também não se guarda.
             return Casamento(None, "compartilhado")
         if distintos:
             # A ponta espera a sugestão do recurso ou do aplicativo; no relatório conta sem
