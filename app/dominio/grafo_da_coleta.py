@@ -87,6 +87,30 @@ def no_do_valor(tipo: str, valor: str) -> No:
     return (tipo, nome_comparavel(valor) if tipo == RECURSO else normalizar(valor))
 
 
+#: O tipo, nos nós de um elo, do nome que ele dá a um aplicativo: o recurso confere os homônimos.
+NOME_DE_APP = "nome_de_app"
+
+
+def chave_do_no(no: No) -> str:
+    """O nó em texto, `tipo:valor` (vizinhança, índice); o tipo não tem `:`."""
+    return f"{no[0]}:{no[1]}"
+
+
+def nos_do_elo(elo: Elo) -> list[str]:
+    """As chaves dos nós que o elo toca e do nome de aplicativo que ele dá (vizinhança, índice).
+
+    Na forma em que o grafo compara (`no_do_valor`): quem procura os elos ao redor de um nó os
+    acha por ela. O nome do aplicativo é o que `GrafoDaColeta` guarda para conferir homônimos.
+    """
+    nos = {
+        chave_do_no(no_do_valor(elo.tipo_de, elo.valor_de)),
+        chave_do_no(no_do_valor(elo.tipo_para, elo.valor_para)),
+    }
+    if elo.tipo_para == APP and elo.nome_do_para:
+        nos.add(chave_do_no((NOME_DE_APP, nome_comparavel(elo.nome_do_para))))
+    return sorted(nos)
+
+
 @dataclass(frozen=True)
 class LigacaoSugerida:
     """Um identificador que a coleta liga a um já confirmado do ativo (sugestão, caminho, elo).

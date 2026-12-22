@@ -14,21 +14,29 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.banco.tabelas_ativos import (
     Ativo,
     AtivoEvento,
     DadoDaSugestao,
     Dependencia,
+    ResultadoDaImportacao,
     UsoPorFonte,
 )
 from app.casos_de_uso import aplicar_coleta_databricks
 from app.casos_de_uso import importar_varredura_bruta as importacao_bruta
-from app.casos_de_uso.casar_com_ativos import sugerir_identificador
+from app.casos_de_uso.casar_com_ativos import ligacoes_possiveis, sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
-from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
+from app.dominio import grafo_da_coleta as grafo
+from app.dominio.casamento_da_varredura import (
+    Casamento,
+    ChaveTecnica,
+    ResultadoDoCasamento,
+    chave_em_texto,
+)
 from app.dominio.erros import RegraViolada
+from app.dominio.leitor_de_varredura import GRUPO_DO_GRAFO, Elo
 from tests.test_aplicar_varredura_azure_entra import (
     COLETA,
     _da_carga,
@@ -49,7 +57,8 @@ from tests.test_casamento_entre_fontes import (
 )
 from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela, _uso
 from tests.test_coleta_databricks import _importar as _importar_databricks
-from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
+from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo, _jobs
+from tests.test_importacao_bruta import _linha as _linha_do_job
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
 
 
@@ -487,3 +496,110 @@ def test_p180_o_achado_que_nao_vira_sugestao_nao_gasta_o_teto(
     assert {g.chave for g in _guardados(sessao, simulada["id"]) if g.papel == "pendente"} == {
         "tabela:cat.alfa.tabela", "tabela_do_aplicativo:cat.alfa.tabela"
     }
+
+
+# -- a poda lê só a vizinhança dos confirmados (desempenho do envio da linhagem) ---------------
+
+_PIPE = "0e1d2c3b-0000-4000-8000-0000000f1fe0"
+_HOMONIMO_A = "0a0a0a0a-0000-4000-8000-00000000aaaa"
+_HOMONIMO_B = "0b0b0b0b-0000-4000-8000-00000000bbbb"
+
+
+def _area_com_elos(cliente, csrf, sessao, elos: list[Elo]) -> UUID:
+    """Uma importação recebendo, com os elos dados na área (o grafo da coleta)."""
+    imp = _criar(cliente, csrf, _entrada("dbx_jobs.csv", _jobs(_linha_do_job("1")))).json()
+    iid = UUID(imp["id"])
+    area = importacao_bruta.AreaDoResultado(sessao, iid)
+    for elo in elos:
+        area.somar(None, GRUPO_DO_GRAFO, elo.chave(), {}, fonte="databricks", coletado_em=COLETA)
+    area.gravar()
+    return iid
+
+
+def _ruido(n: int, de: int = 0) -> list[Elo]:
+    """Elos de aplicativos e schemas que nenhum identificador confirmado alcança."""
+    return [
+        Elo(grafo.APP, f"{i:08x}-0000-4000-8000-000000000000", grafo.SCHEMA, f"ruido.s{i}")
+        for i in range(de, de + n)
+    ]
+
+
+def _vizinhanca() -> list[Elo]:
+    """Sementes com caminhos de um e dois saltos, nó largo e recurso com aplicativos homônimos."""
+    return [
+        Elo(grafo.APP, APP_DADOS, grafo.SCHEMA, "cat.alfa"),
+        Elo(grafo.APP, APP_DADOS, grafo.SCHEMA, "Cat.Beta "),
+        # O schema do meio não leva adiante: cat.gama não é alcançado pelo aplicativo.
+        Elo(grafo.PIPELINE, _PIPE, grafo.SCHEMA, "cat.alfa"),
+        Elo(grafo.PIPELINE, _PIPE, grafo.SCHEMA, "cat.gama"),
+        # Dois saltos pelo pipeline: cat.delta é confirmado, cat.eps é alcançado.
+        Elo(grafo.PIPELINE, "1f1f1f1f-0000-4000-8000-000000000001", grafo.SCHEMA, "cat.delta"),
+        Elo(grafo.PIPELINE, "1f1f1f1f-0000-4000-8000-000000000001", grafo.SCHEMA, "cat.eps"),
+        # O recurso com dois aplicativos de mesmo nome não leva adiante; o outro leva.
+        Elo(grafo.RECURSO, "Meu Recurso", grafo.GRUPO, "rg-dados"),
+        Elo(grafo.RECURSO, "Meu Recurso", grafo.TAG, "TAG-A"),
+        Elo.do_nome(grafo.APP, _HOMONIMO_A, "meu  recurso"),
+        Elo.do_nome(grafo.APP, _HOMONIMO_B, "Meu Recurso"),
+        Elo(grafo.RECURSO, "Outro Recurso", grafo.GRUPO, "rg-dados"),
+        Elo(grafo.RECURSO, "Outro Recurso", grafo.TAG, "TAG-B"),
+    ]
+
+
+def _semear(sessao) -> None:
+    _identificar(sessao, _da_carga(sessao), ("entra_app_id", APP_DADOS))
+    _identificar(sessao, _da_carga(sessao), ("databricks_schema", "cat.delta"))
+    _identificar(sessao, _da_carga(sessao), ("azure_grupo_de_recursos", "rg-dados"))
+
+
+def _ligadas_lendo_tudo(sessao, iid: UUID) -> set[str]:
+    """As candidatas do grafo como a aplicação as acha: o grafo inteiro da área."""
+    elos = importacao_bruta._resultados(sessao, iid, GRUPO_DO_GRAFO)
+    return {chave_em_texto(s.tipo, s.valor) for s in ligacoes_possiveis(sessao, elos)}
+
+
+def test_desempenho_ca2_as_candidatas_da_poda_sao_as_do_grafo_inteiro(cliente, csrf, sessao):
+    _semear(sessao)
+    iid = _area_com_elos(cliente, csrf, sessao, _vizinhanca() + _ruido(40))
+    esperadas = _ligadas_lendo_tudo(sessao, iid)
+    assert {"databricks_schema:cat.alfa", "databricks_schema:cat.eps",
+            "azure_tag_aplicacao:tag-b"} <= esperadas
+    assert "azure_tag_aplicacao:tag-a" not in esperadas
+    assert importacao_bruta._candidatas(sessao, iid) == esperadas
+
+
+def test_desempenho_ca1_a_poda_nao_le_o_grafo_que_os_confirmados_nao_alcancam(
+    cliente, csrf, sessao, monkeypatch
+):
+    _semear(sessao)
+    ligados: list[Elo] = []
+    original = grafo.GrafoDaColeta.ligar
+
+    def contar(self, elo, fonte, coletado_em):
+        ligados.append(elo)
+        original(self, elo, fonte, coletado_em)
+
+    monkeypatch.setattr(grafo.GrafoDaColeta, "ligar", contar)
+    pouco = _area_com_elos(cliente, csrf, sessao, _vizinhanca() + _ruido(20))
+    importacao_bruta._candidatas(sessao, pouco)
+    lidos_com_pouco, ligados[:] = len(ligados), []
+    muito = _area_com_elos(cliente, csrf, sessao, _vizinhanca() + _ruido(400))
+    importacao_bruta._candidatas(sessao, muito)
+    # O que a poda lê não cresce com o que a área já guardou longe dos confirmados.
+    assert len(ligados) == lidos_com_pouco <= len(_vizinhanca())
+
+
+def test_desempenho_o_elo_gravado_antes_da_0069_faz_a_poda_ler_o_grafo_inteiro(
+    cliente, csrf, sessao
+):
+    _semear(sessao)
+    iid = _area_com_elos(cliente, csrf, sessao, _vizinhanca() + _ruido(10))
+    # Sem os nós, a vizinhança não se acha pelo índice: a resposta vem do grafo inteiro.
+    sessao.execute(
+        update(ResultadoDaImportacao)
+        .where(ResultadoDaImportacao.importacao_id == iid,
+               ResultadoDaImportacao.chave.contains("cat.alfa"))
+        .values(nos=None)
+    )
+    assert importacao_bruta._elos_ao_redor(sessao, iid) is None
+    assert importacao_bruta._candidatas(sessao, iid) == _ligadas_lendo_tudo(sessao, iid)
+    assert "databricks_schema:cat.alfa" in _ligadas_lendo_tudo(sessao, iid)

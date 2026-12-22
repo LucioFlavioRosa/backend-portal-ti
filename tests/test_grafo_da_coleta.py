@@ -296,3 +296,13 @@ def test_todo_par_de_tipos_ligados_tem_frase():
         for tipo, anterior in ((de, para), (para, de)):
             if tipo != g.RECURSO:
                 assert g.frase_da_ligacao(tipo, anterior, "x")
+
+
+def test_desempenho_os_nos_do_elo_estao_na_forma_em_que_o_grafo_compara():
+    assert g.nos_do_elo(Elo(g.RECURSO, " Meu  Recurso ", g.GRUPO, "RG-Dados")) == [
+        "azure_grupo_de_recursos:rg-dados", "recurso_azure:meu recurso"
+    ]
+    # O nome que o elo da ao aplicativo entra, para o recurso conferir os homonimos.
+    assert g.nos_do_elo(Elo.do_nome(g.APP, APP_1.upper(), "Meu  Recurso")) == [
+        f"entra_app_id:{APP_1}", "nome_de_app:meu recurso"
+    ]
