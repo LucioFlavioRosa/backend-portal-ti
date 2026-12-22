@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
 
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import or_, select, true, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DadoDaSugestao
@@ -71,17 +71,23 @@ class DadosQueEntraram(NamedTuple):
 
 
 def entrar_dados_guardados(
-    sessao: Session, chaves: Iterable[str], autor: UsuarioAtual
+    sessao: Session,
+    chaves: Iterable[str],
+    autor: UsuarioAtual,
+    *,
+    importacao_id: UUID | None = None,
 ) -> DadosQueEntraram:
     """Aplica os dados guardados das chaves confirmadas (envio único, entrar, confirmar).
 
-    Roda depois de gravar os identificadores confirmados, com o ativo travado. A fotografia do
-    ativo (detalhes, login, uso) é refeita com a base guardada e o que entrou, e fica como a
-    nova base, para a próxima confirmação do mesmo ativo não apagar esta.
+    Roda depois de gravar os identificadores confirmados, com o ativo travado, ou ao aplicar a
+    importação, para a chave confirmada entre a simulação e a aplicação. A fotografia do ativo
+    (detalhes, login, uso) é refeita com a base guardada e o que entrou, e fica como a nova
+    base, para a próxima confirmação do mesmo ativo não apagar esta.
 
     Args:
-        chaves: as sugestões confirmadas, como `tipo:valor normalizado`.
-        autor: quem confirmou; vai aos aplicadores como quem aplica.
+        chaves: os identificadores confirmados, como `tipo:valor normalizado`.
+        autor: quem confirmou ou aplicou; vai aos aplicadores como quem aplica.
+        importacao_id: só o guardado desta importação; nulo, o de todas.
     Returns:
         Quantas linhas guardadas entraram e quantas ficaram de fora.
     """
@@ -96,6 +102,7 @@ def entrar_dados_guardados(
                 DadoDaSugestao.chaves_da_ponta.overlap(chaves),
                 DadoDaSugestao.chaves_da_outra.overlap(chaves),
             ),
+            DadoDaSugestao.importacao_id == importacao_id if importacao_id else true(),
         )
         .order_by(DadoDaSugestao.id)
         # Espera quem confirma a outra ponta ao mesmo tempo e relê a linha depois: pular a linha

@@ -49,6 +49,7 @@ from app.casos_de_uso.dados_da_sugestao import (
     assinatura_do_dado,
     guardar_ao_aplicar,
     podar_a_guarda,
+    podar_dados_guardados,
     vencer_dados_guardados,
 )
 from app.dominio import arquivo_bruto as regra
@@ -124,6 +125,9 @@ class Resultado:
 #: inteiro chega numa chamada só, lido do banco em lotes ao percorrer: percorra uma vez.
 Aplicador = Callable[[Session, Iterable[Resultado], UsuarioAtual], Mapping[str, int]]
 
+#: No resumo da aplicação, o guardado que entrou porque a chave virou identificador confirmado
+#: entre a simulação e a aplicação (`entraram`, `nao_entraram`).
+DADOS_GUARDADOS = "dados_guardados"
 #: Linhas da área do resultado lidas por vez ao aplicar.
 LOTE_DA_APLICACAO = 2000
 #: Importações paradas fechadas por vez na limpeza.
@@ -1055,7 +1059,9 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
     """Aplica o resultado guardado da simulação, sem reenviar o arquivo (um clique).
 
     Cada grupo vai inteiro para o seu aplicador, lido em lotes; depois a área se apaga e, dos
-    achados que esperavam uma sugestão, fica guardado só o que tem sugestão pendente.
+    achados que esperavam uma sugestão, fica guardado só o que tem sugestão pendente. O que já
+    casa por um identificador confirmado entre a simulação e a aplicação entra na hora, como na
+    confirmação, e o resumo conta em `dados_guardados`.
 
     Raises:
         NaoEncontrado: não existe ou não é bruta.
@@ -1073,12 +1079,20 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         grupo: dict(APLICADORES[grupo](sessao, _resultados(sessao, iid, grupo), usuario))
         for grupo in grupos
     }
+    confirmadas = guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
+    if confirmadas:
+        # O módulo da entrada importa este (os aplicadores): o import fica aqui para não fechar
+        # o ciclo na carga dos módulos.
+        from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
+
+        entrada = entrar_dados_guardados(sessao, confirmadas, usuario, importacao_id=iid)
+        gravado[DADOS_GUARDADOS] = entrada._asdict()
+    podar_dados_guardados(sessao)
     resumo = ResumoDaRodada.model_validate(registro.resumo_da_simulacao)
     resumo.por_grupo = gravado
     tela.guardar_aplicacao(
         registro, resumo.model_dump(mode="json"), registro.relatorio_da_simulacao, usuario
     )
-    guardar_ao_aplicar(sessao, iid, datetime.now(UTC))
     sessao.execute(
         delete(ResultadoDaImportacao).where(ResultadoDaImportacao.importacao_id == iid)
     )

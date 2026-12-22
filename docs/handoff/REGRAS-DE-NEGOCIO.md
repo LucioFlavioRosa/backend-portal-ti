@@ -1429,7 +1429,13 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
   arquivo nunca fica;
 - **ao aplicar** a importação, fica só o que tem sugestão de identificador pendente (de
-  qualquer ativo), por **30 dias**; o resto apaga com a área. Junto ficam as **linhas-base**:
+  qualquer ativo), por **30 dias**; o resto apaga com a área. O achado cuja chave virou
+  identificador confirmado **entre a simulação e a aplicação** (a sugestão antiga confirmada,
+  ou o identificador gravado à mão) **entra na hora**, pelo mesmo caminho da confirmação
+  abaixo (casa de novo, mesmos aplicadores, mesmas regras), e o resumo da aplicação conta em
+  "dados guardados" quantos entraram e quantos não (mais de um ativo, ativo desativado ou erro
+  ao gravar). Só o da importação aplicada: o guardado de outra importação continua esperando a
+  confirmação (P181). Junto ficam as **linhas-base**:
   o que cada ativo recebeu da mesma importação nos detalhes, login e uso em que algo ficou
   guardado, para a confirmação refazer a coleta inteira de qualquer ativo que receber (o
   sugerido, o da outra ponta, ou um sugerido depois; P182). A coleta mais nova da mesma fonte

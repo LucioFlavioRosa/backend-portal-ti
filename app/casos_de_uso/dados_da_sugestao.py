@@ -70,11 +70,30 @@ def _sem_sugestao(e_mais: str = "") -> str:
 
 _SEM_SUGESTAO = _sem_sugestao()
 
-#: A guarda de uma importação ainda não aplicada fica só com o que tem sugestão.
+#: A chave do identificador `i` em SQL, como `chave_em_texto` a escreve.
+_CHAVE_DO_IDENTIFICADOR = f"i.tipo || '{SEPARADOR_DA_CHAVE}' || i.valor_normalizado"
+
+#: A guarda de uma importação ainda não aplicada fica só com o que tem sugestão, ou com o que
+#: um identificador confirmado depois da simulação já casa (entra ao aplicar).
 _SO_COM_SUGESTAO = text(
-    f"""
+    """
     delete from dado_da_sugestao d
-    where d.importacao_id = :iid and d.guardado_ate is null and ({_SEM_SUGESTAO})
+    where d.importacao_id = :iid and d.guardado_ate is null and ("""
+    + _sem_sugestao(
+        "and not exists (select 1 from ativo_identificador i where "
+        + _CHAVE_DO_IDENTIFICADOR
+        + " = any(d.{lado}))"
+    )
+    + ")"
+)
+
+#: As chaves guardadas na simulação que viraram identificador confirmado antes de aplicar.
+_CONFIRMADAS_DEPOIS = text(
+    f"""
+    select distinct k from dado_da_sugestao d,
+      unnest(d.chaves_da_ponta || d.chaves_da_outra) as k
+    where d.importacao_id = :iid and d.papel = 'pendente'
+      and exists (select 1 from ativo_identificador i where {_CHAVE_DO_IDENTIFICADOR} = k)
     """
 )
 
@@ -122,17 +141,21 @@ _MAIS_NOVA_SUBSTITUI = text(
     """
 )
 
-def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
-    """Fecha a guarda da importação aplicada (poda, prazo de 30 dias, linhas-base).
+def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> list[str]:
+    """Fecha a guarda da importação aplicada (prazo de 30 dias, linhas-base, confirmadas).
 
     Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. Fica
-    só o achado com sugestão pendente; a coleta mais nova da mesma fonte apaga o guardado antes
-    com as mesmas chaves; nos grupos de fotografia com achado guardado, as linhas casadas de
-    todos os ativos ficam como `base`.
+    o achado com sugestão pendente e o que um identificador confirmado depois da simulação já
+    casa; a coleta mais nova da mesma fonte apaga o guardado antes com as mesmas chaves; nos
+    grupos de fotografia com achado guardado, as linhas casadas de todos os ativos ficam como
+    `base`. Quem chama faz entrar o guardado das chaves confirmadas e depois poda
+    (`podar_dados_guardados`).
 
     Args:
         iid: a importação que está sendo aplicada.
         agora: o começo do prazo.
+    Returns:
+        As chaves guardadas (`tipo:valor normalizado`) que já são identificador confirmado.
     """
     sessao.execute(_SO_COM_SUGESTAO, {"iid": iid})
     sessao.execute(_MAIS_NOVA_SUBSTITUI, {"iid": iid})
@@ -153,7 +176,7 @@ def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> None:
     )
     if grupos:
         _guardar_bases(sessao, iid, grupos, ate)
-    podar_dados_guardados(sessao)
+    return list(sessao.scalars(_CONFIRMADAS_DEPOIS, {"iid": iid}))
 
 
 def _guardar_bases(sessao: Session, iid: UUID, grupos: Iterable[str], ate: datetime) -> None:

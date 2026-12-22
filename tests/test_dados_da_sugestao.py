@@ -418,6 +418,29 @@ def test_a2_passado_o_teto_a_importacao_segue_e_o_relatorio_conta(
     assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 1}
 
 
+def test_ca2_o_identificador_confirmado_entre_simular_e_aplicar_faz_o_dado_entrar(
+    cliente, csrf, area, sessao
+):
+    ativo, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _identificar(sessao, outro, ("databricks_schema", "cat.velho"))
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa", "cat.beta"))
+    # Depois da simulação e antes de aplicar, alguém confirma o schema (de uma sugestão antiga);
+    # o outro ativo, desativado, recebe `cat.beta`, que não entra.
+    _identificar(sessao, ativo, ("databricks_schema", "cat.alfa"))
+    _identificar(sessao, outro, ("databricks_schema", "cat.beta"))
+    sessao.get(Ativo, UUID(outro["id"])).situacao = "desativado"
+    sessao.flush()
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    assert _tabelas(sessao, ativo) == {"cat.alfa.tabela"}
+    assert _tabelas(sessao, outro) == set()
+    # Entraram as duas linhas de `cat.alfa` (a tabela e a tabela vista do aplicativo).
+    assert r.json()["aplicacao"]["por_grupo"]["dados_guardados"]["entraram"] == 2
+    chaves = {k for g in _guardados(sessao) for k in g.chaves_da_ponta + g.chaves_da_outra}
+    assert "databricks_schema:cat.alfa" not in chaves
+
+
 def _uso_com_ruido(ruido: int) -> tuple[str, str]:
     """Muitas tabelas de schemas que nada liga a um ativo, antes do schema do aplicativo."""
     linhas = [_uso(f"cat.zz_ruido_{i}.tabela", PESSOA, "SELECT", 1) for i in range(ruido)]
