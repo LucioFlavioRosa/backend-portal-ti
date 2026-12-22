@@ -105,7 +105,7 @@ class Elo:
 
     @classmethod
     def do_nome(cls, tipo: str, valor: str, nome: str) -> Elo:
-        """Dá o nome de sistema de uma chave opaca, sem ligar a outra (rótulo, nomear)."""
+        """Dá o nome de sistema de uma chave opaca, sem ligar a outra (rótulo, nomear, apelido)."""
         return cls(tipo, valor, tipo, valor, nome)
 
     def chave(self) -> str:

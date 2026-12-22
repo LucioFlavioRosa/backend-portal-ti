@@ -42,7 +42,14 @@ from app.dominio.casamento_da_varredura import (
     substitui_a_sugestao,
 )
 from app.dominio.erros import RegraViolada
-from app.dominio.grafo_da_coleta import GrafoDaColeta, No, propagar
+from app.dominio.grafo_da_coleta import (
+    CATALOGO,
+    SCHEMA,
+    GrafoDaColeta,
+    LigacaoSugerida,
+    No,
+    propagar,
+)
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar
 from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
@@ -372,6 +379,8 @@ def aplicar_sugestoes_de_identificador(
 OBSOLETA = "obsoleta"
 #: O valor que o grafo ligou e que o formato do tipo de identificador recusa.
 FORA_DO_FORMATO = "fora_do_formato"
+#: O schema que o grafo ligou e cujo catálogo é identificador de outro ativo.
+CATALOGO_DE_OUTRO = "catalogo_de_outro_ativo"
 
 
 def aplicar_ligacoes_entre_fontes(
@@ -390,7 +399,7 @@ def aplicar_ligacoes_entre_fontes(
         _autor: quem aplica; a sugestão não tem autor (ninguém a deu ainda).
     Returns:
         Quantas deram em cada resultado (sugerida, igual, substituiu, já descartada, fora do
-        formato).
+        formato, catálogo de outro ativo).
     """
     grafo = GrafoDaColeta()
     for r in resultados:
@@ -401,10 +410,9 @@ def aplicar_ligacoes_entre_fontes(
     tipos = tipos_do_dominio(sessao)
     contagem: dict[str, int] = defaultdict(int)
     for s in propagar(grafo, donos, recebem):
-        try:
-            conferir(tipos[s.tipo], s.valor, None)
-        except (KeyError, RegraViolada):
-            contagem[FORA_DO_FORMATO] += 1
+        recusa = _recusa_da_ligacao(sessao, tipos, s)
+        if recusa:
+            contagem[recusa] += 1
             continue
         resultado = _gravar_sugestao(
             sessao,
@@ -417,6 +425,30 @@ def aplicar_ligacoes_entre_fontes(
         )
         contagem[str(resultado)] += 1
     return dict(contagem)
+
+def _recusa_da_ligacao(
+    sessao: Session, tipos: Mapping[str, TipoDeIdentificador], s: LigacaoSugerida
+) -> str | None:
+    """Diz por que a ligação não vira sugestão (recusa, formato, catálogo); nulo se vira.
+
+    O schema de um catálogo que é identificador de outro ativo casaria com os dois ativos.
+    """
+    try:
+        conferir(tipos[s.tipo], s.valor, None)
+    except (KeyError, RegraViolada):
+        return FORA_DO_FORMATO
+    if s.tipo != SCHEMA:
+        return None
+    de_outro = sessao.scalar(
+        select(AtivoIdentificador.ativo_id)
+        .where(
+            AtivoIdentificador.tipo == CATALOGO,
+            AtivoIdentificador.valor_normalizado == normalizar(s.valor.split(".", 1)[0]),
+            AtivoIdentificador.ativo_id != s.ativo_id,
+        )
+        .limit(1)
+    )
+    return CATALOGO_DE_OUTRO if de_outro else None
 
 
 def _donos_dos_nos(

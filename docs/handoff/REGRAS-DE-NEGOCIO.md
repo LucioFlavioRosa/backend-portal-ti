@@ -1392,10 +1392,12 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   ativo não é sugerido nem atravessado;
 - **não propaga:** a chave que liga **mais de 5 schemas ou mais de 5 ativos**; o identificador
   de mais de um ativo; o nome de recurso com mais de um grupo, tag ou aplicativo (nome repetido,
-  ou identidade gerenciada repetida) ou cujos vizinhos são de ativos diferentes; o schema no
-  meio do caminho (dois aplicativos que leem o mesmo schema não se ligam). O identificador
-  confirmado que daria **mais de 5 sugestões de um tipo** não dá nenhuma desse tipo (o grupo ou a
-  tag de muitos recursos);
+  identidade gerenciada repetida, ou com o nome de outro aplicativo do Entra ID) ou cujos
+  vizinhos são de ativos diferentes; o schema no meio do caminho (dois aplicativos que leem o
+  mesmo schema não se ligam). Cada identificador confirmado caminha sozinho, e o que alcança
+  **mais de 5 de um tipo** (contando os que já têm dono: o grupo ou a tag de muitos recursos, o
+  aplicativo de muitos schemas pelos pipelines) não sugere nenhum desse tipo. O schema de um
+  catálogo que é identificador de outro ativo não é sugerido (casaria com os dois);
 - a sugestão tem o motivo `ligacao_entre_fontes`, sem semelhança, e a pergunta diz o caminho
   até o que já é do ativo ("A varredura do Entra ID achou o aplicativo “X”, identidade
   gerenciada do recurso “X” da Azure, que já é deste ativo. É ele?"), só com nomes de sistema.

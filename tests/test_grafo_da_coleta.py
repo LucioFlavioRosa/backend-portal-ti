@@ -122,9 +122,37 @@ def test_ca3_chave_ligada_a_mais_de_5_ativos_nao_propaga():
     grafo = _grafo(*(_uso(app, "cat.s") for app in outros), _uso(APP_1, "cat.s"))
     donos = {(g.SCHEMA, "cat.s"): {A}, **{(g.APP, app): {o} for app, o in outros.items()}}
     assert _sugestoes(grafo, donos) == {}
-    # Com cinco, propaga.
-    del donos[(g.APP, next(iter(outros)))]
-    assert set(_sugestoes(grafo, donos)) == {(A, g.APP, APP_1), (A, g.APP, next(iter(outros)))}
+    # Com cinco aplicativos no schema (quatro com dono), propaga o sem dono.
+    quatro = dict(list(outros.items())[:4])
+    grafo = _grafo(*(_uso(app, "cat.s") for app in quatro), _uso(APP_1, "cat.s"))
+    donos = {(g.SCHEMA, "cat.s"): {A}, **{(g.APP, app): {o} for app, o in quatro.items()}}
+    assert set(_sugestoes(grafo, donos)) == {(A, g.APP, APP_1)}
+
+
+def test_ca3_aplicativo_que_chega_a_6_schemas_pelos_pipelines_nao_propaga():
+    # Dois pipelines de três schemas cada; um schema já é de B: a chave de A alcança seis.
+    elos = [(Elo(g.APP, APP_1, g.PIPELINE, p), "databricks") for p in ("p1", "p2")]
+    elos += [(Elo(g.PIPELINE, p, g.SCHEMA, f"cat.{p}_{i}"), "databricks")
+             for p in ("p1", "p2") for i in range(3)]
+    s = _sugestoes(_grafo(*elos), {(g.APP, APP_1): {A}, (g.SCHEMA, "cat.p1_0"): {B}})
+    assert not {k for k in s if k[1] == g.SCHEMA}
+
+
+def test_ca3_identidade_gerenciada_com_o_nome_de_outro_aplicativo_nao_liga():
+    grafo = _grafo(*_recurso("func-exemplo", "rg-exemplo", "EXEMPLO"),
+                   _identidade("func-exemplo", APP_1), _nome(APP_1, "func-exemplo"),
+                   _nome(APP_2, "func-exemplo"))
+    s = _sugestoes(grafo, {(g.TAG, "exemplo"): {A}})
+    assert not {k for k in s if k[1] == g.APP}
+
+
+def test_cada_semente_caminha_sozinha():
+    # O grupo largo de A não esconde a tag que o aplicativo de A alcança sozinho.
+    apps = [f"{i:08d}-1111-4111-8111-111111111111" for i in range(6)]
+    elos = [e for i in range(6) for e in _recurso(f"func-{i}", "rg-grande", f"TAG{i}")]
+    grafo = _grafo(*elos, *(_identidade(f"func-{i}", app) for i, app in enumerate(apps)))
+    s = _sugestoes(grafo, {(g.GRUPO, "rg-grande"): {A}, (g.APP, apps[0]): {A}})
+    assert set(s) == {(A, g.TAG, "TAG0")}
 
 
 def test_ca2_o_aplicativo_aparece_pelo_nome_que_o_entra_da():

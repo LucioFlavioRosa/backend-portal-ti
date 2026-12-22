@@ -211,8 +211,8 @@ def descarte_do_identificador(tipo: str, valor: str) -> str:
 def substitui_a_sugestao(
     gravada_em: date,
     nova_em: date,
-    gravada_por: str = NOME_PARECIDO,
-    nova_por: str = NOME_PARECIDO,
+    gravada_por: str,
+    nova_por: str,
 ) -> bool:
     """Diz se a coleta nova atualiza a sugestão gravada (mais nova vence, data da coleta).
 

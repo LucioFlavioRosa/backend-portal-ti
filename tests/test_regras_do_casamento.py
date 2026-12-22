@@ -235,9 +235,10 @@ def test_ca458_a_combinacao_corrige_o_que_ela_mesma_gravou():
 
 
 def test_ca456_a_sugestao_so_muda_com_coleta_mais_nova():
-    assert substitui_a_sugestao(QUATRO_NOV, NOVE_DEZ)
-    assert not substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ)
-    assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV)
+    nome = "nome_parecido"
+    assert substitui_a_sugestao(QUATRO_NOV, NOVE_DEZ, nome, nome)
+    assert not substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ, nome, nome)
+    assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV, nome, nome)
 
 
 def test_ca4_na_mesma_coleta_a_ligacao_entre_fontes_vence_o_nome_parecido():

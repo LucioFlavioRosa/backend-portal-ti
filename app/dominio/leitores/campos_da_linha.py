@@ -168,8 +168,7 @@ def tag_das_chaves(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
 
 
 def tag_segura(tag: str | None) -> str | None:
-    """Devolve a tag que pode ser guardada (segura, limpa, sem contato); com e-mail, IP ou
-    controle, nulo."""
+    """Devolve a tag que pode ser guardada; com e-mail, IP ou controle, nulo (segura, limpa)."""
     return None if tag and (motivo_de_contato(tag) or not tag.isprintable()) else tag
 
 

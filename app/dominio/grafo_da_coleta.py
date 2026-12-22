@@ -8,9 +8,10 @@ cada um vira uma sugestão a confirmar, nunca um identificador gravado.
 
 O que não propaga: a chave que liga mais de `LARGURA` schemas ou ativos; o identificador de
 mais de um ativo; o nome de recurso com mais de um grupo, tag ou aplicativo (nome repetido ou
-identidade gerenciada repetida) ou cujos vizinhos são de ativos diferentes; o schema no meio do
-caminho. A semente que daria mais de `LARGURA` sugestões de um tipo não dá nenhuma dele. O que
-já é de algum ativo não é sugerido nem atravessado.
+identidade gerenciada repetida, ou com o nome de outro aplicativo) ou cujos vizinhos são de
+ativos diferentes; o schema no meio do caminho. A semente que alcança mais de `LARGURA` nós de
+um tipo, com dono ou não, não sugere nenhum dele. O que já é de algum ativo não é sugerido nem
+atravessado.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ GRUPO = "azure_grupo_de_recursos"
 APP = "entra_app_id"
 SCHEMA = "databricks_schema"
 SUGERIVEIS = frozenset({TAG, GRUPO, APP, SCHEMA})
+#: O catálogo do schema: não é ligado, mas o schema de um catálogo de outro ativo não se sugere.
+CATALOGO = "databricks_catalogo"
 #: Os nós que só existem na coleta: ligam identificadores, nunca são sugeridos.
 RECURSO = "recurso_azure"
 JOB = "job_databricks"
@@ -80,7 +83,7 @@ def frase_da_ligacao(tipo: str, anterior: str, rotulo_do_anterior: str) -> str:
 
 
 def no_do_valor(tipo: str, valor: str) -> No:
-    """O nó de uma chave (normalizar, comparar): recurso pelo nome comparável, o resto sem caixa."""
+    """Dá o nó de uma chave: recurso pelo nome comparável, o resto sem caixa (normalizar, nó)."""
     return (tipo, nome_comparavel(valor) if tipo == RECURSO else normalizar(valor))
 
 
@@ -111,6 +114,7 @@ class GrafoDaColeta:
         self._vizinhos: dict[No, dict[No, tuple[str, date]]] = defaultdict(dict)
         self._valor: dict[No, str] = {}
         self._rotulo: dict[No, str] = {}
+        self._apps_do_nome: dict[str, set[No]] = defaultdict(set)
 
     def ligar(self, elo: Elo, fonte: str, coletado_em: date) -> None:
         """Acrescenta o elo, nos dois sentidos (ligar, aresta); o mesmo elo fica com a mais nova.
@@ -134,6 +138,8 @@ class GrafoDaColeta:
         self._valor.setdefault(no, valor.strip())
         if nome:
             self._rotulo.setdefault(no, nome.strip())
+            if tipo == APP:
+                self._apps_do_nome[nome_comparavel(nome)].add(no)
         return no
 
     def nos_sugeriveis(self) -> set[No]:
@@ -155,7 +161,8 @@ class GrafoDaColeta:
             return False
         if no[0] == RECURSO:
             repetido = any(n > 1 for n in Counter(v[0] for v in vizinhos).values())
-            return not repetido and len(dos_vizinhos) <= 1
+            homonimos = len(self._apps_do_nome.get(no[1], ())) > 1
+            return not (repetido or homonimos) and len(dos_vizinhos) <= 1
         return True
 
     def _sugestao(self, ativo_id: UUID, caminho: tuple[No, ...]) -> LigacaoSugerida:
@@ -177,48 +184,55 @@ class GrafoDaColeta:
             coletado_em=coletado_em,
         )
 
-    def sugestoes_do_ativo(
-        self, ativo_id: UUID, sementes: Iterable[No], donos: Mapping[No, frozenset[UUID]]
-    ) -> list[LigacaoSugerida]:
-        """As sugestões de um ativo a partir dos identificadores confirmados dele (propagar).
+    def _da_semente(
+        self, semente: No, donos: Mapping[No, frozenset[UUID]]
+    ) -> dict[No, tuple[No, ...]]:
+        """Caminha da semente até `SALTOS` (alcançar, percorrer): o caminho de cada sugerível.
 
-        O schema do meio do caminho não leva adiante: o schema que dois aplicativos leem não
-        liga um ao outro. A semente que daria mais de `LARGURA` sugestões de um tipo não dá
-        nenhuma desse tipo (o grupo ou a tag de muitos recursos).
+        O tipo que a semente alcança mais de `LARGURA` vezes, contando o que já tem dono, não
+        entra.
         """
-        caminho: dict[No, tuple[No, ...]] = {s: (s,) for s in sementes}
-        fronteira = sorted(caminho)
-        achadas: list[tuple[No, LigacaoSugerida]] = []
+        caminho: dict[No, tuple[No, ...]] = {semente: (semente,)}
+        fronteira = [semente]
         for _ in range(SALTOS):
             proxima: list[No] = []
             for no in fronteira:
-                meio = len(caminho[no]) > 1
-                if (meio and no[0] == SCHEMA) or not self._propaga(no, donos):
+                if (no != semente and no[0] == SCHEMA) or not self._propaga(no, donos):
                     continue
                 for vizinho in sorted(self._vizinhos.get(no, {})):
                     if vizinho in caminho:
                         continue
                     caminho[vizinho] = (vizinho, *caminho[no])
-                    if donos.get(vizinho):
-                        continue
-                    proxima.append(vizinho)
-                    if vizinho[0] in SUGERIVEIS:
-                        sugestao = self._sugestao(ativo_id, caminho[vizinho])
-                        achadas.append((caminho[vizinho][-1], sugestao))
+                    if not donos.get(vizinho):
+                        proxima.append(vizinho)
             fronteira = proxima
-        return _sem_as_largas(achadas)
+        alcance = Counter(no[0] for no in caminho if no != semente)
+        return {
+            no: c
+            for no, c in caminho.items()
+            if no[0] in SUGERIVEIS and not donos.get(no) and alcance[no[0]] <= LARGURA
+        }
 
+    def sugestoes_do_ativo(
+        self, ativo_id: UUID, sementes: Iterable[No], donos: Mapping[No, frozenset[UUID]]
+    ) -> list[LigacaoSugerida]:
+        """Sugere a um ativo o que as fontes ligam aos confirmados dele (propagar, sementes).
 
-def _sem_as_largas(achadas: list[tuple[No, LigacaoSugerida]]) -> list[LigacaoSugerida]:
-    """Tira as sugestões da semente que daria mais de `LARGURA` de um tipo (largura)."""
-    por_semente = Counter((semente, s.tipo) for semente, s in achadas)
-    return [s for semente, s in achadas if por_semente[(semente, s.tipo)] <= LARGURA]
-
+        Cada semente caminha sozinha; o nó alcançado por mais de uma fica com o caminho mais
+        curto. O schema do meio do caminho não leva adiante: o schema que dois aplicativos
+        leem não liga um ao outro.
+        """
+        melhor: dict[No, tuple[No, ...]] = {}
+        for semente in sorted(sementes):
+            for no, c in self._da_semente(semente, donos).items():
+                if no not in melhor or len(c) < len(melhor[no]):
+                    melhor[no] = c
+        return [self._sugestao(ativo_id, melhor[no]) for no in sorted(melhor)]
 
 def propagar(
     grafo: GrafoDaColeta, donos: Mapping[No, frozenset[UUID]], recebem: Iterable[UUID]
 ) -> list[LigacaoSugerida]:
-    """As sugestões de identificador pela ligação entre fontes (propagar, casamento prévio).
+    """Sugere os identificadores que as fontes ligam (propagar, casamento prévio, ligação).
 
     Args:
         donos: nó → os ativos que o têm como identificador confirmado (todos, ativos ou não).

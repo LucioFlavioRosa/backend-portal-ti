@@ -131,6 +131,14 @@ def test_ca2_aplicativo_confirmado_sugere_os_schemas_que_ele_usa(cliente, csrf, 
     )
 
 
+def test_ca3_schema_de_catalogo_de_outro_ativo_nao_e_sugerido(cliente, csrf, area, sessao):
+    ativo, dono_do_catalogo = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _identificar(sessao, dono_do_catalogo, ("databricks_catalogo", "outro"))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa", "outro.beta"))
+    assert [s["valor"] for s in _sugestoes(cliente, ativo)] == ["cat.alfa"]
+
+
 def test_ca3_aplicativo_com_mais_de_5_schemas_nao_sugere(cliente, csrf, area, sessao):
     ativo = _da_carga(sessao)
     _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
