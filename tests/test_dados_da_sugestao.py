@@ -16,7 +16,13 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.banco.tabelas_ativos import Ativo, AtivoEvento, DadoDaSugestao, UsoPorFonte
+from app.banco.tabelas_ativos import (
+    Ativo,
+    AtivoEvento,
+    DadoDaSugestao,
+    Dependencia,
+    UsoPorFonte,
+)
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
 from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
@@ -38,7 +44,7 @@ from tests.test_casamento_entre_fontes import (
     _sugestoes,
     _uso_do_aplicativo,
 )
-from tests.test_coleta_databricks import _detalhes
+from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem
 from tests.test_coleta_databricks import _importar as _importar_databricks
 from tests.test_importacao_bruta import URL
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
@@ -217,3 +223,24 @@ def test_ca6_a_coleta_mais_nova_substitui_o_guardado_da_mesma_fonte(
     assert _guardados(sessao, velha["id"]) == []
     assert len(_guardados(sessao, nova["id"])) == 2
     assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
+
+
+def test_ca2_a_ligacao_que_entra_com_a_confirmacao_fica_a_confirmar(
+    cliente, csrf, area, sessao
+):
+    vendas, fin = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, vendas, ("databricks_schema", "cat.vendas"))
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    assert _sugestao(cliente, fin, "cat.fin")["dados_guardados"] > 0
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    [d] = sessao.scalars(
+        select(Dependencia).where(
+            Dependencia.origem_id == UUID(vendas["id"]), Dependencia.tipo == "dados"
+        )
+    ).all()
+    assert d.destino_id == UUID(fin["id"])
+    assert d.a_confirmar and d.fonte == "varredura:databricks"
