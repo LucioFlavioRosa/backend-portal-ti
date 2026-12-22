@@ -326,7 +326,8 @@ class GuardaPendente(_LoteDaImportacao):
         self._area = area
         self._ja_guardadas: int | None = None
         self._gravadas: set[_ChaveDaGuarda] = set()
-        self._poda_adianta = True
+        # Chaves novas desde a última poda desta parte; nulo enquanto ela não podou.
+        self._novas: int | None = None
 
     def guardar(
         self,
@@ -353,9 +354,12 @@ class GuardaPendente(_LoteDaImportacao):
             chaves_da_ponta=ponta.pendente,
             chaves_da_outra=outra[0].pendente if outra else (),
         )
-        if k not in self._lote and k not in self._gravadas and self._cheia():
+        nova = k not in self._lote and k not in self._gravadas
+        if nova and self._cheia():
             return False
         self._juntar(k, achado.dados, coletado_em)
+        if nova and self._novas is not None:
+            self._novas += 1
         return True
 
     def _contar(self) -> int:
@@ -369,7 +373,7 @@ class GuardaPendente(_LoteDaImportacao):
             self._ja_guardadas = self._contar()
         if self._ja_guardadas + len(self._lote) < MAIOR_GUARDA:
             return False
-        if self._poda_adianta:
+        if self._novas is None or self._novas >= max(1, MAIOR_GUARDA // 10):
             self._podar()
         return self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA
 
@@ -377,16 +381,17 @@ class GuardaPendente(_LoteDaImportacao):
         """Apaga da guarda o achado que não pode virar sugestão com o que já foi lido (poda).
 
         Candidatas são as chaves do nome parecido e as que o grafo da coleta alcança a partir dos
-        identificadores confirmados agora. A poda que libera menos da metade do teto é a última
-        desta parte: a guarda está cheia do que pode virar sugestão, e podar de novo só custaria.
+        identificadores confirmados agora. Depois de uma poda, a próxima da parte espera um
+        décimo do teto em chaves novas: só elas podem ter virado lixo, e podar a cada linha
+        recusada só custaria.
         """
         self._area.gravar()
         self.gravar()
-        apagadas = podar_a_guarda(
+        podar_a_guarda(
             self._sessao, self._importacao_id, _candidatas(self._sessao, self._importacao_id)
         )
         self._ja_guardadas = self._contar()
-        self._poda_adianta = apagadas >= max(1, MAIOR_GUARDA // 2)
+        self._novas = 0
         # A chave apagada volta a passar pelo teto.
         por_assinatura = {assinatura_do_dado(PENDENTE, *k): k for k in self._gravadas}
         ficaram = self._sessao.scalars(

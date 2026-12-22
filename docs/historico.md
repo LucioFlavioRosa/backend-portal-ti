@@ -3,6 +3,8 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-22 | varreduras brutas, envio único (revisão do #118) | a poda da guarda (no teto e ao aplicar) resolve as chaves distintas de uma vez pelo índice de (tipo, valor normalizado) e mantém também a chave já confirmada; a próxima poda da parte espera um décimo do teto em chaves novas, em vez de desligar | a chave confirmada entre as partes era apagada no teto; o `not exists` correlacionado não usava índice; desligar a poda deixava o lixo novo recusar candidatas | fix/guarda-so-o-que-vira-sugestao
+
 2026-12-22 | varreduras brutas, envio único | ao aplicar, o guardado da importação cuja chave virou identificador confirmado depois da simulação entra na hora por `entrar_dados_guardados` (filtrado pela importação) e conta em `por_grupo.dados_guardados`; a poda ao aplicar não o apaga mais | no banco real, identificadores confirmados entre simular e aplicar faziam o dado sumir: a simulação casou com os identificadores antigos e a poda não achava sugestão pendente | fix/guarda-so-o-que-vira-sugestao
 
 2026-12-22 | varreduras brutas, envio único (P180) | ao chegar no teto de 200 mil linhas, a guarda da simulação apaga o achado que não pode virar sugestão (nome parecido da área e grafo da coleta com os identificadores confirmados naquele momento, `ligacoes_possiveis` extraída da aplicação) e só então recusa; a chave já guardada na parte soma mesmo no teto | na pasta real o teto encheu na ordem dos arquivos com linhagem que nunca viraria sugestão, e tabelas e uso ficaram de fora; podar no teto é a opção mais simples que não depende da ordem dos arquivos nem guarda a coleta inteira | fix/guarda-so-o-que-vira-sugestao

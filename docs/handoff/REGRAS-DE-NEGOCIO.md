@@ -1443,7 +1443,9 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
   sugerida). Até 200 mil linhas guardadas por importação. Ao chegar no teto, a simulação
   apaga da guarda o achado que não pode virar sugestão com o que já leu (o nome parecido e o
   que o grafo da coleta alcança, até dois saltos, a partir dos identificadores confirmados
-  naquele momento; P180), e o teto passa a contar só o resto. Se ainda assim não couber, o
+  naquele momento; P180), e o teto passa a contar só o resto. Fica também o achado cuja chave
+  já tem sugestão pendente ou já é identificador confirmado (confirmado durante o envio: entra
+  ao aplicar, abaixo). Se ainda assim não couber, o
   achado não fica guardado, a importação segue e o relatório conta "dados de sugestão além
   do limite" (assunção A2). O achado de uma chave já guardada soma nela e não gasta o teto;
 - **confirmar** a sugestão casa de novo as linhas guardadas daquela chave, como a próxima

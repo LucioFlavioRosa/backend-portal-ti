@@ -441,6 +441,27 @@ def test_ca2_o_identificador_confirmado_entre_simular_e_aplicar_faz_o_dado_entra
     assert "databricks_schema:cat.alfa" not in chaves
 
 
+def test_p180_a_chave_confirmada_entre_as_partes_sobrevive_a_poda_e_entra_ao_aplicar(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 3)
+    ativo = _da_carga(sessao)
+    tabelas = _arquivo("dbx_tabelas", _tabela("cat.alfa.pedidos"))
+    _, uso = _uso_com_ruido(10)
+    arquivos = {"dbx_tabelas": tabelas, "dbx_uso_tabelas_90d": uso.encode()}
+    imp = _criar(cliente, csrf, *(_entrada(f"{n}.csv", c) for n, c in arquivos.items())).json()
+    primeiro, segundo = imp["arquivos"]
+    _enviar_tudo(cliente, csrf, imp["id"], primeiro["id"], arquivos["dbx_tabelas"])
+    # Entre uma parte e outra, alguém confirma o schema guardado na primeira.
+    _identificar(sessao, ativo, ("databricks_schema", "cat.alfa"))
+    _enviar_tudo(cliente, csrf, imp["id"], segundo["id"], arquivos["dbx_uso_tabelas_90d"])
+    # O ruído da segunda enche o teto: a poda não apaga o que a chave confirmada já casa.
+    assert "tabela:cat.alfa.pedidos" in {g.chave for g in _guardados(sessao, imp["id"])}
+    r = cliente.post(f"{URL}/{imp['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    assert "cat.alfa.pedidos" in _tabelas(sessao, ativo)
+
+
 def _uso_com_ruido(ruido: int) -> tuple[str, str]:
     """Muitas tabelas de schemas que nada liga a um ativo, antes do schema do aplicativo."""
     linhas = [_uso(f"cat.zz_ruido_{i}.tabela", PESSOA, "SELECT", 1) for i in range(ruido)]
