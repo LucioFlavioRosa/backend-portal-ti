@@ -23,6 +23,7 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     UsoPorFonte,
 )
+from app.casos_de_uso import importar_varredura_bruta as importacao_bruta
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
 from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
@@ -244,3 +245,15 @@ def test_ca2_a_ligacao_que_entra_com_a_confirmacao_fica_a_confirmar(
     ).all()
     assert d.destino_id == UUID(fin["id"])
     assert d.a_confirmar and d.fonte == "varredura:databricks"
+
+
+def test_a2_passado_o_teto_a_importacao_segue_e_o_relatorio_conta(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 1)
+    _da_carga(sessao)
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    assert simulada["situacao"] == "simulada"
+    assert len(_guardados(sessao, simulada["id"])) == 1
+    [arquivo] = simulada["simulacao"]["por_arquivo"]
+    assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 2}
