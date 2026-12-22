@@ -180,6 +180,30 @@ def podar_dados_guardados(sessao: Session) -> None:
     sessao.execute(_PODAR_BASES)
 
 
+_CONTAR = text(
+    """
+    select k, count(distinct d.id) from dado_da_sugestao d,
+      unnest(d.chaves_da_ponta || d.chaves_da_outra) as k
+    where d.papel = 'pendente' and d.guardado_ate > now() and k = any(:chaves)
+    group by k
+    """
+)
+
+
+def contar_dados_guardados(sessao: Session, chaves: Iterable[str]) -> dict[str, int]:
+    """Quantas linhas guardadas esperam cada chave sugerida (contar, dados guardados, ficha).
+
+    Args:
+        chaves: as sugestões, como `tipo:valor normalizado`.
+    Returns:
+        chave → linhas pendentes no prazo; a chave sem nada guardado não aparece.
+    """
+    chaves = sorted(set(chaves))
+    if not chaves:
+        return {}
+    return {k: int(n) for k, n in sessao.execute(_CONTAR, {"chaves": chaves})}
+
+
 def vencer_dados_guardados(sessao: Session, agora: datetime, simulacoes: Iterable[UUID]) -> None:
     """Apaga o guardado vencido (30 dias, prazo, limpeza) e a guarda das simulações vencidas.
 

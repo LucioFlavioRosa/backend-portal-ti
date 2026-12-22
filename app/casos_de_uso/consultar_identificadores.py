@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
 from app.banco.tabelas_vocabulario import TipoDeIdentificador
-from app.dominio.casamento_da_varredura import LIGACAO_ENTRE_FONTES, texto_da_sugestao
+from app.casos_de_uso.dados_da_sugestao import contar_dados_guardados
+from app.dominio.casamento_da_varredura import (
+    LIGACAO_ENTRE_FONTES,
+    descarte_do_identificador,
+    texto_da_sugestao,
+)
 from app.dominio.identificadores import TipoDeIdentificador as TipoDeIdentificadorDaRegra
 from app.esquemas.identificadores import (
     IdentificadorSaida,
@@ -105,6 +110,7 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
     """As sugestões de identificador (nome parecido, ligação entre fontes) que esperam decisão.
 
     A ligação entre fontes vem primeiro; depois o nome parecido, o mais parecido primeiro.
+    Cada uma diz quantos dados da varredura estão guardados à espera dela (envio único).
     Quem chama confere a edição: só o superusuário e o Owner do ativo as veem.
     """
     linhas = sessao.execute(
@@ -117,6 +123,9 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
             SugestaoDeIdentificador.coletado_em.desc(),
             SugestaoDeIdentificador.id,
         )
+    ).all()
+    guardados = contar_dados_guardados(
+        sessao, (descarte_do_identificador(s.tipo, s.valor) for s, _ in linhas)
     )
     return [
         SugestaoDeIdentificadorSaida(
@@ -130,6 +139,7 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
             motivo=s.motivo,
             semelhanca=None if s.semelhanca is None else round(s.semelhanca, 2),
             texto=texto_da_sugestao(s.tipo, s.nome_na_varredura, s.fonte, s.ligacao),
+            dados_guardados=guardados.get(descarte_do_identificador(s.tipo, s.valor), 0),
         )
         for s, rotulo in linhas
     ]

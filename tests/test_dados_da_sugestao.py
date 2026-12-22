@@ -18,6 +18,7 @@ from sqlalchemy import select
 
 from app.banco.tabelas_ativos import AtivoEvento, DadoDaSugestao, UsoPorFonte
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
+from app.casos_de_uso.importar_varredura_bruta import vencer
 from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
 from tests.test_aplicar_varredura_azure_entra import (
     COLETA,
@@ -77,6 +78,8 @@ def test_ca1_ao_aplicar_fica_30_dias_o_dado_da_sugestao(cliente, csrf, area, ses
     prazo = timedelta(days=30)
     for g in guardados:
         assert antes + prazo <= g.guardado_ate <= datetime.now(UTC) + prazo
+    # Contrato: a sugestão diz quantos dados entram ao confirmar.
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
 
 
 def test_ca5_sem_sugestao_nada_fica_guardado_ao_aplicar(cliente, csrf, area, sessao):
@@ -151,3 +154,20 @@ def test_ca3_descartar_apaga_o_guardado_salvo_se_a_chave_esta_sugerida_a_outro(
     assert len(_guardados(sessao)) == 2
     _confirmar(cliente, csrf, outro, "cat.alfa", "descarte")
     assert _guardados(sessao) == []
+
+
+def test_ca4_o_guardado_vence_em_30_dias_e_a_simulacao_em_24_horas(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    agora = datetime.now(UTC)
+    vencer(sessao, agora + timedelta(hours=25))
+    # A simulação vencida perde a guarda; a aplicada fica até os 30 dias.
+    assert _guardados(sessao, simulada["id"]) == []
+    assert len(_guardados(sessao)) == 2
+    vencer(sessao, agora + timedelta(days=30, minutes=1))
+    assert _guardados(sessao) == []
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 0

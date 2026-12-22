@@ -67,6 +67,9 @@ class SugestaoDeIdentificadorSaida(BaseModel):
     semelhanca: float | None
     #: A pergunta pronta: a semelhança ou o caminho da ligação, só com nomes de sistema.
     texto: str
+    #: Quantos dados da varredura estão guardados à espera desta sugestão (envio único): entram
+    #: no ativo ao confirmar, sem um novo envio. 0 quando nada ficou guardado.
+    dados_guardados: int = 0
 
 
 class LinhaDoMapaDeIdentificadores(BaseModel):
