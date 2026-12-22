@@ -155,7 +155,7 @@ def entrar_dados_guardados(
             prazo[d.importacao_id] = d.guardado_ate
             sessao.delete(d)
     sessao.flush()
-    falharam: set[UUID] = set()
+    falharam: set[tuple[UUID, UUID]] = set()
     if linhas:
         _juntar_as_bases(sessao, linhas)
         falharam = _aplicar(sessao, linhas, autor)
@@ -292,7 +292,7 @@ def _aplicar(sessao: Session, linhas: dict[_Destino, dict], autor: UsuarioAtual)
     à mais nova; dentro de uma, os grupos na ordem da aplicação.
 
     Returns:
-        Os ativos cujos detalhes do Databricks deram erro ao gravar (nada deles entrou).
+        (importação, ativo) cujos detalhes do Databricks deram erro ao gravar (nada entrou).
     """
     por_grupo: dict[tuple[UUID, str], list[Resultado]] = defaultdict(list)
     mais_nova: dict[UUID, date] = {}
@@ -304,17 +304,20 @@ def _aplicar(sessao: Session, linhas: dict[_Destino, dict], autor: UsuarioAtual)
         mais_nova[k.importacao_id] = max(
             mais_nova.get(k.importacao_id, v["coletado_em"]), v["coletado_em"]
         )
-    falharam: set[UUID] = set()
+    falharam: set[tuple[UUID, UUID]] = set()
     for iid, grupo in sorted(por_grupo, key=lambda k: (mais_nova[k[0]], str(k[0]), k[1])):
         if grupo == databricks.GRUPO_DETALHES:
-            aplicar_detalhes(sessao, por_grupo[(iid, grupo)], autor, falharam=falharam)
+            # Por importação: o erro numa não tira da conta o que a outra gravou no mesmo ativo.
+            da_importacao: set[UUID] = set()
+            aplicar_detalhes(sessao, por_grupo[(iid, grupo)], autor, falharam=da_importacao)
+            falharam |= {(iid, a) for a in da_importacao}
         else:
             APLICADORES[grupo](sessao, por_grupo[(iid, grupo)], autor)
     return falharam
 
 
-def _falhou(k: _Destino, falharam: set[UUID]) -> bool:
-    return k.grupo == databricks.GRUPO_DETALHES and k.ativo_id in falharam
+def _falhou(k: _Destino, falharam: set[tuple[UUID, UUID]]) -> bool:
+    return k.grupo == databricks.GRUPO_DETALHES and (k.importacao_id, k.ativo_id) in falharam
 
 
 def _guardar_a_nova_base(

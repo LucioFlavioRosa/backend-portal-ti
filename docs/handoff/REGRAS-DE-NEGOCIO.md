@@ -1347,9 +1347,11 @@ por migration.
   conforme o tipo) e `declarada_no_ativo` = este ativo. Gera derivados e ligações. Histórico:
   "Confirmado (varredura Entra ID de 10/11/2026)". A dependência confirmada guarda de onde veio
   (P185): a fonte, a data da coleta e a evidência (contagens, porta, datas; nada pessoal), e a
-  ficha mostra "Veio da varredura · Illumio · 443/TCP; 309 fluxos · visto em 09/12/2026". Ela
-  se edita e se apaga como as outras da ficha (decisão do PO, 22/12/2026); editar não apaga de
-  onde veio. A coleta nova da mesma ligação já confirmada não muda nada (`igual`).
+  ficha mostra "Veio da varredura · Illumio · 443/TCP; 309 fluxos · visto em 09/12/2026". A de
+  dados (`ficha:d1`; é a que o Illumio, o Databricks e a Azure sugerem) se edita e se apaga como
+  as outras da ficha (decisão do PO, 22/12/2026); editar não apaga de onde veio. A de infra e a
+  de "para junto" (só o importador de CSV as sugere) guardam `varredura:<fonte>` e seguem sem
+  edição na ficha (P90, P186). A coleta nova da mesma ligação já confirmada não muda nada (`igual`).
 - **Corrigir:** é a edição normal; o valor novo grava `declarada`.
 - **Descartar:** tira a sugestão e grava `sugestao_descartada` (P55); o descarte da dependência
   vale venha de qual ponta vier. Tirar a tecnologia sugerida pelo editor de tecnologias também

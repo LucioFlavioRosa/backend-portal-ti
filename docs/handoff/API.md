@@ -469,7 +469,8 @@ ligação; `texto` é a pergunta pronta (na ligação, o caminho até o identifi
 `dados_guardados` (inteiro, aditivo) diz quantos dados da varredura estão guardados à espera da
 sugestão (envio único, REGRAS §15.2): confirmada, eles entram no ativo na hora, sem um novo
 envio, e o histórico ganha "N dados guardados da varredura entraram com o identificador
-confirmado (Databricks: 2 detalhes, 1 ligação)" (as contagens por fonte e grupo, também em
+confirmado (Databricks: 2 detalhes, 1 ligação)" (o total e as contagens por fonte e grupo das
+linhas levadas ao aplicador por essa confirmação, em todos os ativos que receberam, também em
 `dados.por_fonte` do evento; mais "; M não entraram (...)" quando algum ficou de fora;
 `dados.nao_entraram` no evento); o outro ativo que recebeu dados por essa confirmação (a outra
 ponta, o dono do aplicativo) ganha "Dados guardados da varredura levados ao ativo pela
