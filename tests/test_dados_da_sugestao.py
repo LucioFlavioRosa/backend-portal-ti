@@ -288,6 +288,22 @@ def test_ca6_a_coleta_mais_nova_substitui_o_guardado_da_mesma_fonte(
     assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
 
 
+def test_ca6_a_coleta_mais_nova_de_outro_schema_nao_apaga_o_guardado(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    alfa, beta = (_uso_do_aplicativo(s)[1].encode() for s in ("cat.alfa", "cat.beta"))
+    velha = _importar_databricks(
+        cliente, csrf, {"dbx_uso_tabelas_90d": alfa}, coletado_em="2026-12-01"
+    )
+    _importar_databricks(cliente, csrf, {"dbx_uso_tabelas_90d": beta}, coletado_em="2026-12-05")
+    # Os dois schemas são do catálogo `cat`, mas só o schema foi sugerido: a coleta de
+    # `cat.beta` não substitui o que espera `cat.alfa`.
+    assert len(_guardados(sessao, velha["id"])) == 2
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
+
+
 def test_ca2_a_ligacao_que_entra_com_a_confirmacao_fica_a_confirmar(
     cliente, csrf, area, sessao
 ):

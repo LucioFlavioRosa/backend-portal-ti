@@ -3,9 +3,9 @@
 Na simulação, o achado cuja ponta só casa se uma sugestão for confirmada vai para a guarda
 (`GuardaPendente`, no envio em partes). Ao aplicar, fica só o que tem sugestão pendente, por
 `VALIDADE_DOS_DADOS_GUARDADOS`, mais o que cada ativo já recebeu da mesma importação nos grupos
-de fotografia com achado guardado (linhas-base, `base`). Ao descartar a sugestão, ou quando ela some, a poda apaga o que ficou sem
-sugestão; a limpeza periódica apaga o que venceu. Confirmar faz o dado entrar
-(`entrar_dados_guardados`).
+de fotografia com achado guardado (linhas-base, `base`). Ao descartar a sugestão, ou quando ela
+some, a poda apaga o que ficou sem sugestão; a limpeza periódica apaga o que venceu. Confirmar
+faz o dado entrar (`entrar_dados_guardados`).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import DadoDaSugestao, ResultadoDaImportacao
 from app.dominio.arquivo_da_varredura import VALIDADE_DOS_DADOS_GUARDADOS
+from app.dominio.casamento_da_varredura import SEPARADOR_DA_CHAVE
 from app.dominio.leitores import azure, databricks, entra, illumio
 
 #: O papel da linha guardada: o achado que espera a sugestão, ou a fotografia do ativo sugerido.
@@ -43,12 +44,19 @@ def assinatura_do_dado(papel: str, *chave: object) -> str:
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 
 
+#: A chave da sugestão `s` em SQL, como `chave_em_texto` a escreve (o valor já é o normalizado).
+_CHAVE_DA_SUGESTAO = f"s.tipo || '{SEPARADOR_DA_CHAVE}' || s.valor_normalizado"
+
 #: O lado pendente sem nenhuma sugestão de identificador pendente (de qualquer ativo).
-_LADO_SEM_SUGESTAO = """
+_LADO_SEM_SUGESTAO = (
+    """
   (cardinality(d.{lado}) > 0 and not exists (
      select 1 from sugestao_de_identificador s
-     where s.tipo || ':' || s.valor_normalizado = any(d.{lado})))
+     where """
+    + _CHAVE_DA_SUGESTAO
+    + """ = any(d.{lado})))
 """
+)
 _SEM_SUGESTAO = (
     _LADO_SEM_SUGESTAO.format(lado="chaves_da_ponta")
     + " or "
@@ -63,14 +71,18 @@ _SO_COM_SUGESTAO = text(
     """
 )
 
-#: A coleta mais nova da mesma fonte substitui o guardado que toca as mesmas chaves.
+#: A coleta mais nova da mesma fonte substitui o guardado que espera a mesma sugestão: a chave
+#: em comum precisa estar sugerida (o catálogo de dois schemas sugeridos não basta).
 _MAIS_NOVA_SUBSTITUI = text(
-    """
+    f"""
     delete from dado_da_sugestao v using dado_da_sugestao n
     where n.importacao_id = :iid and n.guardado_ate is null
       and v.importacao_id <> :iid and v.papel = 'pendente' and v.guardado_ate is not null
       and v.fonte = n.fonte and v.coletado_em <= n.coletado_em
-      and (v.chaves_da_ponta || v.chaves_da_outra) && (n.chaves_da_ponta || n.chaves_da_outra)
+      and exists (
+        select 1 from sugestao_de_identificador s
+        where {_CHAVE_DA_SUGESTAO} = any(v.chaves_da_ponta || v.chaves_da_outra)
+          and {_CHAVE_DA_SUGESTAO} = any(n.chaves_da_ponta || n.chaves_da_outra))
     """
 )
 
