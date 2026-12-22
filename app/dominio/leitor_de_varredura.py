@@ -211,10 +211,16 @@ Como = Literal["identificador", "nome_parecido", "compartilhado", "sem_correspon
 
 
 class Casamento(NamedTuple):
-    """A que ativo uma ponta casou, e como (identificador, nome parecido, nenhum)."""
+    """A que ativo uma ponta casou, e como (identificador, nome parecido, nenhum).
+
+    Args:
+        pendente: na ponta que só casa se uma sugestão for confirmada, os identificadores dela
+            (`tipo:valor normalizado`); vazio nas outras.
+    """
 
     ativo_id: UUID | None
     como: Como
+    pendente: tuple[str, ...] = ()
 
 
 class Casador(Protocol):
@@ -244,6 +250,18 @@ def contagem_do_achado(casamentos: Iterable[Casamento]) -> str:
     """
     pior = min((c.como for c in casamentos), key=_ORDEM.index)
     return _CONTAGEM_DO_CASAMENTO[pior]
+
+
+def espera_sugestao(casamentos: Iterable[Casamento]) -> bool:
+    """Diz se o achado fica guardado até a sugestão ser decidida (envio único, ponta pendente).
+
+    Cada ponta casou por identificador ou está pendente, e ao menos uma está pendente. A
+    compartilhada e a sem nenhum identificador que possa virar sugestão continuam descartadas.
+    """
+    casamentos = list(casamentos)
+    return any(c.pendente for c in casamentos) and all(
+        c.pendente or c.como == "identificador" for c in casamentos
+    )
 
 
 def dados_aceitos(dados: Mapping[str, Valor]) -> bool:

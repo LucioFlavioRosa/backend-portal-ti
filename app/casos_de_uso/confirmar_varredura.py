@@ -29,6 +29,8 @@ from app.banco.tabelas_ativos import (
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
+from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
+from app.casos_de_uso.entrar_dados_guardados import DadosQueEntraram, entrar_dados_guardados
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -47,7 +49,7 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     alvo_da_resposta,
     registrar_descarte,
 )
-from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, descarte_do_identificador
+from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, chave_em_texto
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import conferir
@@ -66,6 +68,11 @@ SUGESTAO_DE_IDENTIFICADOR_MUDOU = (
     "sugestão pendente deste ativo."
 )
 DESCARTADA = "Sugestão da varredura descartada"
+DADOS_ENTRARAM = "{} dados guardados da varredura entraram com o identificador confirmado"
+#: O que ficou de fora vai junto, no mesmo evento, para o histórico não dizer só o que entrou.
+DADOS_DE_FORA = (
+    "{} não entraram (identificador de mais de um ativo, ativo desativado ou erro ao gravar)"
+)
 ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
 
@@ -103,6 +110,21 @@ def _para_editar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) ->
 
 def _evento(sessao: Session, a: Ativo, texto: str, autor: UsuarioAtual, **dados: object) -> None:
     sessao.add(AtivoEvento(ativo_id=a.id, tipo="varredura", texto=texto, dados=dados, por=autor.id))
+
+
+def _evento_dos_dados_guardados(
+    sessao: Session, a: Ativo, n: DadosQueEntraram, autor: UsuarioAtual
+) -> None:
+    """Conta no histórico os dados guardados que entraram e os que ficaram de fora (envio único)."""
+    if not (n.entraram or n.nao_entraram):
+        return
+    partes = [DADOS_ENTRARAM.format(n.entraram)]
+    if n.nao_entraram:
+        partes.append(DADOS_DE_FORA.format(n.nao_entraram))
+    _evento(
+        sessao, a, "; ".join(partes), autor,
+        alvo=ALVO_IDENTIFICADOR, dados=n.entraram, nao_entraram=n.nao_entraram,
+    )
 
 
 def _resposta(sessao: Session, a: Ativo, ref: str, visiveis: frozenset[str]) -> Resposta:
@@ -149,13 +171,18 @@ def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoD
     return pendente
 
 
-def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:
-    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão."""
+def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> str:
+    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão.
+
+    Returns:
+        A chave confirmada (`tipo:valor normalizado`), para os dados guardados dela entrarem.
+    """
     s = _sugestao_de_identificador(sessao, a, ref)
     if not ja_tem(sessao, a.id, s.tipo, s.valor_normalizado):
         tipo = tipos_do_dominio(sessao)[s.tipo]
         gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
     sessao.delete(s)
+    return chave_em_texto(s.tipo, s.valor)
 
 
 def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
@@ -169,8 +196,13 @@ def _confirmar_um(
     item: ItemDaVarredura,
     autor: UsuarioAtual,
     visiveis: frozenset[str],
+    identificadores: list[str],
 ) -> str | None:
-    """Devolve a pergunta confirmada, para as ligações por resposta."""
+    """Devolve a pergunta confirmada, para as ligações por resposta.
+
+    Args:
+        identificadores: recebe a chave de cada identificador confirmado (dados guardados).
+    """
     agora = datetime.now(UTC)
     if item.alvo == "resposta":
         r = _resposta(sessao, a, item.ref, visiveis)
@@ -225,7 +257,7 @@ def _confirmar_um(
         d.varredura_em = d.varredura_evidencia = None
         return None
     if item.alvo == ALVO_IDENTIFICADOR:
-        _confirmar_identificador(sessao, a, item.ref, autor)
+        identificadores.append(_confirmar_identificador(sessao, a, item.ref, autor))
         return None
     raise RegraViolada(ALVO_DESCONHECIDO)
 
@@ -245,13 +277,20 @@ def confirmar(
     escolhidos = itens_pendentes(sessao, a, visiveis) if todos else list(itens or [])
     if not escolhidos:
         raise RegraViolada("Não há sugestão da varredura para confirmar.")
-    confirmadas = (_confirmar_um(sessao, a, i, autor, visiveis) for i in _em_ordem(escolhidos))
+    identificadores: list[str] = []
+    confirmadas = (
+        _confirmar_um(sessao, a, i, autor, visiveis, identificadores)
+        for i in _em_ordem(escolhidos)
+    )
     perguntas = [p for p in confirmadas if p]
     a.versao += 1
     sessao.flush()
     for pid in perguntas:
         r = sessao.get(Resposta, (a.id, pid))
         ligacoes_por_resposta.recalcular(sessao, a, pid, r.valor, autor)
+    if identificadores:
+        entrada = entrar_dados_guardados(sessao, identificadores, autor)
+        _evento_dos_dados_guardados(sessao, a, entrada, autor)
     reaplicar_derivados(sessao, a)
     sessao.flush()
     return montar_ficha(sessao, a, autor)
@@ -310,8 +349,11 @@ def _descartar_um(
     elif item.alvo == ALVO_IDENTIFICADOR:
         s = _sugestao_de_identificador(sessao, a, item.ref)
         alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
-        valor = descarte_do_identificador(s.tipo, s.valor)
+        valor = chave_em_texto(s.tipo, s.valor)
         sessao.delete(s)
+        sessao.flush()
+        # O dado guardado da chave sai junto, a não ser que ela esteja sugerida a outro ativo.
+        podar_dados_guardados(sessao)
     else:
         raise RegraViolada(ALVO_DESCONHECIDO)
     registrar_descarte(sessao, dono, alvo, valor, fonte, autor.id)

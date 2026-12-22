@@ -27,6 +27,9 @@ TAMANHO_MAXIMO = 10 * 1024 * 1024
 
 #: Depois disso a fotografia do banco já pode ter mudado: simula de novo antes de aplicar.
 VALIDADE_DA_SIMULACAO = timedelta(hours=24)
+#: Quanto os dados de uma sugestão de identificador ficam guardados depois de aplicar, à espera
+#: da decisão (envio único); depois a limpeza periódica os apaga.
+VALIDADE_DOS_DADOS_GUARDADOS = timedelta(days=30)
 
 CSV_ILEGIVEL = (
     "Não consegui ler o arquivo: alguma célula passa do tamanho aceito ou tem aspas sem fechar. "

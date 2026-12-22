@@ -4,7 +4,8 @@ O envio em partes chama, por parte, o `CasadorDaImportacao`: um `Casador`, que
 lê os identificadores técnicos uma vez e consulta o nome parecido pelo índice `ativo_nome_trgm`
 (operador `%`, limiar padrão do `pg_trgm`). Só a linha casada por identificador grava dado no
 ativo; a casada por nome parecido gera, ao aplicar, uma sugestão de identificador no ativo mais
-parecido, e os dados dela só entram na aplicação seguinte à confirmação. Nenhum ativo é criado.
+parecido, e os dados dela ficam guardados até a confirmação (`dados_da_sugestao`). Nenhum ativo
+é criado.
 Ao aplicar, o grafo da coleta também sugere, pela ligação entre as fontes, os identificadores
 ligados a um já confirmado (`aplicar_ligacoes_entre_fontes`).
 """
@@ -36,8 +37,9 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chave_em_texto,
+    chaves_pendentes,
     conferir_nome_de_sistema,
-    descarte_do_identificador,
     escolher_o_mais_parecido,
     substitui_a_sugestao,
 )
@@ -57,7 +59,7 @@ from app.dominio.leitor_de_varredura import Elo, Ponta
 from app.dominio.varredura import Resultado, conferir_fonte
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
-_SITUACAO_FORA = "desativado"
+SITUACAO_FORA = "desativado"
 #: Bastam dois: o primeiro e quem empata com ele.
 _CANDIDATOS = 2
 SO_NOME_PARECIDO = (
@@ -133,7 +135,7 @@ class Casador:
                 (ativo_id, float(n))
                 for ativo_id, n in sessao.execute(
                     select(Ativo.id, nota)
-                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != _SITUACAO_FORA)
+                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != SITUACAO_FORA)
                     .order_by(nota.desc(), Ativo.id)
                     .limit(_CANDIDATOS)
                 )
@@ -209,7 +211,7 @@ def _gravar_sugestao(
     buscar_ativo(sessao, ativo_id, trava=True)
     tipo, valor = chave.tipo, chave.valor.strip()
     normalizado = normalizar(valor)
-    descarte = descarte_do_identificador(tipo, valor)
+    descarte = chave_em_texto(tipo, valor)
     if foi_descartada(sessao, ativo_id, ALVO_IDENTIFICADOR, descarte):
         return Resultado.JA_DESCARTADA
     if ja_tem(sessao, ativo_id, tipo, normalizado):
@@ -324,7 +326,8 @@ class CasadorDaImportacao:
 
         Returns:
             O ativo e como casou, nos nomes do envio em partes; o empate conta como sem
-            correspondência.
+            correspondência. A ponta que pode virar sugestão leva os identificadores em
+            `pendente` (envio único).
         """
         chaves = [ChaveTecnica(i.tipo, i.valor) for i in ponta.identificadores]
         nome = None
@@ -344,7 +347,7 @@ class CasadorDaImportacao:
                 fonte=self._fonte,
                 coletado_em=self._coletado_em,
             )
-        return CasamentoDaPonta(c.ativo_id, c.como)
+        return CasamentoDaPonta(c.ativo_id, c.como, chaves_pendentes(chaves, c))
 
 
 def aplicar_sugestoes_de_identificador(
@@ -472,7 +475,7 @@ def _donos_dos_nos(
         )
     ):
         donos[(tipo, valor)].add(ativo_id)
-        if situacao != _SITUACAO_FORA:
+        if situacao != SITUACAO_FORA:
             recebem.add(ativo_id)
     return {k: frozenset(v) for k, v in donos.items()}, recebem
 

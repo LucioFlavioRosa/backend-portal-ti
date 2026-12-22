@@ -118,7 +118,11 @@ def _gravar_ativo(
 
 
 def aplicar_detalhes(
-    sessao: Session, resultados: Iterable[LinhaDoResultado], _usuario: UsuarioAtual
+    sessao: Session,
+    resultados: Iterable[LinhaDoResultado],
+    _usuario: UsuarioAtual,
+    *,
+    falharam: set[UUID] | None = None,
 ) -> Mapping[str, int]:
     """Grava os detalhes e o uso em 90 dias de cada ativo casado (aplicar, gravar, Databricks).
 
@@ -127,6 +131,8 @@ def aplicar_detalhes(
     acesso, execução ou evento é "sim"; sem nenhum, "não". O ativo só de aplicativo ganha o uso
     só quando há atividade.
 
+    Args:
+        falharam: se dado, recebe o id de cada ativo que deu erro ao gravar (nada dele entrou).
     Returns:
         Contagens para o resumo: ativos por resultado (`detalhes_<resultado>`), `objetos`
         gravados, `ativos_com_erro`, `ativos_que_sumiram` e, sem o ativo da plataforma
@@ -146,6 +152,8 @@ def aplicar_detalhes(
         )
         if not ok or feito is None:
             total["ativos_com_erro"] += 1
+            if falharam is not None:
+                falharam.add(c.ativo_id)
             continue
         resultado, objetos = feito
         total[f"detalhes_{resultado.value}"] += 1

@@ -1,7 +1,8 @@
 """A limpeza periódica da importação bruta (prazo de 24 h, vencimento, agenda dentro do app).
 
 O resultado guardado e o pedaço de linha de um envio parado não podem ficar além do prazo só
-porque ninguém voltou ao portal (§15.8). Enquanto o app está no ar, `vencer` roda sozinho a
+porque ninguém voltou ao portal (§15.8), nem os dados guardados de uma sugestão de identificador
+além dos 30 dias (envio único, §15.2). Enquanto o app está no ar, `vencer` roda sozinho a
 cada intervalo, numa transação própria: o erro de um pedido não desfaz a limpeza. Com duas
 réplicas, as duas rodam; a trava (`skip_locked`) e o `delete` repetido não fazem mal.
 """

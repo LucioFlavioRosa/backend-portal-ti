@@ -842,3 +842,68 @@ class ResultadoDaImportacao(Tabela):
     fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+
+
+class DadoDaSugestao(Tabela):
+    """Os dados da varredura guardados para uma sugestão de identificador (envio único, 0066).
+
+    `pendente`: o achado com uma ponta que só casa se a sugestão for confirmada (os
+    identificadores dela em `chaves_da_ponta`/`chaves_da_outra`). `base`: o que o ativo sugerido
+    já recebeu da mesma importação nos grupos de fotografia, para a confirmação refazê-la inteira.
+    Sem prazo enquanto a importação não é aplicada; depois, 30 dias.
+    """
+
+    __tablename__ = "dado_da_sugestao"
+    __table_args__ = (
+        UniqueConstraint("importacao_id", "assinatura", name="dado_da_sugestao_unico"),
+        CheckConstraint("papel in ('pendente', 'base')", name="dado_da_sugestao_papel_check"),
+        CheckConstraint("length(grupo) between 1 and 60", name="dado_da_sugestao_grupo_check"),
+        CheckConstraint("length(chave) between 1 and 500", name="dado_da_sugestao_chave_check"),
+        CheckConstraint(
+            "fonte in ('databricks', 'azure', 'entra', 'illumio')",
+            name="dado_da_sugestao_fonte_check",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(contagens) = 'object'", name="dado_da_sugestao_contagens_check"
+        ),
+        CheckConstraint(
+            "assinatura ~ '^[0-9a-f]{64}$'", name="dado_da_sugestao_assinatura_check"
+        ),
+        CheckConstraint(
+            "(ativo_id is null) = (cardinality(chaves_da_ponta) > 0)",
+            name="dado_da_sugestao_ponta",
+        ),
+        CheckConstraint(
+            "outro_ativo_id is null or cardinality(chaves_da_outra) = 0",
+            name="dado_da_sugestao_outra",
+        ),
+        CheckConstraint(
+            "(papel = 'pendente' and (cardinality(chaves_da_ponta) > 0 "
+            "or cardinality(chaves_da_outra) > 0)) or (papel = 'base' and ativo_id is not null "
+            "and cardinality(chaves_da_ponta) = 0 and cardinality(chaves_da_outra) = 0 "
+            "and guardado_ate is not null)",
+            name="dado_da_sugestao_papel",
+        ),
+        Index("dado_da_sugestao_por_chave_da_ponta", "chaves_da_ponta", postgresql_using="gin"),
+        Index("dado_da_sugestao_por_chave_da_outra", "chaves_da_outra", postgresql_using="gin"),
+        Index(
+            "dado_da_sugestao_por_prazo",
+            "guardado_ate",
+            postgresql_where=text("guardado_ate is not null"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_gerado()
+    importacao_id: Mapped[uuid.UUID] = _chave("importacao_da_varredura.id")
+    papel: Mapped[str] = _texto()
+    ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    outro_ativo_id: Mapped[uuid.UUID | None] = _chave("ativo.id")
+    chaves_da_ponta: Mapped[list[str]] = _lista_de_texto()
+    chaves_da_outra: Mapped[list[str]] = _lista_de_texto()
+    grupo: Mapped[str] = _texto()
+    chave: Mapped[str] = _texto()
+    fonte: Mapped[str] = _texto()
+    coletado_em: Mapped[date] = mapped_column(Date)
+    contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    assinatura: Mapped[str] = _texto()
+    guardado_ate: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
