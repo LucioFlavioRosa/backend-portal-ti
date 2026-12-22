@@ -254,7 +254,8 @@ def _confirmar_um(
         if d.tipo == "dados":
             d.fonte = FONTE_DA_FICHA_POR_TIPO[d.tipo]
         d.declarada_no_ativo = a.id
-        d.varredura_em = d.varredura_evidencia = None
+        # A data e a evidência ficam com a fonte: a ficha mostra de onde ela veio (P185).
+        d.varredura_fonte = fonte
         return None
     if item.alvo == ALVO_IDENTIFICADOR:
         identificadores.append(_confirmar_identificador(sessao, a, item.ref, autor))

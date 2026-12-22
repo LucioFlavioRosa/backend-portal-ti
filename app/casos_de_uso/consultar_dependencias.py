@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoImpactoFuncao, Dependencia
 from app.banco.tabelas_vocabulario import Funcao
-from app.casos_de_uso.consultar_varredura import da_dependencia
+from app.casos_de_uso.consultar_varredura import da_dependencia, origem_da_dependencia
 from app.dominio.dependencias import Ligacao, Marcas
 from app.dominio.impacto import DENTRO
 from app.esquemas.ativos import DependenciasSaida, FuncaoAfetadaSaida, ItemLigacao, LigacaoSaida
@@ -53,6 +53,7 @@ def saida_da_ligacao(
         editavel=d.declarada_no_ativo == ativo_id and d.fonte.startswith(PREFIXO_DA_FICHA),
         a_confirmar=d.a_confirmar,
         varredura=da_dependencia(d),
+        veio_da_varredura=origem_da_dependencia(d),
     )
 
 
