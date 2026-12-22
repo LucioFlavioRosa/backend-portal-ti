@@ -90,6 +90,35 @@ partes, numa importação só. O portal lê parte a parte e guarda só o **resul
 cada ativo cadastrado recebe) até aplicar ou por 24 horas.
 _Evite_: upload grande, carga bruta
 
+**Envio único**:
+A coleta sobe uma vez só: o que espera uma sugestão de identificador fica guardado e entra no
+ativo quando alguém confirma a sugestão, sem subir os arquivos de novo.
+_Evite_: reenvio, segunda importação
+
+**Ponta pendente**:
+A ponta de um achado da importação bruta que não casou por identificador, mas pode virar
+sugestão de identificador (casou por nome parecido, ou tem um identificador que o grafo da
+coleta liga). Fica como a lista dos identificadores dela, nunca como ativo.
+_Evite_: ponta sem par (essa é só contagem), ponta provável
+
+**Guarda**:
+Onde ficam, por importação, os achados com ponta pendente (`dado_da_sugestao`): na simulação,
+tudo o que pode virar sugestão; ao aplicar, só o que tem sugestão pendente, por 30 dias.
+_Evite_: área do resultado (é a do que já casou), fila, cache
+
+**Dados guardados**:
+As linhas da guarda que esperam uma sugestão de identificador: entram ao confirmar, saem ao
+descartar ou depois de 30 dias. A ficha mostra quantas em cada sugestão.
+_Evite_: dados pendentes, dados sugeridos
+
+**Linha-base**:
+O que cada ativo já recebeu da importação nos grupos que a coleta nova troca inteiros (detalhes
+do Databricks, login, uso), guardado junto dos dados guardados. Ao confirmar, a linha-base e o
+que entrou refazem a coleta do ativo inteira, para a confirmação não apagar o que ele tinha.
+Não é a fotografia dos **Detalhes da varredura**, que é o que o ativo mostra; é a cópia de
+trabalho para refazê-la.
+_Evite_: base (sozinho), fotografia
+
 **Linha ignorada**:
 Linha certa da importação bruta que não diz nada sobre um sistema (arquivo no storage, destino só
 com IP, recurso auxiliar) e que o portal descarta de propósito, contando o motivo. Não é linha
