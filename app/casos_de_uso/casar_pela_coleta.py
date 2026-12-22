@@ -10,6 +10,7 @@ que só casa por sugestão está no índice da guarda: a ponta que o cita fica p
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import select
@@ -117,12 +118,9 @@ class CasadorPelaColeta:
             self._indice = carregar_indice(self._sessao, self._importacao_id)
         return self._indice
 
-    def casar(self, ponta: Ponta) -> Casamento:
-        """O ativo da ponta (identificador, nome na coleta, nome parecido) e como casou."""
-        # Todos os nomes da ponta contam: dois deles em ativos diferentes não escolhem um.
-        ativos: set[str] = set()
-        pendentes: list[frozenset[str]] = []
-        ambiguo = False
+    def _procurar_os_nomes(self, ponta: Ponta) -> _NaColeta:
+        """Procura cada nome da ponta entre os casados e os que esperam sugestão (índice)."""
+        achado = _NaColeta()
         for i in ponta.identificadores:
             if i.tipo not in TIPOS_DA_COLETA:
                 continue
@@ -132,35 +130,56 @@ class CasadorPelaColeta:
                 no_indice, ativo = indice.ativo_do_app(i.valor)
             else:
                 no_indice, ativo = indice.ativo_do_recurso(i.valor)
-            if no_indice is NoIndice.VARIOS:
-                return Casamento(None, "compartilhado")
+            achado.varios = achado.varios or no_indice is NoIndice.VARIOS
             if ativo is not None:
-                ativos.add(ativo)
-                continue
-            do_nome = indice.pendentes(app=app, nome=i.valor)
-            # Recursos (ou aplicativos) distintos com o nome: confirmar um não decide o outro.
-            # Um só com chaves demais (o mesmo nome em muitos grupos) também não se guarda.
-            if len(do_nome) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in do_nome):
-                ambiguo = True
-            elif not ambiguo:
-                pendentes += do_nome
-        if len(ativos) > 1:
+                achado.ativos.add(ativo)
+            else:
+                achado.somar_pendentes(indice.pendentes(app=app, nome=i.valor))
+        return achado
+
+    def casar(self, ponta: Ponta) -> Casamento:
+        """O ativo da ponta (identificador, nome na coleta, nome parecido) e como casou."""
+        # Todos os nomes da ponta contam: dois deles em ativos diferentes não escolhem um.
+        achado = self._procurar_os_nomes(ponta)
+        if achado.varios or len(achado.ativos) > 1:
             return Casamento(None, "compartilhado")
-        if ativos:
+        if achado.ativos:
             # O nome casado vence o mesmo nome que só casa por sugestão.
-            return Casamento(UUID(ativos.pop()), "identificador")
+            return Casamento(UUID(achado.ativos.pop()), "identificador")
         reais = tuple(i for i in ponta.identificadores if i.tipo not in TIPOS_DA_COLETA)
         if reais:
             return self._interno.casar(Ponta(reais, ponta.nome))
-        if ambiguo:
-            return Casamento(None, "compartilhado")
-        # Um nome por pendente, já juntado no índice: juntar os poucos nomes da ponta é barato.
-        distintos = pendentes_distintos(pendentes)
-        if len(distintos) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in distintos):
-            # Nomes da ponta em recursos distintos, ou juntos com chaves demais: não se guarda.
+        return achado.pela_sugestao()
+
+
+@dataclass
+class _NaColeta:
+    """O que os nomes de uma ponta acharam no índice da coleta (casados, pendentes, ambíguo)."""
+
+    varios: bool = False
+    ativos: set[str] = field(default_factory=set)
+    pendentes: list[frozenset[str]] = field(default_factory=list)
+    ambiguo: bool = False
+
+    def somar_pendentes(self, do_nome: list[frozenset[str]]) -> None:
+        """Junta os pendentes de um nome; recursos distintos com ele deixam a ponta ambígua."""
+        # Confirmar um não decide o outro; um só com chaves demais (o mesmo nome em muitos
+        # grupos) também não se guarda.
+        if len(do_nome) > 1 or any(len(d) > MAIS_CHAVES_NA_PONTA for d in do_nome):
+            self.ambiguo = True
+        elif not self.ambiguo:
+            self.pendentes += do_nome
+
+    def pela_sugestao(self) -> Casamento:
+        """A ponta que espera a sugestão do recurso ou aplicativo, a compartilhada, ou sem par.
+
+        No relatório, a que espera conta sem correspondência.
+        """
+        distintos = [] if self.ambiguo else pendentes_distintos(self.pendentes)
+        if self.ambiguo or len(distintos) > 1 or any(
+            len(d) > MAIS_CHAVES_NA_PONTA for d in distintos
+        ):
             return Casamento(None, "compartilhado")
         if distintos:
-            # A ponta espera a sugestão do recurso ou do aplicativo; no relatório conta sem
-            # correspondência.
             return Casamento(None, "sem_correspondencia", tuple(sorted(distintos[0])))
         return Casamento(None, "sem_correspondencia")
