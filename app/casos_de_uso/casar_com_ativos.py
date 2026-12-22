@@ -4,7 +4,8 @@ O envio em partes chama, por parte, o `CasadorDaImportacao`: um `Casador`, que
 lê os identificadores técnicos uma vez e consulta o nome parecido pelo índice `ativo_nome_trgm`
 (operador `%`, limiar padrão do `pg_trgm`). Só a linha casada por identificador grava dado no
 ativo; a casada por nome parecido gera, ao aplicar, uma sugestão de identificador no ativo mais
-parecido, e os dados dela só entram na aplicação seguinte à confirmação. Nenhum ativo é criado.
+parecido, e os dados dela ficam guardados até a confirmação (`dados_da_sugestao`). Nenhum ativo
+é criado.
 Ao aplicar, o grafo da coleta também sugere, pela ligação entre as fontes, os identificadores
 ligados a um já confirmado (`aplicar_ligacoes_entre_fontes`).
 """
