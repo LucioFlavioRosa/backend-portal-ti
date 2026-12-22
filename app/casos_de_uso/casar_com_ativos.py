@@ -59,7 +59,7 @@ from app.dominio.leitor_de_varredura import Elo, Ponta
 from app.dominio.varredura import Resultado, conferir_fonte
 
 #: O ativo desativado não recebe sugestão: ninguém o mantém.
-_SITUACAO_FORA = "desativado"
+SITUACAO_FORA = "desativado"
 #: Bastam dois: o primeiro e quem empata com ele.
 _CANDIDATOS = 2
 SO_NOME_PARECIDO = (
@@ -135,7 +135,7 @@ class Casador:
                 (ativo_id, float(n))
                 for ativo_id, n in sessao.execute(
                     select(Ativo.id, nota)
-                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != _SITUACAO_FORA)
+                    .where(Ativo.nome.op("%")(texto), Ativo.situacao != SITUACAO_FORA)
                     .order_by(nota.desc(), Ativo.id)
                     .limit(_CANDIDATOS)
                 )
@@ -475,7 +475,7 @@ def _donos_dos_nos(
         )
     ):
         donos[(tipo, valor)].add(ativo_id)
-        if situacao != _SITUACAO_FORA:
+        if situacao != SITUACAO_FORA:
             recebem.add(ativo_id)
     return {k: frozenset(v) for k, v in donos.items()}, recebem
 

@@ -23,10 +23,12 @@ from app.banco.tabelas_ativos import (
     Dependencia,
     UsoPorFonte,
 )
+from app.casos_de_uso import aplicar_coleta_databricks
 from app.casos_de_uso import importar_varredura_bruta as importacao_bruta
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
 from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
+from app.dominio.erros import RegraViolada
 from tests.test_aplicar_varredura_azure_entra import (
     COLETA,
     _da_carga,
@@ -272,6 +274,59 @@ def test_ca6_ativo_desativado_nao_recebe(cliente, csrf, area, sessao):
     # A tabela vista do aplicativo era do ativo desativado: não entra e sai da guarda.
     assert _tabelas(sessao, dono_do_app) == set()
     assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def _eventos_da_varredura(sessao, ativo) -> list[AtivoEvento]:
+    return list(sessao.scalars(
+        select(AtivoEvento).where(
+            AtivoEvento.ativo_id == UUID(ativo["id"]), AtivoEvento.tipo == "varredura"
+        )
+    ))
+
+
+def test_ca2_o_ativo_que_da_erro_ao_gravar_nao_conta_como_entrou(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+
+    def recusa(*_args, **_kwargs):
+        raise RegraViolada("dado recusado")
+
+    monkeypatch.setattr(aplicar_coleta_databricks, "_gravar_ativo", recusa)
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    assert _tabelas(sessao, ativo) == set()
+    [evento] = [
+        e for e in _eventos_da_varredura(sessao, ativo) if "dados guardados" in e.texto
+    ]
+    assert evento.texto.startswith("0 dados guardados da varredura entraram")
+    assert "2 não entraram" in evento.texto
+    assert (evento.dados["dados"], evento.dados["nao_entraram"]) == (0, 2)
+
+
+def test_ca6_a_ponta_que_cai_em_ativo_desativado_fica_para_a_outra_sugestao(
+    cliente, csrf, area, sessao
+):
+    vendas, fin, antigo = _da_carga(sessao), _da_carga(sessao), _da_carga(sessao)
+    _sugerir_por_nome(sessao, vendas, "databricks_schema", "cat.vendas")
+    _sugerir_por_nome(sessao, fin, "databricks_schema", "cat.fin")
+    linhagem = _arquivo(
+        "dbx_linhagem_tabelas_90d", _linhagem("cat.vendas.pedidos", "cat.fin.razao")
+    )
+    _importar_databricks(cliente, csrf, {"dbx_linhagem_tabelas_90d": linhagem})
+    # Depois da importação, o schema vira identificador de um ativo que é desativado.
+    _identificar(sessao, antigo, ("databricks_schema", "cat.vendas"))
+    sessao.get(Ativo, UUID(antigo["id"])).situacao = "desativado"
+    sessao.flush()
+    _confirmar(cliente, csrf, fin, "cat.fin")
+    # A ligação não entra no desativado, mas fica: `cat.vendas` ainda está sugerido a Vendas.
+    [guardada] = [g for g in _guardados(sessao) if g.grupo == "ligacao_databricks"]
+    assert guardada.ativo_id is None
+    assert "databricks_schema:cat.vendas" in guardada.chaves_da_ponta
+    assert guardada.outro_ativo_id == UUID(fin["id"])
+    [evento] = [e for e in _eventos_da_varredura(sessao, fin) if "não entraram" in e.texto]
+    assert evento.dados["nao_entraram"] == 1
 
 
 def test_ca6_a_coleta_mais_nova_substitui_o_guardado_da_mesma_fonte(

@@ -4,20 +4,25 @@ A confirmação da sugestão de identificador casa de novo as linhas guardadas d
 com a mesma regra da importação (`casar_por_identificador`), e as manda aos mesmos aplicadores
 da importação bruta (`APLICADORES`): as regras de data, de descarte e de "a confirmar" são as
 da aplicação normal. A linha cuja outra ponta ainda espera outra sugestão fica guardada; a que
-casa com mais de um ativo, ou com ativo desativado, sai sem entrar.
+casa com mais de um ativo, ou cuja ponta já casada é de ativo desativado, sai sem entrar; a que
+cai num ativo desativado pela chave sugerida fica para a poda decidir (a chave pode estar
+sugerida a outro ativo).
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
+from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DadoDaSugestao
+from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes
+from app.casos_de_uso.casar_com_ativos import SITUACAO_FORA
 from app.casos_de_uso.dados_da_sugestao import (
     BASE,
     FOTOGRAFIA,
@@ -32,19 +37,42 @@ from app.dominio.casamento_da_varredura import (
     ler_chave_em_texto,
 )
 from app.dominio.identidade import UsuarioAtual
+from app.dominio.leitores import databricks
 
-#: O ativo desativado não recebe dado da varredura: ninguém o mantém.
-_DESATIVADO = "desativado"
 #: Um lado da linha ainda sem dono: espera outra sugestão.
 _ESPERA = object()
-#: Um lado que casa com mais de um ativo ou com um desativado: a linha não entra.
+#: Um lado que nunca vai entrar (mais de um ativo, ou a ponta já casada desativada): sai.
 _FORA = object()
+#: O lado pendente que casou com um ativo desativado: não entra agora, fica para a poda.
+_NO_DESATIVADO = object()
 
-#: (importação, ativo, grupo, chave, outro ativo, fonte): a mesma soma da área do resultado.
-_Chave = tuple[UUID, UUID, str, str, UUID | None, str]
+
+class _Destino(NamedTuple):
+    """Onde a linha guardada entra: a mesma soma da área do resultado, por importação."""
+
+    importacao_id: UUID
+    ativo_id: UUID
+    grupo: str
+    chave: str
+    outro_ativo_id: UUID | None
+    fonte: str
 
 
-def entrar_dados_guardados(sessao: Session, chaves: Iterable[str], autor: UsuarioAtual) -> int:
+class DadosQueEntraram(NamedTuple):
+    """Quantas linhas guardadas entraram e quantas ficaram de fora nesta confirmação.
+
+    Args:
+        nao_entraram: casaram com mais de um ativo, com ativo desativado, ou o ativo deu erro
+            ao gravar.
+    """
+
+    entraram: int
+    nao_entraram: int
+
+
+def entrar_dados_guardados(
+    sessao: Session, chaves: Iterable[str], autor: UsuarioAtual
+) -> DadosQueEntraram:
     """Aplica os dados guardados das chaves confirmadas (envio único, entrar, confirmar).
 
     Roda depois de gravar os identificadores confirmados, com o ativo travado. A fotografia do
@@ -55,7 +83,7 @@ def entrar_dados_guardados(sessao: Session, chaves: Iterable[str], autor: Usuari
         chaves: as sugestões confirmadas, como `tipo:valor normalizado`.
         autor: quem confirmou; vai aos aplicadores como quem aplica.
     Returns:
-        Quantas linhas guardadas entraram.
+        Quantas linhas guardadas entraram e quantas ficaram de fora.
     """
     chaves = sorted(set(chaves))
     agora = datetime.now(UTC)
@@ -77,30 +105,35 @@ def entrar_dados_guardados(sessao: Session, chaves: Iterable[str], autor: Usuari
         .execution_options(populate_existing=True)
     ))
     if not pendentes:
-        return 0
+        return DadosQueEntraram(0, 0)
     lado = _casador_dos_lados(sessao, pendentes)
-    linhas: dict[_Chave, dict] = {}
+    linhas: dict[_Destino, dict] = {}
+    vindas: Counter[_Destino] = Counter()
     prazo: dict[UUID, datetime] = {}
-    entraram = 0
+    nao_entraram = 0
     for d in pendentes:
-        ponta = lado(d.ativo_id, d.chaves_da_ponta)
-        outra = lado(d.outro_ativo_id, d.chaves_da_outra)
-        if _FORA in (ponta, outra):
+        lados = (lado(d.ativo_id, d.chaves_da_ponta), lado(d.outro_ativo_id, d.chaves_da_outra))
+        if _FORA in lados:
             sessao.delete(d)
-        elif _ESPERA in (ponta, outra):
-            _resolver_o_que_casou(d, ponta, outra)
+            nao_entraram += 1
+        elif _ESPERA in lados or _NO_DESATIVADO in lados:
+            nao_entraram += _NO_DESATIVADO in lados
+            _resolver_o_que_casou(d, *lados)
         else:
-            _somar(linhas, (d.importacao_id, ponta, d.grupo, d.chave, outra, d.fonte), d)
+            k = _Destino(d.importacao_id, lados[0], d.grupo, d.chave, lados[1], d.fonte)
+            _somar(linhas, k, d)
+            vindas[k] += 1
             prazo[d.importacao_id] = d.guardado_ate
             sessao.delete(d)
-            entraram += 1
     sessao.flush()
+    falharam: set[UUID] = set()
     if linhas:
         _juntar_as_bases(sessao, linhas)
-        _aplicar(sessao, linhas, autor)
+        falharam = _aplicar(sessao, linhas, autor)
         _guardar_a_nova_base(sessao, linhas, prazo)
     podar_dados_guardados(sessao)
-    return entraram
+    com_erro = sum(n for k, n in vindas.items() if _falhou(k, falharam))
+    return DadosQueEntraram(vindas.total() - com_erro, nao_entraram + com_erro)
 
 
 def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noqa: ANN202
@@ -122,37 +155,38 @@ def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noq
     envolvidos = {a for v in congelado.values() for a in v}
     envolvidos |= {x for d in pendentes for x in (d.ativo_id, d.outro_ativo_id) if x}
     desativados = set(sessao.scalars(
-        select(Ativo.id).where(Ativo.id.in_(envolvidos), Ativo.situacao == _DESATIVADO)
+        select(Ativo.id).where(Ativo.id.in_(envolvidos), Ativo.situacao == SITUACAO_FORA)
     ))
 
     def lado(ativo_id: UUID | None, chaves: list[str]) -> object:
-        if ativo_id is None and chaves:
-            c = casar_por_identificador(congelado, [ler_chave_em_texto(k) for k in chaves])
-            if c is None:
-                return _ESPERA
-            if c.resultado is not ResultadoDoCasamento.CASADA:
-                return _FORA
-            ativo_id = c.ativo_id
-        return _FORA if ativo_id in desativados else ativo_id
+        if ativo_id is not None or not chaves:
+            return _FORA if ativo_id in desativados else ativo_id
+        c = casar_por_identificador(congelado, [ler_chave_em_texto(k) for k in chaves])
+        if c is None:
+            return _ESPERA
+        if c.resultado is not ResultadoDoCasamento.CASADA:
+            return _FORA
+        return _NO_DESATIVADO if c.ativo_id in desativados else c.ativo_id
 
     return lado
 
 
 def _resolver_o_que_casou(d: DadoDaSugestao, ponta: object, outra: object) -> None:
-    """O lado que casou vira ativo; a linha espera a sugestão do outro lado."""
-    if ponta is not _ESPERA and d.ativo_id is None:
+    """O lado que casou com ativo em uso vira ativo; o outro continua esperando uma sugestão."""
+    sem_dono = (_ESPERA, _NO_DESATIVADO)
+    if ponta not in sem_dono and d.ativo_id is None:
         d.ativo_id, d.chaves_da_ponta = ponta, []
-    if outra is not _ESPERA and outra is not None and d.outro_ativo_id is None:
+    if outra not in sem_dono and outra is not None and d.outro_ativo_id is None:
         d.outro_ativo_id, d.chaves_da_outra = outra, []
 
 
-def _somar(linhas: dict[_Chave, dict], k: _Chave, d: DadoDaSugestao) -> None:
+def _somar(linhas: dict[_Destino, dict], k: _Destino, d: DadoDaSugestao) -> None:
     somar_no_lote(linhas, k, d.contagens, d.coletado_em)
 
 
-def _juntar_as_bases(sessao: Session, linhas: dict[_Chave, dict]) -> None:
-    """Junta a fotografia já guardada dos ativos que recebem, nos grupos de fotografia."""
-    alvos = {(k[0], k[1], k[2]) for k in linhas if k[2] in FOTOGRAFIA}
+def _juntar_as_bases(sessao: Session, linhas: dict[_Destino, dict]) -> None:
+    """Junta as linhas-base dos ativos que recebem, nos grupos de fotografia."""
+    alvos = {(k.importacao_id, k.ativo_id, k.grupo) for k in linhas if k.grupo in FOTOGRAFIA}
     if not alvos:
         return
     bases = sessao.scalars(
@@ -163,38 +197,58 @@ def _juntar_as_bases(sessao: Session, linhas: dict[_Chave, dict]) -> None:
         )
     ).all()
     for b in bases:
-        _somar(linhas, (b.importacao_id, b.ativo_id, b.grupo, b.chave, b.outro_ativo_id,
-                        b.fonte), b)
+        k = _Destino(b.importacao_id, b.ativo_id, b.grupo, b.chave, b.outro_ativo_id, b.fonte)
+        _somar(linhas, k, b)
         sessao.delete(b)
     sessao.flush()
 
 
-def _aplicar(sessao: Session, linhas: dict[_Chave, dict], autor: UsuarioAtual) -> None:
+def _aplicar(sessao: Session, linhas: dict[_Destino, dict], autor: UsuarioAtual) -> set[UUID]:
     """Manda cada grupo de cada importação ao seu aplicador numa chamada só (consolidar, aplicar).
 
     Como na aplicação, o grupo da importação vai inteiro, com todas as datas de coleta dela: o
     aplicador consolida por ativo e fica com a mais nova. As importações vão da coleta mais velha
     à mais nova; dentro de uma, os grupos na ordem da aplicação.
+
+    Returns:
+        Os ativos cujos detalhes do Databricks deram erro ao gravar (nada deles entrou).
     """
     por_grupo: dict[tuple[UUID, str], list[Resultado]] = defaultdict(list)
     mais_nova: dict[UUID, date] = {}
-    for (iid, ativo_id, grupo, chave, outro, fonte), v in linhas.items():
-        por_grupo[(iid, grupo)].append(
-            Resultado(ativo_id, chave, outro, fonte, v["coletado_em"], v["dados"], iid)
+    for k, v in linhas.items():
+        por_grupo[(k.importacao_id, k.grupo)].append(
+            Resultado(k.ativo_id, k.chave, k.outro_ativo_id, k.fonte, v["coletado_em"],
+                      v["dados"], k.importacao_id)
         )
-        mais_nova[iid] = max(mais_nova.get(iid, v["coletado_em"]), v["coletado_em"])
+        mais_nova[k.importacao_id] = max(
+            mais_nova.get(k.importacao_id, v["coletado_em"]), v["coletado_em"]
+        )
+    falharam: set[UUID] = set()
     for iid, grupo in sorted(por_grupo, key=lambda k: (mais_nova[k[0]], str(k[0]), k[1])):
-        APLICADORES[grupo](sessao, por_grupo[(iid, grupo)], autor)
+        if grupo == databricks.GRUPO_DETALHES:
+            aplicar_detalhes(sessao, por_grupo[(iid, grupo)], autor, falharam=falharam)
+        else:
+            APLICADORES[grupo](sessao, por_grupo[(iid, grupo)], autor)
+    return falharam
+
+
+def _falhou(k: _Destino, falharam: set[UUID]) -> bool:
+    return k.grupo == databricks.GRUPO_DETALHES and k.ativo_id in falharam
 
 
 def _guardar_a_nova_base(
-    sessao: Session, linhas: dict[_Chave, dict], prazo: dict[UUID, datetime]
+    sessao: Session, linhas: dict[_Destino, dict], prazo: dict[UUID, datetime]
 ) -> None:
-    """A fotografia que acabou de entrar vira a base do ativo, até o prazo da importação."""
+    """A fotografia que acabou de entrar vira a base do ativo, até o prazo da importação.
+
+    A do ativo que deu erro ao gravar também: a próxima confirmação nele tenta de novo.
+    """
     sessao.add_all(
-        base_da_linha(iid, ativo_id, grupo, chave, outro, fonte, v["coletado_em"], v["dados"],
-                      guardado_ate=prazo[iid])
-        for (iid, ativo_id, grupo, chave, outro, fonte), v in linhas.items()
-        if grupo in FOTOGRAFIA and iid in prazo
+        base_da_linha(
+            k.importacao_id, k.ativo_id, k.grupo, k.chave, k.outro_ativo_id, k.fonte,
+            v["coletado_em"], v["dados"], guardado_ate=prazo[k.importacao_id],
+        )
+        for k, v in linhas.items()
+        if k.grupo in FOTOGRAFIA and k.importacao_id in prazo
     )
     sessao.flush()

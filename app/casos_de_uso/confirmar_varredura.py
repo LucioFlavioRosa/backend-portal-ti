@@ -30,7 +30,7 @@ from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
-from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
+from app.casos_de_uso.entrar_dados_guardados import DadosQueEntraram, entrar_dados_guardados
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -69,6 +69,10 @@ SUGESTAO_DE_IDENTIFICADOR_MUDOU = (
 )
 DESCARTADA = "Sugestão da varredura descartada"
 DADOS_ENTRARAM = "{} dados guardados da varredura entraram com o identificador confirmado"
+#: O que ficou de fora vai junto, no mesmo evento, para o histórico não dizer só o que entrou.
+DADOS_DE_FORA = (
+    "{} não entraram (identificador de mais de um ativo, ativo desativado ou erro ao gravar)"
+)
 ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
 
@@ -106,6 +110,21 @@ def _para_editar(sessao: Session, id: UUID, versao: int, autor: UsuarioAtual) ->
 
 def _evento(sessao: Session, a: Ativo, texto: str, autor: UsuarioAtual, **dados: object) -> None:
     sessao.add(AtivoEvento(ativo_id=a.id, tipo="varredura", texto=texto, dados=dados, por=autor.id))
+
+
+def _evento_dos_dados_guardados(
+    sessao: Session, a: Ativo, n: DadosQueEntraram, autor: UsuarioAtual
+) -> None:
+    """Conta no histórico os dados guardados que entraram e os que ficaram de fora (envio único)."""
+    if not (n.entraram or n.nao_entraram):
+        return
+    partes = [DADOS_ENTRARAM.format(n.entraram)]
+    if n.nao_entraram:
+        partes.append(DADOS_DE_FORA.format(n.nao_entraram))
+    _evento(
+        sessao, a, "; ".join(partes), autor,
+        alvo=ALVO_IDENTIFICADOR, dados=n.entraram, nao_entraram=n.nao_entraram,
+    )
 
 
 def _resposta(sessao: Session, a: Ativo, ref: str, visiveis: frozenset[str]) -> Resposta:
@@ -269,8 +288,9 @@ def confirmar(
     for pid in perguntas:
         r = sessao.get(Resposta, (a.id, pid))
         ligacoes_por_resposta.recalcular(sessao, a, pid, r.valor, autor)
-    if identificadores and (n := entrar_dados_guardados(sessao, identificadores, autor)):
-        _evento(sessao, a, DADOS_ENTRARAM.format(n), autor, alvo=ALVO_IDENTIFICADOR, dados=n)
+    if identificadores:
+        entrada = entrar_dados_guardados(sessao, identificadores, autor)
+        _evento_dos_dados_guardados(sessao, a, entrada, autor)
     reaplicar_derivados(sessao, a)
     sessao.flush()
     return montar_ficha(sessao, a, autor)
