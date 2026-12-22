@@ -21,6 +21,7 @@ from sqlalchemy import or_, select, true, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DadoDaSugestao
+from app.casos_de_uso.aplicadores_da_varredura import APLICADORES, Resultado, somar_no_lote
 from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes
 from app.casos_de_uso.casar_com_ativos import SITUACAO_FORA
 from app.casos_de_uso.dados_da_sugestao import (
@@ -30,7 +31,6 @@ from app.casos_de_uso.dados_da_sugestao import (
     base_da_linha,
     podar_dados_guardados,
 )
-from app.casos_de_uso.importar_varredura_bruta import APLICADORES, Resultado, somar_no_lote
 from app.dominio.casamento_da_varredura import (
     ResultadoDoCasamento,
     casar_por_identificador,

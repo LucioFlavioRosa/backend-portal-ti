@@ -25,6 +25,7 @@ from app.banco.tabelas_ativos import (
     UsoPorFonte,
 )
 from app.casos_de_uso import casar_com_ativos, medir_uso
+from app.casos_de_uso.aplicadores_da_varredura import Resultado as ResultadoGuardado
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     Casador,
@@ -33,7 +34,6 @@ from app.casos_de_uso.casar_com_ativos import (
     sugerir_identificador,
 )
 from app.casos_de_uso.confirmar_varredura import SUGESTAO_DE_IDENTIFICADOR_MUDOU
-from app.casos_de_uso.importar_varredura_bruta import Resultado as ResultadoGuardado
 from app.dominio.casamento_da_varredura import (
     Casamento,
     ChaveTecnica,

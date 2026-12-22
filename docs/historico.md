@@ -3,6 +3,8 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-22 | varreduras brutas | `Resultado`, `APLICADORES` e `somar_no_lote` saíram de `importar_varredura_bruta` para `aplicadores_da_varredura`, que a aplicação e a entrada dos dados guardados importam | a aplicação passou a chamar `entrar_dados_guardados`, que importava a aplicação: ciclo de import | fix/guarda-so-o-que-vira-sugestao
+
 2026-12-22 | varreduras brutas, envio único (revisão do #118) | a poda da guarda (no teto e ao aplicar) resolve as chaves distintas de uma vez pelo índice de (tipo, valor normalizado) e mantém também a chave já confirmada; a próxima poda da parte espera um décimo do teto em chaves novas, em vez de desligar | a chave confirmada entre as partes era apagada no teto; o `not exists` correlacionado não usava índice; desligar a poda deixava o lixo novo recusar candidatas | fix/guarda-so-o-que-vira-sugestao
 
 2026-12-22 | varreduras brutas, envio único | ao aplicar, o guardado da importação cuja chave virou identificador confirmado depois da simulação entra na hora por `entrar_dados_guardados` (filtrado pela importação) e conta em `por_grupo.dados_guardados`; a poda ao aplicar não o apaga mais | no banco real, identificadores confirmados entre simular e aplicar faziam o dado sumir: a simulação casou com os identificadores antigos e a poda não achava sugestão pendente | fix/guarda-so-o-que-vira-sugestao
