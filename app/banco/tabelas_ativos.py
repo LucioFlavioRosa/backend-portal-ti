@@ -843,6 +843,7 @@ class ResultadoDaImportacao(Tabela):
     coletado_em: Mapped[date] = mapped_column(Date)
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
 
+
 class DadoDaSugestao(Tabela):
     """Os dados da varredura guardados para uma sugestão de identificador (envio único, 0066).
 
@@ -855,6 +856,19 @@ class DadoDaSugestao(Tabela):
     __tablename__ = "dado_da_sugestao"
     __table_args__ = (
         UniqueConstraint("importacao_id", "assinatura", name="dado_da_sugestao_unico"),
+        CheckConstraint("papel in ('pendente', 'base')", name="dado_da_sugestao_papel_check"),
+        CheckConstraint("length(grupo) between 1 and 60", name="dado_da_sugestao_grupo_check"),
+        CheckConstraint("length(chave) between 1 and 500", name="dado_da_sugestao_chave_check"),
+        CheckConstraint(
+            "fonte in ('databricks', 'azure', 'entra', 'illumio')",
+            name="dado_da_sugestao_fonte_check",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(contagens) = 'object'", name="dado_da_sugestao_contagens_check"
+        ),
+        CheckConstraint(
+            "assinatura ~ '^[0-9a-f]{64}$'", name="dado_da_sugestao_assinatura_check"
+        ),
         CheckConstraint(
             "(ativo_id is null) = (cardinality(chaves_da_ponta) > 0)",
             name="dado_da_sugestao_ponta",
@@ -872,6 +886,11 @@ class DadoDaSugestao(Tabela):
         ),
         Index("dado_da_sugestao_por_chave_da_ponta", "chaves_da_ponta", postgresql_using="gin"),
         Index("dado_da_sugestao_por_chave_da_outra", "chaves_da_outra", postgresql_using="gin"),
+        Index(
+            "dado_da_sugestao_por_prazo",
+            "guardado_ate",
+            postgresql_where=text("guardado_ate is not null"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
