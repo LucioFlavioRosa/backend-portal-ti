@@ -16,7 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.banco.tabelas_ativos import AtivoEvento, DadoDaSugestao, UsoPorFonte
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, DadoDaSugestao, UsoPorFonte
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
 from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
@@ -29,8 +29,17 @@ from tests.test_aplicar_varredura_azure_entra import (
     _simular,
 )
 from tests.test_casamento_com_ativos import _decidir
-from tests.test_casamento_entre_fontes import APP_DADOS, PESSOA, _sugestoes, _uso_do_aplicativo
+from tests.test_casamento_entre_fontes import (
+    APP_DADOS,
+    APP_MI,
+    AZURE,
+    ENTRA,
+    PESSOA,
+    _sugestoes,
+    _uso_do_aplicativo,
+)
 from tests.test_coleta_databricks import _detalhes
+from tests.test_coleta_databricks import _importar as _importar_databricks
 from tests.test_importacao_bruta import URL
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
 
@@ -171,3 +180,40 @@ def test_ca4_o_guardado_vence_em_30_dias_e_a_simulacao_em_24_horas(
     vencer(sessao, agora + timedelta(days=30, minutes=1))
     assert _guardados(sessao) == []
     assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 0
+
+
+def test_ca5_recurso_da_azure_nao_fica_guardado_para_entrar(cliente, csrf, area, sessao):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_MI))
+    aplicada = _importar(cliente, csrf, AZURE, ENTRA)
+    assert {s["valor"] for s in _sugestoes(cliente, ativo)} >= {"EXEMPLO", "rg-exemplo"}
+    # A ponta do recurso espera a tag, mas o recurso da Azure não entra no ativo (decisão do PO).
+    assert _guardados(sessao, aplicada["id"]) == []
+
+
+def test_ca6_ativo_desativado_nao_recebe(cliente, csrf, area, sessao):
+    dono_do_app, outro = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, dono_do_app, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    _sugerir_por_nome(sessao, outro, "databricks_schema", "cat.alfa")
+    sessao.get(Ativo, UUID(dono_do_app["id"])).situacao = "desativado"
+    sessao.flush()
+    _confirmar(cliente, csrf, outro, "cat.alfa")
+    assert _tabelas(sessao, outro) == {"cat.alfa.tabela"}
+    # A tabela vista do aplicativo era do ativo desativado: não entra e sai da guarda.
+    assert _tabelas(sessao, dono_do_app) == set()
+    assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
+
+
+def test_ca6_a_coleta_mais_nova_substitui_o_guardado_da_mesma_fonte(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    nome, conteudo = _uso_do_aplicativo("cat.alfa")
+    arquivos = {nome.removesuffix(".csv"): conteudo.encode()}
+    velha = _importar_databricks(cliente, csrf, arquivos, coletado_em="2026-12-01")
+    nova = _importar_databricks(cliente, csrf, arquivos, coletado_em="2026-12-05")
+    assert _guardados(sessao, velha["id"]) == []
+    assert len(_guardados(sessao, nova["id"])) == 2
+    assert _sugestao(cliente, ativo, "cat.alfa")["dados_guardados"] == 2
