@@ -15,7 +15,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from app.dominio.erros import RegraViolada
-from app.dominio.grafo_da_coleta import SUGERIVEIS
+from app.dominio.grafo_da_coleta import SEPARADOR_DA_CHAVE, SUGERIVEIS
 from app.dominio.identificadores import TIPO_OUTRO, normalizar
 from app.dominio.varredura import fonte_com_artigo
 
@@ -202,10 +202,6 @@ def escolher_o_mais_parecido(
 def fontes_dos_tipos(tipos: Iterable[str]) -> frozenset[str]:
     """As plataformas que cobrem o ativo, pelos tipos dos identificadores (cobertura, fontes)."""
     return frozenset(FONTE_DO_TIPO[t] for t in tipos if t in FONTE_DO_TIPO)
-
-
-#: Separa o tipo do valor na chave técnica em texto; o SQL dos dados guardados usa o mesmo.
-SEPARADOR_DA_CHAVE = ":"
 
 
 def chave_em_texto(tipo: str, valor: str) -> str:

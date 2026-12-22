@@ -603,3 +603,9 @@ def test_desempenho_o_elo_gravado_antes_da_0069_faz_a_poda_ler_o_grafo_inteiro(
     assert importacao_bruta._elos_ao_redor(sessao, iid) is None
     assert importacao_bruta._candidatas(sessao, iid) == _ligadas_lendo_tudo(sessao, iid)
     assert "databricks_schema:cat.alfa" in _ligadas_lendo_tudo(sessao, iid)
+    # A mesma chave gravada de novo ganha os nós, e a importação volta a ler só a vizinhança.
+    area = importacao_bruta.AreaDoResultado(sessao, iid)
+    for elo in _vizinhanca():
+        area.somar(None, GRUPO_DO_GRAFO, elo.chave(), {}, fonte="databricks", coletado_em=COLETA)
+    area.gravar()
+    assert importacao_bruta._elos_ao_redor(sessao, iid) is not None

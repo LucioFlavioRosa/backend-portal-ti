@@ -258,6 +258,8 @@ _SOMAR = text(
       ativo_id uuid, grupo text, chave text, outro_ativo_id uuid, fonte text,
       coletado_em date, contagens jsonb, nos text[])
     on conflict on constraint resultado_da_importacao_unico do update set
+      -- O elo gravado antes da 0069 ganha os nós quando a mesma chave volta.
+      nos = coalesce(resultado_da_importacao.nos, excluded.nos),
     """
     + _somar_contagens("resultado_da_importacao")
 )
@@ -428,29 +430,24 @@ def _elos_ao_redor(sessao: Session, iid: UUID) -> list[Resultado] | None:
             )
         ).tuples()
     }
-    elos: dict[UUID, tuple] = {}
+    elos: dict[UUID, Resultado] = {}
 
     def ler(chaves: set[str]) -> set[str]:
-        # Os nós dos elos que tocam as chaves: a próxima volta da vizinhança.
         if not chaves:
             return set()
-        consulta = select(
-            t.id, t.ativo_id, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em, t.contagens,
-            t.importacao_id, t.nos,
-        ).where(*do_grafo, t.nos.overlap(sorted(chaves)))
-        achados: set[str] = set()
+        consulta = select(t.id, *_COLUNAS_DO_RESULTADO, t.nos).where(
+            *do_grafo, t.nos.overlap(sorted(chaves))
+        )
+        nos: set[str] = set()
         for linha in sessao.execute(consulta):
-            elos[linha.id] = tuple(linha[1:-1])
-            achados.update(linha.nos)
-        return achados
+            elos[linha.id] = Resultado(*linha[1:-1])
+            nos.update(linha.nos)
+        return nos
 
-    # As sementes e os vizinhos delas; depois, os vizinhos dos vizinhos.
     perto = ler(confirmados)
-    nome_de_app, recurso = f"{grafo.NOME_DE_APP}:", f"{grafo.RECURSO}:"
-    ler({n for n in perto - confirmados if not n.startswith(nome_de_app)})
-    # O recurso vizinho de uma semente só propaga sem aplicativo homônimo em toda a área.
-    ler({nome_de_app + n.removeprefix(recurso) for n in perto if n.startswith(recurso)})
-    return [Resultado(*elos[i]) for i in sorted(elos)]
+    ler(grafo.vizinhos_que_propagam(perto, confirmados))
+    ler(grafo.homonimos_a_conferir(perto))
+    return [elos[i] for i in sorted(elos)]
 
 
 _GUARDAR = text(
@@ -1048,14 +1045,25 @@ def consultar(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
     return ler(sessao, iid)
 
 
+#: As colunas da área na ordem de `Resultado`.
+_COLUNAS_DO_RESULTADO = (
+    ResultadoDaImportacao.ativo_id,
+    ResultadoDaImportacao.chave,
+    ResultadoDaImportacao.outro_ativo_id,
+    ResultadoDaImportacao.fonte,
+    ResultadoDaImportacao.coletado_em,
+    ResultadoDaImportacao.contagens,
+    ResultadoDaImportacao.importacao_id,
+)
+
+
 def _resultados(sessao: Session, iid: UUID, grupo: str) -> Iterator[Resultado]:
     # Lotes pela chave primária, em colunas (não em objetos do ORM): a memória fica no lote.
     t = ResultadoDaImportacao
     ultimo: UUID | None = None
     while True:
         consulta = (
-            select(t.id, t.ativo_id, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
-                   t.contagens, t.importacao_id)
+            select(t.id, *_COLUNAS_DO_RESULTADO)
             .where(t.importacao_id == iid, t.grupo == grupo)
             .order_by(t.id)
             .limit(LOTE_DA_APLICACAO)

@@ -306,3 +306,16 @@ def test_desempenho_os_nos_do_elo_estao_na_forma_em_que_o_grafo_compara():
     assert g.nos_do_elo(Elo.do_nome(g.APP, APP_1.upper(), "Meu  Recurso")) == [
         f"entra_app_id:{APP_1}", "nome_de_app:meu recurso"
     ]
+
+
+def test_desempenho_a_vizinhanca_abre_so_o_no_que_a_propagacao_abre():
+    confirmados = {f"entra_app_id:{APP_1}"}
+    perto = confirmados | {
+        "databricks_schema:cat.alfa", "pipeline_databricks:p1", "recurso_azure:meu recurso",
+        "nome_de_app:outro",
+    }
+    # O schema do meio e o nome de aplicativo nao levam adiante; o confirmado ja foi lido.
+    assert g.vizinhos_que_propagam(perto, confirmados) == {
+        "pipeline_databricks:p1", "recurso_azure:meu recurso"
+    }
+    assert g.homonimos_a_conferir(perto) == {"nome_de_app:meu recurso"}
