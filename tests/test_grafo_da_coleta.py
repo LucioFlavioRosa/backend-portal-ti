@@ -37,7 +37,11 @@ def _recurso(nome: str, grupo: str, tag: str | None = None) -> list[tuple[Elo, s
 
 
 def _identidade(nome: str, app_id: str) -> tuple[Elo, str]:
-    return Elo(g.RECURSO, nome, g.APP, app_id, nome_do_para=nome), "entra"
+    return Elo(g.RECURSO, nome, g.APP, app_id), "entra"
+
+
+def _nome(app_id: str, nome: str) -> tuple[Elo, str]:
+    return Elo.do_nome(g.APP, app_id, nome), "entra"
 
 
 def _uso(app_id: str, schema: str) -> tuple[Elo, str]:
@@ -53,7 +57,7 @@ def _sugestoes(grafo, donos, recebem=(A,)):
 
 def test_ca1_tag_confirmada_sugere_o_aplicativo_da_identidade_gerenciada():
     grafo = _grafo(*_recurso("func-exemplo", "rg-exemplo", "EXEMPLO"),
-                   _identidade("func-exemplo", APP_1))
+                   _identidade("func-exemplo", APP_1), _nome(APP_1, "func-exemplo"))
     s = _sugestoes(grafo, {(g.TAG, "exemplo"): {A}})
     app = s[(A, g.APP, APP_1)]
     assert (app.nome_na_varredura, app.fonte, app.coletado_em) == ("func-exemplo", "entra", COLETA)
@@ -123,8 +127,33 @@ def test_ca3_chave_ligada_a_mais_de_5_ativos_nao_propaga():
     assert set(_sugestoes(grafo, donos)) == {(A, g.APP, APP_1), (A, g.APP, next(iter(outros)))}
 
 
+def test_ca2_o_aplicativo_aparece_pelo_nome_que_o_entra_da():
+    grafo = _grafo(_uso(APP_1, "cat.vendas"), _nome(APP_1, "app-exemplo"))
+    s = _sugestoes(grafo, {(g.APP, APP_1): {A}})
+    schema = s[(A, g.SCHEMA, "cat.vendas")]
+    assert schema.ligacao == "usado pelo aplicativo “app-exemplo” do Entra ID"
+    s = _sugestoes(grafo, {(g.SCHEMA, "cat.vendas"): {A}})
+    assert s[(A, g.APP, APP_1)].nome_na_varredura == "app-exemplo"
+
+
+def test_o_schema_do_meio_nao_liga_dois_aplicativos():
+    # Os dois aplicativos leem o mesmo schema: um não é sugerido ao dono do outro.
+    grafo = _grafo(_uso(APP_1, "cat.referencia"), _uso(APP_2, "cat.referencia"))
+    assert set(_sugestoes(grafo, {(g.APP, APP_1): {A}})) == {(A, g.SCHEMA, "cat.referencia")}
+
+
+def test_ca3_grupo_de_mais_de_5_recursos_nao_sugere_os_aplicativos():
+    apps = [f"{i:08d}-1111-4111-8111-111111111111" for i in range(6)]
+    elos = [e for i in range(6) for e in _recurso(f"func-{i}", "rg-grande", "EXEMPLO")]
+    grafo = _grafo(*elos, *(_identidade(f"func-{i}", app) for i, app in enumerate(apps)))
+    assert set(_sugestoes(grafo, {(g.GRUPO, "rg-grande"): {A}})) == {(A, g.TAG, "EXEMPLO")}
+    # Com cinco, sugere.
+    grafo = _grafo(*elos[:10], *(_identidade(f"func-{i}", app) for i, app in enumerate(apps[:5])))
+    assert len(_sugestoes(grafo, {(g.GRUPO, "rg-grande"): {A}})) == 6
+
+
 def test_ca3_nome_de_recurso_em_dois_grupos_nao_liga():
-    grafo = _grafo(*_recurso("func-exemplo", "rg-um", "EXEMPLO"),
+    grafo =_grafo(*_recurso("func-exemplo", "rg-um", "EXEMPLO"),
                    *_recurso("func-exemplo", "rg-dois"),
                    _identidade("func-exemplo", APP_1))
     assert _sugestoes(grafo, {(g.TAG, "exemplo"): {A}}) == {}
@@ -194,14 +223,13 @@ def test_o_recurso_liga_ao_grupo_e_a_tag_so_no_arquivo_de_todos():
     assert not _elos(LEITORES_DA_AZURE["az_web_apps"].ler(_recurso_lido("az_web_apps")))
 
 
-def test_so_a_identidade_gerenciada_liga_ao_recurso():
+def test_so_a_identidade_gerenciada_liga_ao_recurso_e_todo_aplicativo_da_o_nome():
     leitor = LEITORES_DO_ENTRA["entra_service_principals"]
     linha = {"appId": APP_1, "displayName": "func-exemplo", "tipo": "ManagedIdentity",
              "notas": f"dono: {PESSOA}"}
-    assert _elos(leitor.ler(linha)) == {
-        Elo(g.RECURSO, "func-exemplo", g.APP, APP_1, nome_do_para="func-exemplo")
-    }
-    assert not _elos(leitor.ler({**linha, "tipo": "Application"}))
+    nome = Elo.do_nome(g.APP, APP_1, "func-exemplo")
+    assert _elos(leitor.ler(linha)) == {Elo(g.RECURSO, "func-exemplo", g.APP, APP_1), nome}
+    assert _elos(leitor.ler({**linha, "tipo": "Application"})) == {nome}
 
 
 def test_ca5_o_uso_e_a_linhagem_ligam_so_o_aplicativo_e_o_pipeline_nunca_a_pessoa():

@@ -18,7 +18,7 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, SugestaoDeIdentificador
@@ -42,7 +42,7 @@ from app.dominio.casamento_da_varredura import (
     substitui_a_sugestao,
 )
 from app.dominio.erros import RegraViolada
-from app.dominio.grafo_da_coleta import SUGERIVEIS, GrafoDaColeta, No, propagar
+from app.dominio.grafo_da_coleta import GrafoDaColeta, No, propagar
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import TipoDeIdentificador, conferir, normalizar
 from app.dominio.leitor_de_varredura import Casamento as CasamentoDaPonta
@@ -195,7 +195,8 @@ def _gravar_sugestao(
     """Grava ou atualiza a sugestão do ativo; o descartado e o já identificador não voltam.
 
     Uma por (ativo, tipo, valor), qualquer que seja o motivo: a coleta mais nova troca o motivo,
-    os dados e o `id`. Trava o ativo antes de conferir, como a confirmação e o descarte.
+    os dados e o `id` (na mesma data, a ligação entre fontes troca o nome parecido). Trava o
+    ativo antes de conferir, como a confirmação e o descarte.
     """
     conferir_fonte(fonte)
     buscar_ativo(sessao, ativo_id, trava=True)
@@ -232,7 +233,7 @@ def _gravar_sugestao(
         )
         sessao.flush()
         return Resultado.SUGERIDA
-    if not substitui_a_sugestao(atual.coletado_em, coletado_em):
+    if not substitui_a_sugestao(atual.coletado_em, coletado_em, atual.motivo, motivo.codigo):
         return Resultado.IGUAL
     atual.nome_na_varredura, atual.fonte, atual.coletado_em = (
         nome_na_varredura,
@@ -366,6 +367,7 @@ def aplicar_sugestoes_de_identificador(
         contagem[str(resultado)] += 1
     return dict(contagem)
 
+
 #: A sugestão guardada na simulação que não vale mais na aplicação.
 OBSOLETA = "obsoleta"
 #: O valor que o grafo ligou e que o formato do tipo de identificador recusa.
@@ -423,6 +425,8 @@ def _donos_dos_nos(
     """Os ativos de cada nó do grafo pelo identificador confirmado, e os que podem receber."""
     donos: dict[No, set[UUID]] = defaultdict(set)
     recebem: set[UUID] = set()
+    if not nos:
+        return {}, recebem
     for ativo_id, tipo, valor, situacao in sessao.execute(
         select(
             AtivoIdentificador.ativo_id,
@@ -431,12 +435,13 @@ def _donos_dos_nos(
             Ativo.situacao,
         )
         .join(Ativo, Ativo.id == AtivoIdentificador.ativo_id)
-        .where(AtivoIdentificador.tipo.in_(SUGERIVEIS))
+        .where(
+            tuple_(AtivoIdentificador.tipo, AtivoIdentificador.valor_normalizado).in_(sorted(nos))
+        )
     ):
-        if (tipo, valor) in nos:
-            donos[(tipo, valor)].add(ativo_id)
-            if situacao != _SITUACAO_FORA:
-                recebem.add(ativo_id)
+        donos[(tipo, valor)].add(ativo_id)
+        if situacao != _SITUACAO_FORA:
+            recebem.add(ativo_id)
     return {k: frozenset(v) for k, v in donos.items()}, recebem
 
 

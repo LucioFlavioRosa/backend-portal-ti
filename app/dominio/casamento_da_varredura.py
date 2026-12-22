@@ -208,9 +208,23 @@ def descarte_do_identificador(tipo: str, valor: str) -> str:
     return f"{tipo}:{normalizar(valor)}"
 
 
-def substitui_a_sugestao(gravada_em: date, nova_em: date) -> bool:
-    """Diz se a coleta nova atualiza a sugestão gravada (mais nova vence, data da coleta)."""
-    return nova_em > gravada_em
+def substitui_a_sugestao(
+    gravada_em: date,
+    nova_em: date,
+    gravada_por: str = NOME_PARECIDO,
+    nova_por: str = NOME_PARECIDO,
+) -> bool:
+    """Diz se a coleta nova atualiza a sugestão gravada (mais nova vence, data da coleta).
+
+    Na mesma data, a ligação entre fontes vence o nome parecido.
+
+    Args:
+        gravada_por: o motivo da sugestão gravada; `nova_por`, o da nova.
+    """
+    ligacao_na_mesma_data = (
+        nova_em == gravada_em and (gravada_por, nova_por) == (NOME_PARECIDO, LIGACAO_ENTRE_FONTES)
+    )
+    return nova_em > gravada_em or ligacao_na_mesma_data
 
 
 def texto_da_sugestao(

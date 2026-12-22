@@ -10,7 +10,6 @@ recurso nem a assinatura: o `alvo` dos arquivos de ligação serve só para acha
 from __future__ import annotations
 
 import ipaddress
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -36,12 +35,16 @@ from app.dominio.leitor_de_varredura import (
     Valor,
 )
 from app.dominio.leitores.campos_da_linha import (
+    TAGS_DE_APLICACAO,
     Chave,
     contagem,
     identificadores,
     nome_comparavel,
     nome_valido,
     parece_dominio,
+    tag_das_chaves,
+    tag_segura,
+    tags_do_json,
     texto,
 )
 from app.dominio.leitores.por_linha import LeitorPorLinha
@@ -94,8 +97,6 @@ _OBJETO_DO_TIPO = {
         "banco",
     ),
 }
-#: As chaves da tag no JSON `tags` (sem acento, minúsculas), como o `tagAplicacao` da varredura.
-_TAGS_DE_APLICACAO = ("aplicacao", "application", "app", "sistema", "applicationname")
 _TAGS_DE_AMBIENTE = ("ambiente", "environment", "env", "amb")
 _AMBIENTES = {
     **dict.fromkeys(("prd", "prod", "producao", "production"), "prd"),
@@ -148,42 +149,6 @@ _VARIOS_TIPOS = frozenset({"banco", "recurso"})
 def ambiente(valor: str | None) -> str | None:
     """O ambiente da tag (produção, homologação, desenvolvimento) como `prd`, `qas` ou `dev`."""
     return _AMBIENTES.get(sem_acento(valor or "").strip())
-
-
-def _tags(tags: str | None) -> dict[str, str]:
-    """As tags do JSON `tags` (chave sem acento → valor de texto, rótulos, etiquetas).
-
-    JSON ilegível ou fundo demais é tag ausente, não recusa; valor com caractere de controle
-    não entra.
-    """
-    try:
-        dados = json.loads(tags or "{}")
-    except (ValueError, RecursionError):
-        return {}
-    if not isinstance(dados, dict):
-        return {}
-    return {
-        sem_acento(str(k)).strip(): v.strip()
-        for k, v in dados.items()
-        if isinstance(v, str) and v.strip() and v.isprintable()
-    }
-
-
-def _tag(tags: dict[str, str], chaves: tuple[str, ...]) -> str | None:
-    return next((tags[c] for c in chaves if c in tags), None)
-
-
-def _tag_segura(tag: str | None) -> str | None:
-    """A tag de aplicação que pode ser guardada: com e-mail, IP ou controle, nula."""
-    return None if tag and (motivo_de_contato(tag) or not tag.isprintable()) else tag
-
-
-def tag_de_aplicacao(tags: str | None) -> str | None:
-    """A tag de aplicação do JSON `tags` (aplicação, application, sistema, rótulo), sem contato.
-
-    Vale para a Azure e para os jobs do Databricks: as mesmas chaves, sem acento nem caixa.
-    """
-    return _tag_segura(_tag(_tags(tags), _TAGS_DE_APLICACAO))
 
 
 def objeto_do_tipo(tipo_arm: str | None) -> str:
@@ -292,10 +257,10 @@ def ler_recurso(arquivo: str, campos: Mapping[str, str]) -> RecursoLido:
         amb = ambiente(texto(campos, "tagAmbiente"))
     else:
         objeto = _OBJETO_DO_ARQUIVO[arquivo]
-        tags = _tags(texto(campos, "tags"))
-        tag = _tag(tags, _TAGS_DE_APLICACAO)
-        amb = ambiente(_tag(tags, _TAGS_DE_AMBIENTE))
-    tag = _tag_segura(tag)
+        tags = tags_do_json(texto(campos, "tags"))
+        tag = tag_das_chaves(tags, TAGS_DE_APLICACAO)
+        amb = ambiente(tag_das_chaves(tags, _TAGS_DE_AMBIENTE))
+    tag = tag_segura(tag)
     return RecursoLido(
         objeto=objeto,
         nome=nome,

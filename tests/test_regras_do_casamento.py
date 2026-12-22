@@ -240,6 +240,13 @@ def test_ca456_a_sugestao_so_muda_com_coleta_mais_nova():
     assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV)
 
 
+def test_ca4_na_mesma_coleta_a_ligacao_entre_fontes_vence_o_nome_parecido():
+    ligacao, nome = "ligacao_entre_fontes", "nome_parecido"
+    assert substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ, nome, ligacao)
+    assert not substitui_a_sugestao(NOVE_DEZ, NOVE_DEZ, ligacao, nome)
+    assert not substitui_a_sugestao(NOVE_DEZ, QUATRO_NOV, nome, ligacao)
+
+
 # -- CA-458: a gravação da coleta da fonte (veio da 1B com o primeiro leitor que a chama) ------
 
 

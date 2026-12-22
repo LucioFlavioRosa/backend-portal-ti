@@ -8,8 +8,9 @@ cada um vira uma sugestão a confirmar, nunca um identificador gravado.
 
 O que não propaga: a chave que liga mais de `LARGURA` schemas ou ativos; o identificador de
 mais de um ativo; o nome de recurso com mais de um grupo, tag ou aplicativo (nome repetido ou
-identidade gerenciada repetida) ou cujos vizinhos são de ativos diferentes. O que já é de algum
-ativo não é sugerido nem atravessado.
+identidade gerenciada repetida) ou cujos vizinhos são de ativos diferentes; o schema no meio do
+caminho. A semente que daria mais de `LARGURA` sugestões de um tipo não dá nenhuma dele. O que
+já é de algum ativo não é sugerido nem atravessado.
 """
 
 from __future__ import annotations
@@ -114,6 +115,8 @@ class GrafoDaColeta:
     def ligar(self, elo: Elo, fonte: str, coletado_em: date) -> None:
         """Acrescenta o elo, nos dois sentidos (ligar, aresta); o mesmo elo fica com a mais nova.
 
+        O elo de um nó a ele mesmo só dá o nome do nó (`Elo.do_nome`).
+
         Args:
             fonte: a plataforma do arquivo que trouxe o elo; `coletado_em`, a data da coleta.
         """
@@ -177,14 +180,20 @@ class GrafoDaColeta:
     def sugestoes_do_ativo(
         self, ativo_id: UUID, sementes: Iterable[No], donos: Mapping[No, frozenset[UUID]]
     ) -> list[LigacaoSugerida]:
-        """As sugestões de um ativo a partir dos identificadores confirmados dele (propagar)."""
+        """As sugestões de um ativo a partir dos identificadores confirmados dele (propagar).
+
+        O schema do meio do caminho não leva adiante: o schema que dois aplicativos leem não
+        liga um ao outro. A semente que daria mais de `LARGURA` sugestões de um tipo não dá
+        nenhuma desse tipo (o grupo ou a tag de muitos recursos).
+        """
         caminho: dict[No, tuple[No, ...]] = {s: (s,) for s in sementes}
         fronteira = sorted(caminho)
-        saida: list[LigacaoSugerida] = []
+        achadas: list[tuple[No, LigacaoSugerida]] = []
         for _ in range(SALTOS):
             proxima: list[No] = []
             for no in fronteira:
-                if not self._propaga(no, donos):
+                meio = len(caminho[no]) > 1
+                if (meio and no[0] == SCHEMA) or not self._propaga(no, donos):
                     continue
                 for vizinho in sorted(self._vizinhos.get(no, {})):
                     if vizinho in caminho:
@@ -194,9 +203,16 @@ class GrafoDaColeta:
                         continue
                     proxima.append(vizinho)
                     if vizinho[0] in SUGERIVEIS:
-                        saida.append(self._sugestao(ativo_id, caminho[vizinho]))
+                        sugestao = self._sugestao(ativo_id, caminho[vizinho])
+                        achadas.append((caminho[vizinho][-1], sugestao))
             fronteira = proxima
-        return saida
+        return _sem_as_largas(achadas)
+
+
+def _sem_as_largas(achadas: list[tuple[No, LigacaoSugerida]]) -> list[LigacaoSugerida]:
+    """Tira as sugestões da semente que daria mais de `LARGURA` de um tipo (largura)."""
+    por_semente = Counter((semente, s.tipo) for semente, s in achadas)
+    return [s for semente, s in achadas if por_semente[(semente, s.tipo)] <= LARGURA]
 
 
 def propagar(

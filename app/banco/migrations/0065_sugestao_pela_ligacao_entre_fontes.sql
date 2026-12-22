@@ -4,7 +4,7 @@
 --    Azure e o seu grupo e tag, a identidade gerenciada do recurso, o aplicativo e os schemas do
 --    Databricks), sem ativo: só nomes de sistema e GUIDs de aplicativo, nunca pessoa. Só o grupo
 --    do grafo fica sem ativo, e some com o resto da área ao aplicar, ao falhar ou em 24 h.
--- 2. A sugestão de identificador diz o motivo: nome parecido (com a semelhança, como antes) ou
+-- 2. A sugestão de identificador diz o motivo: nome parecido (com a semelhança) ou
 --    ligação entre fontes (sem semelhança, com o caminho em palavras para a pergunta da ficha).
 --    O caminho só tem nomes de sistema.
 

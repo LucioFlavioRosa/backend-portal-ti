@@ -42,8 +42,11 @@ from app.dominio.leitor_de_varredura import (
     Valor,
     ignorada,
 )
-from app.dominio.leitores.azure import tag_de_aplicacao
-from app.dominio.leitores.campos_da_linha import sem_casa_decimal_zero, texto
+from app.dominio.leitores.campos_da_linha import (
+    sem_casa_decimal_zero,
+    tag_de_aplicacao,
+    texto,
+)
 
 FONTE = DATABRICKS
 #: O grupo dos objetos (detalhes) e o das ligações entre ativos (dependência `dados`).
@@ -385,7 +388,7 @@ class LeitorDeLinhagem:
     O job ou pipeline do `entityId` entra no schema de cada ponta (leitura na origem, escrita no
     destino); origem e destino em schemas diferentes viram a ligação entre os dois schemas.
     No grafo da coleta, o pipeline e o `ultimoUsuario` que é aplicativo (GUID) ligam aos schemas;
-    o job não, porque o `entityId` do job na linhagem não é o `jobId`. `ultimoUsuario` que é
+    o job não liga (o `entityId` do job na linhagem não é o `jobId`). `ultimoUsuario` que é
     pessoa é descartado sem guardar; de `origemCaminho` (storage) só conta se veio, para
     ignorar a linha só de arquivo, e o caminho não é guardado.
     """

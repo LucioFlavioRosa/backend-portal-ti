@@ -93,8 +93,8 @@ class Elo:
     Args:
         tipo_de: o tipo de uma ponta (tipo de identificador técnico ou nó da coleta, como
             `recurso_azure`); `valor_de`, como veio no arquivo. O mesmo para `para`.
-        nome_do_para: o nome de sistema da ponta `para` quando o valor é opaco (o nome da
-            identidade gerenciada para o `appId`).
+        nome_do_para: o nome de sistema da ponta `para` quando o valor é opaco (o nome do
+            aplicativo para o `appId`). O elo de uma ponta a ela mesma só dá esse nome.
     """
 
     tipo_de: str
@@ -102,6 +102,11 @@ class Elo:
     tipo_para: str
     valor_para: str
     nome_do_para: str | None = None
+
+    @classmethod
+    def do_nome(cls, tipo: str, valor: str, nome: str) -> Elo:
+        """Dá o nome de sistema de uma chave opaca, sem ligar a outra (rótulo, nomear)."""
+        return cls(tipo, valor, tipo, valor, nome)
 
     def chave(self) -> str:
         """A chave do elo na área do resultado (JSON das pontas, guardar, serializar)."""
@@ -267,6 +272,7 @@ def achado_aceito(achado: Achado) -> bool:
 def chave_aceita(chave: str) -> bool:
     """Diz se a chave cabe na área do resultado (tamanho, e-mail, IP): o achado e o elo usam."""
     return 1 <= len(chave) <= CHAVE_MAXIMA and not motivo_de_contato(chave)
+
 
 def somar_dados(atual: Mapping[str, Valor], novo: Mapping[str, Valor]) -> dict[str, Valor]:
     """Junta os dados de dois achados da mesma chave (somar contagens, data mais nova).

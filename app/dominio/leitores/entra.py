@@ -256,8 +256,8 @@ def login_dos_dados(dados: Mapping[str, Valor]) -> LoginDaColeta:
 def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem | Elo]:
     """Os achados do aplicativo (resultado, app casado, linha lida): `appId` e o nome.
 
-    A identidade gerenciada também vira o elo dela com o recurso do mesmo nome (grafo da
-    coleta): o `servicePrincipalNames` não traz o id do recurso.
+    O grafo da coleta recebe o nome do `appId` e, da identidade gerenciada, o elo com o recurso
+    do mesmo nome.
     """
     p = ler_principal(linha)
     sistema = p.nome_de_sistema()
@@ -265,9 +265,12 @@ def achados_do_aplicativo(linha: Mapping[str, str]) -> list[Achado | Contagem | 
         identificadores(p.chaves()),
         nome=sistema[0] if sistema else None,
     )
-    achados: list[Achado | Contagem | Elo] = [Achado(GRUPO_APP, chave_do_app(p.nome), ponta)]
+    achados: list[Achado | Contagem | Elo] = [
+        Achado(GRUPO_APP, chave_do_app(p.nome), ponta),
+        Elo.do_nome(grafo.APP, p.app_id, p.nome),
+    ]
     if p.identidade_gerenciada:
-        achados.append(Elo(grafo.RECURSO, p.nome, grafo.APP, p.app_id, nome_do_para=p.nome))
+        achados.append(Elo(grafo.RECURSO, p.nome, grafo.APP, p.app_id))
     return achados
 
 
