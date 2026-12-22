@@ -47,7 +47,7 @@ from tests.test_casamento_entre_fontes import (
     _sugestoes,
     _uso_do_aplicativo,
 )
-from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela
+from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela, _uso
 from tests.test_coleta_databricks import _importar as _importar_databricks
 from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
@@ -406,9 +406,40 @@ def test_a2_passado_o_teto_a_importacao_segue_e_o_relatorio_conta(
     cliente, csrf, area, sessao, monkeypatch
 ):
     monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 1)
-    _da_carga(sessao)
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
     simulada = _simular(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
     assert simulada["situacao"] == "simulada"
-    assert len(_guardados(sessao, simulada["id"])) == 1
+    # As duas linhas podem virar sugestão (o aplicativo confirmado liga o schema): só uma cabe.
+    [guardada] = _guardados(sessao, simulada["id"])
+    # A mesma tabela vista por uma pessoa soma na linha guardada: não gasta o teto nem se perde.
+    assert (guardada.chave, guardada.contagens["acessos"]) == ("tabela:cat.alfa.tabela", 12)
     [arquivo] = simulada["simulacao"]["por_arquivo"]
-    assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 2}
+    assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 1}
+
+
+def _uso_com_ruido(ruido: int) -> tuple[str, str]:
+    """Muitas tabelas de schemas que nada liga a um ativo, antes do schema do aplicativo."""
+    linhas = [_uso(f"cat.zz_ruido_{i}.tabela", PESSOA, "SELECT", 1) for i in range(ruido)]
+    linhas.append(_uso("cat.alfa.tabela", APP_DADOS, "SELECT", 3))
+    return "dbx_uso_tabelas_90d.csv", _arquivo("dbx_uso_tabelas_90d", *linhas).decode()
+
+
+def test_p180_o_achado_que_nao_vira_sugestao_nao_gasta_o_teto(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 4)
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    simulada = _simular(cliente, csrf, _uso_com_ruido(30))
+    chaves = {g.chave for g in _guardados(sessao, simulada["id"])}
+    assert {"tabela:cat.alfa.tabela", "tabela_do_aplicativo:cat.alfa.tabela"} <= chaves
+    assert len(chaves) <= 4
+    [arquivo] = simulada["simulacao"]["por_arquivo"]
+    assert "dados de sugestão além do limite" not in arquivo["ignoradas_por_motivo"]
+    # Ao aplicar, fica só o que tem sugestão: o ruído não chega aos 30 dias.
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    assert {g.chave for g in _guardados(sessao, simulada["id"]) if g.papel == "pendente"} == {
+        "tabela:cat.alfa.tabela", "tabela_do_aplicativo:cat.alfa.tabela"
+    }

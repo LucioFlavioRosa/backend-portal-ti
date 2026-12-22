@@ -40,6 +40,7 @@ from app.casos_de_uso.casar_com_ativos import (
     CasadorDaImportacao,
     aplicar_ligacoes_entre_fontes,
     aplicar_sugestoes_de_identificador,
+    ligacoes_possiveis,
 )
 from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
 from app.casos_de_uso.dados_da_sugestao import (
@@ -47,6 +48,7 @@ from app.casos_de_uso.dados_da_sugestao import (
     PENDENTE,
     assinatura_do_dado,
     guardar_ao_aplicar,
+    podar_a_guarda,
     vencer_dados_guardados,
 )
 from app.dominio import arquivo_bruto as regra
@@ -61,6 +63,7 @@ from app.dominio.arquivo_bruto import (
     REPETIDO,
 )
 from app.dominio.arquivo_da_varredura import VALIDADE_DA_SIMULACAO, nome_limpo
+from app.dominio.casamento_da_varredura import chave_em_texto
 from app.dominio.erros import Conflito, Falta, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitor_de_varredura import Achado, Casador, Contagem, Elo, Valor
@@ -305,13 +308,21 @@ class GuardaPendente(_LoteDaImportacao):
     """A guarda do achado que espera a sugestão de identificador (envio único, ponta pendente).
 
     Como a área, soma por chave e grava por lote; a ponta pendente vai como a lista dos seus
-    identificadores, nunca como ativo. Até `MAIOR_GUARDA` linhas por importação: passado o
-    teto, o achado não fica guardado (volta a precisar de um novo envio) e a importação segue.
+    identificadores, nunca como ativo. Até `MAIOR_GUARDA` linhas por importação. Ao chegar no
+    teto, a guarda apaga o achado que não pode virar sugestão com o que a importação já leu
+    (`_podar`); se ainda assim não couber, o achado não fica guardado (volta a precisar de um
+    novo envio) e a importação segue. O achado de uma chave já guardada nesta parte sempre soma.
+
+    Args:
+        area: a área da mesma parte, de onde vêm o nome parecido e os elos do grafo.
     """
 
-    def __init__(self, sessao: Session, importacao_id: UUID) -> None:
+    def __init__(self, sessao: Session, importacao_id: UUID, area: AreaDoResultado) -> None:
         super().__init__(sessao, importacao_id)
+        self._area = area
         self._ja_guardadas: int | None = None
+        self._gravadas: set[_ChaveDaGuarda] = set()
+        self._poda_adianta = True
 
     def guardar(
         self,
@@ -328,12 +339,6 @@ class GuardaPendente(_LoteDaImportacao):
         Returns:
             False quando o teto da importação já foi alcançado e nada foi guardado.
         """
-        if self._ja_guardadas is None:
-            self._ja_guardadas = self._sessao.scalar(
-                select(func.count()).where(DadoDaSugestao.importacao_id == self._importacao_id)
-            ) or 0
-        if self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA:
-            return False
         ponta, *outra = casamentos
         k = _ChaveDaGuarda(
             ativo_id=None if ponta.pendente else ponta.ativo_id,
@@ -344,8 +349,51 @@ class GuardaPendente(_LoteDaImportacao):
             chaves_da_ponta=ponta.pendente,
             chaves_da_outra=outra[0].pendente if outra else (),
         )
+        if k not in self._lote and k not in self._gravadas and self._cheia():
+            return False
         self._juntar(k, achado.dados, coletado_em)
         return True
+
+    def _contar(self) -> int:
+        return self._sessao.scalar(
+            select(func.count()).where(DadoDaSugestao.importacao_id == self._importacao_id)
+        ) or 0
+
+    def _cheia(self) -> bool:
+        """Diz se a guarda chegou ao teto, depois de podar o que não vira sugestão."""
+        if self._ja_guardadas is None:
+            self._ja_guardadas = self._contar()
+        if self._ja_guardadas + len(self._lote) < MAIOR_GUARDA:
+            return False
+        if self._poda_adianta:
+            self._podar()
+        return self._ja_guardadas + len(self._lote) >= MAIOR_GUARDA
+
+    def _podar(self) -> None:
+        """Apaga da guarda o achado que não pode virar sugestão com o que já foi lido (poda).
+
+        Candidatas são as chaves do nome parecido e as que o grafo da coleta alcança a partir dos
+        identificadores confirmados agora. A poda que libera menos da metade do teto é a última
+        desta parte: a guarda está cheia do que pode virar sugestão, e podar de novo só custaria.
+        """
+        self._area.gravar()
+        self.gravar()
+        apagadas = podar_a_guarda(
+            self._sessao, self._importacao_id, _candidatas(self._sessao, self._importacao_id)
+        )
+        self._ja_guardadas = self._contar()
+        self._poda_adianta = apagadas >= max(1, MAIOR_GUARDA // 2)
+        # A chave apagada volta a passar pelo teto.
+        por_assinatura = {assinatura_do_dado(PENDENTE, *k): k for k in self._gravadas}
+        ficaram = self._sessao.scalars(
+            _AINDA_GUARDADAS, {"iid": self._importacao_id, "lista": list(por_assinatura)}
+        )
+        self._gravadas = {por_assinatura[a] for a in ficaram}
+
+    def gravar(self) -> None:
+        """Grava o lote (salvar, persistir) e lembra as chaves, que seguem somando no teto."""
+        self._gravadas.update(self._lote)
+        super().gravar()
 
     def _linha(self, k: _ChaveDaGuarda, v: dict) -> dict:
         linha = super()._linha(k, v)
@@ -358,6 +406,32 @@ class GuardaPendente(_LoteDaImportacao):
 
     def _sql_de_gravar(self) -> TextClause:
         return _GUARDAR
+
+
+_AINDA_GUARDADAS = text(
+    """
+    select assinatura from dado_da_sugestao
+    where importacao_id = :iid and assinatura = any(cast(:lista as text[]))
+    """
+)
+
+
+def _candidatas(sessao: Session, iid: UUID) -> set[str]:
+    """As chaves que a importação pode sugerir com o que já leu (nome parecido, grafo, poda).
+
+    O nome parecido já está na área; o grafo propaga a partir dos identificadores confirmados
+    agora, como a aplicação faz. O elo que só chega num arquivo lido depois não conta.
+    """
+    parecidas = {
+        chave_em_texto(*r.chave.split(":", 1))
+        for r in _resultados(sessao, iid, GRUPO_DA_SUGESTAO)
+        if ":" in r.chave
+    }
+    ligadas = {
+        chave_em_texto(s.tipo, s.valor)
+        for s in ligacoes_possiveis(sessao, _resultados(sessao, iid, leitura.GRUPO_DO_GRAFO))
+    }
+    return parecidas | ligadas
 
 
 _GUARDAR = text(
@@ -658,7 +732,7 @@ def _ler_parte(
             raise regra.ArquivoComDefeito(regra.CABECALHO_DIFERENTE)
 
     area = AreaDoResultado(sessao, registro.id)
-    guarda = GuardaPendente(sessao, registro.id)
+    guarda = GuardaPendente(sessao, registro.id, area)
     contas = Counter(arquivo.contagens or leitura.contagens_vazias())
     casador = fabricar_casador(sessao, area, arquivo)
     arquivo.linhas += _ler_registros(registros, arquivo, casador, (area, guarda), contas)

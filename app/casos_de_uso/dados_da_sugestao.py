@@ -47,21 +47,28 @@ def assinatura_do_dado(papel: str, *chave: object) -> str:
 #: A chave da sugestão `s` em SQL, como `chave_em_texto` a escreve (o valor já é o normalizado).
 _CHAVE_DA_SUGESTAO = f"s.tipo || '{SEPARADOR_DA_CHAVE}' || s.valor_normalizado"
 
-#: O lado pendente sem nenhuma sugestão de identificador pendente (de qualquer ativo).
+#: O lado pendente sem nenhuma sugestão de identificador pendente (de qualquer ativo); `{e_mais}`
+#: acrescenta outra condição para o lado contar como sem sugestão.
 _LADO_SEM_SUGESTAO = (
     """
-  (cardinality(d.{lado}) > 0 and not exists (
+  (cardinality(d.{lado}) > 0 {e_mais} and not exists (
      select 1 from sugestao_de_identificador s
      where """
     + _CHAVE_DA_SUGESTAO
     + """ = any(d.{lado})))
 """
 )
-_SEM_SUGESTAO = (
-    _LADO_SEM_SUGESTAO.format(lado="chaves_da_ponta")
-    + " or "
-    + _LADO_SEM_SUGESTAO.format(lado="chaves_da_outra")
-)
+
+
+def _sem_sugestao(e_mais: str = "") -> str:
+    """A condição SQL da linha com algum lado pendente sem sugestão (poda, lado, chave)."""
+    return " or ".join(
+        _LADO_SEM_SUGESTAO.format(lado=lado, e_mais=e_mais.format(lado=lado))
+        for lado in ("chaves_da_ponta", "chaves_da_outra")
+    )
+
+
+_SEM_SUGESTAO = _sem_sugestao()
 
 #: A guarda de uma importação ainda não aplicada fica só com o que tem sugestão.
 _SO_COM_SUGESTAO = text(
@@ -70,6 +77,35 @@ _SO_COM_SUGESTAO = text(
     where d.importacao_id = :iid and d.guardado_ate is null and ({_SEM_SUGESTAO})
     """
 )
+
+#: Na simulação, sai da guarda o achado com um lado que nem as candidatas nem uma sugestão já
+#: gravada alcançam.
+_FORA_DAS_CANDIDATAS = text(
+    """
+    delete from dado_da_sugestao d
+    where d.importacao_id = :iid and d.guardado_ate is null and ("""
+    + _sem_sugestao("and not d.{lado} && cast(:candidatas as text[])")
+    + ")"
+)
+
+
+def podar_a_guarda(sessao: Session, iid: UUID, candidatas: Iterable[str]) -> int:
+    """Apaga da guarda da simulação o achado que não pode virar sugestão (poda, teto, candidatas).
+
+    Fica a linha em que cada lado pendente tem uma chave candidata, ou uma chave que já tem
+    sugestão de identificador pendente (a coleta nova pode atualizá-la).
+
+    Args:
+        iid: a importação ainda não aplicada.
+        candidatas: as chaves (`tipo:valor normalizado`) que a importação pode sugerir.
+    Returns:
+        Quantas linhas saíram.
+    """
+    feito = sessao.execute(
+        _FORA_DAS_CANDIDATAS, {"iid": iid, "candidatas": sorted(set(candidatas))}
+    )
+    return feito.rowcount
+
 
 #: A coleta mais nova da mesma fonte substitui o guardado que espera a mesma sugestão: a chave
 #: em comum precisa estar sugerida (o catálogo de dois schemas sugeridos não basta).
