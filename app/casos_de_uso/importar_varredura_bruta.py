@@ -142,6 +142,22 @@ leitura.LEITORES.update(LEITORES_DA_AZURE | LEITORES_DO_ENTRA)
 leitura.LEITORES[illumio.TIPO] = illumio.LeitorDoIllumio()
 
 
+def somar_no_lote(
+    lote: dict[tuple, dict], k: tuple, dados: Mapping[str, Valor], coletado_em: date
+) -> None:
+    """Soma o achado no lote em memória pela chave (juntar, acumular, consolidar).
+
+    Número soma e texto fica o maior (`leitura.somar_dados`); a data da coleta fica a mais nova.
+    Cada valor do lote é `{"coletado_em": date, "dados": dict}`.
+    """
+    atual = lote.get(k)
+    if atual is None:
+        lote[k] = {"coletado_em": coletado_em, "dados": dict(dados)}
+        return
+    atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
+    atual["dados"] = leitura.somar_dados(atual["dados"], dados)
+
+
 class AreaDoResultado:
     """A área do resultado já casado de uma importação (somar por chave, gravar por lote).
 
@@ -177,12 +193,7 @@ class AreaDoResultado:
         self._juntar((ativo_id, grupo, chave, outro_ativo_id, fonte), dados, coletado_em)
 
     def _juntar(self, k: tuple, dados: Mapping[str, Valor], coletado_em: date) -> None:
-        atual = self._lote.get(k)
-        if atual is None:
-            self._lote[k] = {"coletado_em": coletado_em, "dados": dict(dados)}
-            return
-        atual["coletado_em"] = max(atual["coletado_em"], coletado_em)
-        atual["dados"] = leitura.somar_dados(atual["dados"], dados)
+        somar_no_lote(self._lote, k, dados, coletado_em)
 
     def _linha(self, k: tuple, v: dict) -> dict:
         a, g, c, o, f = k[:5]

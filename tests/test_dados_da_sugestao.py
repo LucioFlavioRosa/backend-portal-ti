@@ -16,7 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.banco.tabelas_ativos import DadoDaSugestao
+from app.banco.tabelas_ativos import AtivoEvento, DadoDaSugestao, UsoPorFonte
 from tests.test_aplicar_varredura_azure_entra import (
     _da_carga,
     _ficha,
@@ -25,7 +25,8 @@ from tests.test_aplicar_varredura_azure_entra import (
     _simular,
 )
 from tests.test_casamento_com_ativos import _decidir
-from tests.test_casamento_entre_fontes import APP_DADOS, PESSOA, _uso_do_aplicativo
+from tests.test_casamento_entre_fontes import APP_DADOS, PESSOA, _sugestoes, _uso_do_aplicativo
+from tests.test_coleta_databricks import _detalhes
 from tests.test_importacao_bruta import URL
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
 
@@ -82,3 +83,44 @@ def test_ca5_sem_sugestao_nada_fica_guardado_ao_aplicar(cliente, csrf, area, ses
     r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
     assert r.status_code == 200, r.text
     assert _guardados(sessao, simulada["id"]) == []
+
+
+def _sugestao(cliente, ativo, valor: str) -> dict:
+    return next(s for s in _sugestoes(cliente, ativo) if s["valor"] == valor)
+
+
+def _confirmar(cliente, csrf, ativo, valor: str, acao: str = "confirmacao") -> dict:
+    ref = _sugestao(cliente, ativo, valor)["id"]
+    r = _decidir(cliente, csrf, _ficha(cliente, ativo), ref, acao)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _tabelas(sessao, ativo) -> set[str]:
+    return {nome for objeto, nome in _detalhes(sessao, UUID(ativo["id"])) if objeto == "tabela"}
+
+
+def test_ca2_confirmar_faz_o_dado_entrar_sem_apagar_o_que_o_ativo_tinha(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(
+        sessao, ativo, ("entra_app_id", APP_DADOS), ("databricks_schema", "cat.base")
+    )
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.base", "cat.alfa", "cat.beta"))
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela"}
+    assert sessao.get(UsoPorFonte, (UUID(ativo["id"]), "databricks")) is not None
+
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela"}
+    # Uma segunda confirmação no mesmo ativo não apaga a primeira nem o que ele já tinha.
+    _confirmar(cliente, csrf, ativo, "cat.beta")
+    assert _tabelas(sessao, ativo) == {"cat.base.tabela", "cat.alfa.tabela", "cat.beta.tabela"}
+    alfa = _detalhes(sessao, UUID(ativo["id"]))[("tabela", "cat.alfa.tabela")]
+    assert alfa.sentido == "leitura"
+    eventos = sessao.scalars(
+        select(AtivoEvento.texto).where(AtivoEvento.ativo_id == UUID(ativo["id"]))
+    ).all()
+    assert sum("dados guardados da varredura entraram" in e for e in eventos) == 2
+    # Consumidos: nada da chave confirmada fica pendente.
+    assert not [g for g in _guardados(sessao) if g.papel == "pendente"]

@@ -29,6 +29,7 @@ from app.banco.tabelas_ativos import (
 from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
+from app.casos_de_uso.entrar_dados_guardados import entrar_dados_guardados
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -66,6 +67,7 @@ SUGESTAO_DE_IDENTIFICADOR_MUDOU = (
     "sugestão pendente deste ativo."
 )
 DESCARTADA = "Sugestão da varredura descartada"
+DADOS_ENTRARAM = "{} dados guardados da varredura entraram com o identificador confirmado"
 ALVO_DESCONHECIDO = "Escolha resposta, hospedagem, tecnologia, dependência ou identificador."
 
 
@@ -149,13 +151,18 @@ def _sugestao_de_identificador(sessao: Session, a: Ativo, ref: str) -> SugestaoD
     return pendente
 
 
-def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> None:
-    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão."""
+def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: UsuarioAtual) -> str:
+    """Vira identificador técnico do ativo; o que o ativo já tem só tira a sugestão.
+
+    Returns:
+        A chave confirmada (`tipo:valor normalizado`), para os dados guardados dela entrarem.
+    """
     s = _sugestao_de_identificador(sessao, a, ref)
     if not ja_tem(sessao, a.id, s.tipo, s.valor_normalizado):
         tipo = tipos_do_dominio(sessao)[s.tipo]
         gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
     sessao.delete(s)
+    return descarte_do_identificador(s.tipo, s.valor)
 
 
 def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
@@ -169,8 +176,13 @@ def _confirmar_um(
     item: ItemDaVarredura,
     autor: UsuarioAtual,
     visiveis: frozenset[str],
+    identificadores: list[str],
 ) -> str | None:
-    """Devolve a pergunta confirmada, para as ligações por resposta."""
+    """Devolve a pergunta confirmada, para as ligações por resposta.
+
+    Args:
+        identificadores: recebe a chave de cada identificador confirmado (dados guardados).
+    """
     agora = datetime.now(UTC)
     if item.alvo == "resposta":
         r = _resposta(sessao, a, item.ref, visiveis)
@@ -225,7 +237,7 @@ def _confirmar_um(
         d.varredura_em = d.varredura_evidencia = None
         return None
     if item.alvo == ALVO_IDENTIFICADOR:
-        _confirmar_identificador(sessao, a, item.ref, autor)
+        identificadores.append(_confirmar_identificador(sessao, a, item.ref, autor))
         return None
     raise RegraViolada(ALVO_DESCONHECIDO)
 
@@ -245,13 +257,19 @@ def confirmar(
     escolhidos = itens_pendentes(sessao, a, visiveis) if todos else list(itens or [])
     if not escolhidos:
         raise RegraViolada("Não há sugestão da varredura para confirmar.")
-    confirmadas = (_confirmar_um(sessao, a, i, autor, visiveis) for i in _em_ordem(escolhidos))
+    identificadores: list[str] = []
+    confirmadas = (
+        _confirmar_um(sessao, a, i, autor, visiveis, identificadores)
+        for i in _em_ordem(escolhidos)
+    )
     perguntas = [p for p in confirmadas if p]
     a.versao += 1
     sessao.flush()
     for pid in perguntas:
         r = sessao.get(Resposta, (a.id, pid))
         ligacoes_por_resposta.recalcular(sessao, a, pid, r.valor, autor)
+    if identificadores and (n := entrar_dados_guardados(sessao, identificadores, autor)):
+        _evento(sessao, a, DADOS_ENTRARAM.format(n), autor, alvo=ALVO_IDENTIFICADOR, dados=n)
     reaplicar_derivados(sessao, a)
     sessao.flush()
     return montar_ficha(sessao, a, autor)
