@@ -70,8 +70,11 @@ def entrar_dados_guardados(sessao: Session, chaves: Iterable[str], autor: Usuari
             ),
         )
         .order_by(DadoDaSugestao.id)
-        # A outra aba que confirma ao mesmo tempo não aplica a mesma linha duas vezes.
-        .with_for_update(skip_locked=True)
+        # Espera quem confirma a outra ponta ao mesmo tempo e relê a linha depois: pular a linha
+        # travada perderia a ligação cujas duas pontas são confirmadas juntas. Os lados são
+        # casados só depois da trava, com os identificadores que a outra gravou.
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ))
     if not pendentes:
         return 0
