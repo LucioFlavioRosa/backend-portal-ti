@@ -14,7 +14,7 @@ from app.banco.tabelas_vocabulario import TipoDeIdentificador
 from app.casos_de_uso.dados_da_sugestao import contar_dados_guardados
 from app.dominio.casamento_da_varredura import (
     LIGACAO_ENTRE_FONTES,
-    descarte_do_identificador,
+    chave_em_texto,
     texto_da_sugestao,
 )
 from app.dominio.identificadores import TipoDeIdentificador as TipoDeIdentificadorDaRegra
@@ -125,7 +125,7 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
         )
     ).all()
     guardados = contar_dados_guardados(
-        sessao, (descarte_do_identificador(s.tipo, s.valor) for s, _ in linhas)
+        sessao, (chave_em_texto(s.tipo, s.valor) for s, _ in linhas)
     )
     return [
         SugestaoDeIdentificadorSaida(
@@ -139,7 +139,7 @@ def sugestoes_do_ativo(sessao: Session, ativo_id: UUID) -> list[SugestaoDeIdenti
             motivo=s.motivo,
             semelhanca=None if s.semelhanca is None else round(s.semelhanca, 2),
             texto=texto_da_sugestao(s.tipo, s.nome_na_varredura, s.fonte, s.ligacao),
-            dados_guardados=guardados.get(descarte_do_identificador(s.tipo, s.valor), 0),
+            dados_guardados=guardados.get(chave_em_texto(s.tipo, s.valor), 0),
         )
         for s, rotulo in linhas
     ]

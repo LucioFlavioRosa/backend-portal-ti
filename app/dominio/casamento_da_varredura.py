@@ -204,9 +204,22 @@ def fontes_dos_tipos(tipos: Iterable[str]) -> frozenset[str]:
     return frozenset(FONTE_DO_TIPO[t] for t in tipos if t in FONTE_DO_TIPO)
 
 
-def descarte_do_identificador(tipo: str, valor: str) -> str:
-    """O valor do descarte da sugestão de identificador (recusa, `tipo:valor normalizado`)."""
-    return f"{tipo}:{normalizar(valor)}"
+#: Separa o tipo do valor na chave técnica em texto; o SQL dos dados guardados usa o mesmo.
+SEPARADOR_DA_CHAVE = ":"
+
+
+def chave_em_texto(tipo: str, valor: str) -> str:
+    """A chave técnica em texto, `tipo:valor normalizado` (descarte, guarda, sugestão, contagem).
+
+    É o valor do descarte da sugestão de identificador e o de cada lado pendente guardado.
+    """
+    return f"{tipo}{SEPARADOR_DA_CHAVE}{normalizar(valor)}"
+
+
+def ler_chave_em_texto(texto: str) -> ChaveTecnica:
+    """Lê a chave técnica escrita por `chave_em_texto` (tipo e valor normalizado)."""
+    tipo, valor = texto.split(SEPARADOR_DA_CHAVE, 1)
+    return ChaveTecnica(tipo, valor)
 
 
 def substitui_a_sugestao(
@@ -263,4 +276,4 @@ def chaves_pendentes(chaves: Sequence[ChaveTecnica], c: Casamento) -> tuple[str,
     sugere = c.resultado is ResultadoDoCasamento.POR_NOME_PARECIDO
     if not (sugere or any(k.tipo in SUGERIVEIS for k in chaves)):
         return ()
-    return tuple(dict.fromkeys(descarte_do_identificador(k.tipo, k.valor) for k in chaves))
+    return tuple(dict.fromkeys(chave_em_texto(k.tipo, k.valor) for k in chaves))

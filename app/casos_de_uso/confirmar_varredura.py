@@ -49,7 +49,7 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     alvo_da_resposta,
     registrar_descarte,
 )
-from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, descarte_do_identificador
+from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, chave_em_texto
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import conferir
@@ -163,7 +163,7 @@ def _confirmar_identificador(sessao: Session, a: Ativo, ref: str, autor: Usuario
         tipo = tipos_do_dominio(sessao)[s.tipo]
         gravar_identificador(sessao, a.id, tipo, conferir(tipo, s.valor, None), autor.id)
     sessao.delete(s)
-    return descarte_do_identificador(s.tipo, s.valor)
+    return chave_em_texto(s.tipo, s.valor)
 
 
 def _em_ordem(itens: list[ItemDaVarredura]) -> list[ItemDaVarredura]:
@@ -329,7 +329,7 @@ def _descartar_um(
     elif item.alvo == ALVO_IDENTIFICADOR:
         s = _sugestao_de_identificador(sessao, a, item.ref)
         alvo, fonte = ALVO_IDENTIFICADOR, s.fonte
-        valor = descarte_do_identificador(s.tipo, s.valor)
+        valor = chave_em_texto(s.tipo, s.valor)
         sessao.delete(s)
         sessao.flush()
         # O dado guardado da chave sai junto, a não ser que ela esteja sugerida a outro ativo.

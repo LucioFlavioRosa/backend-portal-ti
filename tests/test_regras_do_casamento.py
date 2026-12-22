@@ -15,11 +15,12 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chave_em_texto,
     chaves_pendentes,
     conferir_nome_de_sistema,
-    descarte_do_identificador,
     escolher_o_mais_parecido,
     fontes_dos_tipos,
+    ler_chave_em_texto,
     substitui_a_sugestao,
     texto_da_sugestao,
 )
@@ -142,7 +143,12 @@ def test_ca456_a_frase_diz_a_fonte_e_o_que_achou():
 
 def test_ca457_o_descarte_guarda_tipo_e_valor_normalizado():
     esperado = "databricks_catalogo:vendas"
-    assert descarte_do_identificador("databricks_catalogo", "  Vendas ") == esperado
+    assert chave_em_texto("databricks_catalogo", "  Vendas ") == esperado
+
+
+def test_a_chave_em_texto_se_le_de_volta_com_o_valor_que_tem_dois_pontos():
+    texto = chave_em_texto("entra_app_id", "urn:App:X")
+    assert ler_chave_em_texto(texto) == ChaveTecnica("entra_app_id", "urn:app:x")
 
 
 # -- CA-458: as fontes que cobrem e a regra combinada ----------------------------------------

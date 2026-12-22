@@ -37,9 +37,9 @@ from app.dominio.casamento_da_varredura import (
     NomeDeSistema,
     ResultadoDoCasamento,
     casar_por_identificador,
+    chave_em_texto,
     chaves_pendentes,
     conferir_nome_de_sistema,
-    descarte_do_identificador,
     escolher_o_mais_parecido,
     substitui_a_sugestao,
 )
@@ -211,7 +211,7 @@ def _gravar_sugestao(
     buscar_ativo(sessao, ativo_id, trava=True)
     tipo, valor = chave.tipo, chave.valor.strip()
     normalizado = normalizar(valor)
-    descarte = descarte_do_identificador(tipo, valor)
+    descarte = chave_em_texto(tipo, valor)
     if foi_descartada(sessao, ativo_id, ALVO_IDENTIFICADOR, descarte):
         return Resultado.JA_DESCARTADA
     if ja_tem(sessao, ativo_id, tipo, normalizado):

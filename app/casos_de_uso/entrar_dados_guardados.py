@@ -27,9 +27,9 @@ from app.casos_de_uso.dados_da_sugestao import (
 )
 from app.casos_de_uso.importar_varredura_bruta import APLICADORES, Resultado, somar_no_lote
 from app.dominio.casamento_da_varredura import (
-    ChaveTecnica,
     ResultadoDoCasamento,
     casar_por_identificador,
+    ler_chave_em_texto,
 )
 from app.dominio.identidade import UsuarioAtual
 
@@ -106,7 +106,7 @@ def entrar_dados_guardados(sessao: Session, chaves: Iterable[str], autor: Usuari
 def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noqa: ANN202
     """Casa cada lado pelos identificadores de agora, como a próxima importação casaria."""
     nos = {
-        tuple(k.split(":", 1))
+        ler_chave_em_texto(k).normalizada
         for d in pendentes
         for k in (*d.chaves_da_ponta, *d.chaves_da_outra)
     }
@@ -127,9 +127,7 @@ def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noq
 
     def lado(ativo_id: UUID | None, chaves: list[str]) -> object:
         if ativo_id is None and chaves:
-            c = casar_por_identificador(
-                congelado, [ChaveTecnica(*k.split(":", 1)) for k in chaves]
-            )
+            c = casar_por_identificador(congelado, [ler_chave_em_texto(k) for k in chaves])
             if c is None:
                 return _ESPERA
             if c.resultado is not ResultadoDoCasamento.CASADA:
