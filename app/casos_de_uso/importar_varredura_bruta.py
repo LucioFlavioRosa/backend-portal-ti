@@ -41,9 +41,14 @@ from app.casos_de_uso.casar_com_ativos import (
     CasadorDaImportacao,
     ligacoes_possiveis,
 )
-from app.casos_de_uso.casar_pela_coleta import CasadorPelaColeta
+from app.casos_de_uso.casar_pela_coleta import (
+    GRUPOS_DO_INDICE,
+    CasadorPelaColeta,
+    nome_no_indice,
+)
 from app.casos_de_uso.dados_da_sugestao import (
     GRUPOS_QUE_ENTRAM,
+    INDICE,
     PENDENTE,
     assinatura_do_dado,
     guardar_ao_aplicar,
@@ -137,6 +142,26 @@ class _ChaveDaGuarda(NamedTuple):
     chaves_da_outra: tuple[str, ...]
 
 
+class _ChaveDoIndice(NamedTuple):
+    """O recurso ou aplicativo que só casa por sugestão, pelo nome (índice da guarda, P178).
+
+    Os campos de ativo e da outra ponta ficam vazios: a linha tem a forma da guarda.
+    """
+
+    grupo: str
+    chave: str
+    fonte: str
+    chaves_da_ponta: tuple[str, ...]
+    ativo_id: None = None
+    outro_ativo_id: None = None
+    chaves_da_outra: tuple[str, ...] = ()
+
+
+def _papel_e_assinatura(k: _ChaveDaGuarda | _ChaveDoIndice) -> tuple[str, str]:
+    papel = INDICE if isinstance(k, _ChaveDoIndice) else PENDENTE
+    return papel, assinatura_do_dado(papel, *k)
+
+
 class _LoteDaImportacao:
     """O lote em memória de uma parte da importação (somar por chave, gravar de uma vez).
 
@@ -147,7 +172,7 @@ class _LoteDaImportacao:
     def __init__(self, sessao: Session, importacao_id: UUID) -> None:
         self._sessao = sessao
         self._importacao_id = importacao_id
-        self._lote: dict[_ChaveDaArea | _ChaveDaGuarda, dict] = {}
+        self._lote: dict[_ChaveDaArea | _ChaveDaGuarda | _ChaveDoIndice, dict] = {}
 
     def _juntar(
         self, k: _ChaveDaArea | _ChaveDaGuarda, dados: Mapping[str, Valor], coletado_em: date
@@ -303,10 +328,28 @@ class GuardaPendente(_LoteDaImportacao):
             chaves_da_ponta=ponta.pendente,
             chaves_da_outra=outra[0].pendente if outra else (),
         )
+        return self._somar_no_teto(k, achado.dados, coletado_em)
+
+    def indexar(
+        self, grupo: str, nome: str, pendente: tuple[str, ...], *, fonte: str, coletado_em: date
+    ) -> bool:
+        """Guarda no índice o recurso ou aplicativo que só casa por sugestão (P178, pelo nome).
+
+        Conta no mesmo teto e cai na mesma poda que os achados: a ligação, o uso e o login que o
+        citam pelo nome ficam pendentes com os identificadores dele.
+
+        Returns:
+            False quando o teto da importação já foi alcançado e nada foi guardado.
+        """
+        return self._somar_no_teto(_ChaveDoIndice(grupo, nome, fonte, pendente), {}, coletado_em)
+
+    def _somar_no_teto(
+        self, k: _ChaveDaGuarda | _ChaveDoIndice, dados: Mapping[str, Valor], coletado_em: date
+    ) -> bool:
         nova = k not in self._lote and k not in self._gravadas
         if nova and self._cheia():
             return False
-        self._juntar(k, achado.dados, coletado_em)
+        self._juntar(k, dados, coletado_em)
         if nova and self._novas is not None:
             self._novas += 1
         return True
@@ -342,7 +385,7 @@ class GuardaPendente(_LoteDaImportacao):
         self._ja_guardadas = self._contar()
         self._novas = 0
         # A chave apagada volta a passar pelo teto.
-        por_assinatura = {assinatura_do_dado(PENDENTE, *k): k for k in self._gravadas}
+        por_assinatura = {_papel_e_assinatura(k)[1]: k for k in self._gravadas}
         ficaram = self._sessao.scalars(
             _AINDA_GUARDADAS, {"iid": self._importacao_id, "lista": list(por_assinatura)}
         )
@@ -353,12 +396,14 @@ class GuardaPendente(_LoteDaImportacao):
         self._gravadas.update(self._lote)
         super().gravar()
 
-    def _linha(self, k: _ChaveDaGuarda, v: dict) -> dict:
+    def _linha(self, k: _ChaveDaGuarda | _ChaveDoIndice, v: dict) -> dict:
         linha = super()._linha(k, v)
+        papel, assinatura = _papel_e_assinatura(k)
         linha.update(
+            papel=papel,
             chaves_da_ponta=list(k.chaves_da_ponta),
             chaves_da_outra=list(k.chaves_da_outra),
-            assinatura=assinatura_do_dado(PENDENTE, *k),
+            assinatura=assinatura,
         )
         return linha
 
@@ -397,11 +442,12 @@ _GUARDAR = text(
     insert into dado_da_sugestao
       (importacao_id, papel, ativo_id, outro_ativo_id, chaves_da_ponta, chaves_da_outra, grupo,
        chave, fonte, coletado_em, contagens, assinatura)
-    select :iid, 'pendente', x.ativo_id, x.outro_ativo_id, x.chaves_da_ponta, x.chaves_da_outra,
+    select :iid, x.papel, x.ativo_id, x.outro_ativo_id, x.chaves_da_ponta, x.chaves_da_outra,
            x.grupo, x.chave, x.fonte, x.coletado_em, x.contagens, x.assinatura
     from jsonb_to_recordset(cast(:lote as jsonb)) as x(
-      ativo_id uuid, outro_ativo_id uuid, chaves_da_ponta text[], chaves_da_outra text[],
-      grupo text, chave text, fonte text, coletado_em date, contagens jsonb, assinatura text)
+      papel text, ativo_id uuid, outro_ativo_id uuid, chaves_da_ponta text[],
+      chaves_da_outra text[], grupo text, chave text, fonte text, coletado_em date,
+      contagens jsonb, assinatura text)
     on conflict on constraint dado_da_sugestao_unico do update set
     """
     + _somar_contagens("dado_da_sugestao")
@@ -755,9 +801,8 @@ def _somar_achado(
     conta = leitura.contagem_do_achado(casamentos)
     contas[conta] += 1
     if conta != leitura.CASADAS:
-        espera = achado.grupo in GRUPOS_QUE_ENTRAM and leitura.espera_sugestao(casamentos)
-        if espera and not guarda.guardar(
-            achado, casamentos, fonte=arquivo.fonte, coletado_em=arquivo.coletado_em
+        if leitura.espera_sugestao(casamentos) and not _guardar(
+            achado, casamentos, guarda, arquivo
         ):
             contas[ALEM_DO_LIMITE] += 1
         return
@@ -770,6 +815,33 @@ def _somar_achado(
         coletado_em=arquivo.coletado_em,
         outro_ativo_id=casamentos[1].ativo_id if len(casamentos) > 1 else None,
     )
+
+
+def _guardar(
+    achado: Achado,
+    casamentos: list[leitura.Casamento],
+    guarda: GuardaPendente,
+    arquivo: ArquivoDaImportacao,
+) -> bool:
+    """Guarda o achado que espera a sugestão: o que entra ao confirmar, ou o índice (P178).
+
+    O recurso da Azure e o aplicativo do Entra ID não entram no ativo: ficam só como índice,
+    para a ligação, o uso e o login que os citam pelo nome. Outros grupos não ficam.
+
+    Returns:
+        False quando o achado passou do teto da guarda.
+    """
+    quando = {"fonte": arquivo.fonte, "coletado_em": arquivo.coletado_em}
+    if achado.grupo in GRUPOS_QUE_ENTRAM:
+        return guarda.guardar(achado, casamentos, **quando)
+    nome = (
+        nome_no_indice(achado.grupo, achado.chave, achado.dados.get("nome"))
+        if achado.grupo in GRUPOS_DO_INDICE
+        else None
+    )
+    if nome is None:
+        return True
+    return guarda.indexar(achado.grupo, nome, casamentos[0].pendente, **quando)
 
 
 # -- fechar, vencer ---------------------------------------------------------------------------

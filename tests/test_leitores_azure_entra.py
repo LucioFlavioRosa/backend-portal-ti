@@ -509,6 +509,21 @@ def test_indice_so_casa_nome_de_um_ativo_so():
     assert indice.ativo_do_app("portal comercial") == (NoIndice.UM, "a1")
 
 
+def test_p178_o_indice_guarda_os_identificadores_de_quem_so_casa_por_sugestao():
+    indice = IndiceDaColeta()
+    indice.guardar_pendente(app=False, nome="API-Destino", chaves=["azure_tag_aplicacao:x"])
+    indice.guardar_pendente(app=False, nome="api-destino", chaves=["azure_grupo_de_recursos:rg"])
+    indice.guardar_pendente(app=True, nome="api-destino", chaves=["entra_app_id:g"])
+    # Os recursos de mesmo nome somam; aplicativo e recurso não se misturam.
+    assert indice.pendentes(app=False, nome="api-destino") == {
+        "azure_tag_aplicacao:x", "azure_grupo_de_recursos:rg"
+    }
+    assert indice.pendentes(app=True, nome="API-DESTINO") == {"entra_app_id:g"}
+    assert indice.pendentes(app=False, nome="nada") == frozenset()
+    # O índice dos casados não vê os pendentes.
+    assert indice.ativo_do_recurso("api-destino") == (NoIndice.NENHUM, None)
+
+
 def test_ca463_ca464_ca465_a_area_nao_recebe_nenhum_dado_proibido():
     lista = [
         a

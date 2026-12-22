@@ -850,13 +850,17 @@ class DadoDaSugestao(Tabela):
     `pendente`: o achado com uma ponta que só casa se a sugestão for confirmada (os
     identificadores dela em `chaves_da_ponta`/`chaves_da_outra`). `base`: o que o ativo sugerido
     já recebeu da mesma importação nos grupos de fotografia, para a confirmação refazê-la inteira.
+    `indice` (0068): o recurso da Azure ou o aplicativo do Entra ID que só casa por sugestão, pelo
+    nome, para a ligação, o uso e o login que o citam; só na simulação, nunca dado do ativo.
     Sem prazo enquanto a importação não é aplicada; depois, 30 dias.
     """
 
     __tablename__ = "dado_da_sugestao"
     __table_args__ = (
         UniqueConstraint("importacao_id", "assinatura", name="dado_da_sugestao_unico"),
-        CheckConstraint("papel in ('pendente', 'base')", name="dado_da_sugestao_papel_check"),
+        CheckConstraint(
+            "papel in ('pendente', 'base', 'indice')", name="dado_da_sugestao_papel_check"
+        ),
         CheckConstraint("length(grupo) between 1 and 60", name="dado_da_sugestao_grupo_check"),
         CheckConstraint("length(chave) between 1 and 500", name="dado_da_sugestao_chave_check"),
         CheckConstraint(
@@ -881,7 +885,9 @@ class DadoDaSugestao(Tabela):
             "(papel = 'pendente' and (cardinality(chaves_da_ponta) > 0 "
             "or cardinality(chaves_da_outra) > 0)) or (papel = 'base' and ativo_id is not null "
             "and cardinality(chaves_da_ponta) = 0 and cardinality(chaves_da_outra) = 0 "
-            "and guardado_ate is not null)",
+            "and guardado_ate is not null) or (papel = 'indice' and ativo_id is null "
+            "and outro_ativo_id is null and cardinality(chaves_da_ponta) > 0 "
+            "and cardinality(chaves_da_outra) = 0 and guardado_ate is null)",
             name="dado_da_sugestao_papel",
         ),
         Index("dado_da_sugestao_por_chave_da_ponta", "chaves_da_ponta", postgresql_using="gin"),

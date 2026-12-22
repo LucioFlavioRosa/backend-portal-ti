@@ -4,7 +4,8 @@ Os arquivos de ligação e de login citam o recurso pelo nome (o alvo de uma cha
 de dados) ou o aplicativo pelo nome de exibição. Esses nomes não são identificador técnico:
 casam porque o arquivo de recursos ou de aplicativos da mesma coleta já os casou com um ativo,
 e o que casou está na área do resultado. Nome que não casou não está lá (nada de linha sem
-correspondência é guardado), e por isso a ponta dele também não casa.
+correspondência é guardado), e por isso a ponta dele também não casa. O recurso ou aplicativo
+que só casa por sugestão está no índice da guarda (P178): a ponta que o cita fica pendente.
 """
 
 from __future__ import annotations
@@ -14,23 +15,40 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import ResultadoDaImportacao
+from app.banco.tabelas_ativos import DadoDaSugestao, ResultadoDaImportacao
+from app.casos_de_uso.dados_da_sugestao import INDICE
 from app.dominio.erros import RegraViolada
-from app.dominio.leitor_de_varredura import Casador, Casamento, Ponta
+from app.dominio.leitor_de_varredura import Casador, Casamento, Ponta, Valor
 from app.dominio.leitores.azure import GRUPO_RECURSO, RECURSO_DA_COLETA
 from app.dominio.leitores.entra import APP_DA_COLETA, GRUPO_APP
 from app.dominio.leitores.indice_da_coleta import IndiceDaColeta, NoIndice
 
 TIPOS_DA_COLETA = frozenset({RECURSO_DA_COLETA, APP_DA_COLETA})
+#: Os grupos dos achados que formam o índice da coleta (recursos e aplicativos).
+GRUPOS_DO_INDICE = frozenset({GRUPO_RECURSO, GRUPO_APP})
 #: Nomes casados numa importação, no máximo: o índice fica na memória durante a parte.
 MAIOR_INDICE = 200_000
 
 
+def nome_no_indice(grupo: str, chave: str, nome: Valor | None) -> str | None:
+    """O nome pelo qual a ligação ou o login acha o recurso ou o aplicativo (índice, procura).
+
+    O recurso, pelo nome dele; o aplicativo, pela chave do achado (o resumo do nome).
+    """
+    if grupo == GRUPO_APP:
+        return chave
+    return str(nome) if nome else None
+
+
 def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
-    """Lê da área do resultado os recursos e aplicativos que já casaram nesta importação.
+    """Lê os recursos e aplicativos que já casaram nesta importação, e os que esperam sugestão.
+
+    Os casados vêm da área do resultado; os que só casam por sugestão, do índice da guarda,
+    que tem o mesmo teto da guarda.
 
     Returns:
-        O índice nome → ativos (recurso da Azure pelo nome, aplicativo pelo nome normalizado).
+        O índice nome → ativos (recurso da Azure pelo nome, aplicativo pelo nome normalizado),
+        e nome → identificadores pendentes.
     Raises:
         RegraViolada: a importação casou mais de `MAIOR_INDICE` recursos e aplicativos.
     """
@@ -52,10 +70,19 @@ def carregar_indice(sessao: Session, importacao_id: UUID) -> IndiceDaColeta:
             f"A importação casou mais de {MAIOR_INDICE} recursos e aplicativos: divida a pasta."
         )
     for ativo_id, grupo, chave, nome in linhas:
+        procura = nome_no_indice(grupo, chave, nome)
+        if procura is None:
+            continue
         if grupo == GRUPO_APP:
-            indice.guardar_app(chave, str(ativo_id))
-        elif nome:
-            indice.guardar_recurso(nome, str(ativo_id))
+            indice.guardar_app(procura, str(ativo_id))
+        else:
+            indice.guardar_recurso(procura, str(ativo_id))
+    for grupo, chave, chaves in sessao.execute(
+        select(DadoDaSugestao.grupo, DadoDaSugestao.chave, DadoDaSugestao.chaves_da_ponta).where(
+            DadoDaSugestao.importacao_id == importacao_id, DadoDaSugestao.papel == INDICE
+        )
+    ):
+        indice.guardar_pendente(app=grupo == GRUPO_APP, nome=chave, chaves=chaves)
     return indice
 
 
@@ -82,22 +109,31 @@ class CasadorPelaColeta:
         """O ativo da ponta (identificador, nome na coleta, nome parecido) e como casou."""
         # Todos os nomes da ponta contam: dois deles em ativos diferentes não escolhem um.
         ativos: set[str] = set()
+        pendentes: set[str] = set()
         for i in ponta.identificadores:
             if i.tipo not in TIPOS_DA_COLETA:
                 continue
             indice = self._do_indice()
-            if i.tipo == RECURSO_DA_COLETA:
-                no_indice, ativo = indice.ativo_do_recurso(i.valor)
-            else:
+            app = i.tipo == APP_DA_COLETA
+            if app:
                 no_indice, ativo = indice.ativo_do_app(i.valor)
+            else:
+                no_indice, ativo = indice.ativo_do_recurso(i.valor)
             if no_indice is NoIndice.VARIOS:
                 return Casamento(None, "compartilhado")
             if ativo is not None:
                 ativos.add(ativo)
+            else:
+                pendentes |= indice.pendentes(app=app, nome=i.valor)
         if len(ativos) > 1:
             return Casamento(None, "compartilhado")
         if ativos:
+            # O nome casado vence o mesmo nome que só casa por sugestão, como antes do P178.
             return Casamento(UUID(ativos.pop()), "identificador")
+        if pendentes:
+            # A ponta espera a sugestão do recurso ou do aplicativo; no relatório continua sem
+            # correspondência, como antes do P178.
+            return Casamento(None, "sem_correspondencia", tuple(sorted(pendentes)))
         reais = tuple(i for i in ponta.identificadores if i.tipo not in TIPOS_DA_COLETA)
         if not reais:
             return Casamento(None, "sem_correspondencia")
