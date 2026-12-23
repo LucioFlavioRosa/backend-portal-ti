@@ -164,6 +164,37 @@ def test_ca2_confirmar_faz_o_dado_entrar_sem_apagar_o_que_o_ativo_tinha(
     assert not [g for g in _guardados(sessao) if g.papel == "pendente"]
 
 
+def test_ca4_o_evento_dos_dados_que_entraram_diz_a_fonte_e_as_contagens_por_grupo(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _importar(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    [evento] = [e for e in _eventos_da_varredura(sessao, ativo) if "dados guardados" in e.texto]
+    assert evento.texto == (
+        "2 dados guardados da varredura entraram com o identificador confirmado "
+        "(Databricks: 2 detalhes)"
+    )
+    # Só contagens: nada do nome do schema, da tabela ou de quem acessou.
+    assert evento.dados == {
+        "alvo": "identificador",
+        "dados": 2,
+        "nao_entraram": 0,
+        "por_fonte": {"databricks": {"detalhe_databricks": 2}},
+    }
+
+
+def test_ca5_confirmar_sem_dados_guardados_nao_gera_o_evento(cliente, csrf, area, sessao):
+    ativo = _da_carga(sessao)
+    _sugerir_por_nome(sessao, ativo, "databricks_schema", "cat.sem_dados")
+    _confirmar(cliente, csrf, ativo, "cat.sem_dados")
+    assert not [e for e in _eventos_da_varredura(sessao, ativo) if "dados guardados" in e.texto]
+    assert "dados guardados" not in json.dumps(
+        cliente.get(f"/api/ativos/{ativo['id']}/historico").json()
+    )
+
+
 def _importar_em_datas(cliente, csrf, arquivos: dict[str, tuple[bytes, str]]) -> dict:
     """Importa e aplica arquivos do Databricks, cada um com a sua data de coleta."""
     entradas = [
@@ -210,6 +241,13 @@ def test_ca2_confirmar_em_outro_ativo_nao_encolhe_a_fotografia_do_dono_do_aplica
     assert _tabelas(sessao, outro) == {"cat.alfa.tabela"}
     # A tabela que o aplicativo do dono usa entra nele sem apagar o schema que ele já tinha.
     assert _tabelas(sessao, dono) == {"cat.base.tabela", "cat.alfa.tabela"}
+    # CA-4: o dono recebeu pela confirmação do outro, e o histórico dele conta o que recebeu.
+    [evento] = [e for e in _eventos_da_varredura(sessao, dono) if "pela confirmação" in e.texto]
+    assert evento.texto == (
+        "Dados guardados da varredura levados ao ativo pela confirmação de um identificador "
+        "em outro ativo (Databricks: 1 detalhe)"
+    )
+    assert evento.dados == {"por_fonte": {"databricks": {"detalhe_databricks": 1}}}
 
 
 def test_ca2_a_sugestao_que_chega_depois_nao_apaga_o_que_o_ativo_ja_tinha(
@@ -450,9 +488,23 @@ def test_ca2_o_identificador_confirmado_entre_simular_e_aplicar_faz_o_dado_entra
     assert _tabelas(sessao, ativo) == {"cat.alfa.tabela"}
     assert _tabelas(sessao, outro) == set()
     # Entraram as duas linhas de `cat.alfa` (a tabela e a tabela vista do aplicativo).
-    assert r.json()["aplicacao"]["por_grupo"]["dados_guardados"]["entraram"] == 2
+    assert r.json()["aplicacao"]["por_grupo"]["dados_guardados"] == {
+        "entraram": 2, "nao_entraram": 2
+    }
     chaves = {k for g in _guardados(sessao) for k in g.chaves_da_ponta + g.chaves_da_outra}
     assert "databricks_schema:cat.alfa" not in chaves
+    # CA-4: o ativo que recebeu ganha o evento, com a fonte e as contagens; o desativado, não.
+    [evento] = [e for e in _eventos_da_varredura(sessao, ativo) if "ados guardados" in e.texto]
+    assert evento.texto == (
+        "Dados guardados da varredura levados ao ativo ao aplicar a importação "
+        "(Databricks: 2 detalhes)"
+    )
+    assert evento.dados == {
+        "importacao_id": simulada["id"], "por_fonte": {"databricks": {"detalhe_databricks": 2}}
+    }
+    assert not [e for e in _eventos_da_varredura(sessao, outro) if "ados guardados" in e.texto]
+    historico = cliente.get(f"/api/ativos/{ativo['id']}/historico").json()
+    assert evento.texto in [i["texto"] for i in historico]
 
 
 def test_p180_a_chave_confirmada_entre_as_partes_sobrevive_a_poda_e_entra_ao_aplicar(

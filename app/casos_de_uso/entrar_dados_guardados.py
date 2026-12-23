@@ -12,7 +12,7 @@ sugerida a outro ativo).
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
@@ -20,7 +20,7 @@ from uuid import UUID
 from sqlalchemy import or_, select, true, tuple_
 from sqlalchemy.orm import Session
 
-from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DadoDaSugestao
+from app.banco.tabelas_ativos import Ativo, AtivoEvento, AtivoIdentificador, DadoDaSugestao
 from app.casos_de_uso.aplicadores_da_varredura import APLICADORES, Resultado, somar_no_lote
 from app.casos_de_uso.aplicar_coleta_databricks import aplicar_detalhes
 from app.casos_de_uso.casar_com_ativos import SITUACAO_FORA
@@ -36,9 +36,16 @@ from app.dominio.casamento_da_varredura import (
     casar_por_identificador,
     ler_chave_em_texto,
 )
+from app.dominio.dados_que_entraram import texto_das_contagens
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.leitores import databricks
 
+#: As frases do evento no ativo que recebeu; `{}` são as contagens por fonte e grupo.
+LEVADOS_AO_APLICAR = "Dados guardados da varredura levados ao ativo ao aplicar a importação ({})"
+LEVADOS_PELA_CONFIRMACAO = (
+    "Dados guardados da varredura levados ao ativo pela confirmação de um identificador em "
+    "outro ativo ({})"
+)
 #: Um lado da linha ainda sem dono: espera outra sugestão.
 _ESPERA = object()
 #: Um lado que nunca vai entrar (mais de um ativo, ou a ponta já casada desativada): sai.
@@ -62,12 +69,27 @@ class DadosQueEntraram(NamedTuple):
     """Quantas linhas guardadas entraram e quantas ficaram de fora nesta confirmação.
 
     Args:
+        entraram: as levadas ao aplicador, tirando as do ativo que deu erro ao gravar.
         nao_entraram: casaram com mais de um ativo, com ativo desativado, ou o ativo deu erro
             ao gravar.
+        por_ativo: as que entraram, por ativo que recebeu → fonte → grupo (o histórico).
     """
 
     entraram: int
     nao_entraram: int
+    por_ativo: Mapping[UUID, Mapping[str, Mapping[str, int]]]
+
+    def resumo(self) -> dict[str, int]:
+        """Dá os dois números do relatório da aplicação (resumo, totais, `dados_guardados`)."""
+        return {"entraram": self.entraram, "nao_entraram": self.nao_entraram}
+
+    def por_fonte(self) -> dict[str, dict[str, int]]:
+        """Soma as que entraram em todos os ativos, por fonte → grupo (contagens, total)."""
+        soma: dict[str, Counter[str]] = defaultdict(Counter)
+        for fontes in self.por_ativo.values():
+            for fonte, grupos in fontes.items():
+                soma[fonte].update(grupos)
+        return {f: dict(g) for f, g in soma.items()}
 
 
 def entrar_dados_guardados(
@@ -112,7 +134,7 @@ def entrar_dados_guardados(
         .execution_options(populate_existing=True)
     ))
     if not pendentes:
-        return DadosQueEntraram(0, 0)
+        return DadosQueEntraram(0, 0, {})
     lado = _casador_dos_lados(sessao, pendentes)
     linhas: dict[_Destino, dict] = {}
     vindas: Counter[_Destino] = Counter()
@@ -133,14 +155,55 @@ def entrar_dados_guardados(
             prazo[d.importacao_id] = d.guardado_ate
             sessao.delete(d)
     sessao.flush()
-    falharam: set[UUID] = set()
+    falharam: set[tuple[UUID, UUID]] = set()
     if linhas:
         _juntar_as_bases(sessao, linhas)
         falharam = _aplicar(sessao, linhas, autor)
         _guardar_a_nova_base(sessao, linhas, prazo)
     podar_dados_guardados(sessao)
     com_erro = sum(n for k, n in vindas.items() if _falhou(k, falharam))
-    return DadosQueEntraram(vindas.total() - com_erro, nao_entraram + com_erro)
+    por_ativo: dict[UUID, dict[str, dict[str, int]]] = defaultdict(lambda: defaultdict(dict))
+    for k, n in vindas.items():
+        if not _falhou(k, falharam):
+            grupos = por_ativo[k.ativo_id][k.fonte]
+            grupos[k.grupo] = grupos.get(k.grupo, 0) + n
+    return DadosQueEntraram(
+        vindas.total() - com_erro,
+        nao_entraram + com_erro,
+        {a: dict(fontes) for a, fontes in por_ativo.items()},
+    )
+
+
+def registrar_nos_que_receberam(
+    sessao: Session,
+    entrada: DadosQueEntraram,
+    autor: UsuarioAtual,
+    texto: str,
+    *,
+    exceto: UUID | None = None,
+    **dados: object,
+) -> None:
+    """Conta no histórico de cada ativo que recebeu dados guardados (evento, rastro, contagens).
+
+    As contagens são das linhas guardadas levadas ao aplicador; ele aplica as regras de sempre
+    (coleta mais velha não muda nada, ligação descartada não volta), como na importação.
+
+    Args:
+        texto: a frase do evento, com `{}` no lugar das contagens por fonte e grupo.
+        exceto: o ativo que já ganhou o seu evento (o confirmado, na confirmação).
+        dados: o que vai junto em `dados` do evento, além de `por_fonte`.
+    """
+    sessao.add_all(
+        AtivoEvento(
+            ativo_id=ativo_id,
+            tipo="varredura",
+            texto=texto.format(texto_das_contagens(fontes)),
+            dados={**dados, "por_fonte": fontes},
+            por=autor.id,
+        )
+        for ativo_id, fontes in sorted(entrada.por_ativo.items(), key=lambda x: str(x[0]))
+        if ativo_id != exceto
+    )
 
 
 def _casador_dos_lados(sessao: Session, pendentes: list[DadoDaSugestao]):  # noqa: ANN202
@@ -229,7 +292,7 @@ def _aplicar(sessao: Session, linhas: dict[_Destino, dict], autor: UsuarioAtual)
     à mais nova; dentro de uma, os grupos na ordem da aplicação.
 
     Returns:
-        Os ativos cujos detalhes do Databricks deram erro ao gravar (nada deles entrou).
+        (importação, ativo) cujos detalhes do Databricks deram erro ao gravar (nada entrou).
     """
     por_grupo: dict[tuple[UUID, str], list[Resultado]] = defaultdict(list)
     mais_nova: dict[UUID, date] = {}
@@ -241,17 +304,20 @@ def _aplicar(sessao: Session, linhas: dict[_Destino, dict], autor: UsuarioAtual)
         mais_nova[k.importacao_id] = max(
             mais_nova.get(k.importacao_id, v["coletado_em"]), v["coletado_em"]
         )
-    falharam: set[UUID] = set()
+    falharam: set[tuple[UUID, UUID]] = set()
     for iid, grupo in sorted(por_grupo, key=lambda k: (mais_nova[k[0]], str(k[0]), k[1])):
         if grupo == databricks.GRUPO_DETALHES:
-            aplicar_detalhes(sessao, por_grupo[(iid, grupo)], autor, falharam=falharam)
+            # Por importação: o erro numa não tira da conta o que a outra gravou no mesmo ativo.
+            da_importacao: set[UUID] = set()
+            aplicar_detalhes(sessao, por_grupo[(iid, grupo)], autor, falharam=da_importacao)
+            falharam |= {(iid, a) for a in da_importacao}
         else:
             APLICADORES[grupo](sessao, por_grupo[(iid, grupo)], autor)
     return falharam
 
 
-def _falhou(k: _Destino, falharam: set[UUID]) -> bool:
-    return k.grupo == databricks.GRUPO_DETALHES and k.ativo_id in falharam
+def _falhou(k: _Destino, falharam: set[tuple[UUID, UUID]]) -> bool:
+    return k.grupo == databricks.GRUPO_DETALHES and (k.importacao_id, k.ativo_id) in falharam
 
 
 def _guardar_a_nova_base(
