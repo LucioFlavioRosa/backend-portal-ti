@@ -106,6 +106,12 @@ Onde ficam, por importação, os achados com ponta pendente (`dado_da_sugestao`)
 tudo o que pode virar sugestão; ao aplicar, só o que tem sugestão pendente, por 30 dias.
 _Evite_: área do resultado (é a do que já casou), fila, cache
 
+**Índice da guarda**:
+Na simulação, o recurso da Azure ou o aplicativo do Entra ID que só casa por sugestão, pelo nome
+e com os identificadores que esperam a sugestão: a ligação, o uso e o login que o citam pelo nome
+ficam pendentes em vez de sem par. Nunca entra no ativo e sai ao aplicar.
+_Evite_: recurso pendente (o recurso não fica guardado), índice da coleta (é o do que já casou)
+
 **Dados guardados**:
 As linhas da guarda que esperam uma sugestão de identificador: entram ao confirmar, saem ao
 descartar ou depois de 30 dias. A ficha mostra quantas em cada sugestão.
