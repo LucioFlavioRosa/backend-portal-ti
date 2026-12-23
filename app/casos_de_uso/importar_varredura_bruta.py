@@ -36,7 +36,6 @@ from app.casos_de_uso.aplicadores_da_varredura import (
     Resultado,
     somar_no_lote,
 )
-from app.casos_de_uso.aplicar_coleta_databricks import travar_a_plataforma
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
@@ -63,6 +62,7 @@ from app.casos_de_uso.entrar_dados_guardados import (
     entrar_dados_guardados,
     registrar_nos_que_receberam,
 )
+from app.casos_de_uso.fila_da_plataforma import travar_a_plataforma
 from app.dominio import arquivo_bruto as regra
 from app.dominio import grafo_da_coleta as grafo
 from app.dominio import leitor_de_varredura as leitura

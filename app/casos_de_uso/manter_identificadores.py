@@ -12,17 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
-from app.casos_de_uso.aplicar_coleta_databricks import (
-    TIPO_DA_PLATAFORMA,
-    ligar_a_plataforma,
-    travar_a_plataforma,
-)
+from app.casos_de_uso.aplicar_coleta_databricks import ligar_a_plataforma
 from app.casos_de_uso.consultar_identificadores import (
     do_ativo,
     ja_tem,
     outros_ativos,
     tipos_do_dominio,
 )
+from app.casos_de_uso.fila_da_plataforma import TIPO_DA_PLATAFORMA, travar_a_plataforma
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
 from app.casos_de_uso.medir_uso import recombinar
 from app.dominio.erros import Conflito, NaoAutorizado, NaoEncontrado, RegraViolada

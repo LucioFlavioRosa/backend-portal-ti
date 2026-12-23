@@ -11,9 +11,11 @@ from uuid import UUID
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo, AtivoIdentificador
+from app.banco.sessao import obter_sessao
+from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DetalheDaVarredura
 from app.casos_de_uso import sugestoes_da_varredura as sv
 from app.dominio.erros import RegraViolada
+from main import app
 from tests import apoio_de_ativos as apoio
 from tests.test_aplicar_varredura_azure_entra import _da_carga, _identificar
 from tests.test_aplicar_varredura_azure_entra import _importar as importar_bruta
@@ -299,13 +301,30 @@ def test_ca1_os_dados_guardados_que_entram_ao_confirmar_tambem_ligam(
     assert recebe["a_confirmar"]
     assert recebe["varredura"]["evidencia"] == "1 tabela de leitura na coleta de 09/12/2026"
 
-def test_ca3_marcar_e_tudo_ou_nada(cliente, csrf, ativos, plataforma, monkeypatch):
+def test_ca3_marcar_e_tudo_ou_nada(cliente, csrf, sessao, ativos, plataforma, monkeypatch):
+    vendas, _, _ = ativos
     _importar(cliente, csrf, _coleta())
+    sugerir = sv.sugerir_dependencia
+    chamadas = []
 
-    def recusa(*_args, **_kwargs):
-        raise RegraViolada("recusada no teste")
+    def recusa_a_segunda(*args, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) == 2:
+            raise RegraViolada("recusada no teste")
+        return sugerir(*args, **kwargs)
 
-    monkeypatch.setattr(sv, "sugerir_dependencia", recusa)
+    def como_na_api():
+        # Como `obter_sessao`: a exceção desfaz o pedido inteiro (aqui, num savepoint).
+        pedido = sessao.begin_nested()
+        try:
+            yield sessao
+            pedido.commit()
+        except Exception:
+            pedido.rollback()
+            raise
+
+    monkeypatch.setattr(sv, "sugerir_dependencia", recusa_a_segunda)
+    monkeypatch.setitem(app.dependency_overrides, obter_sessao, como_na_api)
     r = cliente.post(
         f"/api/ativos/{plataforma['id']}/identificadores",
         json={"tipo": TIPO, "valor": "databricks"},
@@ -313,7 +332,45 @@ def test_ca3_marcar_e_tudo_ou_nada(cliente, csrf, ativos, plataforma, monkeypatc
     )
     assert r.status_code == 422, r.text
     assert "plataforma da varredura" in r.json()["detalhe"]
+    monkeypatch.undo()
 
+    # Nada ficou: nem a marca, nem a outra ponta nos detalhes, nem a primeira sugestão.
+    marcas = cliente.get(f"/api/ativos/{plataforma['id']}/identificadores").json()
+    assert [m for m in marcas if m["tipo"] == TIPO] == []
+    sessao.expire_all()
+    assert {d.outro_id for d in _detalhes(sessao, vendas["id"]).values()} == {None}
+    for a in ativos:
+        assert _com_a_plataforma(cliente, a, plataforma) == {"recebe": [], "envia": []}
+
+
+def test_ca3_o_mesmo_objeto_ja_ligado_a_plataforma_nao_impede_a_marca(
+    cliente, csrf, sessao, ativos, plataforma
+):
+    vendas, _, _ = ativos
+    _importar(cliente, csrf, _coleta())
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    # O conciliador já gravou o mesmo objeto com o texto que a marca daria.
+    sessao.add(
+        DetalheDaVarredura(
+            ativo_id=pedidos.ativo_id,
+            outro_id=UUID(plataforma["id"]),
+            fonte=pedidos.fonte,
+            coletado_em=pedidos.coletado_em,
+            ligacao=f"{vendas['nome']} → {NOME}",
+            objeto=pedidos.objeto,
+            nome=pedidos.nome,
+        )
+    )
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    textos = sessao.scalars(
+        select(DetalheDaVarredura.ligacao).where(
+            DetalheDaVarredura.ativo_id == pedidos.ativo_id,
+            DetalheDaVarredura.nome == pedidos.nome,
+        )
+    ).all()
+    assert sorted(textos) == [f"{vendas['nome']} → Databricks", f"{vendas['nome']} → {NOME}"]
 
 def test_ca3_o_texto_proprio_do_conciliador_fica_como_veio(
     cliente, csrf, sessao, area, ativos, plataforma

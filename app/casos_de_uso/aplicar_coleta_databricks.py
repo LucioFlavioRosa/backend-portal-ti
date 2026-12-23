@@ -17,11 +17,12 @@ from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Select, and_, exists, func, or_, select, update
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DetalheDaVarredura
+from app.casos_de_uso.fila_da_plataforma import TIPO_DA_PLATAFORMA, travar_a_plataforma
 from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
 from app.casos_de_uso.ligacoes_da_coleta import LigacaoDaColeta, sugerir_ligacoes_da_coleta
 from app.casos_de_uso.medir_uso import registrar_uso_da_fonte
@@ -40,8 +41,7 @@ from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.uso import UsoDaFonte
 
 _log = logging.getLogger(__name__)
-#: A marca na ficha que diz qual ativo é a plataforma da varredura (o identificador e o valor).
-TIPO_DA_PLATAFORMA = "plataforma_da_varredura"
+#: O valor da marca na ficha que diz qual ativo é a plataforma da varredura.
 VALOR_DA_PLATAFORMA = "databricks"
 ROTULO_DA_PLATAFORMA = "Databricks"
 _SETA = " → "
@@ -122,20 +122,6 @@ def _sugerir_com_a_plataforma(
     return sugerir_ligacoes_da_coleta(sessao, ligacoes, fonte=FONTE, rotulo=ROTULO_DA_PLATAFORMA)
 
 
-def travar_a_plataforma(sessao: Session, *, para_marcar: bool) -> None:
-    """Põe na fila da plataforma da varredura até o commit (trava, marca, concorrência).
-
-    Quem marca trava sozinho, antes de travar qualquer ativo: duas marcas ao mesmo tempo
-    achariam, cada uma, uma plataforma só, e a importação que lesse a plataforma antes da marca
-    gravaria os detalhes sem ela. Quem aplica os detalhes trava junto com as outras aplicações.
-
-    Args:
-        para_marcar: True para quem adiciona a marca (exclusiva); False para quem aplica.
-    """
-    trava = func.pg_advisory_xact_lock if para_marcar else func.pg_advisory_xact_lock_shared
-    sessao.execute(select(trava(func.hashtext(TIPO_DA_PLATAFORMA))))
-
-
 def ligar_a_plataforma(sessao: Session) -> None:
     """Liga os detalhes gravados à plataforma marcada e sugere (marcar, outra ponta, religar).
 
@@ -173,28 +159,71 @@ def ligar_a_plataforma(sessao: Session) -> None:
             func.right(DetalheDaVarredura.ligacao, func.char_length(sufixo)) == sufixo,
         )
     )
-    sessao.execute(
-        update(DetalheDaVarredura)
-        .where(DetalheDaVarredura.id.in_(a_religar), Ativo.id == DetalheDaVarredura.ativo_id)
-        .values(outro_id=plataforma.id, ligacao=_ligacao_em_sql(plataforma.nome))
-        .execution_options(synchronize_session=False)
-    )
-    sessao.execute(
-        update(DetalheDaVarredura)
+    _religar(sessao, a_religar, plataforma.id, plataforma.nome)
+    da_propria = (
+        select(DetalheDaVarredura.id)
+        .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
         .where(
             DetalheDaVarredura.fonte == FONTE,
             DetalheDaVarredura.ativo_id == plataforma.id,
             DetalheDaVarredura.outro_id == plataforma.id,
-            Ativo.id == DetalheDaVarredura.ativo_id,
         )
-        .values(outro_id=None, ligacao=_ligacao_em_sql(ROTULO_DA_PLATAFORMA))
-        .execution_options(synchronize_session=False)
     )
+    _religar(sessao, da_propria, None, ROTULO_DA_PLATAFORMA)
     if _sugerir_com_a_plataforma(sessao, plataforma)["ligacoes_com_erro"]:
         raise RegraViolada(
             "Não deu para sugerir as ligações com a plataforma da varredura. Marque de novo em "
             "instantes."
         )
+
+
+def _religar(sessao: Session, achados: Select, outro_id: UUID | None, outra_ponta: str) -> None:
+    """Troca a outra ponta e o texto da ligação dos detalhes achados (religar, apontar, trocar).
+
+    O detalhe que ficaria igual a outro já gravado (mesmo ativo, objeto, nome e o texto novo)
+    fica como veio; de dois achados iguais com textos diferentes, só o primeiro muda.
+
+    Args:
+        achados: o id dos detalhes, já com o ativo de cada um (`Ativo`) na consulta.
+        outra_ponta: o nome que vai no texto "<ativo> → <outra ponta>".
+    """
+    novo = _ligacao_em_sql(outra_ponta)
+    igual = aliased(DetalheDaVarredura)
+    um_por_objeto = (
+        achados.add_columns(
+            func.row_number()
+            .over(
+                partition_by=(
+                    DetalheDaVarredura.ativo_id,
+                    DetalheDaVarredura.objeto,
+                    DetalheDaVarredura.nome,
+                ),
+                order_by=DetalheDaVarredura.id,
+            )
+            .label("ordem")
+        )
+        .where(
+            ~exists().where(
+                igual.ativo_id == DetalheDaVarredura.ativo_id,
+                igual.fonte == DetalheDaVarredura.fonte,
+                igual.objeto == DetalheDaVarredura.objeto,
+                igual.nome == DetalheDaVarredura.nome,
+                igual.ligacao == novo,
+                igual.id != DetalheDaVarredura.id,
+            )
+        )
+        .subquery()
+    )
+    sessao.execute(
+        update(DetalheDaVarredura)
+        .where(
+            DetalheDaVarredura.id.in_(select(um_por_objeto.c.id).where(um_por_objeto.c.ordem == 1)),
+            Ativo.id == DetalheDaVarredura.ativo_id,
+        )
+        .values(outro_id=outro_id, ligacao=novo)
+        .execution_options(synchronize_session=False)
+    )
+
 
 def _ligacao_em_sql(outro: str):  # noqa: ANN202
     """O texto da ligação "<ativo> → <outro>" calculado no banco, igual ao de `_ligacao`."""

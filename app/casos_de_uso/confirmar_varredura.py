@@ -27,7 +27,6 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
-from app.casos_de_uso.aplicar_coleta_databricks import travar_a_plataforma
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
@@ -37,6 +36,7 @@ from app.casos_de_uso.entrar_dados_guardados import (
     entrar_dados_guardados,
     registrar_nos_que_receberam,
 )
+from app.casos_de_uso.fila_da_plataforma import travar_a_plataforma
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,

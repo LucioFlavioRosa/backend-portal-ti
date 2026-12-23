@@ -1757,7 +1757,9 @@ Databricks não a traz.
   plataforma depois liga os detalhes já gravados e sugere, sem nova importação. Sem marca ou com
   duas, nada é sugerido e o resumo conta "ligações sem o ativo Databricks". Tirar a marca não
   desfaz nada (P190). Só quem tem `mantem_identificadores` põe ou tira a marca: ela mexe em todos
-  os ativos com detalhes do Databricks, e o Owner do ativo recebe 403.
+  os ativos com detalhes do Databricks, e o Owner do ativo recebe 403. Marcar é tudo ou nada: se
+  uma sugestão não pode ser gravada, a marca não entra (422). O detalhe que ficaria igual a outro
+  já gravado (mesmo objeto e o texto novo) fica como veio.
 - **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
   `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
   tabelas, M eventos em 90 dias", contando as tabelas de origem e de destino), uma por par. A
