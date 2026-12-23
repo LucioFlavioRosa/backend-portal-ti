@@ -87,6 +87,67 @@ def no_do_valor(tipo: str, valor: str) -> No:
     return (tipo, nome_comparavel(valor) if tipo == RECURSO else normalizar(valor))
 
 
+def _nome_do_app(tipo: str, nome: str | None) -> str | None:
+    """O nome em que o aplicativo é homônimo de um recurso (`_propaga`); nulo se não é app."""
+    return nome_comparavel(nome) if tipo == APP and nome else None
+
+
+# -- a vizinhança dos confirmados (a poda da guarda lê só ela) --------------------------------
+
+#: Separa o tipo do valor na chave em texto (técnica ou nó); o tipo nunca o contém. O SQL dos
+#: dados guardados usa o mesmo.
+SEPARADOR_DA_CHAVE = ":"
+#: O tipo, nos nós de um elo, do nome que ele dá a um aplicativo: o recurso confere os homônimos.
+NOME_DE_APP = "nome_de_app"
+
+
+def chave_do_no(no: No) -> str:
+    """O nó em texto, `tipo:valor` (vizinhança, índice)."""
+    return f"{no[0]}{SEPARADOR_DA_CHAVE}{no[1]}"
+
+
+def _tipo_da_chave(chave: str) -> str:
+    return chave.split(SEPARADOR_DA_CHAVE, 1)[0]
+
+
+def nos_do_elo(elo: Elo) -> list[str]:
+    """As chaves dos nós que o elo toca e do nome de aplicativo que ele dá (vizinhança, índice).
+
+    Na forma em que o grafo compara (`no_do_valor`): quem procura os elos ao redor de um nó os
+    acha por ela.
+    """
+    nos = {
+        chave_do_no(no_do_valor(elo.tipo_de, elo.valor_de)),
+        chave_do_no(no_do_valor(elo.tipo_para, elo.valor_para)),
+    }
+    nome = _nome_do_app(elo.tipo_para, elo.nome_do_para)
+    if nome is not None:
+        nos.add(chave_do_no((NOME_DE_APP, nome)))
+    return sorted(nos)
+
+
+def vizinhos_que_propagam(perto: set[str], confirmados: set[str]) -> set[str]:
+    """Os nós ao lado das sementes cujos elos a propagação também lê (segundo salto).
+
+    `perto` são os nós dos elos que tocam um confirmado. O schema do meio não leva adiante
+    (`_da_semente`), e o nome de aplicativo não é nó. Vale para `SALTOS` = 2: com mais saltos,
+    a vizinhança lida precisa de outra volta.
+    """
+    return {
+        n for n in perto - confirmados if _tipo_da_chave(n) not in (SCHEMA, NOME_DE_APP)
+    }
+
+
+def homonimos_a_conferir(perto: set[str]) -> set[str]:
+    """Os nomes de aplicativo que o recurso ao lado de uma semente confere em toda a área."""
+    prefixo = f"{RECURSO}{SEPARADOR_DA_CHAVE}"
+    return {
+        chave_do_no((NOME_DE_APP, n.removeprefix(prefixo)))
+        for n in perto
+        if n.startswith(prefixo)
+    }
+
+
 @dataclass(frozen=True)
 class LigacaoSugerida:
     """Um identificador que a coleta liga a um já confirmado do ativo (sugestão, caminho, elo).
@@ -138,8 +199,9 @@ class GrafoDaColeta:
         self._valor.setdefault(no, valor.strip())
         if nome:
             self._rotulo.setdefault(no, nome.strip())
-            if tipo == APP:
-                self._apps_do_nome[nome_comparavel(nome)].add(no)
+        do_app = _nome_do_app(tipo, nome)
+        if do_app is not None:
+            self._apps_do_nome[do_app].add(no)
         return no
 
     def nos_sugeriveis(self) -> set[No]:

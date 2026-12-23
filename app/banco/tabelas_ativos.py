@@ -834,6 +834,17 @@ class ResultadoDaImportacao(Tabela):
             "ativo_id is not null or grupo = 'grafo_da_coleta'",
             name="resultado_sem_ativo_so_no_grafo",
         ),
+        Index(
+            "resultado_da_importacao_por_no",
+            "nos",
+            postgresql_using="gin",
+            postgresql_where=text("grupo = 'grafo_da_coleta'"),
+        ),
+        Index(
+            "resultado_da_importacao_elo_sem_nos",
+            "importacao_id",
+            postgresql_where=text("grupo = 'grafo_da_coleta' and nos is null"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_gerado()
@@ -845,6 +856,8 @@ class ResultadoDaImportacao(Tabela):
     fonte: Mapped[str] = _texto()
     coletado_em: Mapped[date] = mapped_column(Date)
     contagens: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    #: Só no elo do grafo (0069): os nós que ele toca, para a poda achar a vizinhança.
+    nos: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
 
 
 class DadoDaSugestao(Tabela):

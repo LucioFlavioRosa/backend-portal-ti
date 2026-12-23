@@ -16,7 +16,7 @@ import csv
 import io
 import json
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 from uuid import UUID
@@ -39,6 +39,7 @@ from app.casos_de_uso.aplicadores_da_varredura import (
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
+    donos_confirmados,
     ligacoes_possiveis,
 )
 from app.casos_de_uso.casar_pela_coleta import (
@@ -62,6 +63,7 @@ from app.casos_de_uso.entrar_dados_guardados import (
     registrar_nos_que_receberam,
 )
 from app.dominio import arquivo_bruto as regra
+from app.dominio import grafo_da_coleta as grafo
 from app.dominio import leitor_de_varredura as leitura
 from app.dominio.arquivo_bruto import (
     AGUARDANDO,
@@ -245,6 +247,15 @@ class AreaDoResultado(_LoteDaImportacao):
             _ChaveDaArea(ativo_id, grupo, chave, outro_ativo_id, fonte), dados, coletado_em
         )
 
+    def _linha(self, k: _ChaveDaArea, v: dict) -> dict:
+        # O elo leva os nós que toca: a poda acha a vizinhança dos confirmados pelo índice. O
+        # que não se lê como elo fica sem nó nenhum, e o grafo também o ignora.
+        nos = None
+        if k.grupo == leitura.GRUPO_DO_GRAFO:
+            elo = Elo.da_chave(k.chave)
+            nos = grafo.nos_do_elo(elo) if elo else []
+        return {**super()._linha(k, v), "nos": nos}
+
     def _sql_de_gravar(self) -> TextClause:
         return _SOMAR
 
@@ -275,13 +286,15 @@ def _somar_contagens(tabela: str) -> str:
 _SOMAR = text(
     """
     insert into resultado_da_importacao
-      (importacao_id, ativo_id, grupo, chave, outro_ativo_id, fonte, coletado_em, contagens)
+      (importacao_id, ativo_id, grupo, chave, outro_ativo_id, fonte, coletado_em, contagens, nos)
     select :iid, x.ativo_id, x.grupo, x.chave, x.outro_ativo_id, x.fonte, x.coletado_em,
-           x.contagens
+           x.contagens, x.nos
     from jsonb_to_recordset(cast(:lote as jsonb)) as x(
       ativo_id uuid, grupo text, chave text, outro_ativo_id uuid, fonte text,
-      coletado_em date, contagens jsonb)
+      coletado_em date, contagens jsonb, nos text[])
     on conflict on constraint resultado_da_importacao_unico do update set
+      -- O elo gravado antes da 0069 ganha os nós quando a mesma chave volta.
+      nos = coalesce(resultado_da_importacao.nos, excluded.nos),
     """
     + _somar_contagens("resultado_da_importacao")
 )
@@ -433,18 +446,62 @@ def _candidatas(sessao: Session, iid: UUID) -> set[str]:
     """As chaves que a importação pode sugerir com o que já leu (nome parecido, grafo, poda).
 
     O nome parecido já está na área; o grafo propaga a partir dos identificadores confirmados
-    agora, como a aplicação faz. O elo que só chega num arquivo lido depois não conta.
+    agora, como a aplicação faz. O elo que só chega num arquivo lido depois não conta. Do grafo
+    só se lê a vizinhança dos confirmados (`_elos_ao_redor`): a poda roda a cada parte, e o grafo
+    inteiro cresce com o arquivo.
     """
     parecidas = {
         chave_em_texto(*r.chave.split(":", 1))
         for r in _resultados(sessao, iid, GRUPO_DA_SUGESTAO)
         if ":" in r.chave
     }
+    # Os donos lidos uma vez só: a vizinhança e a propagação veem os mesmos confirmados.
+    donos = donos_confirmados(sessao)
+    confirmados = {grafo.chave_do_no((d.tipo, d.valor_normalizado)) for d in donos}
+    elos: Iterable[Resultado] | None = _elos_ao_redor(sessao, iid, confirmados)
+    if elos is None:
+        elos = _resultados(sessao, iid, leitura.GRUPO_DO_GRAFO)
     ligadas = {
-        chave_em_texto(s.tipo, s.valor)
-        for s in ligacoes_possiveis(sessao, _resultados(sessao, iid, leitura.GRUPO_DO_GRAFO))
+        chave_em_texto(s.tipo, s.valor) for s in ligacoes_possiveis(sessao, elos, donos)
     }
     return parecidas | ligadas
+
+
+def _elos_ao_redor(sessao: Session, iid: UUID, confirmados: set[str]) -> list[Resultado] | None:
+    """Os elos da área a até dois saltos de um identificador confirmado (vizinhança, poda).
+
+    A propagação só olha, de cada semente, os vizinhos dela e os vizinhos deles, e o recurso
+    confere os aplicativos de mesmo nome: o resultado sobre estes elos é o do grafo inteiro. O elo
+    a mais (o do aplicativo homônimo) não muda os vizinhos de nenhum nó que a propagação abre.
+
+    Args:
+        confirmados: os nós (`chave_do_no`) dos identificadores confirmados.
+    Returns:
+        Os elos, na ordem da área; nulo quando a importação tem elo sem nós (gravado antes da
+        0069), e então só o grafo inteiro dá a resposta certa.
+    """
+    t = ResultadoDaImportacao
+    do_grafo = (t.importacao_id == iid, t.grupo == leitura.GRUPO_DO_GRAFO)
+    if sessao.scalar(select(exists().where(*do_grafo, t.nos.is_(None)))):
+        return None
+    elos: dict[UUID, Resultado] = {}
+
+    def ler(chaves: set[str]) -> set[str]:
+        if not chaves:
+            return set()
+        consulta = select(t.id, *_COLUNAS_DO_RESULTADO, t.nos).where(
+            *do_grafo, t.nos.overlap(sorted(chaves))
+        )
+        nos: set[str] = set()
+        for linha in sessao.execute(consulta):
+            elos[linha.id] = Resultado(*linha[1:-1])
+            nos.update(linha.nos)
+        return nos
+
+    perto = ler(confirmados)
+    ler(grafo.vizinhos_que_propagam(perto, confirmados))
+    ler(grafo.homonimos_a_conferir(perto))
+    return [elos[i] for i in sorted(elos)]
 
 
 _GUARDAR = text(
@@ -1074,14 +1131,25 @@ def consultar(sessao: Session, iid: UUID) -> ImportacaoBrutaSaida:
     return ler(sessao, iid)
 
 
+#: As colunas da área na ordem de `Resultado`.
+_COLUNAS_DO_RESULTADO = (
+    ResultadoDaImportacao.ativo_id,
+    ResultadoDaImportacao.chave,
+    ResultadoDaImportacao.outro_ativo_id,
+    ResultadoDaImportacao.fonte,
+    ResultadoDaImportacao.coletado_em,
+    ResultadoDaImportacao.contagens,
+    ResultadoDaImportacao.importacao_id,
+)
+
+
 def _resultados(sessao: Session, iid: UUID, grupo: str) -> Iterator[Resultado]:
     # Lotes pela chave primária, em colunas (não em objetos do ORM): a memória fica no lote.
     t = ResultadoDaImportacao
     ultimo: UUID | None = None
     while True:
         consulta = (
-            select(t.id, t.ativo_id, t.chave, t.outro_ativo_id, t.fonte, t.coletado_em,
-                   t.contagens, t.importacao_id)
+            select(t.id, *_COLUNAS_DO_RESULTADO)
             .where(t.importacao_id == iid, t.grupo == grupo)
             .order_by(t.id)
             .limit(LOTE_DA_APLICACAO)
