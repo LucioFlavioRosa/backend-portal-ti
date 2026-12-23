@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
-from app.casos_de_uso.aplicar_coleta_databricks import TIPO_DA_PLATAFORMA, ligar_a_plataforma
+from app.casos_de_uso.aplicar_coleta_databricks import (
+    TIPO_DA_PLATAFORMA,
+    ligar_a_plataforma,
+    travar_a_plataforma,
+)
 from app.casos_de_uso.consultar_identificadores import (
     do_ativo,
     ja_tem,
@@ -104,6 +108,9 @@ def adicionar(
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
     normalizado = normalizar(valor)
+    plataforma = tipo.codigo == TIPO_DA_PLATAFORMA
+    if plataforma:
+        travar_a_plataforma(sessao)
     if ja_tem(sessao, a.id, tipo.codigo, normalizado):
         raise Conflito(JA_ESTA_NO_ATIVO)
     novo = gravar_identificador(
@@ -111,7 +118,7 @@ def adicionar(
     )
     sessao.flush()
     sessao.refresh(novo)
-    if tipo.codigo == TIPO_DA_PLATAFORMA:
+    if plataforma:
         # Os detalhes que entraram antes da marca passam a ter a outra ponta, sem nova importação.
         ligar_a_plataforma(sessao)
     outros = outros_ativos(sessao, a.id, tipo.codigo, normalizado)

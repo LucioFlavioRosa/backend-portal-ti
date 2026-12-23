@@ -44,12 +44,14 @@ TIPO_DA_PLATAFORMA = "plataforma_da_varredura"
 VALOR_DA_PLATAFORMA = "databricks"
 ROTULO_DA_PLATAFORMA = "Databricks"
 _SETA = " → "
+#: O texto da ligação nos detalhes tem até 200 letras (como a coluna aceita no conciliador).
+_TAMANHO_DA_LIGACAO = 200
 #: Falhas de um ativo só (dado que o banco recusa, regra do domínio); as outras sobem.
 _FALHAS_DE_UM_ATIVO = (IntegrityError, DataError, RegraViolada)
 
 
 def ativo_da_plataforma(sessao: Session) -> Ativo | None:
-    """Acha o ativo da plataforma Databricks pela marca na ficha (plataforma, outra ponta).
+    """Acha a plataforma da varredura pela marca na ficha (outra ponta, marca, ativo Databricks).
 
     É o único ativo não desativado com o identificador `plataforma_da_varredura` = databricks;
     nenhum ou mais de um, os detalhes ficam sem a outra ponta, nada é sugerido e o resumo conta.
@@ -114,19 +116,30 @@ def _sugerir_com_a_plataforma(
     return sugerir_ligacoes_da_coleta(sessao, ligacoes, fonte=FONTE, rotulo=ROTULO_DA_PLATAFORMA)
 
 
-def ligar_a_plataforma(sessao: Session) -> Counter[str]:
-    """Liga à plataforma marcada os detalhes do Databricks já gravados e sugere as ligações.
+def travar_a_plataforma(sessao: Session) -> None:
+    """Enfileira quem marca a plataforma da varredura até o commit (trava, marca, concorrência).
+
+    Duas marcas gravadas ao mesmo tempo achariam, cada uma, uma plataforma só: na fila, a
+    segunda vê a primeira e não liga nada.
+    """
+    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(TIPO_DA_PLATAFORMA))))
+
+
+def ligar_a_plataforma(sessao: Session) -> None:
+    """Liga os detalhes gravados à plataforma marcada e sugere (marcar, outra ponta, religar).
 
     Para a plataforma marcada depois da importação: os detalhes gravados sem a outra ponta
     passam a apontar para ela, com o texto da ligação "<ativo> → <plataforma>". Sem plataforma
-    (nenhuma marca ou duas), nada muda.
-
-    Returns:
-        As contagens de `_sugerir_com_a_plataforma`; vazio sem plataforma.
+    (nenhuma marca ou duas), nada muda. Quem chama já tomou `travar_a_plataforma`.
     """
     plataforma = ativo_da_plataforma(sessao)
     if plataforma is None:
-        return Counter()
+        return
+    _isolado(sessao, "ligar os detalhes à plataforma", _religar, sessao, plataforma)
+    _sugerir_com_a_plataforma(sessao, plataforma)
+
+
+def _religar(sessao: Session, plataforma: Ativo) -> None:
     sem_a_outra_ponta = (
         select(DetalheDaVarredura.id)
         .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
@@ -134,8 +147,10 @@ def ligar_a_plataforma(sessao: Session) -> Counter[str]:
             DetalheDaVarredura.fonte == FONTE,
             DetalheDaVarredura.outro_id.is_(None),
             DetalheDaVarredura.ativo_id != plataforma.id,
-            # Só o texto que a importação grava sem a plataforma: o do conciliador fica como veio.
-            DetalheDaVarredura.ligacao == func.left(Ativo.nome + _SETA + ROTULO_DA_PLATAFORMA, 200),
+            Ativo.situacao != "desativado",
+            # Só o texto que a importação grava sem a plataforma, com o nome do ativo de então:
+            # o do conciliador fica como veio.
+            DetalheDaVarredura.ligacao.endswith(_SETA + ROTULO_DA_PLATAFORMA, autoescape=True),
         )
     )
     sessao.execute(
@@ -146,11 +161,15 @@ def ligar_a_plataforma(sessao: Session) -> Counter[str]:
         )
         .values(
             outro_id=plataforma.id,
-            ligacao=func.left(Ativo.nome + _SETA + plataforma.nome, 200),
+            ligacao=_ligacao_em_sql(plataforma.nome),
         )
         .execution_options(synchronize_session=False)
     )
-    return _sugerir_com_a_plataforma(sessao, plataforma)
+
+
+def _ligacao_em_sql(outro: str):  # noqa: ANN202
+    """O texto da ligação "<ativo> → <outro>" calculado no banco, igual ao de `_ligacao`."""
+    return func.left(Ativo.nome + _SETA + outro, _TAMANHO_DA_LIGACAO)
 
 
 def _isolado[**P, T](
@@ -170,11 +189,14 @@ def _isolado[**P, T](
 
 def _ligacao(ativo: Ativo, plataforma: Ativo | None) -> str:
     outro = plataforma.nome if plataforma else ROTULO_DA_PLATAFORMA
-    return f"{ativo.nome}{_SETA}{outro}"[:200]
+    return f"{ativo.nome}{_SETA}{outro}"[:_TAMANHO_DA_LIGACAO]
 
 
 def _detalhes(c: ColetaDoAtivo, ativo: Ativo, plataforma: Ativo | None) -> list[DetalheDaVarredura]:
     # Os campos do objeto têm o nome das colunas; o sentido vai como texto.
+    if plataforma is not None and plataforma.id == ativo.id:
+        # Os detalhes da própria plataforma não apontam para ela mesma.
+        plataforma = None
     comuns = {
         "ativo_id": ativo.id,
         "outro_id": plataforma.id if plataforma else None,

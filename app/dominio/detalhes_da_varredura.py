@@ -78,14 +78,14 @@ def numero(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+def _contar_na_ordem(c: Mapping[str, int], ordem: Iterable[str]) -> list[str]:
+    """"2 tabelas", "1 view": cada objeto da ordem que há, com o número escrito."""
+    return [_quantos(c[o], o, numero(c[o])) for o in ordem if c.get(o, 0)]
+
+
 def contar_recursos(c: Mapping[str, int]) -> str:
     """"2 web apps, 1 banco": os recursos da Azure por tipo, na ordem da janela, só os que há."""
-    partes = []
-    for objeto in OBJETOS_DA_AZURE:
-        n = c.get(objeto, 0)
-        if n:
-            partes.append(_quantos(n, objeto, numero(n)))
-    return ", ".join(partes)
+    return ", ".join(_contar_na_ordem(c, OBJETOS_DA_AZURE))
 
 
 #: Os objetos contados na evidência da ligação com a plataforma; o schema só soma as tabelas.
@@ -96,9 +96,9 @@ _ESCREVEM = frozenset({Sentido.ESCRITA, Sentido.LEITURA_E_ESCRITA})
 
 @dataclass(frozen=True)
 class LigacaoComAPlataforma:
-    """Uma ligação de dados entre o ativo e a plataforma da varredura (sentido, evidência).
+    """Liga o ativo à plataforma da varredura num sentido (ligação de dados, fluxo, evidência).
 
-    Args:
+    Attributes:
         da_plataforma: True, a plataforma envia ao ativo (leitura); False, o ativo envia a ela.
         evidencia: só contagens e a data da coleta, nunca o nome de um objeto.
     """
@@ -109,16 +109,16 @@ class LigacaoComAPlataforma:
 
 def _contados(objetos: Iterable[str]) -> str:
     c = contagens(objetos)
-    partes = [_quantos(c[o], o, numero(c[o])) for o in _CONTADOS_NA_LIGACAO if c[o]]
     # Só schema ou catálogo: são eles que dizem quanto a coleta viu.
-    partes = partes or [_quantos(c[o], o, numero(c[o])) for o in ("schema", "catalogo") if c[o]]
+    partes = _contar_na_ordem(c, _CONTADOS_NA_LIGACAO)
+    partes = partes or _contar_na_ordem(c, ("schema", "catalogo"))
     return ", ".join(partes)
 
 
 def ligacoes_com_a_plataforma(
     objetos: Iterable[tuple[str, str | None]], coletado_em: date
 ) -> list[LigacaoComAPlataforma]:
-    """Decide o sentido da ligação do ativo com a plataforma pelos detalhes (leitura, escrita).
+    """Decide o sentido da ligação do ativo com a plataforma (leitura, escrita, direção, fluxo).
 
     Leitura vira plataforma → ativo; escrita, ativo → plataforma; os dois, duas ligações. O
     objeto sem sentido não decide; sem nenhum com sentido, vale plataforma → ativo.

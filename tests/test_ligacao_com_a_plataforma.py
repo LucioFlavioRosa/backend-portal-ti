@@ -7,8 +7,18 @@ plataforma é marcada pela rota de identificadores, e as duas fichas são lidas 
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import func, select
 
-from tests.test_coleta_databricks import _arquivo, _coleta, _detalhes, _importar, _tabela, ativos
+from app.banco.tabelas_ativos import Ativo
+from tests.test_coleta_databricks import (
+    _arquivo,
+    _coleta,
+    _detalhes,
+    _identificador,
+    _importar,
+    _tabela,
+    ativos,
+)
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
 
 __all__ = ["_cache_limpo", "area", "ativos", "cliente", "csrf", "sessao"]
@@ -176,3 +186,43 @@ def test_ca4_a_descartada_nao_volta(cliente, csrf, ativos, plataforma):
     nova = _importar(cliente, csrf, _coleta(), coletado_em="2026-11-20")
     assert nova["aplicacao"]["por_grupo"]["detalhe_databricks"]["ligacoes_ja_descartada"] == 1
     assert _com_a_plataforma(cliente, vendas, plataforma)["recebe"] == []
+
+
+def test_ca3_o_ativo_renomeado_depois_da_importacao_tambem_liga(
+    cliente, csrf, sessao, ativos, plataforma
+):
+    vendas, _, _ = ativos
+    _importar(cliente, csrf, _coleta())
+    sessao.get(Ativo, vendas["id"]).nome = "Vendas Renomeado Teste"
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    assert str(pedidos.outro_id) == plataforma["id"]
+    assert pedidos.ligacao == f"Vendas Renomeado Teste → {NOME}"
+
+
+def test_ca3_os_detalhes_da_propria_plataforma_nao_apontam_para_ela(
+    cliente, csrf, sessao, ativos, plataforma
+):
+    _identificador(sessao, plataforma["id"], "databricks_schema", "cat.plat")
+    _marcar(cliente, csrf, plataforma)
+    _importar(cliente, csrf, {"dbx_tabelas": _arquivo("dbx_tabelas", _tabela("cat.plat.base"))})
+    base = _detalhes(sessao, plataforma["id"])[("tabela", "cat.plat.base")]
+    assert base.outro_id is None
+    assert _com_a_plataforma(cliente, plataforma, plataforma) == {"recebe": [], "envia": []}
+
+
+def test_ca3_o_papel_da_aplicacao_atualiza_so_a_outra_ponta(sessao):
+    """A suíte roda como superusuário: sem isto, a falta do direito só apareceria implantado."""
+
+    def pode(coluna):
+        return sessao.scalar(
+            select(
+                func.has_column_privilege("painel_app", "detalhe_da_varredura", coluna, "UPDATE")
+            )
+        )
+
+    assert pode("outro_id") is True
+    assert pode("ligacao") is True
+    assert pode("nome") is False

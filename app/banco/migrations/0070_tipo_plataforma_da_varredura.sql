@@ -7,10 +7,14 @@
 -- 2. O formato aceita só "databricks", sem diferença de maiúsculas (o domínio aplica
 --    `re.fullmatch` sobre o valor sem espaços nas pontas).
 -- 3. "Outro" continua por último na lista.
+-- 4. Marcar a plataforma depois da importação liga os detalhes já gravados: o portal passa a
+--    atualizar só a outra ponta e o texto da ligação. A importação continua apagando e inserindo.
 --
--- Só dado no dicionário: sem tabela nova, o grant de `tipo_de_identificador` é o da 0030.
+-- Sem tabela nova: o grant de `tipo_de_identificador` é o da 0030.
 
 update tipo_de_identificador set ordem = 8 where codigo = 'outro';
 
 insert into tipo_de_identificador (codigo, rotulo, formato, exemplo, ordem) values
   ('plataforma_da_varredura', 'Varredura · Plataforma da coleta', '(?i)databricks', 'databricks', 7);
+
+grant update (outro_id, ligacao) on detalhe_da_varredura to painel_app;
