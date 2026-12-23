@@ -85,6 +85,14 @@ Se o ativo lê, escreve ou lê e escreve aquele objeto, pelo que a linhagem e a 
 Databricks mostram. Ação fora da lista conta o acesso e não dá sentido.
 _Evite_: direção, fluxo (é o da ligação de dados)
 
+**Plataforma da varredura**:
+O ativo que é a própria ferramenta da coleta (hoje, só o Databricks), marcado na ficha pelo
+identificador técnico "Varredura · Plataforma da coleta". É a outra ponta dos detalhes da
+varredura: cada ativo com detalhes ganha uma sugestão de ligação de dados com ela, no sentido dos
+detalhes (leitura: plataforma → ativo; escrita: ativo → plataforma). Só vale com um único ativo
+marcado; o nome do ativo não conta.
+_Evite_: ativo Databricks (pelo nome), plataforma (sozinho, é a área de TI)
+
 **Importação da varredura**:
 Um CSV da conciliação subido pela tela: primeiro simulado, depois aplicado, com o histórico e os
 relatórios guardados. Usa os mesmos importadores dos comandos.

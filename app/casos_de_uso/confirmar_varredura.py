@@ -36,6 +36,7 @@ from app.casos_de_uso.entrar_dados_guardados import (
     entrar_dados_guardados,
     registrar_nos_que_receberam,
 )
+from app.casos_de_uso.fila_da_plataforma import travar_a_plataforma
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -283,6 +284,9 @@ def confirmar(
     *,
     todos: bool = False,
 ) -> Ficha:
+    # Antes de travar o ativo: os dados guardados que entram podem ligar à plataforma, e quem a
+    # marca trava a fila primeiro e os ativos depois.
+    travar_a_plataforma(sessao, para_marcar=False)
     _travar_provedores(sessao, id, None if todos else list(itens or []))
     a = _para_editar(sessao, id, versao, autor)
     visiveis = perguntas_visiveis(sessao, autor)

@@ -7,6 +7,7 @@ entra em completude, pendência, divergência, selo nem Avaliação.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -78,14 +79,76 @@ def numero(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
+def _contar_na_ordem(c: Mapping[str, int], ordem: Iterable[str]) -> list[str]:
+    """"2 tabelas", "1 view": cada objeto da ordem que há, com o número escrito."""
+    return [_quantos(c[o], o, numero(c[o])) for o in ordem if c.get(o, 0)]
+
+
 def contar_recursos(c: Mapping[str, int]) -> str:
     """"2 web apps, 1 banco": os recursos da Azure por tipo, na ordem da janela, só os que há."""
-    partes = []
-    for objeto in OBJETOS_DA_AZURE:
-        n = c.get(objeto, 0)
-        if n:
-            partes.append(_quantos(n, objeto, numero(n)))
+    return ", ".join(_contar_na_ordem(c, OBJETOS_DA_AZURE))
+
+
+#: Os objetos contados na evidência da ligação com a plataforma; o schema só soma as tabelas.
+_CONTADOS_NA_LIGACAO = ("job", "pipeline", "tabela", "view", "conexao", "volume")
+_LEEM = frozenset({Sentido.LEITURA, Sentido.LEITURA_E_ESCRITA})
+_ESCREVEM = frozenset({Sentido.ESCRITA, Sentido.LEITURA_E_ESCRITA})
+
+
+@dataclass(frozen=True)
+class LigacaoComAPlataforma:
+    """Liga o ativo à plataforma da varredura num sentido (ligação de dados, fluxo, evidência).
+
+    Attributes:
+        da_plataforma: True, a plataforma envia ao ativo (leitura); False, o ativo envia a ela.
+        evidencia: só contagens e a data da coleta, nunca o nome de um objeto.
+    """
+
+    da_plataforma: bool
+    evidencia: str
+
+
+def _contados(c: Mapping[str, int]) -> str:
+    # Só schema ou catálogo: são eles que dizem quanto a coleta viu.
+    partes = _contar_na_ordem(c, _CONTADOS_NA_LIGACAO)
+    partes = partes or _contar_na_ordem(c, ("schema", "catalogo"))
     return ", ".join(partes)
+
+
+def ligacoes_com_a_plataforma(
+    objetos: Mapping[tuple[str, str | None], int], coletado_em: date
+) -> list[LigacaoComAPlataforma]:
+    """Decide o sentido da ligação do ativo com a plataforma (leitura, escrita, direção, fluxo).
+
+    Leitura vira plataforma → ativo; escrita, ativo → plataforma; os dois, duas ligações. O
+    objeto sem sentido não decide; sem nenhum com sentido, vale plataforma → ativo.
+
+    Args:
+        objetos: (objeto, sentido) → quantos detalhes do Databricks do ativo há assim.
+        coletado_em: a data da coleta dos detalhes, que vai na evidência.
+    Returns:
+        Nenhuma, uma ou duas ligações; nenhuma quando o ativo não tem detalhe.
+    """
+    todos: Counter[str] = Counter()
+    leem: Counter[str] = Counter()
+    escrevem: Counter[str] = Counter()
+    for (objeto, sentido), n in objetos.items():
+        todos[objeto] += n
+        if sentido in _LEEM:
+            leem[objeto] += n
+        if sentido in _ESCREVEM:
+            escrevem[objeto] += n
+    if not todos:
+        return []
+    quando = f"na coleta de {coletado_em:%d/%m/%Y}"
+    if not leem and not escrevem:
+        return [LigacaoComAPlataforma(True, f"{_contados(todos)} {quando}")]
+    saida = []
+    if leem:
+        saida.append(LigacaoComAPlataforma(True, f"{_contados(leem)} de leitura {quando}"))
+    if escrevem:
+        saida.append(LigacaoComAPlataforma(False, f"{_contados(escrevem)} de escrita {quando}"))
+    return saida
 
 
 class Resultado(StrEnum):

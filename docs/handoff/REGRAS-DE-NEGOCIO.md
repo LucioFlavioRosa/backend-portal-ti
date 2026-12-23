@@ -1747,9 +1747,19 @@ Databricks não a traz.
   escrevem; outra ação conta o acesso e não dá sentido (A3). Pessoas e aplicativos distintos são o
   maior número numa mesma ação, porque não se guarda quem. A coleta nova troca a anterior inteira de
   (ativo, databricks), como no CSV do conciliador, que segue aceito sem a coluna `sentido`.
-- **Outra ponta (A2):** com exatamente um ativo não desativado chamado "Databricks", os detalhes
-  apontam para ele; sem ele, ficam sem a outra ponta e o resumo conta "ligações sem o ativo
-  Databricks".
+- **Outra ponta (P145, decidida em 23/12/2026):** a plataforma da varredura é o único ativo não
+  desativado marcado na ficha com o identificador "Varredura · Plataforma da coleta" =
+  `databricks`; o nome do ativo não conta. Com ela, os detalhes apontam para ela e cada ativo
+  gravado ganha uma dependência `dados` **a confirmar** com ela (fonte `varredura:databricks`, a
+  data da coleta e a evidência só com contagens, como "1 job, 3 tabelas de leitura na coleta de
+  04/11/2026"). O sentido vem dos detalhes: leitura vira plataforma → ativo; escrita, ativo →
+  plataforma; os dois, duas ligações; nenhum detalhe com sentido, plataforma → ativo. Marcar a
+  plataforma depois liga os detalhes já gravados e sugere, sem nova importação. Sem marca ou com
+  duas, nada é sugerido e o resumo conta "ligações sem o ativo Databricks". Tirar a marca não
+  desfaz nada (P190). Só quem tem `mantem_identificadores` põe ou tira a marca: ela mexe em todos
+  os ativos com detalhes do Databricks, e o Owner do ativo recebe 403. Marcar é tudo ou nada: se
+  uma sugestão não pode ser gravada, a marca não entra (422). O detalhe que ficaria igual a outro
+  já gravado (mesmo objeto e o texto novo) fica como veio.
 - **Ligação entre ativos:** a linhagem entre schemas de dois ativos diferentes vira uma dependência
   `dados` **a confirmar** (fonte `varredura:databricks`, com a data da coleta e a evidência "N
   tabelas, M eventos em 90 dias", contando as tabelas de origem e de destino), uma por par. A

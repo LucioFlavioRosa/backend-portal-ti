@@ -438,7 +438,14 @@ Os de um ativo: quem edita o ativo (superusuário ou o Owner do ativo). O mapa d
 
 A ficha (`GET /api/ativos/{id}` e toda resposta que devolve a ficha) traz `identificadores`
 só para quem edita o ativo; para os outros a chave não existe, nem como lista vazia. Mexer
-nos identificadores não muda a `versao` do ativo nem quebra o selo. `GET /api/eu` traz
+nos identificadores não muda a `versao` do ativo nem quebra o selo.
+
+A marca da plataforma da varredura (tipo `plataforma_da_varredura`) é a exceção: pôr ou tirar
+pede `mantem_identificadores` (o Owner recebe 403). Pô-la liga os detalhes do Databricks já
+gravados à plataforma e sugere as ligações `dados` a confirmar. Cada sugestão criada ou
+renovada sobe a `versao` do ativo de origem dela: a plataforma, nas de leitura; o ativo, nas de
+escrita. A igual ou descartada não muda nada. Se uma sugestão não pode ser gravada, nada
+entra e a resposta é 422 (REGRAS §15.9). `GET /api/eu` traz
 `bandeiras.mantem_identificadores` (o mapa, só o superusuário).
 
 ## Sugestão da varredura (varreduras, V2)
@@ -562,7 +569,9 @@ importação: `recebendo`, `simulada`, `aplicada` ou `falhou`.
 Databricks (etapa 2, REGRAS §15.9): os cinco `dbx_*` usados têm `com_leitor: true`; `outras` conta
 `uso_de_pessoa`, `acao_sem_sentido` e `execucao_sem_aplicativo`. `aplicacao.por_grupo` traz
 `detalhe_databricks` (`detalhes_gravado`, `detalhes_igual`, `detalhes_ignorado_mais_antigo`,
-`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`, `ativos_que_sumiram`) e
+`objetos`, `ligacoes_sem_o_ativo_databricks`, `ativos_com_erro`, `ativos_que_sumiram` e, com a
+plataforma da varredura marcada, as ligações de cada ativo com ela: `ligacoes_<resultado>` e
+`ligacoes_com_erro`) e
 `ligacao_databricks` (`ligacoes_sugerida`, `ligacoes_igual`, `ligacoes_substituiu_varredura_anterior`,
 `ligacoes_ja_descartada`, `ligacoes_coleta_mais_antiga`, `ligacoes_sem_ativo`, `ligacoes_com_erro`).
 

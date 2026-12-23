@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.banco.tabelas_ativos import Ativo, AtivoEvento, DetalheDaVarredura
+from app.casos_de_uso.fila_da_plataforma import travar_a_plataforma
 from app.dominio.detalhes_da_varredura import (
     FONTES,
     MAX_LINHAS,
@@ -214,6 +215,8 @@ def gravar_coleta(
         O resultado e, quando ignorada, o motivo.
     """
     if gravar:
+        # Na fila da plataforma antes do ativo: quem a marca religa estes detalhes.
+        travar_a_plataforma(sessao, para_marcar=False)
         sessao.get(Ativo, ativo_id, with_for_update=True)
     gravados = list(
         sessao.scalars(

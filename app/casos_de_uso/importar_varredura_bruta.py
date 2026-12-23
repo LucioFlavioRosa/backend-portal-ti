@@ -62,6 +62,7 @@ from app.casos_de_uso.entrar_dados_guardados import (
     entrar_dados_guardados,
     registrar_nos_que_receberam,
 )
+from app.casos_de_uso.fila_da_plataforma import travar_a_plataforma
 from app.dominio import arquivo_bruto as regra
 from app.dominio import grafo_da_coleta as grafo
 from app.dominio import leitor_de_varredura as leitura
@@ -1177,6 +1178,8 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         Conflito: já aplicada, ainda recebendo, ou falhou.
         RegraViolada: simulação com mais de 24 horas.
     """
+    # Antes de qualquer aplicador travar um ativo: quem marca a plataforma trava a fila primeiro.
+    travar_a_plataforma(sessao, para_marcar=False)
     registro = tela.abrir_para_aplicar(sessao, iid, None, bruta=True)
     grupos = sessao.scalars(
         select(ResultadoDaImportacao.grupo)

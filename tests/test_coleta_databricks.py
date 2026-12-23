@@ -201,11 +201,12 @@ def test_ca459_objetos_com_sentido_e_nada_pessoal(cliente, csrf, sessao, ativos)
         assert proibido not in guardado
 
 
-def test_a2_com_o_ativo_databricks_cadastrado_os_detalhes_apontam_para_ele(
+def test_p145_com_a_plataforma_marcada_os_detalhes_apontam_para_ela(
     cliente, csrf, sessao, area, ativos
 ):
     vendas, _, _ = ativos
     plataforma = _ativo(cliente, csrf, area, nome="Databricks")
+    _identificador(sessao, plataforma["id"], "plataforma_da_varredura", "databricks")
     aplicada = _importar(cliente, csrf, _coleta())
     pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
     assert str(pedidos.outro_id) == plataforma["id"]
