@@ -30,7 +30,12 @@ from app.casos_de_uso import ligacoes_por_resposta
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
-from app.casos_de_uso.entrar_dados_guardados import DadosQueEntraram, entrar_dados_guardados
+from app.casos_de_uso.entrar_dados_guardados import (
+    LEVADOS_PELA_CONFIRMACAO,
+    DadosQueEntraram,
+    entrar_dados_guardados,
+    registrar_nos_que_receberam,
+)
 from app.casos_de_uso.ler_ficha import (
     alvo_do_autor,
     buscar_ativo,
@@ -50,6 +55,7 @@ from app.casos_de_uso.sugestoes_da_varredura import (
     registrar_descarte,
 )
 from app.dominio.casamento_da_varredura import ALVO_IDENTIFICADOR, chave_em_texto
+from app.dominio.dados_que_entraram import texto_das_contagens
 from app.dominio.erros import Conflito, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import conferir
@@ -118,13 +124,18 @@ def _evento_dos_dados_guardados(
     """Conta no histórico os dados guardados que entraram e os que ficaram de fora (envio único)."""
     if not (n.entraram or n.nao_entraram):
         return
-    partes = [DADOS_ENTRARAM.format(n.entraram)]
+    por_fonte = n.por_fonte()
+    contagens = texto_das_contagens(por_fonte)
+    partes = [DADOS_ENTRARAM.format(n.entraram) + (f" ({contagens})" if contagens else "")]
     if n.nao_entraram:
         partes.append(DADOS_DE_FORA.format(n.nao_entraram))
     _evento(
         sessao, a, "; ".join(partes), autor,
         alvo=ALVO_IDENTIFICADOR, dados=n.entraram, nao_entraram=n.nao_entraram,
+        por_fonte=por_fonte,
     )
+    # A linha cuja chave confirmada é a da outra ponta entra noutro ativo: ele também conta.
+    registrar_nos_que_receberam(sessao, n, autor, LEVADOS_PELA_CONFIRMACAO, exceto=a.id)
 
 
 def _resposta(sessao: Session, a: Ativo, ref: str, visiveis: frozenset[str]) -> Resposta:
@@ -254,7 +265,8 @@ def _confirmar_um(
         if d.tipo == "dados":
             d.fonte = FONTE_DA_FICHA_POR_TIPO[d.tipo]
         d.declarada_no_ativo = a.id
-        d.varredura_em = d.varredura_evidencia = None
+        # A fonte, a data e a evidência dizem na ficha de onde ela veio; a edição não as apaga.
+        d.varredura_fonte = fonte
         return None
     if item.alvo == ALVO_IDENTIFICADOR:
         identificadores.append(_confirmar_identificador(sessao, a, item.ref, autor))

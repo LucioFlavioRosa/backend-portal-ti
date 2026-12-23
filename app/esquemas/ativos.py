@@ -698,6 +698,8 @@ class LigacaoSaida(BaseModel):
     #: Da varredura, tracejada: fora das contas até uma pessoa confirmar.
     a_confirmar: bool = False
     varredura: VarreduraSaida | None = None
+    #: Já confirmada, veio da varredura: a fonte, a data da coleta e a evidência (as contagens).
+    veio_da_varredura: VarreduraSaida | None = None
 
 
 class FuncaoAfetadaSaida(BaseModel):

@@ -48,6 +48,20 @@ def da_dependencia(d: Dependencia) -> VarreduraSaida | None:
     )
 
 
+def veio_da_varredura(d: Dependencia) -> VarreduraSaida | None:
+    """Diz de onde veio a dependência já confirmada (rastro, origem, procedência).
+
+    Returns:
+        A fonte, a data da coleta e a evidência da sugestão confirmada; nulo na digitada, na
+        que nasceu de resposta e na que ainda espera confirmação.
+    """
+    if d.a_confirmar or not d.varredura_fonte:
+        return None
+    return VarreduraSaida(
+        fonte=d.varredura_fonte, em=d.varredura_em, evidencia=d.varredura_evidencia
+    )
+
+
 def _do_ativo(ativo_id: UUID):  # noqa: ANN202
     return or_(Dependencia.origem_id == ativo_id, Dependencia.destino_id == ativo_id)
 
