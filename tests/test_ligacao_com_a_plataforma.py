@@ -10,7 +10,12 @@ import pytest
 from sqlalchemy import func, select
 
 from app.banco.tabelas_ativos import Ativo
+from tests import apoio_de_ativos as apoio
+from tests.test_aplicar_varredura_azure_entra import _da_carga, _identificar
+from tests.test_aplicar_varredura_azure_entra import _importar as importar_bruta
+from tests.test_casamento_entre_fontes import APP_DADOS, _uso_do_aplicativo
 from tests.test_coleta_databricks import (
+    PROIBIDOS,
     _arquivo,
     _coleta,
     _detalhes,
@@ -19,6 +24,7 @@ from tests.test_coleta_databricks import (
     _tabela,
     ativos,
 )
+from tests.test_dados_da_sugestao import _confirmar
 from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
 
 __all__ = ["_cache_limpo", "area", "ativos", "cliente", "csrf", "sessao"]
@@ -64,6 +70,13 @@ def test_ca1_o_formato_aceita_so_databricks(cliente, csrf, plataforma):
         headers=csrf,
     )
     assert r.status_code == 422, r.text
+    # A letra parecida de outro alfabeto passaria no `(?i)` e não seria achada depois.
+    r = cliente.post(
+        f"/api/ativos/{plataforma['id']}/identificadores",
+        json={"tipo": TIPO, "valor": "databr\u0131cks"},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
     assert _marcar(cliente, csrf, plataforma, " DataBricks ")["valor"] == "DataBricks"
 
 
@@ -91,6 +104,15 @@ def test_ca1_o_sentido_vem_dos_detalhes(cliente, csrf, ativos, plataforma):
     resumo = aplicada["aplicacao"]["por_grupo"]["detalhe_databricks"]
     assert resumo["ligacoes_sugerida"] == 5
     assert "ligacoes_sem_o_ativo_databricks" not in resumo
+    # A evidência leva só contagens: nada de pessoa, caminho, schema, tabela ou job.
+    evidencias = " ".join(
+        d["varredura"]["evidencia"]
+        for ativo in (vendas, fin, app)
+        for lado in _com_a_plataforma(cliente, ativo, plataforma).values()
+        for d in lado
+    )
+    for proibido in (*PROIBIDOS, "cat.", "pedidos", "razao", "carga silver", "303"):
+        assert proibido not in evidencias
 
 
 def test_ca1_sem_sentido_vale_da_plataforma_para_o_ativo(cliente, csrf, ativos, plataforma):
@@ -226,3 +248,49 @@ def test_ca3_o_papel_da_aplicacao_atualiza_so_a_outra_ponta(sessao):
     assert pode("outro_id") is True
     assert pode("ligacao") is True
     assert pode("nome") is False
+
+def test_ca3_os_detalhes_da_regra_antiga_pelo_nome_passam_para_a_plataforma_marcada(
+    cliente, csrf, sessao, area, ativos, plataforma
+):
+    vendas, _, _ = ativos
+    _importar(cliente, csrf, _coleta())
+    # Como a regra antiga gravava: a outra ponta era o ativo de nome Databricks.
+    pelo_nome = _ativo(cliente, csrf, area, nome="Databricks")
+    for d in _detalhes(sessao, vendas["id"]).values():
+        d.outro_id = pelo_nome["id"]
+        d.ligacao = f"{vendas['nome']} → Databricks"
+    sessao.flush()
+
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    assert str(pedidos.outro_id) == plataforma["id"]
+    assert pedidos.ligacao == f"{vendas['nome']} → {NOME}"
+    assert len(_com_a_plataforma(cliente, vendas, plataforma)["recebe"]) == 1
+
+
+def test_ca4_o_owner_nao_marca_a_plataforma(cliente, csrf, sessao, plataforma):
+    owner = apoio.entra(cliente, apoio.owner(sessao, plataforma["id"]))
+    meu = plataforma
+    r = cliente.post(
+        f"/api/ativos/{meu['id']}/identificadores",
+        json={"tipo": TIPO, "valor": "databricks"},
+        headers=owner,
+    )
+    assert r.status_code == 403, r.text
+    assert "plataforma da varredura" in r.json()["detalhe"]
+
+def test_ca1_os_dados_guardados_que_entram_ao_confirmar_tambem_ligam(
+    cliente, csrf, sessao, plataforma
+):
+    ativo = _da_carga(sessao)
+    _identificar(sessao, ativo, ("entra_app_id", APP_DADOS))
+    _marcar(cliente, csrf, plataforma)
+    importar_bruta(cliente, csrf, _uso_do_aplicativo("cat.alfa"))
+    assert _com_a_plataforma(cliente, ativo, plataforma) == {"recebe": [], "envia": []}
+
+    # Confirmar a sugestão faz o dado guardado entrar pelo aplicador dos detalhes.
+    _confirmar(cliente, csrf, ativo, "cat.alfa")
+    (recebe,) = _com_a_plataforma(cliente, ativo, plataforma)["recebe"]
+    assert recebe["a_confirmar"]
+    assert recebe["varredura"]["evidencia"] == "1 tabela de leitura na coleta de 09/12/2026"

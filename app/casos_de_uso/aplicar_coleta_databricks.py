@@ -17,7 +17,7 @@ from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,6 +36,7 @@ from app.dominio.leitores.databricks import (
     montar_detalhes,
     montar_ligacoes,
 )
+from app.dominio.nome_do_ativo import nome_normalizado
 from app.dominio.uso import UsoDaFonte
 
 _log = logging.getLogger(__name__)
@@ -81,12 +82,14 @@ def _sugerir_com_a_plataforma(
     Returns:
         `ligacoes_<resultado>` por ligação e `ligacoes_com_erro`.
     """
+    # Somados no banco por (ativo, objeto, sentido): milhares de detalhes viram poucas linhas.
     consulta = (
         select(
             DetalheDaVarredura.ativo_id,
             DetalheDaVarredura.objeto,
             DetalheDaVarredura.sentido,
-            DetalheDaVarredura.coletado_em,
+            func.count(),
+            func.max(DetalheDaVarredura.coletado_em),
         )
         .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
         .where(
@@ -95,13 +98,16 @@ def _sugerir_com_a_plataforma(
             DetalheDaVarredura.ativo_id != plataforma.id,
             Ativo.situacao != "desativado",
         )
+        .group_by(
+            DetalheDaVarredura.ativo_id, DetalheDaVarredura.objeto, DetalheDaVarredura.sentido
+        )
     )
     if ativos is not None:
         consulta = consulta.where(DetalheDaVarredura.ativo_id.in_(ativos))
     por_ativo: dict[UUID, list[tuple[str, str | None]]] = defaultdict(list)
     coleta: dict[UUID, date] = {}
-    for ativo_id, objeto, sentido, coletado_em in sessao.execute(consulta):
-        por_ativo[ativo_id].append((objeto, sentido))
+    for ativo_id, objeto, sentido, quantos, coletado_em in sessao.execute(consulta):
+        por_ativo[ativo_id] += [(objeto, sentido)] * quantos
         coleta[ativo_id] = max(coleta.get(ativo_id, coletado_em), coletado_em)
     ligacoes = [
         LigacaoDaColeta(
@@ -116,47 +122,59 @@ def _sugerir_com_a_plataforma(
     return sugerir_ligacoes_da_coleta(sessao, ligacoes, fonte=FONTE, rotulo=ROTULO_DA_PLATAFORMA)
 
 
-def travar_a_plataforma(sessao: Session) -> None:
-    """Enfileira quem marca a plataforma da varredura até o commit (trava, marca, concorrência).
+def travar_a_plataforma(sessao: Session, *, para_marcar: bool) -> None:
+    """Põe na fila da plataforma da varredura até o commit (trava, marca, concorrência).
 
-    Duas marcas gravadas ao mesmo tempo achariam, cada uma, uma plataforma só: na fila, a
-    segunda vê a primeira e não liga nada.
+    Quem marca trava sozinho, antes de travar qualquer ativo: duas marcas ao mesmo tempo
+    achariam, cada uma, uma plataforma só, e a importação que lesse a plataforma antes da marca
+    gravaria os detalhes sem ela. Quem aplica os detalhes trava junto com as outras aplicações.
+
+    Args:
+        para_marcar: True para quem adiciona a marca (exclusiva); False para quem aplica.
     """
-    sessao.execute(select(func.pg_advisory_xact_lock(func.hashtext(TIPO_DA_PLATAFORMA))))
+    trava = func.pg_advisory_xact_lock if para_marcar else func.pg_advisory_xact_lock_shared
+    sessao.execute(select(trava(func.hashtext(TIPO_DA_PLATAFORMA))))
 
 
 def ligar_a_plataforma(sessao: Session) -> None:
     """Liga os detalhes gravados à plataforma marcada e sugere (marcar, outra ponta, religar).
 
-    Para a plataforma marcada depois da importação: os detalhes gravados sem a outra ponta
-    passam a apontar para ela, com o texto da ligação "<ativo> → <plataforma>". Sem plataforma
-    (nenhuma marca ou duas), nada muda. Quem chama já tomou `travar_a_plataforma`.
+    Para a plataforma marcada depois da importação: passam a apontar para ela os detalhes sem a
+    outra ponta gravados com o texto "<ativo> → Databricks", e os que apontavam para um ativo de
+    nome Databricks (a regra antiga, pelo nome). O texto da ligação vira "<ativo> →
+    <plataforma>". Sem plataforma (nenhuma marca ou duas), nada muda. Tudo ou nada: uma falha
+    desfaz a marca junto. Quem chama já tomou `travar_a_plataforma(para_marcar=True)`.
     """
     plataforma = ativo_da_plataforma(sessao)
     if plataforma is None:
         return
-    _isolado(sessao, "ligar os detalhes à plataforma", _religar, sessao, plataforma)
-    _sugerir_com_a_plataforma(sessao, plataforma)
-
-
-def _religar(sessao: Session, plataforma: Ativo) -> None:
-    sem_a_outra_ponta = (
+    pelo_nome = select(Ativo.id).where(
+        Ativo.nome_normalizado == nome_normalizado(ROTULO_DA_PLATAFORMA)
+    )
+    a_religar = (
         select(DetalheDaVarredura.id)
         .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
         .where(
             DetalheDaVarredura.fonte == FONTE,
-            DetalheDaVarredura.outro_id.is_(None),
             DetalheDaVarredura.ativo_id != plataforma.id,
             Ativo.situacao != "desativado",
-            # Só o texto que a importação grava sem a plataforma, com o nome do ativo de então:
-            # o do conciliador fica como veio.
-            DetalheDaVarredura.ligacao.endswith(_SETA + ROTULO_DA_PLATAFORMA, autoescape=True),
+            DetalheDaVarredura.outro_id.is_distinct_from(plataforma.id),
+            or_(
+                DetalheDaVarredura.outro_id.in_(pelo_nome),
+                and_(
+                    DetalheDaVarredura.outro_id.is_(None),
+                    # O texto que a importação grava sem a plataforma, com o nome de então.
+                    DetalheDaVarredura.ligacao.endswith(
+                        _SETA + ROTULO_DA_PLATAFORMA, autoescape=True
+                    ),
+                ),
+            ),
         )
     )
     sessao.execute(
         update(DetalheDaVarredura)
         .where(
-            DetalheDaVarredura.id.in_(sem_a_outra_ponta),
+            DetalheDaVarredura.id.in_(a_religar),
             Ativo.id == DetalheDaVarredura.ativo_id,
         )
         .values(
@@ -165,6 +183,7 @@ def _religar(sessao: Session, plataforma: Ativo) -> None:
         )
         .execution_options(synchronize_session=False)
     )
+    _sugerir_com_a_plataforma(sessao, plataforma)
 
 
 def _ligacao_em_sql(outro: str):  # noqa: ANN202
@@ -255,6 +274,7 @@ def aplicar_detalhes(
         (`ligacoes_<resultado>`) e, sem a plataforma marcada (nenhuma ou duas),
         `ligacoes_sem_o_ativo_databricks` (uma por ativo).
     """
+    travar_a_plataforma(sessao, para_marcar=False)
     plataforma = ativo_da_plataforma(sessao)
     total: Counter[str] = Counter()
     gravados: list[UUID] = []
@@ -277,8 +297,9 @@ def aplicar_detalhes(
         total[f"detalhes_{resultado.value}"] += 1
         if resultado is ResultadoDoDetalhe.GRAVADO:
             total["objetos"] += objetos
-        if resultado is not ResultadoDoDetalhe.IGNORADO:
-            gravados.append(c.ativo_id)
+        if resultado is ResultadoDoDetalhe.IGNORADO:
+            continue
+        gravados.append(c.ativo_id)
         if plataforma is None:
             total["ligacoes_sem_o_ativo_databricks"] += 1
     if plataforma is not None and gravados:

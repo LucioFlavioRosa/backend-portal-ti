@@ -25,7 +25,7 @@ from app.casos_de_uso.consultar_identificadores import (
 )
 from app.casos_de_uso.ler_ficha import alvo_do_autor, buscar_ativo, travar_para_editar
 from app.casos_de_uso.medir_uso import recombinar
-from app.dominio.erros import Conflito, NaoEncontrado, RegraViolada
+from app.dominio.erros import Conflito, NaoAutorizado, NaoEncontrado, RegraViolada
 from app.dominio.identidade import UsuarioAtual
 from app.dominio.identificadores import (
     JA_ESTA_NO_ATIVO,
@@ -43,6 +43,8 @@ from app.esquemas.identificadores import (
 )
 
 TIPO_DO_EVENTO = "identificador"
+#: Quem marca e desmarca a plataforma da varredura: a mesma bandeira do mapa global.
+BANDEIRA_DA_PLATAFORMA = "mantem_identificadores"
 
 
 def _tipo(sessao: Session, codigo: str) -> TipoDeIdentificador:
@@ -100,17 +102,31 @@ def listar(sessao: Session, ativo_id: UUID, autor: UsuarioAtual) -> list[Identif
     return do_ativo(sessao, ativo_id)
 
 
+def _exigir_quem_marca_a_plataforma(autor: UsuarioAtual) -> None:
+    """Barra quem não mantém os identificadores de marcar a plataforma da varredura.
+
+    A marca liga os detalhes e sugere ligações em todos os ativos com detalhes do Databricks:
+    não é uma decisão só da ficha, então o Owner do ativo não a põe nem tira.
+    """
+    if not autor.pode(BANDEIRA_DA_PLATAFORMA):
+        raise NaoAutorizado(
+            "Só quem mantém os identificadores técnicos marca a plataforma da varredura."
+        )
+
+
 def adicionar(
     sessao: Session, ativo_id: UUID, dados: IdentificadorEntrada, autor: UsuarioAtual
 ) -> IdentificadorCriado:
+    plataforma = dados.tipo == TIPO_DA_PLATAFORMA
+    if plataforma:
+        _exigir_quem_marca_a_plataforma(autor)
+        # Antes da trava do ativo: a marca mexe em outros ativos, e a fila vem primeiro.
+        travar_a_plataforma(sessao, para_marcar=True)
     # Travado: a troca de responsável não passa entre a permissão e a gravação.
     a = travar_para_editar(sessao, ativo_id, autor)
     tipo = _tipo(sessao, dados.tipo)
     valor = conferir(tipo, dados.valor, dados.observacao)
     normalizado = normalizar(valor)
-    plataforma = tipo.codigo == TIPO_DA_PLATAFORMA
-    if plataforma:
-        travar_a_plataforma(sessao)
     if ja_tem(sessao, a.id, tipo.codigo, normalizado):
         raise Conflito(JA_ESTA_NO_ATIVO)
     novo = gravar_identificador(
@@ -140,6 +156,8 @@ def remover(sessao: Session, ativo_id: UUID, iid: UUID, autor: UsuarioAtual) -> 
     if item is None or item.ativo_id != a.id:
         raise NaoEncontrado("Registro não encontrado.")
     tipo = _tipo(sessao, item.tipo)
+    if tipo.codigo == TIPO_DA_PLATAFORMA:
+        _exigir_quem_marca_a_plataforma(autor)
     sessao.delete(item)
     sessao.add(
         AtivoEvento(
