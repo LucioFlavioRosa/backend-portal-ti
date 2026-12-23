@@ -1,0 +1,178 @@
+"""A ligação de cada ativo com a plataforma da varredura (Databricks), pela marca na ficha.
+
+Arquivos sintéticos da coleta (os de `test_coleta_databricks`), enviados e aplicados pela API; a
+plataforma é marcada pela rota de identificadores, e as duas fichas são lidas pela API.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.test_coleta_databricks import _arquivo, _coleta, _detalhes, _importar, _tabela, ativos
+from tests.test_manter_dependencias import _ativo, _cache_limpo, area, cliente, csrf, sessao
+
+__all__ = ["_cache_limpo", "area", "ativos", "cliente", "csrf", "sessao"]
+
+TIPO = "plataforma_da_varredura"
+NOME = "Plataforma de Dados Teste"
+
+
+def _marcar(cliente, csrf, ativo, valor="Databricks"):
+    r = cliente.post(
+        f"/api/ativos/{ativo['id']}/identificadores",
+        json={"tipo": TIPO, "valor": valor},
+        headers=csrf,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.fixture
+def plataforma(cliente, csrf, area):
+    return _ativo(cliente, csrf, area, nome=NOME)
+
+
+def _ficha(cliente, ativo):
+    r = cliente.get(f"/api/ativos/{ativo['id']}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _com_a_plataforma(cliente, ativo, plataforma) -> dict[str, list[dict]]:
+    """As ligações de dados do ativo com a plataforma, como a ficha dele as mostra."""
+    deps = _ficha(cliente, ativo)["dependencias"]
+    return {
+        "recebe": [d for d in deps["recebe"] if d["origem_id"] == plataforma["id"]],
+        "envia": [d for d in deps["envia"] if d["destino_id"] == plataforma["id"]],
+    }
+
+
+def test_ca1_o_formato_aceita_so_databricks(cliente, csrf, plataforma):
+    r = cliente.post(
+        f"/api/ativos/{plataforma['id']}/identificadores",
+        json={"tipo": TIPO, "valor": "snowflake"},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+    assert _marcar(cliente, csrf, plataforma, " DataBricks ")["valor"] == "DataBricks"
+
+
+def test_ca1_o_sentido_vem_dos_detalhes(cliente, csrf, ativos, plataforma):
+    vendas, fin, app = ativos
+    _marcar(cliente, csrf, plataforma)
+    aplicada = _importar(cliente, csrf, _coleta())
+
+    # Vendas lê e escreve pedidos: as duas ligações.
+    v = _com_a_plataforma(cliente, vendas, plataforma)
+    (recebe,), (envia,) = v["recebe"], v["envia"]
+    assert recebe["a_confirmar"] and envia["a_confirmar"]
+    assert recebe["fonte"] == envia["fonte"] == "varredura:databricks"
+    assert recebe["varredura"]["em"] == "2026-11-04"
+    assert recebe["varredura"]["evidencia"] == "1 job, 1 tabela de leitura na coleta de 04/11/2026"
+    # O job 303 escreve em pedidos (linhagem de um arquivo para a tabela).
+    assert envia["varredura"]["evidencia"] == "1 job, 1 tabela de escrita na coleta de 04/11/2026"
+    # Financeiro só escreve; o job do integrador lê pedidos e escreve a razão.
+    f = _com_a_plataforma(cliente, fin, plataforma)
+    assert (len(f["recebe"]), len(f["envia"])) == (0, 1)
+    a = _com_a_plataforma(cliente, app, plataforma)
+    assert a["envia"][0]["varredura"]["evidencia"] == "1 job de escrita na coleta de 04/11/2026"
+    assert (len(a["recebe"]), len(a["envia"])) == (1, 1)
+
+    resumo = aplicada["aplicacao"]["por_grupo"]["detalhe_databricks"]
+    assert resumo["ligacoes_sugerida"] == 5
+    assert "ligacoes_sem_o_ativo_databricks" not in resumo
+
+
+def test_ca1_sem_sentido_vale_da_plataforma_para_o_ativo(cliente, csrf, ativos, plataforma):
+    vendas, _, _ = ativos
+    _marcar(cliente, csrf, plataforma)
+    so_tabelas = {
+        "dbx_tabelas": _arquivo(
+            "dbx_tabelas", _tabela("cat.vendas.pedidos"), _tabela("cat.vendas.clientes")
+        )
+    }
+    _importar(cliente, csrf, so_tabelas)
+    v = _com_a_plataforma(cliente, vendas, plataforma)
+    assert v["envia"] == []
+    (recebe,) = v["recebe"]
+    assert recebe["varredura"]["evidencia"] == "2 tabelas na coleta de 04/11/2026"
+
+
+def test_ca2_as_duas_fichas_leem_a_mesma_ligacao(cliente, csrf, ativos, plataforma):
+    vendas, fin, _ = ativos
+    _marcar(cliente, csrf, plataforma)
+    _importar(cliente, csrf, _coleta())
+    # A mesma coleta de novo não repete a caixa.
+    _importar(cliente, csrf, _coleta())
+
+    v = _com_a_plataforma(cliente, vendas, plataforma)
+    deps = _ficha(cliente, plataforma)["dependencias"]
+    envia_para_vendas = [d for d in deps["envia"] if d["destino_id"] == vendas["id"]]
+    recebe_de_vendas = [d for d in deps["recebe"] if d["origem_id"] == vendas["id"]]
+    assert [d["id"] for d in envia_para_vendas] == [d["id"] for d in v["recebe"]]
+    assert [d["id"] for d in recebe_de_vendas] == [d["id"] for d in v["envia"]]
+    assert envia_para_vendas[0]["destino_nome"] == vendas["nome"]
+    assert any(d["origem_id"] == fin["id"] for d in deps["recebe"])
+
+
+def test_ca3_marcar_depois_liga_o_que_ja_entrou(cliente, csrf, sessao, ativos, plataforma):
+    vendas, _, app = ativos
+    aplicada = _importar(cliente, csrf, _coleta())
+    assert aplicada["aplicacao"]["por_grupo"]["detalhe_databricks"][
+        "ligacoes_sem_o_ativo_databricks"
+    ] == 3
+    assert _com_a_plataforma(cliente, vendas, plataforma) == {"recebe": [], "envia": []}
+
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    assert str(pedidos.outro_id) == plataforma["id"]
+    assert pedidos.ligacao == f"{vendas['nome']} → {NOME}"
+    v = _com_a_plataforma(cliente, vendas, plataforma)
+    assert (len(v["recebe"]), len(v["envia"])) == (1, 1)
+    assert v["recebe"][0]["varredura"]["em"] == "2026-11-04"
+    assert len(_com_a_plataforma(cliente, app, plataforma)["recebe"]) == 1
+
+
+def test_ca4_o_nome_databricks_sem_a_marca_nao_e_a_plataforma(cliente, csrf, sessao, area, ativos):
+    vendas, _, _ = ativos
+    pelo_nome = _ativo(cliente, csrf, area, nome="Databricks")
+    aplicada = _importar(cliente, csrf, _coleta())
+    assert _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")].outro_id is None
+    resumo = aplicada["aplicacao"]["por_grupo"]["detalhe_databricks"]
+    assert resumo["ligacoes_sem_o_ativo_databricks"] == 3
+    assert _com_a_plataforma(cliente, vendas, pelo_nome) == {"recebe": [], "envia": []}
+
+
+def test_ca4_com_duas_marcas_nenhuma_vale(cliente, csrf, sessao, area, ativos, plataforma):
+    vendas, _, _ = ativos
+    outra = _ativo(cliente, csrf, area, nome="Outra Plataforma Teste")
+    _marcar(cliente, csrf, plataforma)
+    criado = _marcar(cliente, csrf, outra)
+    assert [a["ativo_id"] for a in criado["avisos"]] == [plataforma["id"]]
+    aplicada = _importar(cliente, csrf, _coleta())
+    resumo = aplicada["aplicacao"]["por_grupo"]["detalhe_databricks"]
+    assert resumo["ligacoes_sem_o_ativo_databricks"] == 3
+    assert "ligacoes_sugerida" not in resumo
+    for p in (plataforma, outra):
+        assert _com_a_plataforma(cliente, vendas, p) == {"recebe": [], "envia": []}
+    assert _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")].outro_id is None
+
+
+def test_ca4_a_descartada_nao_volta(cliente, csrf, ativos, plataforma):
+    vendas, _, _ = ativos
+    _marcar(cliente, csrf, plataforma)
+    _importar(cliente, csrf, _coleta())
+    (recebe,) = _com_a_plataforma(cliente, vendas, plataforma)["recebe"]
+    # O descarte é pela origem da ligação: a plataforma.
+    ficha = _ficha(cliente, plataforma)
+    r = cliente.post(
+        f"/api/ativos/{plataforma['id']}/varredura/descarte",
+        json={"versao": ficha["versao"], "itens": [{"alvo": "dependencia", "ref": recebe["id"]}]},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+
+    nova = _importar(cliente, csrf, _coleta(), coletado_em="2026-11-20")
+    assert nova["aplicacao"]["por_grupo"]["detalhe_databricks"]["ligacoes_ja_descartada"] == 1
+    assert _com_a_plataforma(cliente, vendas, plataforma)["recebe"] == []

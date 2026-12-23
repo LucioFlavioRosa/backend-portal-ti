@@ -88,6 +88,63 @@ def contar_recursos(c: Mapping[str, int]) -> str:
     return ", ".join(partes)
 
 
+#: Os objetos contados na evidência da ligação com a plataforma; o schema só soma as tabelas.
+_CONTADOS_NA_LIGACAO = ("job", "pipeline", "tabela", "view", "conexao", "volume")
+_LEEM = frozenset({Sentido.LEITURA, Sentido.LEITURA_E_ESCRITA})
+_ESCREVEM = frozenset({Sentido.ESCRITA, Sentido.LEITURA_E_ESCRITA})
+
+
+@dataclass(frozen=True)
+class LigacaoComAPlataforma:
+    """Uma ligação de dados entre o ativo e a plataforma da varredura (sentido, evidência).
+
+    Args:
+        da_plataforma: True, a plataforma envia ao ativo (leitura); False, o ativo envia a ela.
+        evidencia: só contagens e a data da coleta, nunca o nome de um objeto.
+    """
+
+    da_plataforma: bool
+    evidencia: str
+
+
+def _contados(objetos: Iterable[str]) -> str:
+    c = contagens(objetos)
+    partes = [_quantos(c[o], o, numero(c[o])) for o in _CONTADOS_NA_LIGACAO if c[o]]
+    # Só schema ou catálogo: são eles que dizem quanto a coleta viu.
+    partes = partes or [_quantos(c[o], o, numero(c[o])) for o in ("schema", "catalogo") if c[o]]
+    return ", ".join(partes)
+
+
+def ligacoes_com_a_plataforma(
+    objetos: Iterable[tuple[str, str | None]], coletado_em: date
+) -> list[LigacaoComAPlataforma]:
+    """Decide o sentido da ligação do ativo com a plataforma pelos detalhes (leitura, escrita).
+
+    Leitura vira plataforma → ativo; escrita, ativo → plataforma; os dois, duas ligações. O
+    objeto sem sentido não decide; sem nenhum com sentido, vale plataforma → ativo.
+
+    Args:
+        objetos: (objeto, sentido) de cada detalhe do Databricks do ativo.
+        coletado_em: a data da coleta dos detalhes, que vai na evidência.
+    Returns:
+        Nenhuma, uma ou duas ligações; nenhuma quando o ativo não tem detalhe.
+    """
+    objetos = list(objetos)
+    if not objetos:
+        return []
+    quando = f"na coleta de {coletado_em:%d/%m/%Y}"
+    leem = [o for o, s in objetos if s in _LEEM]
+    escrevem = [o for o, s in objetos if s in _ESCREVEM]
+    if not leem and not escrevem:
+        return [LigacaoComAPlataforma(True, f"{_contados(o for o, _ in objetos)} {quando}")]
+    saida = []
+    if leem:
+        saida.append(LigacaoComAPlataforma(True, f"{_contados(leem)} de leitura {quando}"))
+    if escrevem:
+        saida.append(LigacaoComAPlataforma(False, f"{_contados(escrevem)} de escrita {quando}"))
+    return saida
+
+
 class Resultado(StrEnum):
     GRAVADO = "gravado"
     IGUAL = "igual"

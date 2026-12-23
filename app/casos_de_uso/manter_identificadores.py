@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.banco.gravar import inserir
 from app.banco.tabelas_ativos import AtivoEvento, AtivoIdentificador
+from app.casos_de_uso.aplicar_coleta_databricks import TIPO_DA_PLATAFORMA, ligar_a_plataforma
 from app.casos_de_uso.consultar_identificadores import (
     do_ativo,
     ja_tem,
@@ -110,6 +111,9 @@ def adicionar(
     )
     sessao.flush()
     sessao.refresh(novo)
+    if tipo.codigo == TIPO_DA_PLATAFORMA:
+        # Os detalhes que entraram antes da marca passam a ter a outra ponta, sem nova importação.
+        ligar_a_plataforma(sessao)
     outros = outros_ativos(sessao, a.id, tipo.codigo, normalizado)
     return IdentificadorCriado(
         id=novo.id,

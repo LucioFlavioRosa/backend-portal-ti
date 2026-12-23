@@ -5,15 +5,51 @@ from datetime import date
 import pytest
 
 from app.dominio.detalhes_da_varredura import (
+    LigacaoComAPlataforma,
     Resultado,
     contagens,
     dado_pessoal,
     decidir,
     ler_linha,
+    ligacoes_com_a_plataforma,
     storage,
     texto_do_evento,
 )
 from app.dominio.erros import RegraViolada
+
+_COLETA = date(2026, 11, 4)
+
+
+@pytest.mark.parametrize(
+    "objetos,esperadas",
+    [
+        ([], []),
+        # CA-1: o sentido vem dos detalhes; o schema não entra na conta.
+        (
+            [("schema", "leitura"), ("tabela", "leitura"), ("job", "leitura")],
+            [LigacaoComAPlataforma(True, "1 job, 1 tabela de leitura na coleta de 04/11/2026")],
+        ),
+        (
+            [("view", "escrita"), ("tabela", "escrita"), ("tabela", "escrita")],
+            [LigacaoComAPlataforma(False, "2 tabelas, 1 view de escrita na coleta de 04/11/2026")],
+        ),
+        (
+            [("tabela", "leitura_e_escrita"), ("tabela", None)],
+            [
+                LigacaoComAPlataforma(True, "1 tabela de leitura na coleta de 04/11/2026"),
+                LigacaoComAPlataforma(False, "1 tabela de escrita na coleta de 04/11/2026"),
+            ],
+        ),
+        # Sem nenhum sentido, a leitura: da plataforma para o ativo.
+        (
+            [("tabela", None), ("tabela", None), ("schema", None)],
+            [LigacaoComAPlataforma(True, "2 tabelas na coleta de 04/11/2026")],
+        ),
+        ([("schema", None)], [LigacaoComAPlataforma(True, "1 schema na coleta de 04/11/2026")]),
+    ],
+)
+def test_ca1_ligacoes_com_a_plataforma_pelo_sentido(objetos, esperadas):
+    assert ligacoes_com_a_plataforma(objetos, _COLETA) == esperadas
 
 LINHA = {
     "ativo": "4mdg",
