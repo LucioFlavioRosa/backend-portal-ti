@@ -1,5 +1,6 @@
 """Detalhes da varredura (D1): as regras do domínio, sem banco."""
 
+from collections import Counter
 from datetime import date
 
 import pytest
@@ -49,7 +50,7 @@ _COLETA = date(2026, 11, 4)
     ],
 )
 def test_ca1_ligacoes_com_a_plataforma_pelo_sentido(objetos, esperadas):
-    assert ligacoes_com_a_plataforma(objetos, _COLETA) == esperadas
+    assert ligacoes_com_a_plataforma(Counter(objetos), _COLETA) == esperadas
 
 LINHA = {
     "ativo": "4mdg",

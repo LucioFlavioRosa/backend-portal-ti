@@ -19,7 +19,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.banco.tabelas_ativos import Ativo, AtivoIdentificador, DetalheDaVarredura
 from app.casos_de_uso.importar_detalhes_da_varredura import gravar_coleta
@@ -104,10 +104,10 @@ def _sugerir_com_a_plataforma(
     )
     if ativos is not None:
         consulta = consulta.where(DetalheDaVarredura.ativo_id.in_(ativos))
-    por_ativo: dict[UUID, list[tuple[str, str | None]]] = defaultdict(list)
+    por_ativo: dict[UUID, dict[tuple[str, str | None], int]] = defaultdict(dict)
     coleta: dict[UUID, date] = {}
     for ativo_id, objeto, sentido, quantos, coletado_em in sessao.execute(consulta):
-        por_ativo[ativo_id] += [(objeto, sentido)] * quantos
+        por_ativo[ativo_id][(objeto, sentido)] = quantos
         coleta[ativo_id] = max(coleta.get(ativo_id, coletado_em), coletado_em)
     ligacoes = [
         LigacaoDaColeta(
@@ -139,52 +139,62 @@ def travar_a_plataforma(sessao: Session, *, para_marcar: bool) -> None:
 def ligar_a_plataforma(sessao: Session) -> None:
     """Liga os detalhes gravados à plataforma marcada e sugere (marcar, outra ponta, religar).
 
-    Para a plataforma marcada depois da importação: passam a apontar para ela os detalhes sem a
-    outra ponta gravados com o texto "<ativo> → Databricks", e os que apontavam para um ativo de
-    nome Databricks (a regra antiga, pelo nome). O texto da ligação vira "<ativo> →
-    <plataforma>". Sem plataforma (nenhuma marca ou duas), nada muda. Tudo ou nada: uma falha
-    desfaz a marca junto. Quem chama já tomou `travar_a_plataforma(para_marcar=True)`.
+    Para a plataforma marcada depois da importação: passam a apontar para ela os detalhes da
+    importação, os gravados sem a outra ponta ("<ativo> → Databricks") e os que a regra antiga
+    ligou ao ativo de nome Databricks ("<ativo> → <nome dele>"); o texto vira "<ativo> →
+    <plataforma>". O texto de ligação próprio do conciliador fica como veio. Os detalhes da
+    própria plataforma deixam de apontar para ela. Sem plataforma (nenhuma marca ou duas), nada
+    muda. Quem chama já tomou `travar_a_plataforma(para_marcar=True)`.
+
+    Raises:
+        RegraViolada: uma sugestão não pôde ser gravada; a marca não entra (tudo ou nada).
     """
     plataforma = ativo_da_plataforma(sessao)
     if plataforma is None:
         return
-    pelo_nome = select(Ativo.id).where(
-        Ativo.nome_normalizado == nome_normalizado(ROTULO_DA_PLATAFORMA)
-    )
+    outro = aliased(Ativo)
+    sufixo = _SETA + func.coalesce(outro.nome, ROTULO_DA_PLATAFORMA)
     a_religar = (
         select(DetalheDaVarredura.id)
         .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
+        .outerjoin(outro, outro.id == DetalheDaVarredura.outro_id)
         .where(
             DetalheDaVarredura.fonte == FONTE,
             DetalheDaVarredura.ativo_id != plataforma.id,
             Ativo.situacao != "desativado",
-            DetalheDaVarredura.outro_id.is_distinct_from(plataforma.id),
             or_(
-                DetalheDaVarredura.outro_id.in_(pelo_nome),
+                DetalheDaVarredura.outro_id.is_(None),
                 and_(
-                    DetalheDaVarredura.outro_id.is_(None),
-                    # O texto que a importação grava sem a plataforma, com o nome de então.
-                    DetalheDaVarredura.ligacao.endswith(
-                        _SETA + ROTULO_DA_PLATAFORMA, autoescape=True
-                    ),
+                    outro.id != plataforma.id,
+                    outro.nome_normalizado == nome_normalizado(ROTULO_DA_PLATAFORMA),
                 ),
             ),
+            # O texto que a importação grava: o nome do ativo de então e o da outra ponta.
+            func.right(DetalheDaVarredura.ligacao, func.char_length(sufixo)) == sufixo,
         )
     )
     sessao.execute(
         update(DetalheDaVarredura)
-        .where(
-            DetalheDaVarredura.id.in_(a_religar),
-            Ativo.id == DetalheDaVarredura.ativo_id,
-        )
-        .values(
-            outro_id=plataforma.id,
-            ligacao=_ligacao_em_sql(plataforma.nome),
-        )
+        .where(DetalheDaVarredura.id.in_(a_religar), Ativo.id == DetalheDaVarredura.ativo_id)
+        .values(outro_id=plataforma.id, ligacao=_ligacao_em_sql(plataforma.nome))
         .execution_options(synchronize_session=False)
     )
-    _sugerir_com_a_plataforma(sessao, plataforma)
-
+    sessao.execute(
+        update(DetalheDaVarredura)
+        .where(
+            DetalheDaVarredura.fonte == FONTE,
+            DetalheDaVarredura.ativo_id == plataforma.id,
+            DetalheDaVarredura.outro_id == plataforma.id,
+            Ativo.id == DetalheDaVarredura.ativo_id,
+        )
+        .values(outro_id=None, ligacao=_ligacao_em_sql(ROTULO_DA_PLATAFORMA))
+        .execution_options(synchronize_session=False)
+    )
+    if _sugerir_com_a_plataforma(sessao, plataforma)["ligacoes_com_erro"]:
+        raise RegraViolada(
+            "Não deu para sugerir as ligações com a plataforma da varredura. Marque de novo em "
+            "instantes."
+        )
 
 def _ligacao_em_sql(outro: str):  # noqa: ANN202
     """O texto da ligação "<ativo> → <outro>" calculado no banco, igual ao de `_ligacao`."""

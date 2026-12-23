@@ -36,6 +36,7 @@ from app.casos_de_uso.aplicadores_da_varredura import (
     Resultado,
     somar_no_lote,
 )
+from app.casos_de_uso.aplicar_coleta_databricks import travar_a_plataforma
 from app.casos_de_uso.casar_com_ativos import (
     GRUPO_DA_SUGESTAO,
     CasadorDaImportacao,
@@ -1177,6 +1178,8 @@ def aplicar(sessao: Session, iid: UUID, usuario: UsuarioAtual) -> ImportacaoBrut
         Conflito: já aplicada, ainda recebendo, ou falhou.
         RegraViolada: simulação com mais de 24 horas.
     """
+    # Antes de qualquer aplicador travar um ativo: quem marca a plataforma trava a fila primeiro.
+    travar_a_plataforma(sessao, para_marcar=False)
     registro = tela.abrir_para_aplicar(sessao, iid, None, bruta=True)
     grupos = sessao.scalars(
         select(ResultadoDaImportacao.grupo)

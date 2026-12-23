@@ -6,10 +6,14 @@ plataforma é marcada pela rota de identificadores, e as duas fichas são lidas 
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import func, select
 
-from app.banco.tabelas_ativos import Ativo
+from app.banco.tabelas_ativos import Ativo, AtivoIdentificador
+from app.casos_de_uso import sugestoes_da_varredura as sv
+from app.dominio.erros import RegraViolada
 from tests import apoio_de_ativos as apoio
 from tests.test_aplicar_varredura_azure_entra import _da_carga, _identificar
 from tests.test_aplicar_varredura_azure_entra import _importar as importar_bruta
@@ -294,3 +298,57 @@ def test_ca1_os_dados_guardados_que_entram_ao_confirmar_tambem_ligam(
     (recebe,) = _com_a_plataforma(cliente, ativo, plataforma)["recebe"]
     assert recebe["a_confirmar"]
     assert recebe["varredura"]["evidencia"] == "1 tabela de leitura na coleta de 09/12/2026"
+
+def test_ca3_marcar_e_tudo_ou_nada(cliente, csrf, ativos, plataforma, monkeypatch):
+    _importar(cliente, csrf, _coleta())
+
+    def recusa(*_args, **_kwargs):
+        raise RegraViolada("recusada no teste")
+
+    monkeypatch.setattr(sv, "sugerir_dependencia", recusa)
+    r = cliente.post(
+        f"/api/ativos/{plataforma['id']}/identificadores",
+        json={"tipo": TIPO, "valor": "databricks"},
+        headers=csrf,
+    )
+    assert r.status_code == 422, r.text
+    assert "plataforma da varredura" in r.json()["detalhe"]
+
+
+def test_ca3_o_texto_proprio_do_conciliador_fica_como_veio(
+    cliente, csrf, sessao, area, ativos, plataforma
+):
+    vendas, _, _ = ativos
+    _importar(cliente, csrf, _coleta())
+    pelo_nome = _ativo(cliente, csrf, area, nome="Databricks")
+    for d in _detalhes(sessao, vendas["id"]).values():
+        d.outro_id = pelo_nome["id"]
+        d.ligacao = "Vendas pelo lakehouse"
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    assert (str(pedidos.outro_id), pedidos.ligacao) == (pelo_nome["id"], "Vendas pelo lakehouse")
+
+
+def test_ca3_a_plataforma_que_apontava_para_si_pela_regra_antiga_deixa_de_apontar(
+    cliente, csrf, sessao, plataforma
+):
+    _identificador(sessao, plataforma["id"], "databricks_schema", "cat.plat")
+    _importar(cliente, csrf, {"dbx_tabelas": _arquivo("dbx_tabelas", _tabela("cat.plat.base"))})
+    base = _detalhes(sessao, plataforma["id"])[("tabela", "cat.plat.base")]
+    base.outro_id = plataforma["id"]
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    assert _detalhes(sessao, plataforma["id"])[("tabela", "cat.plat.base")].outro_id is None
+
+
+def test_ca4_o_owner_nao_tira_a_marca(cliente, csrf, sessao, plataforma):
+    marca = _marcar(cliente, csrf, plataforma)
+    owner = apoio.entra(cliente, apoio.owner(sessao, plataforma["id"]))
+    r = cliente.delete(
+        f"/api/ativos/{plataforma['id']}/identificadores/{marca['id']}", headers=owner
+    )
+    assert r.status_code == 403, r.text
+    assert sessao.get(AtivoIdentificador, UUID(marca["id"])) is not None

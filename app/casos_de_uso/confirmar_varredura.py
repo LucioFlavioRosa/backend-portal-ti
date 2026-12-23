@@ -27,6 +27,7 @@ from app.banco.tabelas_ativos import (
     Tecnologia,
 )
 from app.casos_de_uso import ligacoes_por_resposta
+from app.casos_de_uso.aplicar_coleta_databricks import travar_a_plataforma
 from app.casos_de_uso.consultar_identificadores import ja_tem, tipos_do_dominio
 from app.casos_de_uso.consultar_varredura import itens_pendentes
 from app.casos_de_uso.dados_da_sugestao import podar_dados_guardados
@@ -283,6 +284,9 @@ def confirmar(
     *,
     todos: bool = False,
 ) -> Ficha:
+    # Antes de travar o ativo: os dados guardados que entram podem ligar à plataforma, e quem a
+    # marca trava a fila primeiro e os ativos depois.
+    travar_a_plataforma(sessao, para_marcar=False)
     _travar_provedores(sessao, id, None if todos else list(itens or []))
     a = _para_editar(sessao, id, versao, autor)
     visiveis = perguntas_visiveis(sessao, autor)
