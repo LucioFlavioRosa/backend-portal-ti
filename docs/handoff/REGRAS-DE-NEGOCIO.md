@@ -1427,11 +1427,18 @@ identificadores que as fontes ligam a ele por **chave exata** (`dominio/grafo_da
 - **o que se guarda:** na simulação, o achado cuja ponta não casou por identificador, mas pode
   virar sugestão de identificador (casou por nome parecido, ou tem identificador que o grafo da
   coleta liga: tag, grupo de recursos, aplicativo, schema), desde que cada ponta tenha casado
-  ou esteja nessa espera. A ponta compartilhada, a sem nenhum identificador e a que só se acha
-  pelo nome de um recurso ou aplicativo (ligação e uso da Azure, login do Entra ID por nome)
-  continuam só como número no relatório. Só os grupos que entram no ativo: ligações a
+  ou esteja nessa espera. A ponta compartilhada e a sem nenhum identificador continuam só como
+  número no relatório. Só os grupos que entram no ativo: ligações a
   confirmar, login, uso e detalhes do Databricks com leitura e escrita. **Os recursos da Azure
-  (detalhes e onde roda) não se guardam nem entram pela confirmação** (decisão do dono). Os
+  (detalhes e onde roda) não se guardam nem entram pela confirmação** (decisão do dono). O
+  recurso da Azure e o aplicativo do Entra ID que só casam por sugestão ficam, na simulação,
+  como **índice** (o nome e os identificadores que esperam a sugestão; decisão do dono,
+  22/12/2026, P178, 0068): a ligação e o uso da Azure e o login do Entra ID que os citam pelo
+  nome ficam guardados com esses identificadores, e o relatório continua a contá-los "sem
+  correspondência". O nome que a importação já casou vence o mesmo nome que só casa por
+  sugestão; o mesmo recurso em dois arquivos é um só (identificador em comum), e recursos pendentes distintos com o mesmo nome não escolhem um (compartilhado), como o nome de dois ativos. O índice conta
+  no mesmo teto, mas a poda não o tira: sem o do recurso sem sugestão, um nome de recursos distintos pareceria de um só; nunca é dado do ativo e sai ao aplicar, porque as linhas
+  guardadas já levam os identificadores. Os
   dados são os da área do resultado: contagens e marcas, nunca e-mail, IP, host ou pessoa; o
   arquivo nunca fica;
 - **ao aplicar** a importação, fica só o que tem sugestão de identificador pendente (de
@@ -1790,7 +1797,8 @@ também: data diferente é recusada ao criar a importação.
   recusa a linha) e `az_mensageria` (o namespace envia
   a cada consumidor nomeado, até 200). A ponta casa **só pelo nome do recurso que a mesma importação já
   casou**: nem tag, nem grupo, nem nome parecido; endereço IP nunca é nome de recurso, e nomes que
-  casam em ativos diferentes não escolhem um (compartilhado). Só as duas pontas casadas, em
+  casam em ativos diferentes não escolhem um (compartilhado); o recurso que só casa por
+  sugestão deixa a ligação guardada até a confirmação (§15.2, P178). Só as duas pontas casadas, em
   ativos diferentes, viram uma **ligação de dados a confirmar** (`varredura:azure`), uma por par, com a evidência "App Insights: 1.234
   chamadas, 5 falhas em 30 dias; Data Factory: 3 atividades". Ponta sem ativo é só contagem; a
   ligação descartada não volta.

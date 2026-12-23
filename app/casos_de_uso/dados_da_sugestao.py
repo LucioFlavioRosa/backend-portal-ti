@@ -1,7 +1,8 @@
 """Os dados da varredura guardados para uma sugestão de identificador (envio único, guarda, prazo).
 
 Na simulação, o achado cuja ponta só casa se uma sugestão for confirmada vai para a guarda
-(`GuardaPendente`, no envio em partes). Ao aplicar, fica só o que tem sugestão pendente, por
+(`GuardaPendente`, no envio em partes); o recurso ou aplicativo nessa espera fica como índice,
+pelo nome, até aplicar. Ao aplicar, fica só o que tem sugestão pendente, por
 `VALIDADE_DOS_DADOS_GUARDADOS`, mais o que cada ativo já recebeu da mesma importação nos grupos
 de fotografia com achado guardado (linhas-base, `base`). Ao descartar a sugestão, ou quando ela
 some, a poda apaga o que ficou sem sugestão; a limpeza periódica apaga o que venceu. Confirmar
@@ -31,6 +32,9 @@ from app.dominio.leitores import azure, databricks, entra, illumio
 
 #: O papel da linha guardada: o achado que espera a sugestão, ou a fotografia do ativo sugerido.
 PENDENTE, BASE = "pendente", "base"
+#: O recurso ou aplicativo que só casa por sugestão, pelo nome: só na simulação, para a
+#: ligação, o uso e o login que o citam ficarem pendentes. Nunca entra no ativo.
+INDICE = "indice"
 #: Os grupos que o aplicador grava por ativo, substituindo a coleta anterior inteira: a
 #: confirmação refaz a fotografia com a base e o que entrou, para não deixá-la parcial.
 FOTOGRAFIA = frozenset({
@@ -77,10 +81,12 @@ _CHAVES_DA_GUARDA = text(
     """
 )
 #: Na simulação e ao aplicar, sai da guarda o achado com um lado pendente sem nenhuma chave viva.
+#: O índice fica (conta no teto, mas não sai na poda): é ele que diz que um nome é de recursos
+#: distintos, e sem o do recurso sem sugestão a ponta cairia só no outro.
 _FORA_DAS_VIVAS = text(
     """
     delete from dado_da_sugestao d
-    where d.importacao_id = :iid and d.guardado_ate is null and (
+    where d.importacao_id = :iid and d.guardado_ate is null and d.papel <> 'indice' and (
       (cardinality(d.chaves_da_ponta) > 0
        and not d.chaves_da_ponta && cast(:vivas as text[]))
       or (cardinality(d.chaves_da_outra) > 0
@@ -156,11 +162,12 @@ _MAIS_NOVA_SUBSTITUI = text(
 def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> list[str]:
     """Fecha a guarda da importação aplicada (prazo de 30 dias, linhas-base, confirmadas).
 
-    Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. Fica
-    o achado com sugestão pendente e o que um identificador confirmado depois da simulação já
-    casa; a coleta mais nova da mesma fonte apaga o guardado antes com as mesmas chaves; nos
-    grupos de fotografia com achado guardado, as linhas casadas de todos os ativos ficam como
-    `base`. Quem chama faz entrar o guardado das chaves confirmadas e depois poda
+    Roda depois dos aplicadores, que já gravaram as sugestões, e antes de a área se apagar. O
+    índice sai: as linhas que dependem dele já levam os identificadores do recurso ou do
+    aplicativo. Fica o achado com sugestão pendente e o que um identificador confirmado depois
+    da simulação já casa; a coleta mais nova da mesma fonte apaga o guardado antes com as mesmas
+    chaves; nos grupos de fotografia com achado guardado, as linhas casadas de todos os ativos
+    ficam como `base`. Quem chama faz entrar o guardado das chaves confirmadas e depois poda
     (`podar_dados_guardados`).
 
     Args:
@@ -169,6 +176,11 @@ def guardar_ao_aplicar(sessao: Session, iid: UUID, agora: datetime) -> list[str]
     Returns:
         As chaves guardadas (`tipo:valor normalizado`) que já são identificador confirmado.
     """
+    sessao.execute(
+        delete(DadoDaSugestao).where(
+            DadoDaSugestao.importacao_id == iid, DadoDaSugestao.papel == INDICE
+        )
+    )
     _, confirmadas = podar_a_guarda(sessao, iid)
     sessao.execute(_MAIS_NOVA_SUBSTITUI, {"iid": iid})
     grupos = sessao.scalars(

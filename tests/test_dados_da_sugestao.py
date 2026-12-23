@@ -21,14 +21,21 @@ from app.banco.tabelas_ativos import (
     AtivoEvento,
     DadoDaSugestao,
     Dependencia,
+    DetalheDaVarredura,
     UsoPorFonte,
 )
 from app.casos_de_uso import aplicar_coleta_databricks
 from app.casos_de_uso import importar_varredura_bruta as importacao_bruta
 from app.casos_de_uso.casar_com_ativos import sugerir_identificador
 from app.casos_de_uso.importar_varredura_bruta import vencer
-from app.dominio.casamento_da_varredura import Casamento, ChaveTecnica, ResultadoDoCasamento
+from app.dominio.casamento_da_varredura import (
+    Casamento,
+    ChaveTecnica,
+    ResultadoDoCasamento,
+    chave_em_texto,
+)
 from app.dominio.erros import RegraViolada
+from app.dominio.leitores.entra import chave_do_app
 from tests.test_aplicar_varredura_azure_entra import (
     COLETA,
     _da_carga,
@@ -44,12 +51,15 @@ from tests.test_casamento_entre_fontes import (
     AZURE,
     ENTRA,
     PESSOA,
+    _principais,
+    _recursos,
     _sugestoes,
     _uso_do_aplicativo,
 )
 from tests.test_coleta_databricks import _arquivo, _detalhes, _linhagem, _tabela, _uso
 from tests.test_coleta_databricks import _importar as _importar_databricks
 from tests.test_importacao_bruta import URL, _criar, _entrada, _enviar_tudo
+from tests.test_leitores_azure_entra import APPINSIGHTS, SIGNINS
 from tests.test_manter_dependencias import _cache_limpo, area, cliente, csrf, sessao
 
 
@@ -250,7 +260,7 @@ def test_ca2_a_sugestao_que_chega_depois_nao_apaga_o_que_o_ativo_ja_tinha(
     assert _tabelas(sessao, outro) == {"cat.dois.tabela", "cat.alfa.tabela"}
 
 
-def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str) -> None:
+def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str, fonte: str = "databricks") -> None:
     parecido = Casamento(
         ResultadoDoCasamento.POR_NOME_PARECIDO,
         ativo_id=UUID(ativo["id"]),
@@ -258,7 +268,7 @@ def _sugerir_por_nome(sessao, ativo, tipo: str, valor: str) -> None:
         sugestao=ChaveTecnica(tipo, valor),
         nome_na_varredura=ativo["nome"],
     )
-    sugerir_identificador(sessao, parecido, fonte="databricks", coletado_em=COLETA)
+    sugerir_identificador(sessao, parecido, fonte=fonte, coletado_em=COLETA)
 
 
 def test_ca3_descartar_apaga_o_guardado_salvo_se_a_chave_esta_sugerida_a_outro(
@@ -539,3 +549,231 @@ def test_p180_o_achado_que_nao_vira_sugestao_nao_gasta_o_teto(
     assert {g.chave for g in _guardados(sessao, simulada["id"]) if g.papel == "pendente"} == {
         "tabela:cat.alfa.tabela", "tabela_do_aplicativo:cat.alfa.tabela"
     }
+
+
+# -- P178: as pontas achadas pelo nome do recurso ou do aplicativo sugerido -------------------
+
+_CABECALHO_APPINSIGHTS = APPINSIGHTS.split("\r\n", 1)[0]
+_CABECALHO_SIGNINS = SIGNINS.split("\r\n", 1)[0]
+APP_VENDAS = "5a1e5000-0000-4000-8000-0000000a1e50"
+DOIS_RECURSOS = (
+    "az_recursos_todos.csv",
+    _recursos(("app-origem", "rg-origem", "ORIGEM"), ("api-destino", "rg-destino", "DESTINO")),
+)
+
+
+def _dependencia(origem: str, alvo: str, chamadas: int) -> tuple[str, str]:
+    linha = f'"ws";"appi";"{origem}";"HTTP";"https://{alvo}/v1";"{chamadas}";"1";"";""\r\n'
+    return "az_appinsights_dependencias_30d.csv", f"{_CABECALHO_APPINSIGHTS}\r\n{linha}"
+
+
+def _pendentes(sessao, iid: str | None = None) -> set[tuple[str, str]]:
+    return {(g.grupo, g.chave) for g in _guardados(sessao, iid) if g.papel == "pendente"}
+
+
+def _ligacoes_da_azure(sessao, origem) -> list[Dependencia]:
+    return list(sessao.scalars(
+        select(Dependencia).where(
+            Dependencia.origem_id == UUID(origem["id"]), Dependencia.fonte == "varredura:azure"
+        )
+    ))
+
+
+def test_p178_ca1_ca5_a_dependencia_entre_recursos_sugeridos_entra_ao_confirmar_as_pontas(
+    cliente, csrf, area, sessao
+):
+    origem, destino = _da_carga(sessao), _da_carga(sessao)
+    _sugerir_por_nome(sessao, origem, "azure_tag_aplicacao", "ORIGEM", fonte="azure")
+    _sugerir_por_nome(sessao, destino, "azure_tag_aplicacao", "DESTINO", fonte="azure")
+    dependencia = _dependencia("app-origem", "api-destino", 40)
+    aplicada = _importar(cliente, csrf, DOIS_RECURSOS, dependencia)
+    assert _pendentes(sessao, aplicada["id"]) == {
+        ("ligacao_azure", "dados"), ("uso_azure", "chamou"), ("uso_azure", "foi_chamado")
+    }
+
+    # Com uma ponta confirmada, o uso dela entra e a ligação espera a outra.
+    _confirmar(cliente, csrf, origem, "ORIGEM")
+    assert _ligacoes_da_azure(sessao, origem) == []
+    assert sessao.get(UsoPorFonte, (UUID(origem["id"]), "azure")).acessos == 40
+    [ligacao] = [g for g in _guardados(sessao) if g.grupo == "ligacao_azure"]
+    assert (ligacao.ativo_id, ligacao.chaves_da_ponta) == (UUID(origem["id"]), [])
+
+    _confirmar(cliente, csrf, destino, "DESTINO")
+    [dep] = _ligacoes_da_azure(sessao, origem)
+    assert (dep.destino_id, dep.tipo, dep.a_confirmar) == (UUID(destino["id"]), "dados", True)
+    assert sessao.get(UsoPorFonte, (UUID(destino["id"]), "azure")).acessos == 40
+    assert _pendentes(sessao) == set()
+    # CA-5: o recurso sugerido não entra no ativo: nem detalhes da Azure nem onde roda.
+    for ativo in (origem, destino):
+        assert sessao.scalars(
+            select(DetalheDaVarredura).where(DetalheDaVarredura.ativo_id == UUID(ativo["id"]))
+        ).all() == []
+        assert sessao.get(Ativo, UUID(ativo["id"])).hospedagem_varredura_fonte is None
+
+
+def test_p178_ca2_o_login_pelo_nome_do_aplicativo_sugerido_entra_ao_confirmar(
+    cliente, csrf, area, sessao
+):
+    ativo = _da_carga(sessao)
+    _sugerir_por_nome(sessao, ativo, "entra_app_id", APP_VENDAS, fonte="entra")
+    principais = (
+        "entra_service_principals.csv",
+        _principais((APP_VENDAS, "Sistema Vendas", "Application")),
+    )
+    logins = (
+        "entra_signins_por_aplicacao_30d.csv",
+        f'{_CABECALHO_SIGNINS}\r\n"Sistema  vendas";"50";"2";"96";"D30"\r\n',
+    )
+    aplicada = _importar(cliente, csrf, principais, logins)
+    assert ("login_entra", f"entra|{chave_do_app('Sistema Vendas')}") in _pendentes(
+        sessao, aplicada["id"]
+    )
+    assert _ficha(cliente, ativo)["login"] is None
+    _confirmar(cliente, csrf, ativo, APP_VENDAS)
+    login = _ficha(cliente, ativo)["login"]
+    assert (login["fonte"], login["sucesso"], login["falha"]) == ("entra", 50, 2)
+
+
+def test_p178_ca3_o_indice_vive_so_na_simulacao_e_descartar_apaga_as_linhas(
+    cliente, csrf, area, sessao
+):
+    origem, destino = _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, destino, "azure_tag_aplicacao", "DESTINO", fonte="azure")
+    arquivos = (DOIS_RECURSOS, _dependencia("app-origem", "api-destino", 40))
+    simulada = _simular(cliente, csrf, *arquivos)
+    # Só o recurso que espera a sugestão entra no índice, pelo nome; o casado não.
+    indice = [g for g in _guardados(sessao, simulada["id"]) if g.papel == "indice"]
+    assert [(g.grupo, g.chave, g.ativo_id) for g in indice] == [
+        ("recurso_azure", "api-destino", None)
+    ]
+    assert chave_em_texto("azure_tag_aplicacao", "DESTINO") in indice[0].chaves_da_ponta
+    # O relatório conta a ponta pendente como hoje: sem correspondência.
+    ligacoes = simulada["simulacao"]["por_arquivo"][1]
+    assert ligacoes["casadas"] == 1 and ligacoes["sem_correspondencia"] == 2
+
+    r = cliente.post(f"{URL}/{simulada['id']}/aplicacao", headers=csrf)
+    assert r.status_code == 200, r.text
+    guardados = _guardados(sessao, simulada["id"])
+    # Ao aplicar, o índice sai; ficam as pendentes e a base do uso de quem já casou.
+    assert {g.papel for g in guardados} == {"pendente", "base"}
+    [ligacao] = [g for g in guardados if g.grupo == "ligacao_azure"]
+    assert ligacao.ativo_id == UUID(origem["id"])
+    assert chave_em_texto("azure_tag_aplicacao", "DESTINO") in ligacao.chaves_da_outra
+
+    # A simulação que vence leva o índice dela.
+    outra = _simular(cliente, csrf, *arquivos)
+    assert any(g.papel == "indice" for g in _guardados(sessao, outra["id"]))
+    vencer(sessao, datetime.now(UTC) + timedelta(hours=25))
+    assert _guardados(sessao, outra["id"]) == []
+
+    _confirmar(cliente, csrf, destino, "DESTINO", "descarte")
+    assert _pendentes(sessao) == set()
+    assert _ligacoes_da_azure(sessao, origem) == []
+
+
+def test_p178_ca4_o_nome_casado_vence_o_mesmo_nome_sugerido(cliente, csrf, area, sessao):
+    origem, casado, sugerido = _da_carga(sessao), _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _identificar(sessao, casado, ("azure_tag_aplicacao", "CASADO"))
+    _sugerir_por_nome(sessao, sugerido, "azure_tag_aplicacao", "SUGERIDO", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-casado", "CASADO"),
+            ("api-destino", "rg-sugerido", "SUGERIDO"),
+        ),
+    )
+    aplicada = _importar(cliente, csrf, recursos, _dependencia("app-origem", "api-destino", 40))
+    [dep] = _ligacoes_da_azure(sessao, origem)
+    assert dep.destino_id == UUID(casado["id"])
+    assert _pendentes(sessao, aplicada["id"]) == set()
+
+
+def test_p178_teto_o_indice_conta_no_teto_da_guarda(cliente, csrf, area, sessao, monkeypatch):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 1)
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "ORIGEM", fonte="azure")
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "DESTINO", fonte="azure")
+    simulada = _simular(cliente, csrf, DOIS_RECURSOS)
+    assert len(_guardados(sessao, simulada["id"])) == 1
+    [arquivo] = simulada["simulacao"]["por_arquivo"]
+    assert arquivo["ignoradas_por_motivo"] == {"dados de sugestão além do limite": 1}
+
+def test_p178_ca1_recursos_sugeridos_distintos_com_o_mesmo_nome_nao_escolhem_um(
+    cliente, csrf, area, sessao
+):
+    origem, vendas, financas = _da_carga(sessao), _da_carga(sessao), _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, vendas, "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, financas, "azure_tag_aplicacao", "FINANCAS", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+            ("api-destino", "rg-financas", "FINANCAS"),
+        ),
+    )
+    simulada = _simular(cliente, csrf, recursos, _dependencia("app-origem", "api-destino", 40))
+    # Como o nome de dois ativos casados: a ligação não espera nenhum dos dois.
+    assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2
+    assert not {g for g in _pendentes(sessao, simulada["id"]) if g[0] == "ligacao_azure"}
+
+def test_p178_teto_a_poda_nao_desfaz_o_nome_de_recursos_distintos(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 3)
+    origem = _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "OUTRO", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+            ("api-destino", "rg-morto", "MORTO"),
+            ("api-outro", "rg-outro", "OUTRO"),
+        ),
+    )
+    _, primeira = _dependencia("app-origem", "api-outro", 5)
+    _, segunda = _dependencia("app-origem", "api-destino", 40)
+    dependencias = (
+        "az_appinsights_dependencias_30d.csv", primeira + segunda.split("\r\n", 1)[1]
+    )
+    simulada = _simular(cliente, csrf, recursos, dependencias)
+    # A primeira linha enche o teto e poda; o índice de `api-destino` sem sugestão fica, e a
+    # segunda linha continua sem escolher entre os dois recursos.
+    indice = {
+        tuple(g.chaves_da_ponta)
+        for g in _guardados(sessao, simulada["id"])
+        if g.papel == "indice" and g.chave == "api-destino"
+    }
+    assert len(indice) == 2
+    assert simulada["simulacao"]["por_arquivo"][1]["compartilhadas"] == 2
+
+def test_p178_teto_o_segundo_recurso_de_mesmo_nome_que_chega_cheio_nao_fica_com_o_nome(
+    cliente, csrf, area, sessao, monkeypatch
+):
+    monkeypatch.setattr(importacao_bruta, "MAIOR_GUARDA", 2)
+    origem = _da_carga(sessao)
+    _identificar(sessao, origem, ("azure_tag_aplicacao", "ORIGEM"))
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "VENDAS", fonte="azure")
+    _sugerir_por_nome(sessao, _da_carga(sessao), "azure_tag_aplicacao", "OUTRO", fonte="azure")
+    recursos = (
+        "az_recursos_todos.csv",
+        _recursos(
+            ("app-origem", "rg-origem", "ORIGEM"),
+            ("api-destino", "rg-morto", "MORTO"),
+            ("api-outro", "rg-outro", "OUTRO"),
+            ("api-destino", "rg-vendas", "VENDAS"),
+        ),
+    )
+    simulada = _simular(cliente, csrf, recursos, _dependencia("app-origem", "api-destino", 40))
+    # O teto enche antes do segundo `api-destino`: a poda não tira o primeiro para dar lugar a
+    # ele, e nada do nome fica à espera da sugestão de vendas.
+    vendas = chave_em_texto("azure_tag_aplicacao", "VENDAS")
+    guardados = _guardados(sessao, simulada["id"])
+    assert {g.chave for g in guardados if g.papel == "indice"} == {"api-destino", "api-outro"}
+    assert not [g for g in guardados if vendas in g.chaves_da_ponta + g.chaves_da_outra]
