@@ -409,3 +409,49 @@ def test_ca4_o_owner_nao_tira_a_marca(cliente, csrf, sessao, plataforma):
     )
     assert r.status_code == 403, r.text
     assert sessao.get(AtivoIdentificador, UUID(marca["id"])) is not None
+
+
+def test_ca3_de_dois_textos_antigos_do_mesmo_objeto_so_um_muda(
+    cliente, csrf, sessao, ativos, plataforma
+):
+    vendas, _, _ = ativos
+    _importar(cliente, csrf, _coleta())
+    pedidos = _detalhes(sessao, vendas["id"])[("tabela", "cat.vendas.pedidos")]
+    # O mesmo objeto gravado de novo com o nome que o ativo tinha antes.
+    sessao.add(
+        DetalheDaVarredura(
+            ativo_id=pedidos.ativo_id,
+            fonte=pedidos.fonte,
+            coletado_em=pedidos.coletado_em,
+            ligacao="Nome Antigo → Databricks",
+            objeto=pedidos.objeto,
+            nome=pedidos.nome,
+        )
+    )
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    linhas = sessao.execute(
+        select(DetalheDaVarredura.ligacao, DetalheDaVarredura.outro_id).where(
+            DetalheDaVarredura.ativo_id == pedidos.ativo_id,
+            DetalheDaVarredura.nome == pedidos.nome,
+        )
+    ).all()
+    assert len(linhas) == 2
+    assert sum(outro == UUID(plataforma["id"]) for _, outro in linhas) == 1
+    assert sum(outro is None for _, outro in linhas) == 1
+
+
+def test_ca3_a_plataforma_deixa_de_apontar_para_o_databricks_da_regra_antiga(
+    cliente, csrf, sessao, area, plataforma
+):
+    _identificador(sessao, plataforma["id"], "databricks_schema", "cat.plat")
+    _importar(cliente, csrf, {"dbx_tabelas": _arquivo("dbx_tabelas", _tabela("cat.plat.base"))})
+    pelo_nome = _ativo(cliente, csrf, area, nome="Databricks")
+    base = _detalhes(sessao, plataforma["id"])[("tabela", "cat.plat.base")]
+    base.outro_id = UUID(pelo_nome["id"])
+    sessao.flush()
+    _marcar(cliente, csrf, plataforma)
+    sessao.expire_all()
+    base = _detalhes(sessao, plataforma["id"])[("tabela", "cat.plat.base")]
+    assert (base.outro_id, base.ligacao) == (None, f"{NOME} → Databricks")

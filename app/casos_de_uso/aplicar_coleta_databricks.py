@@ -129,8 +129,8 @@ def ligar_a_plataforma(sessao: Session) -> None:
     importação, os gravados sem a outra ponta ("<ativo> → Databricks") e os que a regra antiga
     ligou ao ativo de nome Databricks ("<ativo> → <nome dele>"); o texto vira "<ativo> →
     <plataforma>". O texto de ligação próprio do conciliador fica como veio. Os detalhes da
-    própria plataforma deixam de apontar para ela. Sem plataforma (nenhuma marca ou duas), nada
-    muda. Quem chama já tomou `travar_a_plataforma(para_marcar=True)`.
+    própria plataforma deixam de apontar para ela e para o ativo da regra antiga. Sem plataforma
+    (nenhuma marca ou duas), nada muda. Quem chama já tomou `travar_a_plataforma(para_marcar=True)`.
 
     Raises:
         RegraViolada: uma sugestão não pôde ser gravada; a marca não entra (tudo ou nada).
@@ -140,34 +140,27 @@ def ligar_a_plataforma(sessao: Session) -> None:
         return
     outro = aliased(Ativo)
     sufixo = _SETA + func.coalesce(outro.nome, ROTULO_DA_PLATAFORMA)
-    a_religar = (
+    # O texto que a importação grava: o nome do ativo de então e o da outra ponta.
+    da_importacao = func.right(DetalheDaVarredura.ligacao, func.char_length(sufixo)) == sufixo
+    pela_regra_antiga = and_(
+        outro.id != plataforma.id,
+        outro.nome_normalizado == nome_normalizado(ROTULO_DA_PLATAFORMA),
+        da_importacao,
+    )
+    detalhes = (
         select(DetalheDaVarredura.id)
         .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
         .outerjoin(outro, outro.id == DetalheDaVarredura.outro_id)
-        .where(
-            DetalheDaVarredura.fonte == FONTE,
-            DetalheDaVarredura.ativo_id != plataforma.id,
-            Ativo.situacao != "desativado",
-            or_(
-                DetalheDaVarredura.outro_id.is_(None),
-                and_(
-                    outro.id != plataforma.id,
-                    outro.nome_normalizado == nome_normalizado(ROTULO_DA_PLATAFORMA),
-                ),
-            ),
-            # O texto que a importação grava: o nome do ativo de então e o da outra ponta.
-            func.right(DetalheDaVarredura.ligacao, func.char_length(sufixo)) == sufixo,
-        )
+        .where(DetalheDaVarredura.fonte == FONTE, Ativo.situacao != "desativado")
+    )
+    a_religar = detalhes.where(
+        DetalheDaVarredura.ativo_id != plataforma.id,
+        or_(and_(DetalheDaVarredura.outro_id.is_(None), da_importacao), pela_regra_antiga),
     )
     _religar(sessao, a_religar, plataforma.id, plataforma.nome)
-    da_propria = (
-        select(DetalheDaVarredura.id)
-        .join(Ativo, Ativo.id == DetalheDaVarredura.ativo_id)
-        .where(
-            DetalheDaVarredura.fonte == FONTE,
-            DetalheDaVarredura.ativo_id == plataforma.id,
-            DetalheDaVarredura.outro_id == plataforma.id,
-        )
+    da_propria = detalhes.where(
+        DetalheDaVarredura.ativo_id == plataforma.id,
+        or_(DetalheDaVarredura.outro_id == plataforma.id, pela_regra_antiga),
     )
     _religar(sessao, da_propria, None, ROTULO_DA_PLATAFORMA)
     if _sugerir_com_a_plataforma(sessao, plataforma)["ligacoes_com_erro"]:

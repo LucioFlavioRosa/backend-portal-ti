@@ -442,8 +442,9 @@ nos identificadores não muda a `versao` do ativo nem quebra o selo.
 
 A marca da plataforma da varredura (tipo `plataforma_da_varredura`) é a exceção: pôr ou tirar
 pede `mantem_identificadores` (o Owner recebe 403). Pô-la liga os detalhes do Databricks já
-gravados à plataforma e sugere as ligações `dados` a confirmar, o que sobe a `versao` dos
-ativos de origem, a própria plataforma inclusive. Se uma sugestão não pode ser gravada, nada
+gravados à plataforma e sugere as ligações `dados` a confirmar. Cada sugestão criada ou
+renovada sobe a `versao` do ativo de origem dela: a plataforma, nas de leitura; o ativo, nas de
+escrita. A igual ou descartada não muda nada. Se uma sugestão não pode ser gravada, nada
 entra e a resposta é 422 (REGRAS §15.9). `GET /api/eu` traz
 `bandeiras.mantem_identificadores` (o mapa, só o superusuário).
 
