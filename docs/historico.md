@@ -3,6 +3,8 @@
 Decisões e mudanças que valem lembrar. Uma entrada nova no topo:
 `AAAA-MM-DD | área | o que mudou | por quê | PR ou commit`.
 
+2026-12-27 | ci | Os gates passam a usar o kit de engenharia na linha v2 (`gates@v2`) em vez de v0 | o kit publicou a versão estável 2.0.0; as entradas da Action não mudam, sem mudança no `quality-gates.toml` | branch chore/kit-v2
+
 2026-12-23 | varreduras, Databricks (P145) | a plataforma da varredura é achada pela marca na ficha (identificador `plataforma_da_varredura`, 0070), não mais pelo nome "Databricks"; cada ativo com detalhes do Databricks ganha a dependência `dados` a confirmar com ela, no sentido dos detalhes; marcar depois liga os detalhes já gravados e sugere, sem nova importação | o mapa do ativo não mostrava o Databricks: os detalhes só preenchiam `outro_id`, e o ativo cadastrado depois dos detalhes nunca era ligado; decisão do dono do produto em 23/12 | feat/ligacao-com-a-plataforma
 
 2026-12-22 | varreduras, rastro | a dependência confirmada guarda `varredura_fonte` (0067) e deixa a data e a evidência; os dados guardados que entram geram evento com a fonte e as contagens por grupo, na confirmação e na aplicação da importação | a ficha e o histórico não diziam que a ligação e os dados vieram da varredura (P185); sem backfill, para o gatilho de auditoria não escrever alteração falsa em cada ficha | feat/rastro-da-varredura
