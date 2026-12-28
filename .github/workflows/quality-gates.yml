@@ -56,7 +56,7 @@ jobs:
           azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
 
       # 3.13 e a versao da imagem de producao e a do lock.
-      - uses: LucioFlavioRosa/kit_engfenharia/gates@v0
+      - uses: LucioFlavioRosa/kit_engfenharia/gates@v2
         with:
           python-version: "3.13"
           install-command: >-
